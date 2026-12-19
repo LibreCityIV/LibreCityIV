@@ -1,0 +1,32 @@
+{
+  "checked": "2026-12-20",
+  "scope": "private-audit",
+  "game": "GTA IV Complete Edition 1.2.0.59",
+  "baseline_sha256": "b9f764bc022a7e3842c2d4949fd17b1c3107b776193e48c0569efb5ce3221112",
+  "baseline_rows": 357,
+  "g5_rows": 16,
+  "vf_tag": "verified_2.5",
+  "vf_tree": "b345970bf04c502c87db1e8bb3a217b9e4874c32",
+  "ff_g5_overlap": [
+    "update/common/data/visualsettings.dat",
+    "update/pc/data/effects/gtarainemitter.xml",
+    "update/pc/data/timecyc.dat",
+    "update/pc/data/timecycext.dat",
+    "update/pc/textures/coronas.wtd",
+    "update/pc/textures/stipple.wtd"
+  ],
+  "exclusive_files": [
+    "plugins/DLSS-IV.asi",
+    "plugins/DLSS-IV.cfg"
+  ],
+  "exclusive_providers": [
+    "FoldFSR",
+    "DLSS-IV"
+  ],
+  "additional_hashes": {
+    "modified_loadout": "7142cea55ba69ec8a0df979bcb3bb9879ef20a486f15f44283c4cbafdcc9be4d",
+    "fusion_trial_0595712": "80103b8946dd6538ab2eba84adf23a2a67f711b05a896ee6289953782b382012"
+  },
+  "release_allowlist": [],
+  "inventory_sha256": "763efeafe20d99f6ee319b616acb77049b7324c7ebded566126c9506350bf7bb"
+}

@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 200" role="img" aria-labelledby="name">
+<title id="name">LibreCity IV · Open code. Open city.</title>
+<defs>
+ <linearGradient id="sky" x2="0.9" y2="0.18"><stop stop-color="#131a21"/><stop offset=".44" stop-color="#1b2532"/><stop offset=".84" stop-color="#85545a"/><stop offset="1" stop-color="#da804e"/></linearGradient>
+ <linearGradient id="sun" x2="0" y2="1"><stop stop-color="#fff5c3"/><stop offset="1" stop-color="#ff9952"/></linearGradient>
+ <pattern id="win" width="11" height="13" patternUnits="userSpaceOnUse"><path d="M1 2h3v4H1z" fill="#ffb965" opacity=".53"/></pattern>
+ <clipPath id="crop"><rect width="1120" height="200" rx="18"/></clipPath>
+</defs>
+<g clip-path="url(#crop)">
+ <path fill="url(#sky)" d="M0 0H1120V200H0z"/>
+ <circle cx="887" cy="106" r="85" fill="url(#sun)"/>
+ <path fill="#f6975b" opacity=".8" d="M782 80h226v2H782zM792 92h202v3H792zM792 106h222v5H792zM790 122h208v6H790zM817 139h192v8H817z"/>
+ <path fill="#473941" d="M507 196v-23h47v-9h37v-41h33v10h19V79h28v36h30v-9h20v42h16V85h27v50h40v-13h26v29h32v-14h26v-21h21v8h41V80h19V63h23v36h27V45h42v78h63v77Z"/>
+ <path fill="#202333" d="M549 200v-35h45v-24h25v18h27v-35h12v-8h14v8h16v31h28v-22h34v37h54v-12h25v-20h17v24h30v12h17v-30h29v32h61v-55h33v27h25V67h20V51h21v16h8v45h46v88Z"/>
+ <path fill="#131b26" d="M473 200v-11h54v-23h28v13h46v-39h32v36h39v-10h18V98h12V76h4V57h3v19h5v22h10v75h26V85h9V72h15V58h4v14h13v13h7v92h63v-11h27v20h33v-17h11v-43h29v60h46V92h29v35h22V78h32v108h30v14Z"/>
+ <path fill="url(#win)" d="M694 103h26v51h-26zM754 91h34v41h-34zM759 143h29v22h-29zM602 144h25v21h-25zM937 127h18v38h-18zM1011 97h20v30h-20zM1063 86h13v46h-13z"/>
+ <g stroke="#101822" fill="none">
+  <path stroke-width="3" d="M468 191Q665 159 810 144T1140 147"/>
+  <path stroke-width="7" d="M647 205L650 93H663L667 205M648 108H664M648 125H664M960 201L965 39H980L985 201M963 62H982M963 85H982M963 108H982"/>
+  <path stroke-width="2.8" d="M490 183Q618 167 655 92Q775 191 972 38Q1045 122 1124 93"/>
+  <path stroke-width="1.4" d="M614 140v27M634 120v45M684 112v45M706 122v34M727 129v25M749 131v20M771 130v18M793 127v19M815 122v22M837 115v28M859 108v34M881 98v44M903 85v56M925 72v68M947 58v82M1001 66v76M1023 81v62M1045 91v53M1067 98v47M1089 98v49M1111 96v50"/>
+ </g>
+ <path d="M470 194Q658 163 811 148T1140 151" stroke="#ffb962" stroke-width="1.6" fill="none"/>
+ <path d="M470 200Q638 170 803 157T1120 161V200Z" fill="#121922"/>
+ <g transform="translate(49 53) scale(1.65)" fill="#ffb35f"><path d="M12 7L2 18L12 29M34 7L44 18L34 29" fill="none" stroke="#ffb35f" stroke-width="3.3" stroke-linejoin="round"/><path d="M14 28V16H18V28ZM20 28V8H21V5H22V2H23V5H24V8H25V28ZM27 28V12H31V28Z"/></g>
+ <g font-family="Helvetica,Arial,sans-serif"><text x="144" y="106" fill="#fffaf1" font-size="63" font-weight="700" letter-spacing="-3.4"><tspan fill="#ffb35f">Libre</tspan>City IV</text>
+ <text x="149" y="143" font-size="16" letter-spacing="3.1" fill="#e1dcdc">OPEN CODE. OPEN CITY.</text></g>
+</g></svg>

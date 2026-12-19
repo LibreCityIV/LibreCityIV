@@ -1,0 +1,636 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LibreCity IV · Каталог модов</title>
+<meta name="referrer" content="no-referrer">
+<style>
+*{box-sizing:border-box}body{margin:0;color:#18212b;background:#f6f5f0;font:16px/1.53 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
+main{width:min(1080px,91%);margin:28px auto 52px}header{overflow:hidden;border-radius:16px}header img{display:block;width:100%}
+h1,p,dl{margin:0}h1{font-size:clamp(34px,4.6vw,54px);line-height:1.04;letter-spacing:-.05em}h2{font-size:19px;letter-spacing:-.03em}
+p{max-width:740px;text-wrap:pretty}a{color:#165475;text-underline-offset:4px}small,.hint{font-size:14px;color:#58616b}small{display:block}
+.top,.filters,.links,.meta,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.top,.meta,footer{justify-content:space-between}.top{margin:35px 0 13px}.eyebrow,.meta,footer{font:600 11px/1.5 ui-monospace,Menlo,monospace;text-transform:uppercase;letter-spacing:.085em;color:#58616b}.eyebrow{margin-bottom:9px}
+input,button{font:inherit;color:inherit}input{background:#fff;border:1px solid #c6cacf;border-radius:9px;padding:12px 14px;width:min(330px,100%);font-size:16px}
+:focus-visible{outline:3px solid #3684bd;outline-offset:3px}
+.filters{gap:7px;margin:26px 0 18px}
+button{border:1px solid #d5d8d8;border-radius:30px;font-size:14px;cursor:pointer;background:transparent;padding:10px 15px;min-height:44px;font-weight:550}
+button b{font-variant-numeric:tabular-nums;margin-left:6px;opacity:.73}
+button:hover{background:#ecebe5}button[aria-pressed=true]{background:#192430;border-color:#192430;color:white}
+.meta{margin:0 2px 9px}.table{border:1px solid #d7dad8;border-radius:14px;background:white;overflow:hidden}
+.item{border-bottom:1px solid #e6e7e3;--c:#685579;--p:#f3ecf8}.item:last-of-type{border-bottom:0}
+.bundle{--c:#196353;--p:#def4eb}.direct{--c:#255984;--p:#e6f1fa}.guided{--c:#87520d;--p:#fff1d9}
+summary{cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}
+.item>summary{display:grid;grid-template-columns:9px 1fr auto 16px;align-items:center;gap:16px;padding:17px 24px}
+.item>summary:hover,.item[open]>summary{background:#f9faf9}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--c)}.who strong{letter-spacing:-.023em;font-size:17px}
+.status{background:var(--p);color:var(--c);font-size:13px;font-weight:600;line-height:1.3;border-radius:6px;padding:6px 10px}
+.plus{display:block;position:relative;width:14px;height:14px}.plus:before,.plus:after{content:"";position:absolute;background:#485663;left:0;right:0;top:6px;height:1.5px}.plus:after{transform:rotate(90deg)}
+[open]>summary .plus:after{display:none}.body{padding:7px 49px 26px;background:#f9faf9}
+.body small{color:var(--c);font-weight:550}.body p{margin:12px 0 17px}
+dl{display:grid;grid-template-columns:165px auto;gap:6px;font-size:14px}dt{font-weight:600}dd{margin:0}
+.links{margin:14px 0;gap:22px;font-size:14px;font-weight:600}.paths{border-top:1px solid #ddd;padding-top:12px;font-size:14px}.paths summary:before{content:"+ ";color:var(--c)}.paths[open] summary:before{content:"− "}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:210px;overflow:auto;background:white;border-radius:6px;padding:12px;font-size:12px}
+#empty{padding:25px}footer{margin-top:24px}#legend{margin-top:32px;padding:0 2px}#legend p{color:#505e66;margin-bottom:12px;font-size:15px}
+@media(max-width:680px){main{margin:15px auto 32px;width:92%}header img{width:151%}header{border-radius:11px}.top{margin:23px 0 10px;gap:17px}input{width:100%}.filters{gap:5px;margin:19px 0 16px}button{font-size:13px;padding:8px 11px;min-height:40px}.meta{font-size:10px;gap:5px}.item>summary{grid-template-columns:7px 1fr 15px;gap:8px 11px;padding:15px}.status{grid-column:2;justify-self:start;padding:4px 8px;font-size:12px}.plus{grid-column:3;grid-row:1}.who strong{font-size:16px}.body{padding:4px 16px 21px}.body p{font-size:15px}dl{grid-template-columns:1fr;gap:2px}dd{margin-bottom:8px}.hint{font-size:14px}small{font-size:13px}}
+</style></head>
+<body><main>
+<header><img src="mark.svg" alt="LibreCity IV · Open code. Open city."></header>
+<div class="top"><div><div class="eyebrow">Проверка прав　/　20 декабря 2026</div><h1>Каталог модов</h1></div>
+<input type="search" id="query" placeholder="Мод, автор или имя файла" aria-label="Поиск по моду, автору или файлу"></div>
+<p class="hint">Откройте мод, чтобы увидеть условия автора и список файлов. Способы получения пока запланированы. Установщик ещё не выпущен.</p>
+<div class="filters" role="group" aria-label="Способ получения"><button type="button" aria-pressed="true" data-filter="all">Все <b>33</b></button>
+<button type="button" data-filter="bundle" aria-pressed="false">В комплект <b>6</b></button>
+<button type="button" data-filter="direct" aria-pressed="false">Автозагрузка <b>6</b></button>
+<button type="button" data-filter="guided" aria-pressed="false">С участием игрока <b>8</b></button>
+<button type="button" data-filter="hold" aria-pressed="false">Отложено <b>13</b></button></div>
+<div class="meta"><span role="status" id="count"></span><a href="#legend">Как читать статусы ↓</a></div>
+<div class="table">
+<details class="item bundle" data-route="bundle">
+<summary><span class="dot"></span><span class="who"><strong>Definitive Title and Loading Screens</strong><small>Dasharonii / ColbyDash</small></span>
+<span class="status">В комплект</span><span class="plus" aria-hidden="true"></span></summary>
+<div class="body"><small>версия не подтверждена · Известно название</small><p>В списке автора есть loadingscreens.wtd и loadingscreens_ingame.wtd. Сверить варианты трёх кампаний и права на иллюстрации. Для правок нужно согласие.</p>
+<dl><dt>Распространение</dt><dd>Оригинал с указанием автора</dd>
+<dt>Изменения</dt><dd>Нужно разрешение автора</dd></dl>
+<div class="links"><a href="https://www.nexusmods.com/gta4/mods/895" rel="noreferrer">Источник ↗</a></div>
+<details class="paths"><summary>Файлы для проверки · 6</summary><pre>update/TBoGT/pc/textures/loadingscreens.wtd
+update/TBoGT/pc/textures/loadingscreens_ingame.wtd
+update/TLAD/pc/textures/loadingscreens.wtd
+update/TLAD/pc/textures/loadingscreens_ingame.wtd
+update/pc/textures/loadingscreens.wtd
+update/pc/textures/loadingscreens_ingame.wtd</pre></details>
+</div></details>
+<details class="item bundle" data-route="bundle">
+<summary><span class="dot"></span><span class="who"><strong>Higher Resolution Miscellaneous Pack</strong><small>Ash_735</small></span>
+<span class="status">В комплект</span><span class="plus" aria-hidden="true"></span></summary>
+<div class="body"><small>версия не подтверждена · Известно название</small><p>Оставить архив целым. Проверить вариант для IV и эпизодов. На использование отдельных ресурсов нужно согласие.</p>
+<dl><dt>Распространение</dt><dd>Оригинал с указанием автора</dd>
+<dt>Изменения</dt><dd>Нужно разрешение автора</dd></dl>
+<div class="links"><a href="https://www.nexusmods.com/gta4/mods/357" rel="noreferrer">Источник ↗</a></div>
+<details class="paths"><summary>Файлы для проверки · 3</summary><pre>update/04 Ash_HiRes_Misc/Ash_HiRes_Misc_IV.img
+update/04 Ash_HiRes_Misc/TBOGT/Ash_HiRes_Misc_TBOGT.img
+update/04 Ash_HiRes_Misc/TLAD/Ash_HiRes_Misc_TLAD.img</pre></details>
+</div></details>
+<details class="item bundle" data-route="bundle">
+<summary><span class="dot"></span><span class="who"><strong>Higher Resolution Radio Logos</strong><small>Ash_735</small></span>
+<span class="status">В комплект</span><span class="plus" aria-hidden="true"></span></summary>
+<div class="body"><small>версия не подтверждена · Известно название</small><p>Проверить 12 текстур radio_hud в IV и эпизодах. Оригинальный архив графики CE требует указания автора. Музыка в эту карточку не входит.</p>
+<dl><dt>Распространение</dt><dd>Оригинал с указанием автора</dd>
+<dt>Изменения</dt><dd>Нужно разрешение автора</dd></dl>
+<div class="links"><a href="https://www.nexusmods.com/gta4/mods/311" rel="noreferrer">Источник ↗</a></div>
+<details class="paths"><summary>Файлы для проверки · 12</summary><pre>update/TBoGT/pc/textures/radio_hud_colored.wtd
+update/TBoGT/pc/textures/radio_hud_colored_eflc.wtd
+update/TBoGT/pc/textures/radio_hud_noncolored.wtd
+update/TBoGT/pc/textures/radio_hud_noncolored_eflc.wtd
+update/TLAD/pc/textures/radio_hud_colored.wtd
+update/TLAD/pc/textures/radio_hud_colored_eflc.wtd
+update/TLAD/pc/textures/radio_hud_noncolored.wtd
+update/TLAD/pc/textures/radio_hud_noncolored_eflc.wtd
+update/pc/textures/radio_hud_colored.wtd
+update/pc/textures/radio_hud_colored_eflc.wtd
+update/pc/textures/radio_hud_noncolored.wtd
+update/pc/textures/radio_hud_noncolored_eflc.wtd</pre></details>
+</div></details>
+<details class="item bundle" data-route="bundle">
+<summary><span class="dot"></span><span class="who"><strong>Higher Resolution Vehicle Pack</strong><small>Ash_735</small></span>
+<span class="status">В комплект</span><span class="plus" aria-hidden="true"></span></summary>
+<div class="body"><small>версия не подтверждена · Известно название</small><p>Сверить три IMG с оригиналом. Отдельно проверить версию 2.4 и права на включённые материалы.</p>
+<dl><dt>Распространение</dt><dd>Оригинал с указанием автора</dd>
+<dt>Изменения</dt><dd>Нужно разрешение автора</dd></dl>
+<div class="links"><a href="https://www.nexusmods.com/gta4/mods/282" rel="noreferrer">Источник ↗</a></div>
+<details class="paths"><summary>Файлы для проверки · 3</summary><pre>update/05 Ash_HiRes_VehiclesPack/IV_Vehicle_Pack.img
+update/05 Ash_HiRes_VehiclesPack/TBOGT/IV_TBOGT_Vehicle_Pack.img
+update/05 Ash_HiRes_VehiclesPack/TLAD/IV_TLAD_Vehicle_Pack.img</pre></details>
+</div></details>
+<details class="item bundle" data-route="bundle">
+<summary><span class="dot"></span><span class="who"><strong>Restored Vegetation</strong><small>Attramet</small></span>
+<span class="status">В комплект</span><span class="plus" aria-hidden="true"></span></summary>
+<div class="body"><small>версия не подтверждена · Известно название</small><p>Сверить оригинал и сохранить авторство. Для повторного использования отдельных ресурсов запросить разрешение.</p>
+<dl><dt>Распространение</dt><dd>Оригинал с указанием автора</dd>
+<dt>Изменения</dt><dd>Допустимы улучшения с указанием автора</dd></dl>
+<div class="links"><a href="https://www.nexusmods.com/gta4/mods/806" rel="noreferrer">Источник ↗</a></div>
+<details class="paths"><summary>Файлы для проверки · 4</summary><pre>update/03 Restored Vegetation/IV/VegIV.img
+update/03 Restored Vegetation/RestoredVegetation.img
+update/03 Restored Vegetation/TBoGT/VegTBOGT.img
+update/03 Restored Vegetation/TLAD/VegTLAD.img</pre></details>
+</div></details>
+<details class="item bundle" data-route="bundle">
+<summary><span class="dot"></span><span class="who"><strong>Ultimate ASI Loader</strong><small>ThirteenAG</small></span>
+<span class="status">В комплект</span><span class="plus" aria-hidden="true"></span></summary>
+<div class="body"><small>9.7.4 · x86 · Есть совпадение SHA-256</small><p>Полный ZIP совпал по dinput8.dll. NoPDB отличается. Не устанавливать второй загрузчик из FusionFix. Перед выпуском проверить встроенные библиотеки.</p>
+<dl><dt>Распространение</dt><dd>MIT · сохранить уведомление и лицензию</dd>
+<dt>Изменения</dt><dd>MIT с уведомлением</dd></dl>
+<div class="links"><a href="https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases/tag/v9.7.4" rel="noreferrer">Источник ↗</a><a href="https://github.com/ThirteenAG/Ultimate-ASI-Loader/blob/v9.7.4/license" rel="noreferrer">Основание ↗</a></div>
+<details class="paths"><summary>Файлы для проверки · 1</summary><pre>dinput8.dll</pre></details>
+</div></details>
+<details class="item direct" data-route="direct">
+<summary><span class="dot"></span><span class="who"><strong>Console Select Menu IV</strong><small>gennariarmando</small></span>
+<span class="status">Автозагрузка</span><span class="plus" aria-hidden="true"></span></summary>
+<div class="body"><small>0.105 · CE · Есть совпадение SHA-256</small><p>Совпали ASI и INI. Текстуры pc/textures/console_select_menu.wtd нет в ведомости. ZIP скачивать у автора, не зеркалировать.</p>
+<dl><dt>Распространение</dt><dd>Лицензия на перезаливку не найдена</dd>
+<dt>Изменения</dt><dd>Нужно разрешение</dd></dl>
+<div class="links"><a href="https://github.com/gennariarmando/iv-console-select-menu/releases/tag/v0.105" rel="noreferrer">Источник ↗</a><a href="https://github.com/gennariarmando/iv-console-select-menu/tree/v0.105" rel="noreferrer">Основание ↗</a></div>
+<details class="paths"><summary>Файлы для проверки · 2</summary><pre>plugins/ConsoleSelectMenuIV.asi
+plugins/ConsoleSelectMenuIV.ini</pre></details>
+</div></details>
+<details class="item direct" data-route="direct">
+<summary><span class="dot"></span><span class="who"><strong>Console Visuals</strong><small>Tomasak и соавторы</small></span>
+<span class="status">Автозагрузка</span><span class="plus" aria-hidden="true"></span></summary>
+<div class="body"><small>версия не подтверждена · Есть совпадение SHA-256</small><p>Из четырёх архивов совпали шесть IMG и vehicles.ide. Папки переименованы. Данные эпизодов и weaponinfo.xml требуют отдельной проверки.</p>
+<dl><dt>Распространение</dt><dd>В репозитории GPLv3 · права на игровые ресурсы отдельно</dd>
+<dt>Изменения</dt><dd>Ресурсы без подтверждения не менять</dd></dl>
+<div class="links"><a href="https://github.com/Tomasak/Console-Visuals/releases/tag/latest" rel="noreferrer">Источник ↗</a><a href="https://github.com/Tomasak/Console-Visuals" rel="noreferrer">Основание ↗</a></div>
+<details class="paths"><summary>Файлы для проверки · 7</summary><pre>update/07 ConsoleVisuals/ConsoleAnims.img
+update/07 ConsoleVisuals/ConsoleFences.img
+update/07 ConsoleVisuals/ConsolePeds.img
+update/07 ConsoleVisuals/ConsoleVegetation.img
+update/07 ConsoleVisuals/IV/ConsoleAnims.img
+update/07 ConsoleVisuals/IV/ConsolePedsIV.img
+update/common/data/vehicles.ide</pre></details>
+</div></details>
+<details class="item direct" data-route="direct">
+<summary><span class="dot"></span><span class="who"><strong>FusionFix</strong><small>ThirteenAG и соавторы</small></span>
+<span class="status">Автозагрузка</span><span class="plus" aria-hidden="true"></span></summary>
+<div class="body"><small>5.1.2 · cad0970 · Есть совпадение SHA-256</small><p>ASI совпал. У архива 156 файлов, включая свой загрузчик, d3d9.dll и vulkan.dll. Применять только согласованные пути. Свет ставить последним.</p>
+<dl><dt>Распространение</dt><dd>GPLv3 для кода · ресурсы проверить отдельно</dd>
+<dt>Изменения</dt><dd>Код по GPLv3, правки обозначить</dd></dl>
+<div class="links"><a href="https://github.com/ThirteenAG/GTAIV.EFLC.FusionFix/releases/tag/v5.1.2" rel="noreferrer">Источник ↗</a><a href="https://github.com/ThirteenAG/GTAIV.EFLC.FusionFix/blob/v5.1.2/license" rel="noreferrer">Основание ↗</a></div>
+<details class="paths"><summary>Файлы для проверки · 156</summary><pre>dinput8.dll
+plugins/GTAIV.EFLC.FusionFix.asi
+plugins/GTAIV.EFLC.FusionFix.cfg
+plugins/GTAIV.EFLC.FusionFix.ini
+update/GTAIV.EFLC.FusionFix/GTAIV.EFLC.FusionFix.img
+update/GTAIV.EFLC.FusionFix/IV/GTAIV.FusionFix.img
+update/GTAIV.EFLC.FusionFix/TBOGT/TBOGT.FusionFix.img
+update/GTAIV.EFLC.FusionFix/TLAD/TLAD.FusionFix.img
+update/TBoGT/common/data/carcols.dat
+update/TBoGT/common/data/fonts.dat
+update/TBoGT/common/data/frontend_menus.xml
+update/TBoGT/common/data/visualsettings.dat
+update/TBoGT/pc/data/timecyc.dat
+update/TBoGT/pc/data/timecycext.dat
+update/TBoGT/pc/models/cdimages/playerped.rpf
+update/TBoGT/pc/textures/dancing.wtd
+update/TLAD/common/data/frontend_menus.xml
+update/TLAD/common/data/frontend_pc.dat
+update/TLAD/pc/data/effects/gta_ep1.wpfl
+update/TLAD/pc/data/timecyc.dat
+update/TLAD/pc/data/timecycext.dat
+update/TLAD/pc/models/cdimages/playerped.rpf
+update/common/data/frontend_menus.xml
+update/common/data/frontend_pc.dat
+update/common/data/visualsettings.dat
+update/common/shaders/db/gta_trees_extended.sps
+update/common/shaders/db/gta_wire.sps
+update/common/shaders/dcl/gta_trees_extended.dcl
+update/common/shaders/win32_30/cascadeConvert.fxc
+update/common/shaders/win32_30/cascadeGen.fxc
+update/common/shaders/win32_30/deferred_lighting.fxc
+update/common/shaders/win32_30/gpuptfx_simplerender.fxc
+update/common/shaders/win32_30/gpuptfx_update.fxc
+update/common/shaders/win32_30/gta_atmoscatt_clouds.fxc
+update/common/shaders/win32_30/gta_cubemap_reflect.fxc
+update/common/shaders/win32_30/gta_cutout_fence.fxc
+update/common/shaders/win32_30/gta_decal.fxc
+update/common/shaders/win32_30/gta_decal_amb_only.fxc
+update/common/shaders/win32_30/gta_decal_dirt.fxc
+update/common/shaders/win32_30/gta_decal_glue.fxc
+update/common/shaders/win32_30/gta_decal_normal_only.fxc
+update/common/shaders/win32_30/gta_default.fxc
+update/common/shaders/win32_30/gta_diffuse_instance.fxc
+update/common/shaders/win32_30/gta_emissive.fxc
+update/common/shaders/win32_30/gta_emissivenight.fxc
+update/common/shaders/win32_30/gta_emissivestrong.fxc
+update/common/shaders/win32_30/gta_glass.fxc
+update/common/shaders/win32_30/gta_glass_emissive.fxc
+update/common/shaders/win32_30/gta_glass_emissivenight.fxc
+update/common/shaders/win32_30/gta_glass_normal_spec_reflect.fxc
+update/common/shaders/win32_30/gta_glass_reflect.fxc
+update/common/shaders/win32_30/gta_glass_spec.fxc
+update/common/shaders/win32_30/gta_grass.fxc
+update/common/shaders/win32_30/gta_hair_sorted_alpha.fxc
+update/common/shaders/win32_30/gta_hair_sorted_alpha_exp.fxc
+update/common/shaders/win32_30/gta_im.fxc
+update/common/shaders/win32_30/gta_normal.fxc
+update/common/shaders/win32_30/gta_normal_cubemap_reflect.fxc
+update/common/shaders/win32_30/gta_normal_decal.fxc
+update/common/shaders/win32_30/gta_normal_reflect.fxc
+update/common/shaders/win32_30/gta_normal_reflect_alpha.fxc
+update/common/shaders/win32_30/gta_normal_reflect_decal.fxc
+update/common/shaders/win32_30/gta_normal_spec.fxc
+update/common/shaders/win32_30/gta_normal_spec_cubemap_reflect.fxc
+update/common/shaders/win32_30/gta_normal_spec_decal.fxc
+update/common/shaders/win32_30/gta_normal_spec_reflect.fxc
+update/common/shaders/win32_30/gta_normal_spec_reflect_decal.fxc
+update/common/shaders/win32_30/gta_normal_spec_reflect_emissive.fxc
+update/common/shaders/win32_30/gta_normal_spec_reflect_emissivenight.fxc
+update/common/shaders/win32_30/gta_parallax.fxc
+update/common/shaders/win32_30/gta_parallax_specmap.fxc
+update/common/shaders/win32_30/gta_parallax_steep.fxc
+update/common/shaders/win32_30/gta_ped.fxc
+update/common/shaders/win32_30/gta_ped_face.fxc
+update/common/shaders/win32_30/gta_ped_reflect.fxc
+update/common/shaders/win32_30/gta_ped_skin.fxc
+update/common/shaders/win32_30/gta_ped_skin_blendshape.fxc
+update/common/shaders/win32_30/gta_projtex.fxc
+update/common/shaders/win32_30/gta_projtex_steep.fxc
+update/common/shaders/win32_30/gta_radar.fxc
+update/common/shaders/win32_30/gta_reflect.fxc
+update/common/shaders/win32_30/gta_reflect_decal.fxc
+update/common/shaders/win32_30/gta_rmptfx_gpurender.fxc
+update/common/shaders/win32_30/gta_rmptfx_litsprite.fxc
+update/common/shaders/win32_30/gta_rmptfx_mesh.fxc
+update/common/shaders/win32_30/gta_rmptfx_raindrops.fxc
+update/common/shaders/win32_30/gta_spec.fxc
+update/common/shaders/win32_30/gta_spec_decal.fxc
+update/common/shaders/win32_30/gta_spec_reflect.fxc
+update/common/shaders/win32_30/gta_spec_reflect_decal.fxc
+update/common/shaders/win32_30/gta_terrain_va_2lyr.fxc
+update/common/shaders/win32_30/gta_terrain_va_3lyr.fxc
+update/common/shaders/win32_30/gta_terrain_va_4lyr.fxc
+update/common/shaders/win32_30/gta_trees.fxc
+update/common/shaders/win32_30/gta_trees_extended.fxc
+update/common/shaders/win32_30/gta_vehicle_badges.fxc
+update/common/shaders/win32_30/gta_vehicle_basic.fxc
+update/common/shaders/win32_30/gta_vehicle_chrome.fxc
+update/common/shaders/win32_30/gta_vehicle_disc.fxc
+update/common/shaders/win32_30/gta_vehicle_generic.fxc
+update/common/shaders/win32_30/gta_vehicle_interior.fxc
+update/common/shaders/win32_30/gta_vehicle_interior2.fxc
+update/common/shaders/win32_30/gta_vehicle_lightsemissive.fxc
+update/common/shaders/win32_30/gta_vehicle_mesh.fxc
+update/common/shaders/win32_30/gta_vehicle_paint1.fxc
+update/common/shaders/win32_30/gta_vehicle_paint2.fxc
+update/common/shaders/win32_30/gta_vehicle_paint3.fxc
+update/common/shaders/win32_30/gta_vehicle_rims1.fxc
+update/common/shaders/win32_30/gta_vehicle_rims2.fxc
+update/common/shaders/win32_30/gta_vehicle_rubber.fxc
+update/common/shaders/win32_30/gta_vehicle_shuts.fxc
+update/common/shaders/win32_30/gta_vehicle_tire.fxc
+update/common/shaders/win32_30/gta_vehicle_vehglass.fxc
+update/common/shaders/win32_30/gta_wire.fxc
+update/common/shaders/win32_30/mirror.fxc
+update/common/shaders/win32_30/rage_atmoscatt_clouds.fxc
+update/common/shaders/win32_30/rage_billboard_nobump.fxc
+update/common/shaders/win32_30/rage_bink.fxc
+update/common/shaders/win32_30/rage_default.fxc
+update/common/shaders/win32_30/rage_fastmipmap.fxc
+update/common/shaders/win32_30/rage_im.fxc
+update/common/shaders/win32_30/rage_perlinnoise.fxc
+update/common/shaders/win32_30/rage_postfx.fxc
+update/common/shaders/win32_30/rmptfx_collision.fxc
+update/common/shaders/win32_30/rmptfx_default.fxc
+update/common/shaders/win32_30/rmptfx_litsprite.fxc
+update/common/shaders/win32_30/shadowSmartBlit.fxc
+update/common/shaders/win32_30/shadowZ.fxc
+update/common/shaders/win32_30/shadowZDir.fxc
+update/common/shaders/win32_30/water.fxc
+update/common/shaders/win32_30/waterTex.fxc
+update/common/text/americanFF.gxt
+update/common/text/frenchFF.gxt
+update/common/text/germanFF.gxt
+update/common/text/italianFF.gxt
+update/common/text/japaneseFF.gxt
+update/common/text/russianFF.gxt
+update/common/text/spanishFF.gxt
+update/pc/data/effects/gta_core.wpfl
+update/pc/data/effects/gtarainemitter.xml
+update/pc/data/halloween.dat
+update/pc/data/halloweenext.dat
+update/pc/data/snow.dat
+update/pc/data/snowext.dat
+update/pc/data/timecyc.dat
+update/pc/data/timecycext.dat
+update/pc/data/timecyclemodifiersext.dat
+update/pc/textures/buttons_360.wtd
+update/pc/textures/coronas.wtd
+update/pc/textures/fx_rain.wtd
+update/pc/textures/lights_occluders.wtd
+update/pc/textures/stipple.wtd
+update/pc/textures/title_no_site.wtd
+update/pc/textures/title_no_site_e1.wtd
+update/pc/textures/title_no_site_e2.wtd
+update/update.txt</pre></details>
+</div></details>
+<details class="item direct" data-route="direct">
+<summary><span class="dot"></span><span class="who"><strong>FusionRainDroplets</strong><small>ThirteenAG и соавторы</small></span>
+<span class="status">Автозагрузка</span><span class="plus" aria-hidden="true"></span></summary>
+<div class="body"><small>12.12.2026 · cc86ead · Установлена версия</small><p>Архив gtaiv уже содержит сборку 5e9d7f2 с другим SHA-256. Брать только после нового теста или собрать из проверенного исходного кода.</p>
+<dl><dt>Распространение</dt><dd>GPLv3 · нужен соответствующий исходный код</dd>
+<dt>Изменения</dt><dd>Код по GPLv3, правки обозначить</dd></dl>
+<div class="links"><a href="https://github.com/ThirteenAG/FusionRainDroplets/releases/tag/gtaiv" rel="noreferrer">Источник ↗</a><a href="https://github.com/ThirteenAG/FusionRainDroplets/blob/cc86ead8dd04f565966fdc9101a71667782914bc/license" rel="noreferrer">Основание ↗</a></div>
+<details class="paths"><summary>Файлы для проверки · 2</summary><pre>plugins/GTAIV.FusionRainDroplets.asi
+plugins/GTAIV.FusionRainDroplets.cfg</pre></details>
+</div></details>
+<details class="item direct" data-route="direct">
+<summary><span class="dot"></span><span class="who"><strong>Various Fixes</strong><small>Attramet и Valentyn_L</small></span>
+<span class="status">Автозагрузка</span><span class="plus" aria-hidden="true"></span></summary>
+<div class="body"><small>версия не подтверждена · Известно название</small><p>Получать у авторов. В дереве 2.5 из 47 сверенных путей совпали 28. Ни один из шести IMG не совпал. Нужна проверка всех частей ZIP и версии.</p>
+<dl><dt>Распространение</dt><dd>Nexus запрещает перезаливку · есть сторонние материалы</dd>
+<dt>Изменения</dt><dd>На Nexus улучшения с указанием автора</dd></dl>
+<div class="links"><a href="https://github.com/valentyn-l/GTAIV.EFLC.Various.Fixes/releases/tag/verified_2.5" rel="noreferrer">Источник ↗</a><a href="https://www.nexusmods.com/gta4/mods/824" rel="noreferrer">Основание ↗</a></div>
+<details class="paths"><summary>Файлы для проверки · 34</summary><pre>update/TBoGT/pc/data/maps/east/bronx_e2.wpl
+update/TBoGT/pc/data/maps/east/brook_s2.wpl
+update/TBoGT/pc/data/maps/east/queens_w2.wpl
+update/TBoGT/pc/data/maps/interiors/e2_int_3.ide
+update/TBoGT/pc/data/maps/interiors/e2_int_7.ide
+update/TBoGT/pc/data/maps/manhat/manhat06.wpl
+update/TBoGT/pc/data/maps/manhat/manhat08.wpl
+update/TLAD/pc/data/maps/east/bronx_e2.ide
+update/TLAD/pc/data/maps/east/bronx_e2.wpl
+update/TLAD/pc/data/maps/east/queens_w2.ide
+update/TLAD/pc/data/maps/east/queens_w2.wpl
+update/TLAD/pc/data/maps/manhat/manhat06.wpl
+update/TLAD/pc/data/maps/manhat/manhat08.wpl
+update/Various Fixes/IV/IVWPL.img
+update/Various Fixes/TBoGT/TBoGTWPL.img
+update/Various Fixes/TBoGT/VariousFixesTBoGT.img
+update/Various Fixes/TLAD/TLADWPL.img
+update/Various Fixes/TLAD/VariousFixesTLAD.img
+update/Various Fixes/VariousFixes.img
+update/common/data/ShockingEvents.dat
+update/pc/data/maps/east/bronx_e2.ide
+update/pc/data/maps/east/bronx_e2.wpl
+update/pc/data/maps/east/brook_s2.wpl
+update/pc/data/maps/east/brook_s3.ide
+update/pc/data/maps/east/brook_s3.wpl
+update/pc/data/maps/east/queens_w.wpl
+update/pc/data/maps/east/queens_w2.wpl
+update/pc/data/maps/interiors/generic/brownstones.ide
+update/pc/data/maps/jersey/nj_04e.ide
+update/pc/data/maps/manhat/manhat04.ide
+update/pc/data/maps/manhat/manhat05.ide
+update/pc/data/maps/manhat/manhat06.wpl
+update/pc/data/maps/manhat/manhat08.wpl
+update/pc/data/maps/props/roadside/fences.ide</pre></details>
+</div></details>
+<details class="item direct" data-route="direct">
+<summary><span class="dot"></span><span class="who"><strong>Volumetric Lights</strong><small>RecklessGlue540, AssaultKifle47</small></span>
+<span class="status">Автозагрузка</span><span class="plus" aria-hidden="true"></span></summary>
+<div class="body"><small>2.00 · Есть совпадение SHA-256</small><p>Четыре из пяти файлов совпали, VolumetricLights.ini изменён. Сохранить настройки света. Не публиковать модели по лицензии кода.</p>
+<dl><dt>Распространение</dt><dd>Код GPLv3 и MIT · модели отдельно</dd>
+<dt>Изменения</dt><dd>Учитывать оба текста лицензий</dd></dl>
+<div class="links"><a href="https://github.com/RecklessGlue540/VolumetricLights/releases/tag/v2.00" rel="noreferrer">Источник ↗</a><a href="https://github.com/RecklessGlue540/VolumetricLights" rel="noreferrer">Основание ↗</a></div>
+<details class="paths"><summary>Файлы для проверки · 5</summary><pre>plugins/VolumetricLights.asi
+plugins/VolumetricLights.ini
+update/1. VolumetricLights/VolumetricLights.img
+update/pc/data/maps/props/roadside/lamppost.ide
+update/pc/data/maps/props/roadside/traffic.ide</pre></details>
+</div></details>
+<details class="item guided" data-route="guided">
+<summary><span class="dot"></span><span class="who"><strong>Liberty Loadout</strong><small>Delusional94</small></span>
+<span class="status">С участием игрока</span><span class="plus" aria-hidden="true"></span></summary>
+<div class="body"><small>0.23.0 · Установлена версия</small><p>Ставить только авторский оригинал. Локальная ASI для Winlator изменена. Не включать правку, темы или звуки отдельно.</p>
+<dl><dt>Распространение</dt><dd>Автор запрещает перезаливку</dd>
+<dt>Изменения</dt><dd>Нужно разрешение автора</dd></dl>
+<div class="links"><a href="https://www.nexusmods.com/gta4/mods/1226" rel="noreferrer">Источник ↗</a></div>
+<details class="paths"><summary>Файлы для проверки · 8</summary><pre>plugins/LibertyLoadout.asi
+plugins/LibertyLoadout.ini
+plugins/LibertyLoadout/sounds/Arcade/hit-01.wav
+plugins/LibertyLoadout/sounds/Arcade/kill-01.wav
+plugins/LibertyLoadout/sounds/Flesh/hit-01.wav
+plugins/LibertyLoadout/sounds/Flesh/kill-01.wav
+plugins/LibertyLoadout/themes/GTAV.ini
+plugins/LibertyLoadout/themes/Liberty.ini</pre></details>
+</div></details>
+<details class="item guided" data-route="guided">
+<summary><span class="dot"></span><span class="who"><strong>More Visible Interiors</strong><small>Attramet</small></span>
+<span class="status">С участием игрока</span><span class="plus" aria-hidden="true"></span></summary>
+<div class="body"><small>версия не подтверждена · Известно название</small><p>Сопоставить IVMVI.img и MVI.img с оригиналом. Не копировать из общей сборки.</p>
+<dl><dt>Распространение</dt><dd>Автор запрещает перезаливку</dd>
+<dt>Изменения</dt><dd>Нужно разрешение автора</dd></dl>
+<div class="links"><a href="https://www.nexusmods.com/gta4/mods/910" rel="noreferrer">Источник ↗</a></div>
+<details class="paths"><summary>Файлы для проверки · 2</summary><pre>update/09 More Visible Interiors/IV/IVMVI.img
+update/09 More Visible Interiors/MVI.img</pre></details>
+</div></details>
+<details class="item guided" data-route="guided">
+<summary><span class="dot"></span><span class="who"><strong>Project Glass</strong><small>DayL</small></span>
+<span class="status">С участием игрока</span><span class="plus" aria-hidden="true"></span></summary>
+<div class="body"><small>версия не подтверждена · Известно название</small><p>Загружать из карточки автора. Проверить, что локальный файл не объединён с другими модами.</p>
+<dl><dt>Распространение</dt><dd>Автор запрещает перезаливку</dd>
+<dt>Изменения</dt><dd>Нужно разрешение автора</dd></dl>
+<div class="links"><a href="https://www.nexusmods.com/gta4/mods/845" rel="noreferrer">Источник ↗</a></div>
+<details class="paths"><summary>Файлы для проверки · 1</summary><pre>update/08 ProjectGlass/Project.Glass.img</pre></details>
+</div></details>
+<details class="item guided" data-route="guided">
+<summary><span class="dot"></span><span class="who"><strong>Proper Cover and Drive-By</strong><small>TuckerJones</small></span>
+<span class="status">С участием игрока</span><span class="plus" aria-hidden="true"></span></summary>
+<div class="body"><small>1.1.0.0 · Установлена версия</small><p>Ресурс ASI допускает обмен, но Nexus запрещает выкладку на другие сайты. До уточнения использовать страницу автора.</p>
+<dl><dt>Распространение</dt><dd>На странице автора перезаливка запрещена</dd>
+<dt>Изменения</dt><dd>Нужно разрешение автора</dd></dl>
+<div class="links"><a href="https://www.nexusmods.com/gta4/mods/1608" rel="noreferrer">Источник ↗</a></div>
+<details class="paths"><summary>Файлы для проверки · 2</summary><pre>plugins/ProperCoverandDrive-By.asi
+plugins/ProperCoverandDrive-By.ini</pre></details>
+</div></details>
+<details class="item guided" data-route="guided">
+<summary><span class="dot"></span><span class="who"><strong>Proper Grass</strong><small>paulopatine</small></span>
+<span class="status">С участием игрока</span><span class="plus" aria-hidden="true"></span></summary>
+<div class="body"><small>1.2.1 · Установлена версия</small><p>Версия из журнала. В тестовой копии отключён. Проверить загрузку и совместимость с заменами моделей травы.</p>
+<dl><dt>Распространение</dt><dd>Автор запрещает перезаливку</dd>
+<dt>Изменения</dt><dd>Нужно разрешение автора</dd></dl>
+<div class="links"><a href="https://www.nexusmods.com/gta4/mods/1660" rel="noreferrer">Источник ↗</a></div>
+<details class="paths"><summary>Файлы для проверки · 2</summary><pre>plugins/GTAIV.ProperGrass.asi
+plugins/ProperGrass.ini</pre></details>
+</div></details>
+<details class="item guided" data-route="guided">
+<summary><span class="dot"></span><span class="who"><strong>Restored Graffiti</strong><small>Attramet</small></span>
+<span class="status">С участием игрока</span><span class="plus" aria-hidden="true"></span></summary>
+<div class="body"><small>версия не подтверждена · Известно название</small><p>Уточнить вариант граффити. Условия этого мода отличаются от Restored Vegetation того же автора.</p>
+<dl><dt>Распространение</dt><dd>Автор запрещает перезаливку</dd>
+<dt>Изменения</dt><dd>Нужно разрешение автора</dd></dl>
+<div class="links"><a href="https://www.nexusmods.com/gta4/mods/1021" rel="noreferrer">Источник ↗</a></div>
+<details class="paths"><summary>Файлы для проверки · 2</summary><pre>update/03 Restored Graffiti/IV/GraffIV.img
+update/03 Restored Graffiti/RestoredGraffiti.img</pre></details>
+</div></details>
+<details class="item guided" data-route="guided">
+<summary><span class="dot"></span><span class="who"><strong>Solitude 3</strong><small>Chunk / ChunkLeChuck</small></span>
+<span class="status">С участием игрока</span><span class="plus" aria-hidden="true"></span></summary>
+<div class="body"><small>1.1.5 · G5 · Установлена версия</small><p>G5 — смешанный профиль света из 16 путей. Шесть пересекаются с обновлением FusionFix. Не раздавать G5, архив восстановления или файлы FoldLight.</p>
+<dl><dt>Распространение</dt><dd>Перезаливка запрещена · есть сторонние материалы</dd>
+<dt>Изменения</dt><dd>Нужно разрешение автора</dd></dl>
+<div class="links"><a href="https://www.nexusmods.com/gta4/mods/417?tab=files" rel="noreferrer">Источник ↗</a><a href="https://www.nexusmods.com/gta4/mods/417?tab=description" rel="noreferrer">Основание ↗</a></div>
+<details class="paths"><summary>Файлы для проверки · 16</summary><pre>pc/data/timecycext.dat
+plugins/VolumetricLights.asi
+plugins/VolumetricLights.ini
+update/1. VolumetricLights/VolumetricLights.img
+update/common/data/visualsettings.dat
+update/pc/data/effects/gtaRainRender.xml
+update/pc/data/effects/gtaStormEmitter.xml
+update/pc/data/effects/gtaStormRender.xml
+update/pc/data/effects/gtarainemitter.xml
+update/pc/data/maps/props/roadside/lamppost.ide
+update/pc/data/maps/props/roadside/traffic.ide
+update/pc/data/timecyc.dat
+update/pc/data/timecycext.dat
+update/pc/data/timecyclemodifiers.dat
+update/pc/textures/coronas.wtd
+update/pc/textures/stipple.wtd</pre></details>
+</div></details>
+<details class="item guided" data-route="guided">
+<summary><span class="dot"></span><span class="who"><strong>Vanilla Friendly HD Roads</strong><small>DhruvrocK8</small></span>
+<span class="status">С участием игрока</span><span class="plus" aria-hidden="true"></span></summary>
+<div class="body"><small>версия не подтверждена · Известно название</small><p>Готовый мод открывать на GTAinside. Комментарий автора о продолжении работы над текстурами не даёт явного разрешения на зеркало.</p>
+<dl><dt>Распространение</dt><dd>Перезаливка комплекта не подтверждена</dd>
+<dt>Изменения</dt><dd>Автор допускает расширение покрытия дорог</dd></dl>
+<div class="links"><a href="https://www.gtainside.com/gta4/mods/modifications/186727-vanilla-friendly-hd-roads" rel="noreferrer">Источник ↗</a></div>
+<details class="paths"><summary>Файлы для проверки · 1</summary><pre>update/01 Vanilla Friendly Roads/VanillaFriendlyRoads.img</pre></details>
+</div></details>
+<details class="item hold" data-route="hold">
+<summary><span class="dot"></span><span class="who"><strong>Better Procedural Grass</strong><small>mehraanakbarii</small></span>
+<span class="status">Отложено</span><span class="plus" aria-hidden="true"></span></summary>
+<div class="body"><small>версия не подтверждена · Предположение</small><p>BetterGrass.img может быть заменой моделей. Не путать с Proper Grass ASI. Сверить оригинал и вариант.</p>
+<dl><dt>Распространение</dt><dd>Автор запрещает перезаливку</dd>
+<dt>Изменения</dt><dd>Нужно разрешение автора</dd></dl>
+<div class="links"><a href="https://www.nexusmods.com/gta4/mods/1489" rel="noreferrer">Источник ↗</a></div>
+<details class="paths"><summary>Файлы для проверки · 1</summary><pre>update/00 Fold Extras/IV/BetterGrass.img</pre></details>
+</div></details>
+<details class="item hold" data-route="hold">
+<summary><span class="dot"></span><span class="who"><strong>Better Tree LODs</strong><small>nidzo · по справочнику</small></span>
+<span class="status">Отложено</span><span class="plus" aria-hidden="true"></span></summary>
+<div class="body"><small>версия не подтверждена · Известно название</small><p>В справочнике ссылка на Discord. Запросить у автора исходный архив, постоянную ссылку и условия.</p>
+<dl><dt>Распространение</dt><dd>Условия распространения не найдены</dd>
+<dt>Изменения</dt><dd>Не подтверждено</dd></dl>
+<div class="links"><a href="https://gillian-guide.github.io/companion-mods/" rel="noreferrer">Источник ↗</a><a href="https://discord.com/channels/693286101686812722/1551212072711225345/1551212560999522326" rel="noreferrer">Основание ↗</a></div>
+<details class="paths"><summary>Файлы для проверки · 1</summary><pre>update/01 Better Tree LODs/IV/Better.Tree.LODs.img</pre></details>
+</div></details>
+<details class="item hold" data-route="hold">
+<summary><span class="dot"></span><span class="who"><strong>Clothing Props Fix Overhaul</strong><small>Pingwinek123 · по Nexus</small></span>
+<span class="status">Отложено</span><span class="plus" aria-hidden="true"></span></summary>
+<div class="body"><small>версия не подтверждена · Предположение</small><p>Проверить соответствие ClothingPropsFix.img и варианта Overhaul. При подтверждении использовать авторский архив.</p>
+<dl><dt>Распространение</dt><dd>Автор запрещает перезаливку</dd>
+<dt>Изменения</dt><dd>Нужно разрешение автора</dd></dl>
+<div class="links"><a href="https://www.nexusmods.com/gta4/mods/1354" rel="noreferrer">Источник ↗</a></div>
+<details class="paths"><summary>Файлы для проверки · 1</summary><pre>update/10 Fold Fixes/IV/ClothingPropsFix.img</pre></details>
+</div></details>
+<details class="item hold" data-route="hold">
+<summary><span class="dot"></span><span class="who"><strong>FoldNative</strong><small>Локальный прототип</small></span>
+<span class="status">Отложено</span><span class="plus" aria-hidden="true"></span></summary>
+<div class="body"><small>x86 · 2448×1848 · Локальный прототип</small><p>Диагностика AO и теней. Есть фрагмент BSD с уведомлением NVIDIA. Проверить связь с FusionFix и происхождение остальных шейдеров. В игровом профиле выключен.</p>
+<dl><dt>Распространение</dt><dd>Общая лицензия не назначена</dd>
+<dt>Изменения</dt><dd>Отдельно проверить заимствования</dd></dl>
+<div class="links"><a href="../lab/README.md" rel="noreferrer">Источник ↗</a></div>
+<details class="paths"><summary>Файлы для проверки · 2</summary><pre>plugins/FoldNative.asi
+plugins/FoldNative.ini</pre></details>
+</div></details>
+<details class="item hold" data-route="hold">
+<summary><span class="dot"></span><span class="who"><strong>HQ Map · radar.img</strong><small>Alkimical · вероятный источник</small></span>
+<span class="status">Отложено</span><span class="plus" aria-hidden="true"></span></summary>
+<div class="body"><small>версия не подтверждена · Предположение</small><p>Автор HQ Map называет radar.img. Имя типовое, у других карт есть такой же файл. Нужна сверка с архивом автора.</p>
+<dl><dt>Распространение</dt><dd>У кандидата перезаливка запрещена</dd>
+<dt>Изменения</dt><dd>Нужно разрешение для кандидата</dd></dl>
+<div class="links"><a href="https://www.nexusmods.com/gta4/mods/356" rel="noreferrer">Источник ↗</a></div>
+<details class="paths"><summary>Файлы для проверки · 1</summary><pre>update/10 Fold Fixes/IV/radar.img</pre></details>
+</div></details>
+<details class="item hold" data-route="hold">
+<summary><span class="dot"></span><span class="who"><strong>Improved Animations Pack</strong><small>B Dawg и C1aude_III</small></span>
+<span class="status">Отложено</span><span class="plus" aria-hidden="true"></span></summary>
+<div class="body"><small>версия не подтверждена · Предположение</small><p>IAP.IV.img похож по имени. Проверить оригинал, анимации и пересечения с Console Visuals.</p>
+<dl><dt>Распространение</dt><dd>Условия комплекта не подтверждены</dd>
+<dt>Изменения</dt><dd>Не подтверждено</dd></dl>
+<div class="links"><a href="https://gtaforums.com/topic/958625-improved-animations-pack/" rel="noreferrer">Источник ↗</a><a href="https://gillian-guide.github.io/drag-and-drop-archive/" rel="noreferrer">Основание ↗</a></div>
+<details class="paths"><summary>Файлы для проверки · 1</summary><pre>update/00 Fold Extras/IV/IAP.IV.img</pre></details>
+</div></details>
+<details class="item hold" data-route="hold">
+<summary><span class="dot"></span><span class="who"><strong>Missions.img</strong><small>Источник не установлен</small></span>
+<span class="status">Отложено</span><span class="plus" aria-hidden="true"></span></summary>
+<div class="body"><small>версия не подтверждена · Предположение</small><p>Проверить Escuela of the Sleep и Mission Peds Improvements and Fixes как разные гипотезы. Обе страницы запрещают перезаливку. Название IMG не устанавливает источник.</p>
+<dl><dt>Распространение</dt><dd>Локальный архив не опознан</dd>
+<dt>Изменения</dt><dd>Не подтверждено</dd></dl>
+<div class="links"><a href="https://www.nexusmods.com/gta4/mods/507" rel="noreferrer">Источник ↗</a><a href="https://www.nexusmods.com/gta4/mods/1445" rel="noreferrer">Основание ↗</a></div>
+<details class="paths"><summary>Файлы для проверки · 1</summary><pre>update/00 Fold Extras/IV/Missions.img</pre></details>
+</div></details>
+<details class="item hold" data-route="hold">
+<summary><span class="dot"></span><span class="who"><strong>Plane Flight Path Improvements</strong><small>C4PT41N BOMB4RD · по справочнику</small></span>
+<span class="status">Отложено</span><span class="plus" aria-hidden="true"></span></summary>
+<div class="body"><small>версия не подтверждена · Предположение</small><p>Шесть таблиц TracksPlane могут принадлежать этому моду. Нужны оригинал и условия.</p>
+<dl><dt>Распространение</dt><dd>Условия не установлены</dd>
+<dt>Изменения</dt><dd>Не подтверждено</dd></dl>
+<div class="links"><a href="https://www.gtagaming.com/plane-flight-path-improvements-f33591.html" rel="noreferrer">Источник ↗</a><a href="https://gillian-guide.github.io/drag-and-drop-archive/" rel="noreferrer">Основание ↗</a></div>
+<details class="paths"><summary>Файлы для проверки · 6</summary><pre>update/common/data/paths/TracksPlaneInFlight.dat
+update/common/data/paths/TracksPlaneInFlight2.dat
+update/common/data/paths/TracksPlaneInFlight3.dat
+update/common/data/paths/TracksPlaneInFlight4.dat
+update/common/data/paths/TracksPlaneOnGround1.dat
+update/common/data/paths/TracksPlaneOnGround2.dat</pre></details>
+</div></details>
+<details class="item hold" data-route="hold">
+<summary><span class="dot"></span><span class="who"><strong>Ray Boccino Shirt Fix</strong><small>DeathWrench</small></span>
+<span class="status">Отложено</span><span class="plus" aria-hidden="true"></span></summary>
+<div class="body"><small>версия не подтверждена · Предположение</small><p>В инструкции автора указано только «yes». Неясно, какие действия разрешены. Уточнить право на распространение, правки и соответствие RayShirt.img.</p>
+<dl><dt>Распространение</dt><dd>Права не подтверждены</dd>
+<dt>Изменения</dt><dd>Не подтверждено</dd></dl>
+<div class="links"><a href="https://www.nexusmods.com/gta4/mods/959" rel="noreferrer">Источник ↗</a></div>
+<details class="paths"><summary>Файлы для проверки · 1</summary><pre>update/10 Fold Fixes/IV/RayShirt.img</pre></details>
+</div></details>
+<details class="item hold" data-route="hold">
+<summary><span class="dot"></span><span class="who"><strong>Restored Pedestrians</strong><small>Attramet</small></span>
+<span class="status">Отложено</span><span class="plus" aria-hidden="true"></span></summary>
+<div class="body"><small>версия не подтверждена · Предположение</small><p>Для RestoredPeds.img и ResPedsScriptsIV.img проверить основной мод и дополнения по отдельности. Затем импорт от автора.</p>
+<dl><dt>Распространение</dt><dd>Перезаливка запрещена · есть сторонние материалы</dd>
+<dt>Изменения</dt><dd>Нужно разрешение автора</dd></dl>
+<div class="links"><a href="https://www.nexusmods.com/gta4/mods/911" rel="noreferrer">Источник ↗</a></div>
+<details class="paths"><summary>Файлы для проверки · 2</summary><pre>update/00 Fold Extras/IV/ResPedsScriptsIV.img
+update/00 Fold Extras/IV/RestoredPeds.img</pre></details>
+</div></details>
+<details class="item hold" data-route="hold">
+<summary><span class="dot"></span><span class="who"><strong>Statue of Happiness LOD Fix</strong><small>mehraanakbarii</small></span>
+<span class="status">Отложено</span><span class="plus" aria-hidden="true"></span></summary>
+<div class="body"><small>версия не подтверждена · Предположение</small><p>Сверить StatueLOD.img с оригиналом. Если совпадёт, использовать страницу автора.</p>
+<dl><dt>Распространение</dt><dd>Автор запрещает перезаливку</dd>
+<dt>Изменения</dt><dd>Нужно разрешение автора</dd></dl>
+<div class="links"><a href="https://www.nexusmods.com/gta4/mods/1756" rel="noreferrer">Источник ↗</a></div>
+<details class="paths"><summary>Файлы для проверки · 1</summary><pre>update/10 Fold Fixes/IV/StatueLOD.img</pre></details>
+</div></details>
+<details class="item hold" data-route="hold">
+<summary><span class="dot"></span><span class="who"><strong>Subway.img</strong><small>Источник не установлен</small></span>
+<span class="status">Отложено</span><span class="plus" aria-hidden="true"></span></summary>
+<div class="body"><small>версия не подтверждена · Предположение</small><p>В архиве No Way on the Subway Continuity Fix есть варианты ray5.sco. Подтвердить происхождение Subway.img по содержимому. Один заголовок миссии не доказывает совпадение.</p>
+<dl><dt>Распространение</dt><dd>У кандидата перезаливка запрещена</dd>
+<dt>Изменения</dt><dd>Для кандидата нужно согласие</dd></dl>
+<div class="links"><a href="https://www.nexusmods.com/gta4/mods/1502" rel="noreferrer">Источник ↗</a></div>
+<details class="paths"><summary>Файлы для проверки · 1</summary><pre>update/00 Fold Extras/IV/Subway.img</pre></details>
+</div></details>
+<details class="item hold" data-route="hold">
+<summary><span class="dot"></span><span class="who"><strong>Various Pedestrian Actions</strong><small>Attramet</small></span>
+<span class="status">Отложено</span><span class="plus" aria-hidden="true"></span></summary>
+<div class="body"><small>версия не подтверждена · Предположение</small><p>Автор прямо упоминает VPA.img. Оригинальный архив допускает перезаливку с атрибуцией. Для файла из Extras не подтверждены версия и неизменность.</p>
+<dl><dt>Распространение</dt><dd>Для оригинала разрешена перезаливка с указанием автора</dd>
+<dt>Изменения</dt><dd>Нужно разрешение автора</dd></dl>
+<div class="links"><a href="https://www.nexusmods.com/gta4/mods/843" rel="noreferrer">Источник ↗</a></div>
+<details class="paths"><summary>Файлы для проверки · 1</summary><pre>update/00 Fold Extras/IV/VPA.img</pre></details>
+</div></details>
+<div id="empty" hidden>Совпадений нет. Попробуйте другое название или выберите «Все».</div>
+</div>
+<section id="legend"><h2>Как читать статусы</h2>
+<p><b>В комплект.</b> Можно рассматривать оригинал для поставки после сверки версии, условий и вложений.</p>
+<p><b>Автозагрузка.</b> Планируется автоматическая загрузка с GitHub с проверкой SHA-256. Установка при несовпадении версии блокируется.</p>
+<p><b>С участием игрока.</b> Игрок открывает страницу автора и передаёт скачанный архив установщику.</p>
+<p><b>Отложено.</b> Не подтверждены происхождение, условия или совместимость. У предположений ссылка ведёт к возможному источнику.</p>
+<p>Пути показывают состав проверки, а не инструкцию по копированию. Ведомость включает общие файлы нескольких модов. Права на игровой контент рассматриваются отдельно.</p>
+</section>
+<footer><span>LibreCity IV　/　Аудит 01</span><a href="#query">К поиску ↑</a></footer>
+</main>
+<script>
+const input=document.querySelector('#query');
+const items=[...document.querySelectorAll('.item')];
+const buttons=[...document.querySelectorAll('[data-filter]')];
+const norm=t=>t.toLocaleLowerCase('ru').replaceAll('ё','е').trim();
+let filter='all';
+function apply(){
+ const words=norm(input.value).split(/\s+/);
+ let number=0;
+ for(const row of items){
+  const found=words.every(word=>norm(row.textContent).includes(word));
+  row.hidden=!(found&&(filter==='all'||filter===row.dataset.route));
+  if(!row.hidden)number++;
+ }
+ document.querySelector('#count').textContent='Показано '+number+' из '+items.length;
+ document.querySelector('#empty').hidden=number!==0;
+}
+input.addEventListener('input',apply);
+for(const button of buttons)button.addEventListener('click',()=>{
+ filter=button.dataset.filter;
+ for(const b of buttons)b.setAttribute('aria-pressed',String(b===button));
+ apply();
+});
+apply();
+</script></body></html>
