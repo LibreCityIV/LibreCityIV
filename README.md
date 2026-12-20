@@ -10,7 +10,7 @@
 
 ## Get started
 
-1. Download [GTA IV for Windows](https://store.steampowered.com/app/12210/Grand_Theft_Auto_IV_The_Complete_Edition/) or use your existing installation.
+1. Download GTA IV for Windows or use your existing installation.
 2. Download LibreCity IV for [Android](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.2.0/LibreCityIV-Android-arm64.apk) · [Windows](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.2.0/LibreCityIV-Windows-x64.zip) · [macOS](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.2.0/LibreCityIV-macOS.zip) · [Linux](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.2.0/LibreCityIV-Linux-x64.tar.gz).
 3. Open LibreCity IV, select the folder containing `GTAIV.exe` and press **Prepare**.
 
