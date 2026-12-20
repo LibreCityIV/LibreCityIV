@@ -1,37 +1,44 @@
-![LibreCity IV · Open code. Open city.](site/mark.svg)
+# GTA IV on Android · LibreCity IV
 
-# LibreCity IV
+**Galaxy Z Fold8** · Winlator · Test builds with extra mods
 
-**Take Liberty City with you.** Open LibreCity IV, select the folder with `GTAIV.exe` and press **Prepare**. The helper detects your PC version and prepares it for Winlator on Android.
+<p>
+  <a href="docs/screens/day.png"><img src="docs/screens/day-small.png" width="32%" alt="Android – turning under the tracks in Hove Beach"></a>
+  <a href="docs/screens/street.png"><img src="docs/screens/street-small.png" width="32%" alt="Android – Niko on a neighborhood sidewalk"></a>
+  <a href="docs/screens/night.png"><img src="docs/screens/night-small.png" width="32%" alt="Android – driving past the grocery store at night"></a>
+</p>
 
-[Инструкция на русском](docs/start.md)　·　[Build the helper](docs/build.md)　·　[Contribute](CONTRIBUTING.md)
+**Original GTA IV on PC** · [GameGPU](https://en.gamegpu.com/test-gpu/retro-test-gpu/grand-theft-auto-iv-2008-retro-test-gpu) · Similar scenes from different angles
 
-## Start here
+<p>
+  <a href="https://gamegpu.com/images/stories/Test_GPU/Retro/Grand_Theft_Auto_IV/game_6.jpg?v=1719350011"><img src="https://gamegpu.com/images/stories/Test_GPU/Retro/Grand_Theft_Auto_IV/game_6.jpg?v=1719350011" width="32%" alt="PC – driving under the elevated tracks"></a>
+  <a href="https://gamegpu.com/images/stories/Test_GPU/Retro/Grand_Theft_Auto_IV/game_3.jpg?v=1719350011"><img src="https://gamegpu.com/images/stories/Test_GPU/Retro/Grand_Theft_Auto_IV/game_3.jpg?v=1719350011" width="32%" alt="PC – Niko on foot at a street corner"></a>
+  <a href="https://gamegpu.com/images/stories/Test_GPU/Retro/Grand_Theft_Auto_IV/game_5.jpg?v=1719350007"><img src="https://gamegpu.com/images/stories/Test_GPU/Retro/Grand_Theft_Auto_IV/game_5.jpg?v=1719350007" width="32%" alt="PC – driving Roman through town at night"></a>
+</p>
 
-**Private preview 0.2** · English & Russian · Windows, macOS, Linux and Android
+## Get started
 
-Close the game first. Keep **Create a new game folder** checked to leave the original installation untouched. Clear it to update in place with backups. The default is a separate copy on desktop and an in-place update on Android.
+1. Download [GTA IV for Windows](https://store.steampowered.com/app/12210/Grand_Theft_Auto_IV_The_Complete_Edition/) or use your existing installation.
+2. Download LibreCity IV for [Android](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.2.0/LibreCityIV-Android-arm64.apk) · [Windows](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.2.0/LibreCityIV-Windows-x64.zip) · [macOS](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.2.0/LibreCityIV-macOS.zip) · [Linux](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.2.0/LibreCityIV-Linux-x64.tar.gz).
+3. Open LibreCity IV, select the folder containing `GTAIV.exe` and press **Prepare**.
 
-| PC version | Automatic setup |
-|---|---|
-| 1.2.0.x · Complete Edition | Base profile plus [Console Select Menu IV](https://github.com/gennariarmando/iv-console-select-menu) |
-| 1.0.7.0 and 1.0.8.0 | Base profile plus the [FusionFix Legacy Addon](https://fusionfix.io/games/gtaiv/) |
-| Other or unknown | Review the warning and prepare graphics settings without installing new mods |
+If you used a computer, copy the prepared folder to your phone. Launch the game in [Winlator](https://github.com/StevenMXZ/Winlator-Ludashi/releases) using the settings shown in LibreCity IV. [По-русски](docs/start.md)
 
-The base profile includes FusionFix 5.1.2, one Ultimate ASI Loader, Volumetric Lights and Console Visuals Fences and Vegetation. The helper fetches missing files from their authors, up to 236 MB. It verifies the downloads, reuses matching files and asks before changing existing mods.
+## Mods
 
-<details>
-<summary>Preview the setup and conflict screens</summary>
+LibreCity IV installs these automatically on 1.0.7.0, 1.0.8.0 and Complete Edition (1.2.0.x).
 
-<img src="docs/desktop.png" alt="Desktop folder picker" width="64%"> <img src="docs/android.png" alt="Review existing files on Android" width="29%">
+- **FusionFix** · Ambient occlusion [off](https://fusionfix.io/assets/previews/GTAIV.EFLC.FusionFix/MISC.AmbientOcclusion.0.full.webp) / [on](https://fusionfix.io/assets/previews/GTAIV.EFLC.FusionFix/MISC.AmbientOcclusion.1.full.webp)
+- **Console Vegetation** · [Original](https://tjgm.dev/assets/shared/consolevisuals/vegetationpcslidecomparisons/12%20%28PC%29.webp) / [Modded](https://tjgm.dev/assets/shared/consolevisuals/vegetationpcslidecomparisons/12%20%28Console%29.webp)
+- **Console Fences** · [Original](https://tjgm.dev/assets/shared/consolevisuals/fencesslidecomparisons/am_pris_fence2_b%20%28PC%29.webp) / [Modded](https://tjgm.dev/assets/shared/consolevisuals/fencesslidecomparisons/am_pris_fence2_b%20%28Console%29.webp)
+- **Volumetric Lights** · [Streetlights at night](https://github.com/user-attachments/assets/5f5b8cfb-c010-4e87-a59a-6e9bbd6bf588) / [In fog](https://github.com/user-attachments/assets/19dabb6e-151b-4d3c-885f-ddcd720c53c0)
+- **Console Select Menu IV** · [Episode selection](https://i.imgur.com/grkONd0.png) · Complete Edition only
 
-[Compare existing mods](docs/conflicts.png) · [Check an older edition](docs/legacy.png)
+[Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader) loads the plugins. Older versions also use the [FusionFix Legacy Addon](https://github.com/ThirteenAG/GTAIV.EFLC.FusionFix/releases/tag/v5.1.2).
 
-</details>
+## Contribute
 
-On desktop, transfer the prepared game folder to your phone. On Android, open the resulting folder in Winlator. Match the shortcut settings shown at the end. You can then remove the helper.
-
-Bring your own copy of GTA IV and a working Winlator container. Game activation and first launch depend on your setup. Keep your prepared copy private. The preview includes no game files or mod archives.
+[Tune the graphics](profiles/graphics.json) · [Mod catalog](catalog/README.md) · [Build and test](docs/build.md) · [Contribute a fix](CONTRIBUTING.md)
 
 ## Why I started LibreCity IV
 
@@ -42,11 +49,3 @@ And now I can pull out my phone and play it.
 I’ve always loved playing big, beautiful games on a handheld. There’s something about holding a whole world in my hands that makes it feel like it’s mine. Just mine. Maybe it’s because growing up, we had one PC for the whole family. :)
 
 Maybe GTA IV is only that good in my imagination. Maybe when I finally sit down and play through it, it’ll turn out to be pretty ordinary. Either way, those first few minutes on my phone have already made this whole port worth it.
-
----
-
-## Under the hood
-
-[Mod catalog](catalog/README.md) · [Compatibility and permissions](docs/rights.md) · [Test runs](profiles/README.md) · [Technical notes](lab/README.md)
-
-LibreCity IV is an independent community project. It is not affiliated with Rockstar Games.
