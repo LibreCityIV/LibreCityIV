@@ -49,6 +49,8 @@ Here, mod names link to screenshots. In LibreCity IV, click a name to open Nexus
 
 [Add a device profile](profiles/README.md) · [Mod catalog](catalog/README.md) · [Build and test](docs/build.md) · [Contribute a fix](CONTRIBUTING.md)
 
+LibreCity IV is an unofficial project. The [MIT license](LICENSE) covers our software. GTA IV, the mods, the emulator and third-party assets retain their own terms.
+
 ## Why I started LibreCity IV
 
 As a kid, I was fascinated by GTA IV. Playing it felt like a distant dream. I never really got to play it back then, but somehow it stayed with me just as much as San Andreas did.
