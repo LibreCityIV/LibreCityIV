@@ -1,0 +1,59 @@
+{
+  "screens": {
+    "phone": ["1280x720", "1280x720", "1600x900"],
+    "tablet": ["1152x720", "1280x800", "1440x900"],
+    "wide": ["1080x720", "1296x864", "1440x960"],
+    "fold": ["1024x768", "1280x960", "1632x1232"]
+  },
+  "levels": [
+    {"texture":1, "render":2, "shadow":0, "view":16, "detail":20, "aa":0, "ao":0, "blur":0, "fps":30},
+    {"texture":2, "render":3, "shadow":1, "view":20, "detail":24, "aa":1, "ao":0, "blur":0, "fps":30},
+    {"texture":2, "render":4, "shadow":2, "view":24, "detail":30, "aa":2, "ao":1, "blur":0, "fps":30}
+  ],
+  "chipsets": [
+    {"level":2, "match":"SM(8650|8750|8850|8950)|Snapdragon8(Gen3|Elite)|Adreno(750|8[0-9]0)|Dimensity9[45]00|MT699[13]"},
+    {"level":1, "match":"SM(7475|7550|7675|8250|8350|8450|8475|8550|8635|8735)|Snapdragon(8(88|Gen[12]|PlusGen1)|7Plus)|Adreno(6[56]0|7[1-4][05])|Exynos(2400|2500|2600)|TensorG[345]|Dimensity(8[34]00|9[23]00)|MT(698[59]|689[79])|ImmortalisG7|MaliG7[127]"}
+  ],
+  "devices": [
+    {"name":"Samsung Galaxy Z Fold8","model":"SM-F971|^SC-57G$|^SCG41$|^h8q$","level":2,"screen":"fold"},
+    {"name":"Samsung Galaxy Z Fold7","model":"SM-F966|^q7q$","level":2,"screen":"fold"},
+    {"name":"Samsung Galaxy Z Fold6","model":"SM-F956|^q6q$","level":2,"screen":"fold"},
+    {"name":"Samsung Galaxy Z Fold5","model":"SM-F946|^q5q$","level":1,"screen":"fold"},
+    {"name":"Samsung Galaxy Z Fold4","model":"SM-F936|^q4q$","level":1,"screen":"fold"},
+    {"name":"Samsung Galaxy S26 Ultra","model":"SM-S948|^m3q$","level":2},
+    {"name":"Samsung Galaxy S25 Ultra","model":"SM-S938|^pa3q$","level":2},
+    {"name":"Samsung Galaxy S25+","model":"SM-S936|^pa2q$","level":2},
+    {"name":"Samsung Galaxy S25","model":"SM-S931|^pa1q$","level":2},
+    {"name":"Samsung Galaxy S24 Ultra","model":"SM-S928|^e3q$","level":2},
+    {"name":"Samsung Galaxy S24+","model":"SM-S926|^e2[qs]$","level":1},
+    {"name":"Samsung Galaxy S24","model":"SM-S921|^e1[qs]$","level":1},
+    {"name":"Samsung Galaxy S23 Ultra","model":"SM-S918|^dm3q$","level":1},
+    {"name":"Samsung Galaxy S23+","model":"SM-S916|^dm2q$","level":1},
+    {"name":"Samsung Galaxy S23","model":"SM-S911|^dm1q$","level":1},
+    {"name":"Samsung Galaxy Tab S9","model":"SM-X(71|81|91)|^gts9","level":1,"screen":"tablet"},
+    {"name":"Samsung Galaxy Tab S10+","model":"SM-X82|^gts10p","level":1,"screen":"tablet"},
+    {"name":"Samsung Galaxy Tab S10 Ultra","model":"SM-X92|^gts10u","level":1,"screen":"tablet"},
+    {"name":"Samsung Galaxy Tab S11","model":"SM-X73|^gts11wifi$","level":2,"screen":"tablet"},
+    {"name":"Samsung Galaxy Tab S11 Ultra","model":"SM-X93|^gts11u","level":2,"screen":"tablet"},
+    {"name":"Xiaomi Pad 6","model":"^pipa$|23043RP34","level":1,"screen":"tablet"},
+    {"name":"Xiaomi Pad 7","model":"^uke$|2410CRP4C","level":1,"screen":"wide"},
+    {"name":"Xiaomi Pad 7 Pro","model":"^muyu$","level":1,"screen":"wide"},
+    {"name":"Xiaomi Pad 8","model":"^yupei$","level":1,"screen":"wide"},
+    {"name":"Xiaomi Pad 8 Pro","model":"^piano$","level":2,"screen":"wide"},
+    {"name":"Xiaomi 14","model":"^houji$","level":2},
+    {"name":"Xiaomi 15","model":"^dada$","level":2},
+    {"name":"Xiaomi 17","model":"^pudding$","level":2},
+    {"name":"POCO F5","model":"^marble(in)?$","level":1},
+    {"name":"POCO F6","model":"^peridot$","level":1},
+    {"name":"POCO F6 Pro","model":"^vermeer$","level":1},
+    {"name":"OnePlus 12","model":"^OP59(29|5D)L1$","level":2},
+    {"name":"OnePlus 13","model":"^OP5D(0D|55)L1$","level":2},
+    {"name":"OnePlus 15","model":"^OP(60FF|611F)L1$","level":2},
+    {"name":"Google Pixel 8","model":"^shiba$","level":1},
+    {"name":"Google Pixel 8 Pro","model":"^husky$","level":1},
+    {"name":"Google Pixel 9","model":"^tokay$","level":1},
+    {"name":"Google Pixel 9 Pro","model":"^caiman$","level":1},
+    {"name":"Google Pixel 10","model":"^frankel$","level":1},
+    {"name":"Google Pixel 10 Pro","model":"^blazer$","level":1}
+  ]
+}

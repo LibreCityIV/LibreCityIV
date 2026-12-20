@@ -17,6 +17,80 @@ public final class MainActivity extends Activity {
     static { System.loadLibrary("prepare"); }
     static native String prepare(String args, String folder, String hash);
     private static native String progress();
+    private static native String search(String folder,String query);
+    private static native String profile(String record);
+    private volatile Uri prepared;
+    private static final String RECORD="LibreCityIV.json";
+    private static final int ACCESS=Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+
+    void prepared(Uri game){
+        prepared=game;
+        String old=getPreferences(MODE_PRIVATE).getString("last","");
+        Uri grant=DocumentsContract.buildTreeDocumentUri(game.getAuthority(),DocumentsContract.getTreeDocumentId(game));
+        try{
+            resolver.takePersistableUriPermission(grant,ACCESS);
+            getPreferences(MODE_PRIVATE).edit().putString("last",game.toString()).apply();
+            if(!old.isEmpty()){
+                Uri prior=Uri.parse(old);
+                Uri tree=DocumentsContract.buildTreeDocumentUri(prior.getAuthority(),DocumentsContract.getTreeDocumentId(prior));
+                if(!tree.equals(grant))resolver.releasePersistableUriPermission(tree,ACCESS);
+            }
+        }catch(SecurityException ignored){}
+    }
+
+    private Uri child(Uri dir,String path){
+        for(String part:path.split("/")){
+            Uri query=DocumentsContract.buildChildDocumentsUriUsingTree(dir,DocumentsContract.getDocumentId(dir));
+            String[] columns={DocumentsContract.Document.COLUMN_DOCUMENT_ID,DocumentsContract.Document.COLUMN_DISPLAY_NAME};
+            Uri next=null;
+            try(android.database.Cursor row=resolver.query(query,columns,null,null,null)){
+                while(row!=null&&row.moveToNext())if(part.equalsIgnoreCase(row.getString(1))){
+                    if(next!=null)return null;
+                    next=DocumentsContract.buildDocumentUriUsingTree(dir,row.getString(0));
+                }
+            }
+            if(next==null)return null;
+            dir=next;
+        }
+        return dir;
+    }
+    private String library(boolean resume)throws Exception{
+        if(resume){
+            String last=getPreferences(MODE_PRIVATE).getString("last","");
+            if(prepared==null&&last.isEmpty())return "{}";
+            root=prepared!=null?prepared:Uri.parse(last);
+        }
+        Uri game=root;
+        if(game==null)return "{}";
+        String id=DocumentsContract.getDocumentId(game);
+        Uri record;
+        try{record=child(game,RECORD);}
+        catch(SecurityException|IllegalArgumentException ex){return "{}";}
+        if(record==null)return "{}";
+        try(InputStream in=resolver.openInputStream(record)){
+            if(in==null)return "{}";
+            JSONObject result=new JSONObject(profile(new String(read(in,1024*1024),"UTF-8")));
+            if(result.has("saved")){
+                JSONObject values=new JSONObject();
+                JSONObject managed=result.optJSONObject("configs");
+                if(managed==null)return result.put("game",id.substring(id.indexOf(':')+1)).toString();
+                for(Iterator<String> it=managed.keys();it.hasNext();){
+                    String name=it.next();
+                    if(!name.matches("plugins/[a-z0-9._/-]+[.](ini|cfg)")||name.contains(".."))continue;
+                    Uri file=child(game,name);
+                    if(file==null)continue;
+                    try(InputStream config=resolver.openInputStream(file)){
+                        if(config!=null){
+                            String contents=new String(read(config,131072),"UTF-8");
+                            if(contents.indexOf(0)<0)values.put(name,contents);
+                        }
+                    }catch(IOException|IllegalArgumentException|SecurityException ignored){}
+                }
+                result.put("configs",values);
+            }
+            return result.put("game",id.substring(id.indexOf(':')+1)).toString();
+        }catch(FileNotFoundException|SecurityException|IllegalArgumentException e){return "{}";}
+    }
     private WebView ui;
     private volatile Uri root, destination;
     private final Map<String,Uri> archives=new java.util.concurrent.ConcurrentHashMap<>();
@@ -69,7 +143,17 @@ public final class MainActivity extends Activity {
 
     private class Actions {
         @JavascriptInterface public String call(String action,String json) throws Exception {
-            if (action.equals("reset") && !running && !stage.equals("done")) {
+            if(action.equals("hardware"))return Hardware.current(MainActivity.this).toString();
+            if(action.equals("library")&&!running)return library(new JSONObject(json).optString("game").isEmpty());
+            if(action.equals("devices")){
+                String query=new JSONObject(json).getString("query");
+                new Thread(()->{
+                    String response=search(getCacheDir().getAbsolutePath(),query);
+                    runOnUiThread(()->ui.evaluateJavascript("window.onModels("+response+")",null));
+                }).start();
+                return "{}";
+            }
+            if (action.equals("reset") && !running) {
                 review=null;stage="";error="";
             } else if (action.equals("archive") && !running && !stage.equals("done")) {
                 String field=new JSONObject(json).getString("field");
@@ -81,12 +165,14 @@ public final class MainActivity extends Activity {
             } else if (action.equals("choose") && !running && !stage.equals("done")) {
                 int code=new JSONObject(json).optString("field").equals("destination")?43:42;
                 runOnUiThread(()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION),code));
+                    .addFlags(ACCESS|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION),code));
             } else if (action.equals("start") && !running && root!=null && !stage.equals("done")) {
                 JSONObject options=new JSONObject(json);
                 ru=options.getBoolean("ru");
                 size=options.getString("size");
                 copy=options.getBoolean("copy");
+                String gameId=DocumentsContract.getDocumentId(root);
+                if(!gameId.substring(gameId.indexOf(':')+1).equals(options.getString("game")))return new JSONObject().put("error",t("Choose your game again","Выберите игру заново")).toString();
                 if(copy && destination==null)return new JSONObject().put("error",t("Choose a destination","Выберите папку для копии")).toString();
                 review=null;backup="";custom=false;
                 running=true; stage="check"; percent=0; error="";

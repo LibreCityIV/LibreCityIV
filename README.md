@@ -11,10 +11,12 @@
 ## Get started
 
 1. Download GTA IV for Windows or use your existing installation.
-2. Download LibreCity IV for [Android](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.3.1/LibreCityIV-Android-arm64.apk) · [Windows](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.3.1/LibreCityIV-Windows-x64.zip) · [macOS](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.3.1/LibreCityIV-macOS.zip) · [Linux](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.3.1/LibreCityIV-Linux-x64.tar.gz).
-3. Open LibreCity IV, select the folder containing `GTAIV.exe` and press **Prepare**.
+2. Download LibreCity IV for [Android](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.4.0/LibreCityIV-Android-arm64.apk) · [Windows](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.4.0/LibreCityIV-Windows-x64.zip) · [macOS](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.4.0/LibreCityIV-macOS.zip) · [Linux](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.4.0/LibreCityIV-Linux-x64.tar.gz).
+3. Select the folder with `GTAIV.exe` and press **Prepare**. On a computer, choose your phone or tablet first. Android detects it automatically.
 
 On a computer? Copy the prepared folder to your phone. Launch GTA IV in [Winlator](https://github.com/StevenMXZ/Winlator-Ludashi/releases).
+
+Reopen LibreCity IV to change mods or graphics. Select **Save changes** when you’re done.
 
 [Инструкция на русском](docs/start.md) · [Русская озвучка GTA IV и DLC от Орка-подкастера](https://boosty.to/orkpod/posts/45f5d718-1abb-44c0-9a1a-0397dd80cf1f) (Boosty, устанавливается отдельно)
 
@@ -43,7 +45,7 @@ Here, mod names link to screenshots. In LibreCity IV, click a name to open Nexus
 
 ## Contribute
 
-[Tune the graphics](profiles/graphics.json) · [Mod catalog](catalog/README.md) · [Build and test](docs/build.md) · [Contribute a fix](CONTRIBUTING.md)
+[Add a device profile](profiles/README.md) · [Mod catalog](catalog/README.md) · [Build and test](docs/build.md) · [Contribute a fix](CONTRIBUTING.md)
 
 ## Why I started LibreCity IV
 

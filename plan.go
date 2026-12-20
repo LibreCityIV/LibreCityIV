@@ -52,6 +52,8 @@ type plan struct {
 	need      map[string]bool
 	line      []byte
 	skipLight bool
+	original  map[string]string
+	patches   map[string][]byte
 }
 
 var titles = map[string]string{
@@ -208,7 +210,7 @@ func (r request) decide(files []entry, raw []byte, exe, version string) (*plan, 
 		}
 		return name
 	}
-	input, _ := json.Marshal([]any{files, hashBytes(raw), r.Game, r.Destination, r.Size, r.Copy, r.Lite, exe, version})
+	input, _ := json.Marshal([]any{files, hashBytes(raw), r.Game, r.Destination, r.Size, r.Copy, r.Lite, r.Profile, r.Token, r.Edits, exe, version})
 	// Android restages picked URIs in a new directory on each pass. Bind the
 	// revision to the content and the mod IDs instead of temporary paths.
 	var ids []string
@@ -254,7 +256,17 @@ func (r request) decide(files []entry, raw []byte, exe, version string) (*plan, 
 			locations[path.Base(n)] = append(locations[path.Base(n)], n)
 		}
 	}
-	for _, want := range r.withAddons(version) {
+	p.original = map[string]string{}
+	p.patches = map[string][]byte{}
+	for k, v := range have {
+		p.original[k] = v.SHA
+	}
+	wants := r.withAddons(version)
+	if err := r.retire(p, have, wants); err != nil {
+		return nil, err
+	}
+	edited := 0
+	for _, want := range wants {
 		sources[want.name] = want.pack
 		key := strings.ToLower(want.name)
 		if orig := alias[want.name]; orig != "" && have[orig].Path != "" && have[key].Path == "" {
@@ -280,19 +292,72 @@ func (r request) decide(files []entry, raw []byte, exe, version string) (*plan, 
 		old := have[key]
 		delete(have, key)
 		dst := actual(want.name)
+		if d, ok := r.Edits[key]; ok {
+			if err := r.editConfig(p, want, old, d); err != nil {
+				return nil, err
+			}
+			edited++
+			continue
+		}
+		if r.managed(old) && editable(want.name) && want.name != ffIni && want.name != ffCfg && r.Addons[strings.TrimPrefix(want.id, "addon:")] == "" {
+			continue
+		}
+		if old.Path != "" && r.managed(old) && (want.name == ffIni || want.name == ffCfg) && r.solitude() == r.wasOn("solitude") {
+			buf := r.localIni
+			if want.name == ffCfg {
+				buf = r.localCfg
+			}
+			if hashBytes(buf) == old.SHA {
+				if want.name == ffCfg {
+					buf = r.tuneCfg(buf)
+				} else {
+					buf = r.tuneIni(buf)
+				}
+				if hashBytes(buf) != old.SHA {
+					p.patches[want.name] = buf
+					p.Changes = append(p.Changes, fileChange{old.Path, old.SHA, want.name, hashBytes(buf)})
+				}
+				continue
+			}
+		}
 		if old.Path == "" {
 			missing[want.id]++
 		} else {
 			dst = old.Path
-			g := get(want.id, dst, "same")
 			if old.SHA == want.sha {
-				g.Same++
+				if !r.managed(old) {
+					get(want.id, dst, "same").Same++
+				}
 				continue
 			}
+			if r.managed(old) && (want.name == ffCfg || want.name == ffIni || r.isOverlay(want.name, old.SHA) || strings.HasPrefix(want.id, "addon:")) {
+				src, err := r.restoreSource(want)
+				if err != nil {
+					return nil, err
+				}
+				change := fileChange{dst, old.SHA, src, want.sha}
+				if strings.HasPrefix(want.id, "addon:") {
+					choices[want.id] = append(choices[want.id], change)
+					continue
+				}
+				p.Changes = append(p.Changes, change)
+				if want.pack != "" {
+					p.need[want.pack] = true
+				}
+				continue
+			}
+			g := get(want.id, dst, "same")
 			g.Kind = "overlap"
 			g.Paths = append(g.Paths, dst)
 		}
-		change := fileChange{dst, old.SHA, want.name, want.sha}
+		src := want.name
+		if old.Path == "" || r.Choices[want.id] == "replace" && r.Revision == rev {
+			src, err = r.restoreSource(want)
+			if err != nil {
+				return nil, err
+			}
+		}
+		change := fileChange{dst, old.SHA, src, want.sha}
 		if old.Path != "" || strings.HasPrefix(want.id, "addon:") {
 			choices[want.id] = append(choices[want.id], change)
 		} else {
@@ -301,6 +366,9 @@ func (r request) decide(files []entry, raw []byte, exe, version string) (*plan, 
 				p.need[want.pack] = true
 			}
 		}
+	}
+	if edited != len(r.Edits) {
+		return nil, fmt.Errorf("%s", r.t("Save edits before disabling the mod.", "Сохраните правки файла перед отключением мода."))
 	}
 	// Do not mix the missing half of a selected addon into an existing
 	// version if the player elects to keep it. A new addon needs no prompt.
@@ -359,7 +427,7 @@ func (r request) decide(files []entry, raw []byte, exe, version string) (*plan, 
 		}
 		return ranks[a.Kind] < ranks[b.Kind]
 	})
-	if ((len(groups) > 0 || p.Basic) && r.Revision != rev) || revInfo.Changed {
+	if ((len(groups) > 0 || p.Basic && r.previous == nil) && r.Revision != rev) || revInfo.Changed {
 		p.Review = revInfo
 		return p, nil
 	}
@@ -380,10 +448,13 @@ func (r request) decide(files []entry, raw []byte, exe, version string) (*plan, 
 						continue
 					}
 					for _, base := range targets(version) {
-						if base.name != change.Source || (r.Lite && base.pack == "various") {
+						if base.name != change.Source || r.off(base.pack) || (r.Lite && base.pack == "various") {
 							continue
 						}
 						change.SHA = base.sha
+						if base.name == ffCfg {
+							change.SHA = hashBytes(r.tuneCfg([]byte(cfg.Cfg)))
+						}
 						p.Changes = append(p.Changes, change)
 						if base.pack != "" {
 							p.need[base.pack] = true

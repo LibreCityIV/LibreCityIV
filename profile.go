@@ -38,17 +38,23 @@ type asset struct {
 	Skip        []string
 }
 type request struct {
-	Lite        bool              `json:"lite,omitempty"`
-	Addons      map[string]string `json:"addons,omitempty"`
-	imported    map[string]target
-	importRoot  string
-	Game        string            `json:"game"`
-	Destination string            `json:"destination"`
-	Size        string            `json:"size"`
-	Copy        bool              `json:"copy"`
-	RU          bool              `json:"ru"`
-	Revision    string            `json:"revision,omitempty"`
-	Choices     map[string]string `json:"choices,omitempty"`
+	Edits              map[string]edit `json:"edits,omitempty"`
+	Profile            *preferences    `json:"profile,omitempty"`
+	Token              string          `json:"token,omitempty"`
+	previous           *installation
+	sourceRoot         string
+	localIni, localCfg []byte
+	Lite               bool              `json:"lite,omitempty"`
+	Addons             map[string]string `json:"addons,omitempty"`
+	imported           map[string]target
+	importRoot         string
+	Game               string            `json:"game"`
+	Destination        string            `json:"destination"`
+	Size               string            `json:"size"`
+	Copy               bool              `json:"copy"`
+	RU                 bool              `json:"ru"`
+	Revision           string            `json:"revision,omitempty"`
+	Choices            map[string]string `json:"choices,omitempty"`
 }
 
 func (r request) t(en, ru string) string {
@@ -97,7 +103,7 @@ func (r request) command(raw []byte) ([]byte, error) {
 		return nil, bad
 	}
 	size := strings.Split(r.Size, "x")
-	flags := strings.Fields("-width " + size[0] + " -height " + size[1] + " " + cfg.Options)
+	flags := strings.Fields("-width " + size[0] + " -height " + size[1] + " " + r.graphicsOptions())
 	keys := map[string]bool{}
 	for _, v := range flags {
 		if strings.HasPrefix(v, "-") {

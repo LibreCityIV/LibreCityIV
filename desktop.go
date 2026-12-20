@@ -25,6 +25,7 @@ type install struct {
 	files   []gameFile
 	bytes   int64
 	cmd     []byte
+	record  []byte
 	exeHash string
 	version string
 }
@@ -74,7 +75,11 @@ func (r request) inspect() (install, error) {
 	if roots["orig_socialclub.dll"] != "" || roots["local_save.txt"] != "" {
 		return g, fmt.Errorf("%s", r.t("Use an installation with the original launcher files.", "Укажите установку с оригинальными файлами запуска."))
 	}
-	topDirs := " common pc tlad tbogt redistributables installers rgsc plugins scripts update cleo mods "
+	g.record, err = smallFile(root, recordName)
+	if err != nil {
+		return g, err
+	}
+	topDirs := " librecityiv-mods common pc tlad tbogt redistributables installers rgsc plugins scripts update cleo mods "
 	seen := map[string]bool{}
 	for _, entry := range entries {
 		name := entry.Name()
@@ -105,7 +110,7 @@ func (r request) inspect() (install, error) {
 			if !strings.Contains(topDirs, " "+low+" ") {
 				continue
 			}
-		} else if !strings.Contains(" gtaiv.exe playgtaiv.exe launchgtaiv.exe gtaencoder.exe metadata.dat title.rgl ", " "+low+" ") &&
+		} else if low != strings.ToLower(recordName) && !strings.Contains(" gtaiv.exe playgtaiv.exe launchgtaiv.exe gtaencoder.exe metadata.dat title.rgl ", " "+low+" ") &&
 			!strings.HasSuffix(low, ".dll") && !isMod(low) {
 			continue
 		}
@@ -254,6 +259,14 @@ func (r request) build(ctx context.Context, progress progress, cache string) (st
 			return result, e
 		}
 	}
+	r.sourceRoot = game.root
+	if err = r.load(game.record, game.version); err != nil {
+		return result, err
+	}
+	if r.previous != nil {
+		r.localIni = game.settings(ffIni)
+		r.localCfg = game.settings(ffCfg)
+	}
 	plan, err := r.decide(files, game.cmd, game.exeHash, game.version)
 	if err != nil {
 		return result, err
@@ -267,7 +280,7 @@ func (r request) build(ctx context.Context, progress progress, cache string) (st
 		result.Request = &r
 		return result, nil
 	}
-	if !r.Copy && len(plan.Changes) == 0 {
+	if !r.Copy && len(plan.Changes) == 0 && r.Profile == nil {
 		return result, nil
 	}
 	parent := game.root
@@ -316,13 +329,16 @@ func (r request) build(ctx context.Context, progress progress, cache string) (st
 	if err != nil {
 		return result, err
 	}
-	if !slices.Equal(files, now) || !slices.Equal(current.cmd, game.cmd) || current.exeHash != game.exeHash || current.root != game.root {
+	if !slices.Equal(game.record, current.record) || !slices.Equal(files, now) || !slices.Equal(current.cmd, game.cmd) || current.exeHash != game.exeHash || current.root != game.root {
 		return result, fmt.Errorf("%s", r.t("Files changed. Check the folder again.", "Файлы изменились. Проверьте папку заново."))
 	}
 	game = current
 	matchDirectories(game, plan.Changes)
 	payload := filepath.Join(work, "output")
 	if !r.Copy {
+		if len(plan.Changes) == 0 {
+			return result, nil
+		}
 		result.Backup, err = applyInPlace(ctx, game.root, payload, plan.Changes, progress)
 		return result, err
 	}
@@ -372,6 +388,7 @@ func (r request) build(ctx context.Context, progress progress, cache string) (st
 	}
 	guide := r.t("Copy GTAIV to Download on the phone without merging with old files. Map Download to D: in Winlator and locate D:\\GTAIV\\GTAIV.exe. Use the normal launch method for your edition. Shortcut size ",
 		"Скопируйте GTAIV в Download на телефоне. Не объединяйте со старой папкой. Подключите Download как диск D: в Winlator. Игра в D:\\GTAIV\\GTAIV.exe. Запускайте штатным способом для своего издания. Разрешение ярлыка ") + r.Size + ".\n"
+	guide += r.t("If you change graphics later, use the resolution shown in LibreCity IV.", "После смены графики используйте разрешение с экрана LibreCity IV.") + "\n"
 	if plan.Basic {
 		guide += r.t("Settings only. Your version has no verified mod profile.", "Только настройки. Для этой версии нет проверенного профиля модов.") + "\n"
 	} else {
@@ -426,31 +443,6 @@ func publish(payload, root string, c fileChange) error {
 		return fmt.Errorf("conflict · %s", c.Path)
 	}
 	return os.Rename(filepath.Join(payload, c.Source), dst)
-}
-
-func verifyOriginal(root string, c fileChange) error {
-	if !filepath.IsLocal(c.Path) {
-		return fmt.Errorf("invalid · %s", c.Path)
-	}
-	current := root
-	for _, part := range strings.Split(c.Path, "/") {
-		current = filepath.Join(current, part)
-		info, err := os.Lstat(current)
-		if os.IsNotExist(err) && c.Old == "" {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if info.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("link · %s", c.Path)
-		}
-	}
-	sum, err := digest(current)
-	if err != nil || sum != c.Old {
-		return fmt.Errorf("changed · %s", c.Path)
-	}
-	return nil
 }
 
 func applyInPlace(ctx context.Context, root, payload string, changes []fileChange, p progress) (backup string, err error) {

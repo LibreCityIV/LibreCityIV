@@ -1,4 +1,4 @@
-Go · go1.27.5
+Go · go1.26.12
 
 Copyright 2009 The Go Authors.
 

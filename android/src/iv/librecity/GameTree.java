@@ -38,13 +38,13 @@ final class GameTree {
     }
     private static boolean descend(String path,boolean copy){
         String top=path.split("/",2)[0];
-        if(modRoot(top))return true;
+        if(modRoot(top)||top.equals("librecityiv-mods"))return true;
         if(copy)return Arrays.asList("pc","common","tlad","tbogt","redistributables","installers","rgsc").contains(top);
         return Arrays.asList("common","common/data","pc","pc/models","pc/models/cdimages","pc/textures","pc/audio").contains(path);
     }
     private static boolean include(String path){
         if(path.indexOf('/')>=0)return true;
-        return Arrays.asList("gtaiv.exe","playgtaiv.exe","launchgtaiv.exe","gtaencoder.exe","metadata.dat","title.rgl","commandline.txt").contains(path)||
+        return Arrays.asList("gtaiv.exe","playgtaiv.exe","launchgtaiv.exe","gtaencoder.exe","metadata.dat","title.rgl","commandline.txt","librecityiv.json").contains(path)||
                path.matches(".*\\.(asi|dll|ini|cfg|lua|cs|cleo)");
     }
     private void scan(Uri folder,String prefix) throws Exception {
@@ -102,6 +102,14 @@ final class GameTree {
         if(files.containsKey("commandline.txt"))try(InputStream in=resolver.openInputStream(files.get("commandline.txt").doc)){
             raw=MainActivity.read(in,65536);
         }
+        for(String ext:new String[]{"ini","cfg","json"}){
+            String path=ext.equals("json")?"LibreCityIV.json":"plugins/GTAIV.EFLC.FusionFix."+ext;
+            Item item=files.get(key(path));
+            if(item==null)continue;
+            try(InputStream stream=resolver.openInputStream(item.doc)){
+                write(new File(work,ext.equals("json")?path:"existing."+ext),MainActivity.read(stream,1024*1024));
+            }
+        }
         write(new File(work,"original"),raw);
         write(new File(work,"inventory.json"),array.toString().getBytes("UTF-8"));
     }
@@ -130,6 +138,10 @@ final class GameTree {
         String sha=MainActivity.hex(MainActivity.transfer(src,Objects.requireNonNull(resolver.openOutputStream(dest,"w"))));
         if((expected!=null&&!expected.equals(sha))||!hash(dest).equals(sha))throw new IOException("SHA-256 · "+id(dest));
     }
+    private InputStream source(File payload,String path)throws Exception{
+        if(path.startsWith("@"))return resolver.openInputStream(require(key(path.substring(1))).doc);
+        return new FileInputStream(new File(payload,path));
+    }
     private void newCopy(Uri target,JSONArray changes,File payload)throws Exception{
         if(target==null||id(target).equals(id(root))||id(target).startsWith(id(root)+"/"))
             throw new IOException(ui.t("Choose a separate destination.","Выберите папку за пределами игры."));
@@ -154,10 +166,11 @@ final class GameTree {
                 String path=change.getString("path"),source=change.getString("source");
                 if(source.isEmpty())continue;
                 Uri dst=create(folder(tree,parent(path)),name(path),false);
-                copy(new FileInputStream(new File(payload,source)),dst,change.getString("sha"));
+                copy(source(payload,source),dst,change.getString("sha"));
             }
             Uri ready=rename(scratch,finalName);
             complete=true;
+            ui.prepared(ready);
             ui.resultPath=id(ready).substring(id(ready).indexOf(':')+1);
         }finally{
             if(!complete)DocumentsContract.deleteDocument(resolver,scratch);
@@ -181,11 +194,11 @@ final class GameTree {
                 String source=c.getString("source");
                 if(source.isEmpty())continue;
                 change.incoming=create(folder(dirs,parent(change.path)),"lc-"+UUID.randomUUID()+".tmp",false);
-                copy(new FileInputStream(new File(payload,source)),change.incoming,change.sha);
+                copy(source(payload,source),change.incoming,change.sha);
             }
             for(Change c:pending){
                 if(!c.old.isEmpty()){
-                    Uri old=files.get(key(c.path)).doc;
+                    Uri old=require(key(c.path)).doc;
                     if(!c.old.equals(hash(old)))throw new IOException("Changed · "+c.path);
                     c.backup=rename(old,name(c.path)+".before-libre-"+stamp+".bak");
                     saved=true;
@@ -196,6 +209,7 @@ final class GameTree {
                 }
             }
             ui.backup=saved?"*.before-libre-"+stamp+".bak":"";
+            ui.prepared(root);
             ui.resultPath=id(root).substring(id(root).indexOf(':')+1);
         }catch(Exception e){
             boolean failed=false;

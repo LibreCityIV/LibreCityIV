@@ -201,7 +201,7 @@ func main() {
 		if h.URL.Path == "/cancel" && busy {
 			s.stop()
 		}
-		if h.URL.Path == "/reset" && !busy && cur.Stage == "review" {
+		if h.URL.Path == "/reset" && !busy {
 			s.state = status{}
 			cur = s.state
 		}
@@ -229,12 +229,26 @@ func main() {
 						s.state = status{Stage: "cancelled"}
 					}
 				} else {
+					if r.Profile != nil {
+						saveLast(result)
+					}
 					s.state = result
 				}
 			}()
 		}
 		s.Unlock()
 		switch h.URL.Path {
+		case "/library", "/devices":
+			var in struct{ Game, Query string }
+			if json.NewDecoder(http.MaxBytesReader(w, h.Body, 16384)).Decode(&in) != nil {
+				http.Error(w, "input", 400)
+				return
+			}
+			if h.URL.Path == "/devices" {
+				fmt.Fprint(w, findModels(appDir(true), in.Query))
+				return
+			}
+			send(openLibrary(in.Game))
 		case "/archive":
 			path, err := chooseArchive()
 			if err != nil {

@@ -168,13 +168,25 @@ func (r request) stage(ctx context.Context, plan *plan, work, cache string, p pr
 	if err := os.MkdirAll(filepath.Join(output, "plugins"), 0755); err != nil {
 		return err
 	}
+	cfgBytes := r.config()
 	if plan.skipLight {
-		r.Addons = nil
+		cfgBytes = r.tuneCfg([]byte(cfg.Cfg))
 	}
-	for path, data := range map[string][]byte{"commandline.txt": plan.line, ffName + ".cfg": r.config()} {
+	for path, data := range map[string][]byte{"commandline.txt": plan.line, ffName + ".cfg": cfgBytes} {
 		if err := os.WriteFile(filepath.Join(output, path), data, 0644); err != nil {
 			return err
 		}
+	}
+	for name, b := range plan.patches {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(output, name)), 0700); err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(output, name), b, 0600); err != nil {
+			return err
+		}
+	}
+	if err := r.finish(ctx, plan, output); err != nil {
+		return err
 	}
 	return ctx.Err()
 }

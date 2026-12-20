@@ -1,10 +1,16 @@
 # GTA IV на Android
 
 1. Скачайте GTA IV для Windows или используйте установленную игру.
-2. Скачайте LibreCity IV для [Android](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.3.1/LibreCityIV-Android-arm64.apk), [Windows](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.3.1/LibreCityIV-Windows-x64.zip), [macOS](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.3.1/LibreCityIV-macOS.zip) или [Linux](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.3.1/LibreCityIV-Linux-x64.tar.gz).
-3. Закройте игру. Откройте LibreCity IV, выберите папку с `GTAIV.exe` и нажмите **Подготовить**.
+2. Скачайте LibreCity IV для [Android](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.4.0/LibreCityIV-Android-arm64.apk), [Windows](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.4.0/LibreCityIV-Windows-x64.zip), [macOS](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.4.0/LibreCityIV-macOS.zip) или [Linux](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.4.0/LibreCityIV-Linux-x64.tar.gz).
+3. Закройте игру. Выберите папку с `GTAIV.exe`. На компьютере укажите телефон или планшет. На Android устройство определится автоматически. Нажмите **Подготовить**.
 
 На компьютере программа по умолчанию создаёт копию игры. На Android она меняет выбранную папку. Чтобы сохранить исходную игру, включите **Создать новую папку с игрой**.
+
+## Как изменить сборку
+
+Снова откройте LibreCity IV. Если перенесли игру на телефон, один раз выберите готовую папку. Включите или отключите моды, откройте **Дополнительные настройки** для изменения графики и нажмите **Сохранить изменения**.
+
+После смены разрешения укажите его и в ярлыке Winlator. Если хотите заново подобрать графику для другого телефона, выберите его в поиске или нажмите **Моё** на Android.
 
 ## Nexus Mods
 

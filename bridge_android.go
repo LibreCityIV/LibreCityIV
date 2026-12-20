@@ -88,6 +88,15 @@ func mobilePlan(r request, directory, exe string) error {
 			return err
 		}
 	}
+	record, err := os.ReadFile(filepath.Join(directory, recordName))
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if err = r.load(record, version); err != nil {
+		return err
+	}
+	r.localIni, _ = os.ReadFile(filepath.Join(directory, "existing.ini"))
+	r.localCfg, _ = os.ReadFile(filepath.Join(directory, "existing.cfg"))
 	plan, err := r.decide(files, raw, exe, version)
 	if err != nil {
 		return err
@@ -114,4 +123,26 @@ func mobilePlan(r request, directory, exe string) error {
 		return err
 	}
 	return os.WriteFile(filepath.Join(directory, "result.json"), data, 0600)
+}
+
+//export Java_iv_librecity_MainActivity_search
+func Java_iv_librecity_MainActivity_search(e *C.JNIEnv, _ C.jclass, folder, query C.jstring) C.jstring {
+	return javaString(e, findModels(nativeString(e, folder), nativeString(e, query)))
+}
+
+//export Java_iv_librecity_MainActivity_profile
+func Java_iv_librecity_MainActivity_profile(e *C.JNIEnv, _ C.jclass, record C.jstring) C.jstring {
+	l, err := readLibrary([]byte(nativeString(e, record)))
+	if err != nil {
+		l = library{Error: err.Error()}
+	} else {
+		l.Configs = map[string]string{}
+		for name := range l.Saved.Managed {
+			if editable(name) {
+				l.Configs[name] = ""
+			}
+		}
+	}
+	b, _ := json.Marshal(l)
+	return javaString(e, string(b))
 }

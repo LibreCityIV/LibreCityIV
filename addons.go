@@ -177,16 +177,19 @@ func (r *request) readAddons(ctx context.Context, version, folder string) error 
 }
 func (r request) config() []byte {
 	data := cfg.Cfg
-	if r.Addons["solitude"] != "" {
+	if r.solitude() {
 		data = strings.Replace(data, "[MAIN]\r\n", "[MAIN]\r\nBloom=1\r\n", 1)
 		data = strings.Replace(data, "[MISC]\r\n", "[FOG]\r\nVolumetricFog=1\r\n[MISC]\r\nDistantLights=1\r\nConsoleGamma=1\r\nSunShafts=1\r\nScreenFilter=5\r\n", 1)
 	}
-	return []byte(data)
+	return r.tuneCfg([]byte(data))
 }
 func (r request) withAddons(version string) []target {
 	out := targets(version)
-	if r.Lite {
-		out = slices.DeleteFunc(out, func(v target) bool { return v.pack == "various" })
+	out = slices.DeleteFunc(out, func(v target) bool { return r.off(v.pack) || r.Lite && v.pack == "various" })
+	for i, v := range out {
+		if v.name == ffCfg {
+			out[i].sha = hashBytes(r.config())
+		}
 	}
 	if len(r.imported) == 0 {
 		return out
@@ -197,7 +200,7 @@ func (r request) withAddons(version string) []target {
 			out[i] = local
 			overrides[v.name] = true
 		}
-		if r.Addons["solitude"] != "" {
+		if r.solitude() {
 			switch v.name {
 			case ffName + ".ini":
 				out[i].id = "addon:solitude"
@@ -235,7 +238,7 @@ func (r request) stageImports(ctx context.Context, p *plan, output string) error
 				return err
 			}
 		}
-		if local, ok := r.imported[c.Source]; !ok || local.sha != c.SHA {
+		if local, ok := r.imported[c.Source]; !ok || local.sha != c.SHA || r.Addons[strings.TrimPrefix(local.id, "addon:")] == "" {
 			continue
 		}
 		if err := os.MkdirAll(filepath.Dir(dst), 0700); err != nil {
