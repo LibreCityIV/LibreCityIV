@@ -25,12 +25,18 @@ var page []byte
 var packaged string
 
 type status struct {
-	Size    string `json:"size,omitempty"`
-	Fusion  bool   `json:"fusion"`
-	Stage   string `json:"stage"`
-	Percent int    `json:"percent"`
-	Path    string `json:"path"`
-	Error   string `json:"error"`
+	Version string   `json:"version"`
+	Basic   bool     `json:"basic"`
+	Request *request `json:"request,omitempty"`
+	Size    string   `json:"size,omitempty"`
+	Copy    bool     `json:"copy"`
+	Review  *review  `json:"review,omitempty"`
+	Backup  string   `json:"backup,omitempty"`
+	Custom  bool     `json:"custom"`
+	Stage   string   `json:"stage"`
+	Percent int      `json:"percent"`
+	Path    string   `json:"path"`
+	Error   string   `json:"error"`
 }
 type session struct {
 	sync.Mutex
@@ -171,9 +177,13 @@ func main() {
 		if h.URL.Path == "/cancel" && busy {
 			s.stop()
 		}
+		if h.URL.Path == "/reset" && !busy && cur.Stage == "review" {
+			s.state = status{}
+			cur = s.state
+		}
 		if h.URL.Path == "/start" && !busy && cur.Stage != "done" {
 			var r request
-			if json.NewDecoder(http.MaxBytesReader(w, h.Body, 16384)).Decode(&r) != nil || !filepath.IsAbs(r.Game) || (r.Destination != "" && !filepath.IsAbs(r.Destination)) {
+			if json.NewDecoder(http.MaxBytesReader(w, h.Body, 1024*1024)).Decode(&r) != nil || !filepath.IsAbs(r.Game) || (r.Destination != "" && !filepath.IsAbs(r.Destination)) {
 				s.Unlock()
 				send(status{Error: "Choose a folder · Выберите папку"})
 				return
@@ -184,7 +194,7 @@ func main() {
 			cur = s.state
 			go func() {
 				defer cancel()
-				path, err := r.build(ctx, s.update, "")
+				result, err := r.build(ctx, s.update, "")
 				s.Lock()
 				defer s.Unlock()
 				s.stop = nil
@@ -195,7 +205,7 @@ func main() {
 						s.state = status{Stage: "cancelled"}
 					}
 				} else {
-					s.state = status{Stage: "done", Path: path, Size: r.Size, Fusion: r.Fusion, Percent: 100}
+					s.state = result
 				}
 			}()
 		}
@@ -236,7 +246,7 @@ func main() {
 			case exit <- struct{}{}:
 			default:
 			}
-		case "/state", "/start", "/cancel":
+		case "/state", "/start", "/cancel", "/reset":
 			send(cur)
 		default:
 			http.NotFound(w, h)

@@ -2,31 +2,36 @@
 
 # LibreCity IV
 
-**Take Liberty City with you.** Prepare your own PC copy of GTA IV for Winlator on Android. Pick a folder, choose the resolution and press **Prepare**.
+**Take Liberty City with you.** Open LibreCity IV, select the folder with `GTAIV.exe` and press **Prepare**. The helper detects your PC version and prepares it for Winlator on Android.
 
 [Инструкция на русском](docs/start.md)　·　[Build the helper](docs/build.md)　·　[Contribute](CONTRIBUTING.md)
 
 ## Start here
 
-**Private preview 0.1** · English & Russian · No terminal required
+**Private preview 0.2** · English & Russian · Windows, macOS, Linux and Android
 
-| Where is your game? | Open | What happens |
-|---|---|---|
-| Windows, macOS or Linux | Extract the preview and open **LibreCity IV** | A local page opens. The helper builds a separate copy and checks the files. Transfer the resulting `GTAIV` folder to your phone and follow `Winlator.txt`. |
-| Already on Android | Install the **arm64 APK** and select the game folder | The helper prepares the folder in place. It saves the previous `commandline.txt` alongside the new settings. |
+Close the game first. Keep **Create a new game folder** checked to leave the original installation untouched. Clear it to update in place with backups. The default is a separate copy on desktop and an in-place update on Android.
 
-Close the game first. Use a full installation of GTA IV Complete Edition and a working Winlator container. Set the same resolution in your shortcut. You can remove the helper after preparation and keep playing.
+| PC version | Automatic setup |
+|---|---|
+| 1.2.0.x · Complete Edition | Base profile plus [Console Select Menu IV](https://github.com/gennariarmando/iv-console-select-menu) |
+| 1.0.7.0 and 1.0.8.0 | Base profile plus the [FusionFix Legacy Addon](https://fusionfix.io/games/gtaiv/) |
+| Other or unknown | Review the warning and prepare graphics settings without installing new mods |
 
-**Optional FusionFix** · The helper downloads [5.1.2 from the authors](https://github.com/ThirteenAG/GTAIV.EFLC.FusionFix/releases/tag/v5.1.2), verifies the archive and configures a 30 FPS cap for the recognized 1.2.0.59 build. Leave it off to work offline or keep an existing mod setup.
-
-This preview prepares files. Game activation, the container and the first launch still depend on your setup. The game, Winlator and mod archives are separate. Keep your prepared copy private.
+The base profile includes FusionFix 5.1.2, one Ultimate ASI Loader, Volumetric Lights and Console Visuals Fences and Vegetation. The helper fetches missing files from their authors, up to 236 MB. It verifies the downloads, reuses matching files and asks before changing existing mods.
 
 <details>
-<summary>Preview the desktop and Android screens</summary>
+<summary>Preview the setup and conflict screens</summary>
 
-<img src="docs/desktop.png" alt="Desktop folder and resolution picker" width="65%"> <img src="docs/android.png" alt="Android confirmation and optional uninstall" width="27%">
+<img src="docs/desktop.png" alt="Desktop folder picker" width="64%"> <img src="docs/android.png" alt="Review existing files on Android" width="29%">
+
+[Compare existing mods](docs/conflicts.png) · [Check an older edition](docs/legacy.png)
 
 </details>
+
+On desktop, transfer the prepared game folder to your phone. On Android, open the resulting folder in Winlator. Match the shortcut settings shown at the end. You can then remove the helper.
+
+Bring your own copy of GTA IV and a working Winlator container. Game activation and first launch depend on your setup. Keep your prepared copy private. The preview includes no game files or mod archives.
 
 ## Why I started LibreCity IV
 

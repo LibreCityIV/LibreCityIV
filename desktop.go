@@ -5,11 +5,14 @@ package main
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -23,6 +26,7 @@ type install struct {
 	bytes   int64
 	cmd     []byte
 	exeHash string
+	version string
 }
 
 func exists(path string) bool { _, err := os.Lstat(path); return err == nil }
@@ -70,21 +74,13 @@ func (r request) inspect() (install, error) {
 	if roots["orig_socialclub.dll"] != "" || roots["local_save.txt"] != "" {
 		return g, fmt.Errorf("%s", r.t("Use an installation with the original launcher files.", "Укажите установку с оригинальными файлами запуска."))
 	}
-	topDirs := " common pc tlad tbogt redistributables installers rgsc "
-	if !r.Fusion {
-		topDirs += " plugins scripts update cleo mods "
-	}
-	plugins := " dinput8.dll dsound.dll xlive.dll d3d9.dll vulkan.dll version.dll dxgi.dll winmm.dll "
+	topDirs := " common pc tlad tbogt redistributables installers rgsc plugins scripts update cleo mods "
 	seen := map[string]bool{}
 	for _, entry := range entries {
 		name := entry.Name()
 		low := strings.ToLower(name)
 		if strings.HasPrefix(low, ".") {
 			continue
-		}
-		plug := strings.Contains(plugins, " "+low+" ") || strings.HasSuffix(low, ".asi")
-		if r.Fusion && (plug || low == "plugins" || low == "update" || low == "scripts" || low == "cleo" || low == "mods") {
-			return g, fmt.Errorf("%s · %s", name, r.t("Mods found. Turn off FusionFix to keep them or choose a clean installation.", "Найдены моды. Отключите FusionFix, чтобы оставить их, или укажите чистую установку."))
 		}
 		path := filepath.Join(root, name)
 		if entry.Type()&os.ModeSymlink != 0 {
@@ -98,6 +94,7 @@ func (r request) inspect() (install, error) {
 			if !meta.Mode().IsRegular() || meta.Size() > 65536 {
 				return g, fmt.Errorf("commandline.txt")
 			}
+			g.files = append(g.files, gameFile{path, name, meta.Size()})
 			g.cmd, err = os.ReadFile(path)
 			if err != nil {
 				return g, err
@@ -109,7 +106,7 @@ func (r request) inspect() (install, error) {
 				continue
 			}
 		} else if !strings.Contains(" gtaiv.exe playgtaiv.exe launchgtaiv.exe gtaencoder.exe metadata.dat title.rgl ", " "+low+" ") &&
-			!strings.HasSuffix(low, ".dll") && !(!r.Fusion && (plug || strings.HasSuffix(low, ".ini") || strings.HasSuffix(low, ".cfg"))) {
+			!strings.HasSuffix(low, ".dll") && !isMod(low) {
 			continue
 		}
 		err := filepath.WalkDir(path, func(src string, d fs.DirEntry, err error) error {
@@ -119,7 +116,7 @@ func (r request) inspect() (install, error) {
 			rel, _ := filepath.Rel(root, src)
 			key := strings.ToLower(filepath.ToSlash(rel))
 			n := strings.ToLower(d.Name())
-			if strings.HasPrefix(n, ".") || n == "thumbs.db" || n == "desktop.ini" || strings.HasPrefix(n, "sgta4") ||
+			if strings.HasPrefix(n, ".") || strings.HasSuffix(n, ".bak") || n == "thumbs.db" || n == "desktop.ini" || strings.HasPrefix(n, "sgta4") ||
 				n == "savegames" || n == "saves" || n == "backups" || strings.HasSuffix(n, ".log") || strings.HasSuffix(n, ".dmp") {
 				if d.IsDir() {
 					return filepath.SkipDir
@@ -162,6 +159,7 @@ func (r request) inspect() (install, error) {
 		}
 	}
 	g.exeHash, err = digest(filepath.Join(root, roots["gtaiv.exe"]))
+	g.version = readVersion(filepath.Join(root, roots["gtaiv.exe"]), g.exeHash)
 	return g, err
 }
 
@@ -215,33 +213,103 @@ func copyChecked(ctx context.Context, item gameFile, to string, buf []byte, tick
 	return nil
 }
 
-func (r request) build(ctx context.Context, p progress, archive string) (string, error) {
-	p("check", 0)
+func (g install) inventory(ctx context.Context) ([]entry, error) {
+	var files []entry
+	for _, f := range g.files {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		name := filepath.ToSlash(f.name)
+		if !isMod(name) && !strings.EqualFold(name, "commandline.txt") {
+			continue
+		}
+		sha, err := digest(f.from)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, entry{name, sha})
+	}
+	return files, nil
+}
+
+func (r request) build(ctx context.Context, progress progress, cache string) (status, error) {
+	var result status
+	progress("check", 0)
 	game, err := r.inspect()
 	if err != nil {
-		return "", err
+		return result, err
 	}
-	parent := filepath.Dir(game.root)
-	if r.Destination != "" {
-		parent, err = canon(r.Destination)
-		if err != nil {
-			return "", err
+	files, err := game.inventory(ctx)
+	if err != nil {
+		return result, err
+	}
+	plan, err := r.decide(files, game.cmd, game.exeHash, game.version)
+	if err != nil {
+		return result, err
+	}
+	result = status{Version: game.version, Basic: plan.Basic, Size: r.Size, Copy: r.Copy, Custom: plan.Custom, Path: game.root, Stage: "done", Percent: 100}
+	if plan.Review != nil {
+		result.Stage = "review"
+		result.Review = plan.Review
+		r.Choices = nil
+		r.Revision = ""
+		result.Request = &r
+		return result, nil
+	}
+	if !r.Copy && len(plan.Changes) == 0 {
+		return result, nil
+	}
+	parent := game.root
+	needed := uint64(64 * block)
+	if len(plan.need) > 0 {
+		needed += 550 * block
+	}
+	if r.Copy {
+		parent = filepath.Dir(game.root)
+		if r.Destination != "" {
+			parent, err = canon(r.Destination)
+			if err != nil {
+				return result, err
+			}
 		}
-	}
-	if within(parent, game.root) {
-		return "", fmt.Errorf("%s", r.t("Choose a destination outside the game.", "Выберите место вне исходной папки игры."))
-	}
-	needed := uint64(game.bytes + 64*block)
-	if r.Fusion {
-		needed += 520 * block
+		if within(parent, game.root) {
+			return result, fmt.Errorf("%s", r.t("Choose a destination outside the game.", "Выберите место вне исходной папки игры."))
+		}
+		needed += uint64(game.bytes)
 	}
 	if free, ok := available(parent); ok && free < needed {
-		return "", fmt.Errorf("%s %.1f GB", r.t("Free space needed", "Нужно свободного места"), float64(needed)/1e9)
+		return result, fmt.Errorf("%s %.1f GB", r.t("Free space needed", "Нужно свободного места"), float64(needed)/1e9)
 	}
-	// Only remove the new, private scratch tree on failure. Never merge into a previous build.
+	work, err := os.MkdirTemp(parent, ".lc-stage-")
+	if err != nil {
+		return result, err
+	}
+	defer os.RemoveAll(work)
+	if err := r.stage(ctx, plan, work, cache, progress); err != nil {
+		return result, err
+	}
+	// Re-scan after downloading. The player might have edited a file while we waited.
+	current, err := r.inspect()
+	if err != nil {
+		return result, err
+	}
+	now, err := current.inventory(ctx)
+	if err != nil {
+		return result, err
+	}
+	if !slices.Equal(files, now) || !slices.Equal(current.cmd, game.cmd) || current.exeHash != game.exeHash || current.root != game.root {
+		return result, fmt.Errorf("%s", r.t("Files changed. Check the folder again.", "Файлы изменились. Проверьте папку заново."))
+	}
+	game = current
+	matchDirectories(game, plan.Changes)
+	payload := filepath.Join(work, "output")
+	if !r.Copy {
+		result.Backup, err = applyInPlace(ctx, game.root, payload, plan.Changes, progress)
+		return result, err
+	}
 	root, err := os.MkdirTemp(parent, "LibreCityIV-")
 	if err != nil {
-		return "", err
+		return result, err
 	}
 	done := false
 	defer func() {
@@ -249,36 +317,192 @@ func (r request) build(ctx context.Context, p progress, archive string) (string,
 			os.RemoveAll(root)
 		}
 	}()
-	stage := filepath.Join(root, ".partial")
-	if err = os.Mkdir(stage, 0755); err != nil {
-		return "", err
+	partial := filepath.Join(root, ".partial")
+	if err := os.Mkdir(partial, 0755); err != nil {
+		return result, err
 	}
-	if err = r.overlay(ctx, stage, game.cmd, game.exeHash, archive, p); err != nil {
-		return "", err
+	skip := map[string]bool{}
+	for _, c := range plan.Changes {
+		skip[strings.ToLower(c.Path)] = true
 	}
 	var count int64
 	buf := make([]byte, block)
 	for _, file := range game.files {
-		err := copyChecked(ctx, file, stage, buf, func(n int) { count += int64(n); p("copy", int(count*100/game.bytes)) })
+		if skip[strings.ToLower(filepath.ToSlash(file.name))] {
+			continue
+		}
+		err := copyChecked(ctx, file, partial, buf, func(n int) { count += int64(n); progress("copy", int(count*100/game.bytes)) })
 		if err != nil {
-			return "", err
+			return result, err
+		}
+	}
+	for i, c := range plan.Changes {
+		if err := ctx.Err(); err != nil {
+			return result, err
+		}
+		if c.Source == "" {
+			continue
+		}
+		progress("write", i*100/len(plan.Changes))
+		if err := publish(payload, partial, c); err != nil {
+			return result, err
 		}
 	}
 	if err = ctx.Err(); err != nil {
-		return "", err
+		return result, err
 	}
-	guide := r.t("Copy the GTAIV folder to Download on the phone. Keep any previous folder separate.\nMap Download to D: in Winlator and locate D:\\GTAIV\\GTAIV.exe. Use the normal launch method for your edition. Set the shortcut resolution to ",
-		"Скопируйте папку GTAIV в Download на телефоне. Сохраните прежнюю папку отдельно.\nПодключите Download как диск D: в Winlator. Игра будет в D:\\GTAIV\\GTAIV.exe. Запускайте штатным способом для своего издания. Разрешение ярлыка ") + r.Size + ".\n"
-	if r.Fusion {
-		guide += "FusionFix 5.1.2 · 30 FPS · DXVK · WINEDLLOVERRIDES=dinput8=n,b\n"
+	guide := r.t("Copy GTAIV to Download on the phone without merging with old files. Map Download to D: in Winlator and locate D:\\GTAIV\\GTAIV.exe. Use the normal launch method for your edition. Shortcut size ",
+		"Скопируйте GTAIV в Download на телефоне. Не объединяйте со старой папкой. Подключите Download как диск D: в Winlator. Игра в D:\\GTAIV\\GTAIV.exe. Запускайте штатным способом для своего издания. Разрешение ярлыка ") + r.Size + ".\n"
+	if plan.Basic {
+		guide += r.t("Settings only. Your version has no verified mod profile.", "Только настройки. Для этой версии нет проверенного профиля модов.") + "\n"
+	} else {
+		loader := "dinput8"
+		if legacy(game.version) {
+			loader = "xlive"
+		}
+		guide += "DXVK · WINEDLLOVERRIDES=" + loader + "=n,b\n"
 	}
-	guide += r.t("Keep this personal copy private. Original installation and saves remain in place.", "Не публикуйте эту личную копию. Исходная установка и сохранения остались на месте.")
+	if plan.Custom {
+		guide += r.t("You kept custom files. Check compatibility and the frame cap.", "Вы оставили свои файлы. Проверьте совместимость и лимит кадров.") + "\n"
+	}
+	guide += r.t("Keep this personal copy private.", "Не публикуйте эту личную копию.")
 	if err = os.WriteFile(filepath.Join(root, "Winlator.txt"), []byte("\ufeff"+strings.ReplaceAll(guide, "\n", "\r\n")), 0644); err != nil {
-		return "", err
+		return result, err
 	}
-	if err = os.Rename(stage, filepath.Join(root, "GTAIV")); err != nil {
-		return "", err
+	if err = os.Rename(partial, filepath.Join(root, "GTAIV")); err != nil {
+		return result, err
 	}
 	done = true
-	return root, nil
+	result.Path = root
+	return result, nil
+}
+
+func matchDirectories(g install, changes []fileChange) {
+	names := map[string]string{}
+	for _, file := range g.files {
+		for d := path.Dir(filepath.ToSlash(file.name)); d != "."; d = path.Dir(d) {
+			names[strings.ToLower(d)] = d
+		}
+	}
+	for i, c := range changes {
+		if c.Old != "" {
+			continue
+		}
+		for d := path.Dir(c.Path); d != "."; d = path.Dir(d) {
+			if s := names[strings.ToLower(d)]; s != "" {
+				changes[i].Path = s + c.Path[len(d):]
+				break
+			}
+		}
+	}
+}
+
+// A file move is only made inside a fresh copy or after the old file was saved.
+func publish(payload, root string, c fileChange) error {
+	dst := filepath.Join(root, c.Path)
+	if err := os.MkdirAll(filepath.Dir(dst), 0755); err != nil {
+		return err
+	}
+	if exists(dst) {
+		return fmt.Errorf("conflict · %s", c.Path)
+	}
+	return os.Rename(filepath.Join(payload, c.Source), dst)
+}
+
+func verifyOriginal(root string, c fileChange) error {
+	if !filepath.IsLocal(c.Path) {
+		return fmt.Errorf("invalid · %s", c.Path)
+	}
+	current := root
+	for _, part := range strings.Split(c.Path, "/") {
+		current = filepath.Join(current, part)
+		info, err := os.Lstat(current)
+		if os.IsNotExist(err) && c.Old == "" {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("link · %s", c.Path)
+		}
+	}
+	sum, err := digest(current)
+	if err != nil || sum != c.Old {
+		return fmt.Errorf("changed · %s", c.Path)
+	}
+	return nil
+}
+
+func applyInPlace(ctx context.Context, root, payload string, changes []fileChange, p progress) (backup string, err error) {
+	for _, c := range changes {
+		if err := verifyOriginal(root, c); err != nil {
+			return "", err
+		}
+	}
+	backup, err = os.MkdirTemp(root, "LibreCityIV-backup-")
+	if err != nil {
+		return "", err
+	}
+	log, _ := json.MarshalIndent(changes, "", "  ")
+	if err = os.WriteFile(filepath.Join(backup, "changes.json"), log, 0600); err != nil {
+		return backup, err
+	}
+	type step struct {
+		c                fileChange
+		saved, installed bool
+	}
+	var steps []*step
+	defer func() {
+		if err == nil {
+			return
+		}
+		// Never overwrite an edit made after we published a file.
+		for i := len(steps) - 1; i >= 0; i-- {
+			s := steps[i]
+			target := filepath.Join(root, s.c.Path)
+			if s.installed {
+				hash, e := digest(target)
+				if e != nil || hash != s.c.SHA || os.Remove(target) != nil {
+					continue
+				}
+			}
+			if s.saved && !exists(target) {
+				_ = os.Rename(filepath.Join(backup, s.c.Path), target)
+			}
+		}
+		err = fmt.Errorf("%w · Backup / Резерв: %s", err, backup)
+	}()
+	for i, c := range changes {
+		if err = ctx.Err(); err != nil {
+			return backup, err
+		}
+		p("write", i*100/len(changes))
+		if err = verifyOriginal(root, c); err != nil {
+			return backup, err
+		}
+		s := &step{c: c}
+		steps = append(steps, s)
+		if c.Old != "" {
+			dst := filepath.Join(backup, c.Path)
+			if err = os.MkdirAll(filepath.Dir(dst), 0700); err != nil {
+				return backup, err
+			}
+			if err = os.Rename(filepath.Join(root, c.Path), dst); err != nil {
+				return backup, err
+			}
+			s.saved = true
+		}
+		if c.Source != "" {
+			if err = publish(payload, root, c); err != nil {
+				return backup, err
+			}
+			s.installed = true
+			hash, e := digest(filepath.Join(root, c.Path))
+			if e != nil || hash != c.SHA {
+				return backup, fmt.Errorf("SHA-256 · %s", c.Path)
+			}
+		}
+	}
+	return backup, ctx.Err()
 }

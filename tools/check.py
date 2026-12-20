@@ -206,6 +206,7 @@ def make_player():
     source = (ROOT / "site/player.html").read_text(encoding="utf-8")
     return (source.replace("/*SIZES*/", json.dumps(profile["sizes"]))
             .replace("<!--MARK-->", (ROOT / "site/mark.svg").read_text(encoding="utf-8"))
+            .replace("<!--LICENSES-->", html.escape((ROOT / "docs/dependencies.txt").read_text(encoding="utf-8")))
             .replace("<!--STORY-->", "\n".join(f"<p>{html.escape(s)}</p>" for s in story)))
 
 

@@ -48,13 +48,7 @@ func Java_iv_librecity_MainActivity_prepare(e *C.JNIEnv, _ C.jclass, args, folde
 	exe := nativeString(e, hash)
 	err := json.Unmarshal([]byte(nativeString(e, args)), &r)
 	if err == nil {
-		var raw []byte
-		raw, err = os.ReadFile(filepath.Join(directory, "original"))
-		if err == nil {
-			err = r.overlay(context.Background(), filepath.Join(directory, "output"), raw, exe, "", func(action string, n int) {
-				progressText.Store(fmt.Sprintf("%s:%d", action, n))
-			})
-		}
+		err = mobilePlan(r, directory, exe)
 	}
 	progressText.Store("")
 	if err != nil {
@@ -63,3 +57,37 @@ func Java_iv_librecity_MainActivity_prepare(e *C.JNIEnv, _ C.jclass, args, folde
 	return javaString(e, "")
 }
 func main() {}
+
+func mobilePlan(r request, directory, exe string) error {
+	raw, err := os.ReadFile(filepath.Join(directory, "original"))
+	if err != nil {
+		return err
+	}
+	var files []entry
+	data, err := os.ReadFile(filepath.Join(directory, "inventory.json"))
+	if err != nil {
+		return err
+	}
+	if err = json.Unmarshal(data, &files); err != nil {
+		return err
+	}
+	versionPath := filepath.Join(directory, "version.bin")
+	version := readVersion(versionPath, exe)
+	os.Remove(versionPath)
+	plan, err := r.decide(files, raw, exe, version)
+	if err != nil {
+		return err
+	}
+	if plan.Review == nil {
+		if err = r.stage(context.Background(), plan, directory, "", func(action string, n int) {
+			progressText.Store(fmt.Sprintf("%s:%d", action, n))
+		}); err != nil {
+			return err
+		}
+	}
+	data, err = json.Marshal(plan)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(directory, "result.json"), data, 0600)
+}

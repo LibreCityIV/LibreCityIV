@@ -38,9 +38,20 @@ func fixture(t *testing.T) request {
 		put(t, filepath.Join(root, name), "fixture")
 	}
 	put(t, filepath.Join(root, "commandline.txt"), "-rglLanguage=ru-RU -width 800 -height 600 -norestrictions")
-	return request{Game: root, Destination: base, Size: "2040x1540"}
+	old := cfg.Exe
+	cfg.Exe = hashBytes([]byte("fixture"))
+	t.Cleanup(func() { cfg.Exe = old })
+	return request{Game: root, Destination: base, Size: "2040x1540", Copy: true}
+}
+
+// Exercise copy/error paths offline with only the generated settings.
+func settingsOnly(t *testing.T) {
+	old := packOrder
+	packOrder = nil
+	t.Cleanup(func() { packOrder = old })
 }
 func TestSeparateCopy(t *testing.T) {
+	settingsOnly(t)
 	r := fixture(t)
 	source := r.Game
 	r.Game = filepath.Dir(source)
@@ -48,10 +59,10 @@ func TestSeparateCopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(read(t, filepath.Join(result, "Winlator.txt")), r.Size) {
+	if !strings.Contains(read(t, filepath.Join(result.Path, "Winlator.txt")), r.Size) {
 		t.Fatal("missing shortcut")
 	}
-	game := filepath.Join(result, "GTAIV")
+	game := filepath.Join(result.Path, "GTAIV")
 	for _, path := range []string{"GTAIV.exe", "pc/models/cdimages/vehicles.img", "TLAD/test", "TBoGT/test"} {
 		if read(t, filepath.Join(game, path)) != "fixture" {
 			t.Fatal(path)
@@ -67,7 +78,7 @@ func TestSeparateCopy(t *testing.T) {
 		t.Fatal(cmd)
 	}
 	second, err := r.build(context.Background(), noop, "")
-	if err != nil || result == second {
+	if err != nil || result.Path == second.Path {
 		t.Fatal(err)
 	}
 }
@@ -78,16 +89,19 @@ func TestRejectIncomplete(t *testing.T) {
 		t.Fatal("pc")
 	}
 }
-func TestDoNotMerge(t *testing.T) {
+func TestExistingMods(t *testing.T) {
+	settingsOnly(t)
 	r := fixture(t)
 	put(t, filepath.Join(r.Game, "plugins", "DLSS-IV.cfg"), "keep")
-	r.Fusion = true
-	if _, err := r.inspect(); err == nil {
-		t.Fatal("merged mods")
-	}
-	r.Fusion = false
+	put(t, filepath.Join(r.Game, "plugins", "DLSS-IV.asi"), "keep2")
 	out, err := r.build(context.Background(), noop, "")
-	if err != nil || read(t, filepath.Join(out, "GTAIV/plugins/DLSS-IV.cfg")) != "keep" {
+	if err != nil || out.Review == nil || len(out.Review.Groups) != 1 || len(out.Review.Groups[0].Paths) != 2 {
+		t.Fatal(out, err)
+	}
+	r.Revision = out.Review.Revision
+	r.Choices = map[string]string{"upscale": "keep"}
+	out, err = r.build(context.Background(), noop, "")
+	if err != nil || read(t, filepath.Join(out.Path, "GTAIV/plugins/DLSS-IV.cfg")) != "keep" {
 		t.Fatal(err)
 	}
 }
@@ -99,6 +113,7 @@ func TestInvalidDestination(t *testing.T) {
 	}
 }
 func TestStopAndClean(t *testing.T) {
+	settingsOnly(t)
 	r := fixture(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	_, err := r.build(ctx, func(name string, n int) {
@@ -145,37 +160,129 @@ func TestRejectArchive(t *testing.T) {
 		if err := unpack(context.Background(), dst, root, noop, asset{SHA256: sum, Bytes: stat.Size(), Entries: 1}); err == nil || exists(filepath.Join(root, "escape")) {
 			t.Fatal(name)
 		}
-		if err := unpack(context.Background(), dst, root, noop, fusion); err == nil || !strings.Contains(err.Error(), "SHA-256") {
+		if err := unpack(context.Background(), dst, root, noop, pins["fusion"]); err == nil || !strings.Contains(err.Error(), "SHA-256") {
 			t.Fatal("pin")
 		}
 	}
 }
-func TestFusionFixFromLocalArchive(t *testing.T) {
-	archive := os.Getenv("LIBRECITY_FUSION_ZIP")
-	if archive == "" {
-		t.Skip("optional verified author archive")
+func TestReviewedInPlace(t *testing.T) {
+	settingsOnly(t)
+	r := fixture(t)
+	r.Copy = false
+	plugin := filepath.Join(r.Game, "plugins/Test.asi")
+	put(t, plugin, "old")
+	put(t, filepath.Join(r.Game, "plugins", "Test.ini"), "my settings")
+	put(t, filepath.Join(r.Game, "plugins", "Other.asi"), "other")
+	a, err := r.build(context.Background(), noop, "")
+	if err != nil || a.Review == nil || len(a.Review.Groups) != 2 || read(t, plugin) != "old" {
+		t.Fatal(a, err)
+	}
+	r.Revision = a.Review.Revision
+	r.Choices = map[string]string{"file:plugins/test": "omit", "file:plugins/other": "keep"}
+	put(t, plugin, "manual edit")
+	b, err := r.build(context.Background(), noop, "")
+	if err != nil || b.Review == nil || !b.Review.Changed || read(t, plugin) != "manual edit" {
+		t.Fatal(b, err)
+	}
+	r.Revision = b.Review.Revision
+	c, err := r.build(context.Background(), noop, "")
+	if err != nil || c.Stage != "done" || c.Backup == "" || exists(plugin) {
+		t.Fatal(c, err)
+	}
+	if read(t, filepath.Join(c.Backup, "plugins/Test.asi")) != "manual edit" || read(t, filepath.Join(c.Backup, "plugins/Test.ini")) != "my settings" || read(t, filepath.Join(r.Game, "plugins/Other.asi")) != "other" {
+		t.Fatal("incorrect backup")
+	}
+	if !strings.Contains(read(t, filepath.Join(c.Backup, "commandline.txt")), "800") {
+		t.Fatal("missing original")
+	}
+}
+func TestRollback(t *testing.T) {
+	src := t.TempDir()
+	stage := t.TempDir()
+	put(t, filepath.Join(src, "a"), "before")
+	put(t, filepath.Join(stage, "a"), "after")
+	changes := []fileChange{{"a", hashBytes([]byte("before")), "a", hashBytes([]byte("after"))}, {"z", "", "z", "bad"}}
+	if _, err := applyInPlace(context.Background(), src, stage, changes, noop); err == nil || read(t, filepath.Join(src, "a")) != "before" {
+		t.Fatal(err)
+	}
+}
+func TestReviewLighting(t *testing.T) {
+	r := fixture(t)
+	var files []entry
+	for k := range light {
+		files = append(files, entry{k, hashBytes([]byte(k))})
+	}
+	files = append(files, entry{"dinput8.dll", required["fusion"]["dinput8.dll"]})
+	p, err := r.decide(files, nil, cfg.Exe, "1.2.0.59")
+	if err != nil || p.Review == nil || len(p.Review.Groups) != 2 || len(p.Review.Groups[0].Paths) != 6 {
+		t.Fatal(p, err)
+	}
+	r.Revision = p.Review.Revision
+	r.Choices = map[string]string{"lighting": "keep"}
+	p, err = r.decide(files, nil, cfg.Exe, "1.2.0.59")
+	if err != nil || p.Review != nil || !p.Custom {
+		t.Fatal(err)
+	}
+	for _, c := range p.Changes {
+		if c.Old != "" {
+			t.Fatal(c)
+		}
+	}
+}
+func TestPackages(t *testing.T) {
+	dir := os.Getenv("LIBRECITY_ARCHIVES")
+	if dir == "" {
+		t.Skip("optional verified author archives")
 	}
 	r := fixture(t)
-	r.Fusion = true
-	original := cfg.Exe
-	defer func() { cfg.Exe = original }()
-	cfg.Exe, _ = digest(filepath.Join(r.Game, "GTAIV.exe"))
-	path, err := r.build(context.Background(), noop, archive)
+	out, err := r.build(context.Background(), noop, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(path, "GTAIV")
+	dest := filepath.Join(out.Path, "GTAIV")
 	for _, key := range []string{"d3d9.dll", "vulkan.dll", "fusion.zip"} {
-		if exists(filepath.Join(dir, key)) {
+		if exists(filepath.Join(dest, key)) {
 			t.Fatal(key)
 		}
 	}
-	for _, key := range []string{"dinput8.dll", ffName + ".asi", ffName + ".cfg", ffName + ".ini"} {
-		if !exists(filepath.Join(dir, key)) {
-			t.Fatal(key)
+	for _, f := range targets("1.2.0.59") {
+		h, err := digest(filepath.Join(dest, f.name))
+		if err != nil || h != f.sha {
+			t.Fatal(f.name, err)
 		}
 	}
-	if !strings.Contains(read(t, filepath.Join(dir, ffName+".ini")), "\nFpsLimit = 30 ") || !strings.Contains(read(t, filepath.Join(dir, ffName+".cfg")), "FpsLimitPreset=1") {
+	if !strings.Contains(read(t, filepath.Join(dest, ffName+".ini")), "\nFpsLimit = 30 ") || !strings.Contains(read(t, filepath.Join(dest, ffName+".cfg")), "FpsLimitPreset=1") {
 		t.Fatal("frame limit")
+	}
+	r.Game = dest
+	r.Copy = false
+	a, err := r.build(context.Background(), noop, "bad-cache")
+	if err != nil || a.Review == nil {
+		t.Fatal(a, err)
+	}
+	for _, g := range a.Review.Groups {
+		if g.Kind != "same" {
+			t.Fatal(g.ID, g.Kind, g.Paths)
+		}
+	}
+	r.Revision = a.Review.Revision
+	b, err := r.build(context.Background(), noop, "bad-cache")
+	if err != nil || b.Stage != "done" || b.Backup != "" {
+		t.Fatal(b, err)
+	}
+	put(t, filepath.Join(dest, "plugins/VolumetricLights.ini"), "my preset")
+	put(t, filepath.Join(dest, ffName+".asi"), "old")
+	a, err = r.build(context.Background(), noop, dir)
+	if err != nil || !a.Review.Changed {
+		t.Fatal(a, err)
+	}
+	r.Revision = a.Review.Revision
+	r.Choices = map[string]string{"vol": "keep", "fusion": "replace"}
+	result, err := r.build(context.Background(), noop, dir)
+	if err != nil || result.Backup == "" {
+		t.Fatal(result, err)
+	}
+	if read(t, filepath.Join(result.Backup, ffName+".asi")) != "old" || read(t, filepath.Join(dest, "plugins/VolumetricLights.ini")) != "my preset" {
+		t.Fatal("replacement")
 	}
 }

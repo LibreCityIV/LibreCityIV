@@ -179,5 +179,20 @@
     "local_verified": false,
     "part": 3,
     "parts": 3
+  },
+  "legacy": {
+    "mod": "fusion",
+    "url": "https://github.com/ThirteenAG/GTAIV.EFLC.FusionFix/releases/download/v5.1.2/GTAIV.EFLC.FusionFixLegacyAddon.zip",
+    "sha256": "6010704f565d53f88952309d3f57b3c2c57925a115bdb98df2237589a3d73271",
+    "bytes": 4029182,
+    "publisher_digest": true,
+    "entries": 2,
+    "matched": 0,
+    "other": [
+      "plugins/XLivelessAddon.asi",
+      "xlive.dll"
+    ],
+    "renamed": {},
+    "local_verified": true
   }
 }

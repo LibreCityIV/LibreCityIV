@@ -34,10 +34,16 @@ type asset struct {
 	URL, SHA256 string
 	Bytes       int64
 	Entries     int
+	Renamed     map[string]string
 }
 type request struct {
-	Game, Destination, Size string
-	Fusion, RU              bool
+	Game        string            `json:"game"`
+	Destination string            `json:"destination"`
+	Size        string            `json:"size"`
+	Copy        bool              `json:"copy"`
+	RU          bool              `json:"ru"`
+	Revision    string            `json:"revision,omitempty"`
+	Choices     map[string]string `json:"choices,omitempty"`
 }
 
 func (r request) t(en, ru string) string {
@@ -48,14 +54,13 @@ func (r request) t(en, ru string) string {
 }
 
 var cfg profile
-var fusion asset
+var pins map[string]asset
 
 func init() {
-	var pins map[string]asset
 	if json.Unmarshal(settings, &cfg) != nil || json.Unmarshal(archives, &pins) != nil {
 		panic("profile")
 	}
-	fusion = pins["fusion"]
+	fusion := pins["fusion"]
 	if fusion.Bytes < 1 || len(fusion.SHA256) != 64 || len(cfg.Exe) != 64 {
 		panic("pins")
 	}
@@ -251,29 +256,4 @@ func extract(item *zip.File, name string) error {
 		return err
 	}
 	return closeErr
-}
-
-// The work directory is private and empty. Never extract into the original installation.
-func (r request) overlay(ctx context.Context, stage string, cmd []byte, exeHash, archive string, p progress) error {
-	line, err := r.command(cmd)
-	if err != nil {
-		return err
-	}
-	if err = os.WriteFile(filepath.Join(stage, "commandline.txt"), line, 0644); err != nil {
-		return err
-	}
-	if !r.Fusion {
-		return nil
-	}
-	if exeHash != cfg.Exe {
-		return fmt.Errorf("%s", r.t("FusionFix preset requires Complete Edition 1.2.0.59. Turn it off to keep your mods.", "Для профиля FusionFix нужна Complete Edition 1.2.0.59. Отключите его, чтобы оставить свои моды."))
-	}
-	if archive == "" {
-		archive = filepath.Join(filepath.Dir(stage), "fusion.zip")
-		defer os.Remove(archive)
-		if err := fetch(ctx, archive, p, fusion); err != nil {
-			return fmt.Errorf("FusionFix · %s (%w)", r.t("Check your connection or turn off FusionFix.", "Проверьте сеть или отключите FusionFix."), err)
-		}
-	}
-	return unpack(ctx, archive, stage, p, fusion)
 }

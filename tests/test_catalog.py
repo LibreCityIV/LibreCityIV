@@ -91,4 +91,4 @@ class CatalogTests(unittest.TestCase):
                          {"bundle": 6, "direct": 6, "guided": 8, "hold": 13})
         self.assertEqual(sum(m["identity"] == "candidate" for m in self.items), 11)
         self.assertEqual(sum(r['group'].startswith('unverified-') for r in self.files), 53)
-        self.assertEqual(sum(p["local_verified"] for p in self.pins.values()), 10)
+        self.assertEqual(sum(p["local_verified"] for p in self.pins.values()), 11)
