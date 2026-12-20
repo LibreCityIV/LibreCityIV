@@ -8,6 +8,8 @@
   <a href="docs/screens/night.png"><img src="docs/screens/night-small.png" width="32%" alt="Android – Hove Beach at night with Solitude 3"></a>
 </p>
 
+**OpenAI Codex** wrote the code for LibreCity IV. [@ln-sergey](https://github.com/ln-sergey) came up with the idea and guided development.
+
 ## Get started
 
 1. Download GTA IV for Windows or use your existing installation.
