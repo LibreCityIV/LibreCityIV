@@ -8,6 +8,24 @@ mkdir -p dist build
 work=$(mktemp -d "$PWD/build/desktop.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 flags="-s -w -X main.packaged=yes"
+sips -s format png site/icon.svg --out "$work/icon.png" >/dev/null
+# Reuse the Android build's LLVM tools when available on the release Mac.
+windres=$(command -v llvm-windres || true)
+if [[ -z "$windres" ]]; then
+  for tool in "${ANDROID_HOME:-$HOME/Library/Android/sdk}"/ndk/*/toolchains/llvm/prebuilt/*/bin/llvm-windres; do
+    if [[ -x "$tool" ]]; then windres="$tool"; break; fi
+  done
+fi
+if [[ -n "$windres" ]]; then
+  sips -s format ico -Z 256 "$work/icon.png" --out "$work/city.ico" >/dev/null
+  printf '1 ICON "city.ico"\n' > "$work/city.rc"
+  (cd "$work" && "$windres" --target=pe-x86-64 -i city.rc -o city.syso)
+  # Go links platform-specific resources from the package directory.
+  ln "$work/city.syso" city_windows_amd64.syso
+  trap 'rm -f city_windows_amd64.syso; rm -rf "$work"' EXIT
+else
+  echo "llvm-windres unavailable. Building without an Explorer icon." >&2
+fi
 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$flags -H=windowsgui" -o "$work/LibreCityIV.exe" .
 zip -qj dist/LibreCityIV-Windows-x64.zip "$work/LibreCityIV.exe"
 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$flags" -o "$work/LibreCityIV" .
@@ -18,7 +36,6 @@ for cpu in arm64 amd64;do
  GOOS=darwin GOARCH=$cpu go build -trimpath -ldflags "$flags" -o "$work/$cpu" .
 done
 lipo -create "$work/arm64" "$work/amd64" -output "$app/Contents/MacOS/LibreCityIV"
-sips -s format png site/icon.svg --out "$work/icon.png" >/dev/null
 for side in 16 32 128 256 512;do
  sips -z "$side" "$side" "$work/icon.png" --out "$work/City.iconset/icon_${side}x$side.png" >/dev/null
  sips -z "$((side*2))" "$((side*2))" "$work/icon.png" --out "$work/City.iconset/icon_${side}x$side@2x.png" >/dev/null

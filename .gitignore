@@ -17,6 +17,7 @@ cache/
 local/
 private/
 build/
+/city_windows_amd64.syso
 dist/
 backups/
 saves/

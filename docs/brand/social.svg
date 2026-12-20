@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-labelledby="name">
+  <title id="name">LibreCity IV · GTA IV on Android</title>
+  <defs>
+    <radialGradient id="sky" cx=".766" cy=".58" r=".80" gradientTransform="translate(0 -.52) scale(1 1.9)">
+      <stop stop-color="#ffce72"/>
+      <stop offset=".18" stop-color="#fa975b"/>
+      <stop offset=".34" stop-color="#bc6461"/>
+      <stop offset=".54" stop-color="#544156"/>
+      <stop offset=".74" stop-color="#233146"/>
+      <stop offset="1" stop-color="#111c2c"/>
+    </radialGradient>
+    <linearGradient id="water">
+      <stop stop-color="#101c2a"/>
+      <stop offset=".38" stop-color="#284059"/>
+      <stop offset=".6" stop-color="#814f5f"/>
+      <stop offset=".765" stop-color="#ff9958"/>
+      <stop offset=".94" stop-color="#663f54"/>
+      <stop offset="1" stop-color="#352d43"/>
+    </linearGradient>
+    <linearGradient id="depth" x2="0" y2="1">
+      <stop stop-color="#0e1929" stop-opacity="0"/>
+      <stop offset="1" stop-color="#0e1929"/>
+    </linearGradient>
+    <linearGradient id="sun" x2="0" y2="1">
+      <stop stop-color="#fffad2"/>
+      <stop offset=".49" stop-color="#ffdd86"/>
+      <stop offset="1" stop-color="#ff9750"/>
+    </linearGradient>
+    <linearGradient id="light" x2="0" y2="1">
+      <stop stop-color="#fff5c8"/>
+      <stop offset=".56" stop-color="#ffbf68"/>
+      <stop offset="1" stop-color="#ff9151"/>
+    </linearGradient>
+    <clipPath id="bands">
+      <path d="M788 74h380v202H788zM788 279h380v16H788zM788 300h380v16H788zM788 323h380v14H788zM788 346h380v13H788zM788 370h380v12H788zM788 396h380v8H788z"/>
+    </clipPath>
+    <pattern id="windows" width="21" height="39" patternUnits="userSpaceOnUse">
+      <path fill="#ffc16c" d="M2 2h3v5H2zm14 0h3v5h-3zM2 15h3v5H2zm7 0h3v5H9zm7 13h3v5h-3z"/>
+      <path fill="#ffa860" opacity=".3" d="M16 15h3v5h-3zM2 28h3v5H2zM9 2h3v5H9z"/>
+    </pattern>
+    <pattern id="floors" width="28" height="10" patternUnits="userSpaceOnUse">
+      <path fill="#ffb360" d="M1 0h19v2H1zm21 0h5v2h-5z"/>
+    </pattern>
+    <pattern id="waves" width="174" height="38" patternUnits="userSpaceOnUse">
+      <path fill="#121e2f" d="M0 0h57v3H0zm20 17h87v4H20zm94-10h60v3h-60zm-32 21h49v2H82zm62-5h30v3h-30zM0 33h53v2H0z"/>
+    </pattern>
+    <g id="tower" fill="#121c2c">
+      <path fill-rule="evenodd" d="M-23 390-15 0h30l23 390z M-9 13H9l2 36h-21z M-10 58h22l2 38h-25z M-11 105h25l2 41h-28z M-12 155h29l3 48h-33z M-13 212h34l10 168h-48z"/>
+      <path d="M-18 0h36v7h-36zM-15-6h5v6h-5zM10-6h5v6h-5zM-26 371h67v20h-67z"/>
+      <path stroke="#121c2c" fill="none" stroke-width="4" d="M-10 57l24 40m-25 0 24-40m-25 47 29 44m-30 0 28-44m-28 50 34 50m-35 0 32-50"/>
+      <path stroke="#f59b5e" stroke-width="2.5" d="M14 8l15 250"/>
+      <path stroke="#ff5c49" stroke-width="3" d="M-15-6h5M10-6h5"/>
+    </g>
+  </defs>
+
+  <path fill="url(#sky)" d="M0 0h1280v520H0z"/>
+  <circle cx="978" cy="279" r="169" fill="url(#sun)" clip-path="url(#bands)"/>
+  <path fill="#ffb777" opacity=".29" d="m665 267 212-5-26 5zm314-42 301-6v6zm-261 78 244-4-55 4zM811 134l-163 5h118z"/>
+  <g fill="#ffe1a0">
+    <circle cx="596" cy="107" r="1.6"/><circle cx="873" cy="53" r="1.3"/><circle cx="481" cy="49" r="1"/>
+    <circle cx="1202" cy="105" r="1.3"/><circle cx="291" cy="141" r="1"/><circle cx="638" cy="176" r="1"/>
+  </g>
+  <path d="M1072 133q10-2 17 6 3-10 15-12-10 4-14 17-8-9-18-11zm43-22q7-1 11 4 3-6 10-7-7 3-10 10-4-5-11-7zm-2 46q6 0 11 4 4-7 11-7-7 3-11 10-5-5-11-7z" fill="#492e3e"/>
+
+  <!-- Across the river -->
+  <path fill="#824e59" d="M392 513v-40h36v-28h14v-14h7v14h31v-16h38v25h28v-31h22v-40h11v-7h25v53h17v-90h23v-10h12v10h11v61h33v-25h20v42h18v-75h28v-66h25v38h34v26h20v-54h15v-16h18v91h39v-56h26v-31h17v-29h29v75h26v-41h41v28h48v-58h12v-8h14v8h14v35h22v-66h48v26h19v85h27v-36h39v230z"/>
+  <path fill="#48384e" d="M35 521v-53h66v-21h41v21h61v-31h71v25h19v-40h53v75h16v-39h32v10h31v-26h55v-31h21v-13h34v36h31v-21h38v-50h37v75h30v-62h32v35h17v-115h52v73h24v-34h32v-78h24v18h21v95h15v-36h30v-62h48v75h44v-49h14v-73h12v-19h23v13h10v98h51v-26h28v-25h24v-71h12v-16h6v-8h2v8h6v16h16v127h23v-39h44v226z"/>
+  <path fill="url(#windows)" opacity=".55" d="M503 406h30v60h-30zM606 369h29v87h-29zM723 301h24v100h-24zM801 313h26v62h-26zM1033 247h36v116h-36zM1176 224h32v153h-32z"/>
+  <path fill="#28273c" d="M0 520v-80h19v-16h38v48h23v-20h17v-16h20v-6h11v6h12v43h19v-62h19v-8h16v8h5v70h22v-24h52v26h33v-29h41v21h14v-61h24v-8h13v8h15v47h28v-36h19v-10h28v69h32v-47h13v-20h16v-7h24v57h19v-75h33v94h48v-85h14v-73h6v-15h8v-15h4v-21h2v21h4v15h9v15h6v73h12v52h62v-58h38v-76h36v46h25v-71h11v-24h6v-28h8v-22h5v-36h3v36h5v22h9v28h5v24h12v130h20v-39h29v11h21v-67h41v-39h13v-9h19v9h15v115h40v-43h15v-24h31v37h22V229h47v291z"/>
+  <path fill="url(#windows)" opacity=".66" d="M166 424h30v43h-30zM365 427h43v57h-43zM587 416h21v65h-21zM673 343h34v94h-34zM830 324h26v71h-26zM907 294h42v123h-42zM1000 359h24v53h-24zM1095 284h33v109h-33zM1197 347h23v70h-23z"/>
+  <path fill="#ffbe63" d="M918 249h23v4h-23zM913 277h35v3h-35zM929 188h3v4h-3zM696 281h3v4h-3z"/>
+  <path fill="#192033" d="M0 512v-34h51v-18h43v31h44v-34h45v25h80v-9h45v-29h23v38h58v-11h42v-15h45v-9h23v-5h10v5h12v33h60v-21h48v-29h16v-11h25v48h39v-35h46v33h32v-51h62v-37h37v30h41v-78h39v99h30v-38h26v17h37v-50h47v58h31v-31h25v-44h69v-30h16v-43h38v247z"/>
+  <path fill="url(#floors)" opacity=".61" d="M852 385h31v80h-31zM940 338h34v96h-34zM1098 377h38v64h-38zM1251 282h32v161h-32z"/>
+  <path fill="url(#water)" d="M0 501h1280v139H0z"/>
+  <path fill="#182234" d="M0 496h1280v13H0zm831 11h49l-12 53h-25zm102 0h28l-3 32h-18zm259 0h52l-14 94h-32zm-187 0h28l-6 62h-10z" opacity=".8"/>
+  <path fill="url(#waves)" opacity=".76" d="M0 514h1280v126H0z"/>
+  <path fill="#ffbd72" d="M956 522h58v3h-58zm-34 10h52v2h-52zm27 11h69v4h-69zm-33 10h67v3h-67zm26 12h114v4H942zm-15 21h66v2h-66zm-16 13h136v4H911z"/>
+  <path fill="url(#depth)" d="M0 510h1280v130H0z"/>
+
+  <!-- East River span -->
+  <g fill="none" stroke="#131d2e">
+    <path d="M23 501Q471 468 778 133Q996 434 1165 245Q1232 308 1310 282" stroke-width="6"/>
+    <path d="M23 501Q489 471 791 133Q996 444 1177 245Q1232 314 1310 290" stroke-width="1.7"/>
+    <path stroke-width="2" d="M330 437V457M358 427V453M386 415V449M414 403V445M442 389V442M470 375V438M498 360V435M526 343V432M554 325V429M582 306V427M610 286V424M638 264V422M666 241V420M694 217V418M722 190V416M750 163V414M809 174V411M832 201V410M855 226V410M878 248V409M901 267V408M924 283V408M947 297V407M970 307V407M993 314V407M1016 317V406M1039 317V406M1062 314V406M1085 306V406M1108 294V407M1131 278V407M1198 270V408M1221 281V409M1244 288V410M1267 290V411"/>
+  </g>
+  <use href="#tower" transform="translate(779 133)"/>
+  <use href="#tower" transform="translate(1165 245) scale(.74 .71)"/>
+  <path d="M-25 528Q565 380 1300 412" stroke="#0f1825" stroke-width="23" fill="none"/>
+  <path d="M-25 520Q565 372 1300 404" stroke="#ffb459" stroke-width="2.5" fill="none"/>
+  <path d="M-25 530Q565 382 1300 414" stroke="#535065" stroke-width="3" stroke-dasharray="4 9" fill="none"/>
+  <path fill="#101a2a" d="M292 467h56v47h-56zm202-37h44v84h-44zm148-14h33v98h-33zM749 498h78v28h-78zm390 0h64v28h-64z"/>
+  <path d="M66 523H1280" stroke="#ffb45b" stroke-width="3" stroke-dasharray="3 13 3 6 12 20 2 7 3 18 2 49"/>
+  <path fill="#0d1724" d="M0 478h87v13h60v17h84v25h90v8h67v19h61v14h46v26h84v10h19v15h82v15H0zM1280 582h-75v13h-26v19h-90v26h191z"/>
+
+  <!-- The app's code brackets and skyline -->
+  <path transform="translate(66 54) scale(1.09)" fill="url(#light)" d="M37 39 13 65l24 26v-14L26 65l11-12zM91 39l24 26-24 26v-14l11-12-11-12zM43 59h9v30h-9zM57 89V47h3v-8h2.5V27h3v12H68v8h3v42zM76 51h9v38h-9z"/>
+  <g font-family="Helvetica Neue,Helvetica,Arial,sans-serif">
+    <text x="74" y="266" font-size="108" font-weight="700" fill="#fffaf1" letter-spacing="-5.5"><tspan fill="#ffb35f">Libre</tspan>City IV</text>
+    <text x="81" y="334" font-size="43" font-weight="500" fill="#fff4e3" letter-spacing="-1">GTA IV on Android</text>
+  </g>
+</svg>

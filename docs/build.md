@@ -24,6 +24,12 @@ go run .
 
 Для интеграционных тестов положите подлинные архивы из [каталога](../catalog/archives.json) в одну локальную папку с именами `fusion.zip`, `legacy.zip`, `menu.zip`, `vol.7z`, `console-fences.zip`, `console-vegetation.zip`, `console-anims.zip`, `console-peds.zip`, `rain.zip` и `various-1.zip`, `various-2.zip`, `various-3.zip` (соответственно .001, .002 и .003). Укажите эту папку в `LIBRECITY_ARCHIVES` и выполните `go test -count=1 ./...`. Без неё тесты с архивами пропускаются. Для необязательной проверки чтения версии 1.2.0.59 задайте `LIBRECITY_CHECK_EXE`. Тесты ничего не запускают из архивов или из игры.
 
+### Логотип и значки
+
+В [шапке](../site/mark.svg) приложения и README используется один SVG. [Значок](../site/icon.svg) попадает в браузер, macOS и Windows. После правок выполните `python3 -B tools/check.py --write`. Для значка EXE нужен `llvm-windres` из PATH или Android NDK в `$ANDROID_HOME/ndk`. У Android свой [векторный ресурс](../android/res/drawable/city.xml).
+
+Исходники для GitHub — [аватар](brand/avatar.svg) и [обложка ссылки](brand/social.svg). Рядом лежат готовые PNG.
+
 ### Как изменить профиль
 
 1. Для изменения автоподбора отредактируйте `levels` в [devices.json](../profiles/devices.json). Список допустимых разрешений находится в [graphics.json](../profiles/graphics.json). Для изменения состава посмотрите [список пакетов](../packs.go) и условия для конкретных версий в [плане](../plan.go).

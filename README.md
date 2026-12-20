@@ -1,12 +1,14 @@
-# GTA IV on Android · LibreCity IV
+<img src="site/mark.svg" width="100%" alt="LibreCity IV">
 
-**Galaxy Z Fold8** · Extra mods shown
+# GTA IV on Android
 
 <p>
   <a href="docs/screens/day.png"><img src="docs/screens/day-small.png" width="32%" alt="Android – turning under the tracks in Hove Beach"></a>
   <a href="docs/screens/street.png"><img src="docs/screens/street-small.png" width="32%" alt="Android – Niko on a neighborhood sidewalk"></a>
   <a href="docs/screens/night.png"><img src="docs/screens/night-small.png" width="32%" alt="Android – Hove Beach at night with Solitude 3"></a>
 </p>
+
+**Galaxy Z Fold8** · Extra mods shown
 
 **OpenAI Codex** wrote the code for LibreCity IV. [@ln-sergey](https://github.com/ln-sergey) came up with the idea and guided development.
 

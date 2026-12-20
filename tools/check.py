@@ -238,6 +238,7 @@ def make_player():
             .replace("/*DEVICES*/", json.dumps(json.loads((ROOT / "profiles/devices.json").read_text(encoding="utf-8")), ensure_ascii=False).replace("<", "\\u003c"))
             .replace("/*NEXUS*/", nexus_list())
             .replace("<!--MARK-->", (ROOT / "site/mark.svg").read_text(encoding="utf-8"))
+            .replace("<!--ICON-->", base64.b64encode((ROOT / "site/icon.svg").read_bytes()).decode())
             .replace("<!--LICENSES-->", html.escape((ROOT / "LICENSE").read_text(encoding="utf-8")
                                     + "\n" + (ROOT / "docs/dependencies.txt").read_text(encoding="utf-8")))
             .replace("<!--STORY-->", "\n".join(f"<p>{html.escape(s)}</p>" for s in story)))
