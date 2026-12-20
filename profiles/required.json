@@ -1,4 +1,7 @@
 {
+  "solitude-config": {
+    "plugins/GTAIV.EFLC.FusionFix.ini": "08466f26a9768b57f46522e12249c4f13c4633cd303f325fcbde8c79d21792d5"
+  },
   "fusion": {
     "dinput8.dll": "d5a059aa467a7a7127c8f6169f79fa63ff0f55986ee9eb2fd9a281bebf2aa2e6",
     "plugins/GTAIV.EFLC.FusionFix.asi": "14f6ac879bcc7df5fb18ce7b410bc436e16675b0dad640378dcb1e6dd3be98b3",
@@ -176,5 +179,73 @@
   },
   "console-vegetation": {
     "update/07 ConsoleVisuals/ConsoleVegetation.img": "fafb6208b5f6926dcb0b7035cc99677e20e0f4cbd694032aad97a04e8f13ac3e"
+  },
+  "console-anims": {
+    "update/07 ConsoleVisuals/ConsoleAnims.img": "4e992928269794f1188abcf31ac75a7ae50ffd8c99c0fafd8fd194f85df74236",
+    "update/07 ConsoleVisuals/IV/ConsoleAnims.img": "54248d09217dc6e8f2ad4599278f1223af7a8ae894afefb6c2134cfe753d6b4c",
+    "update/common/data/vehicles.ide": "279086d8f7e1e80567045c448465a1c260fa69241143ece7896fe640ac1e1f85"
+  },
+  "console-peds": {
+    "update/07 ConsoleVisuals/ConsolePeds.img": "568de828a12b1ab1a9d00b48f9e3f0cdffb0af1dde5150813f37626ba70606ad",
+    "update/07 ConsoleVisuals/IV/ConsolePedsIV.img": "c322a0143b7c80c5166af86f1e8925ab42be16826411c03250b2c11b1e76dd68"
+  },
+  "rain": {
+    "plugins/GTAIV.FusionRainDroplets.asi": "95046d99ff7c8d1f8e69a940629cc6b0edf120b7dd242a4c4a9974177246ee44"
+  },
+  "various": {
+    "update/TBoGT/common/data/maps/scenarios.ipl": "d4d84ef2ca03491556fc7870c6e0b38c267a9b454cb11687c5b7e80efbd3c1c9",
+    "update/TBoGT/pc/data/maps/east/bronx_e2.wpl": "ab416664662648039a0ed0d463bf16f82eb695541188168eb6a79b8d5dc0a01f",
+    "update/TBoGT/pc/data/maps/east/brook_n.wpl": "4ac5c78a1081760df0f404418754e96ab4a83f56727c686331e4513f75088fee",
+    "update/TBoGT/pc/data/maps/east/brook_s2.wpl": "714a9c4c88dfbbb781bc643bcb101e06dc6a746565a565dff1bf5450b1080f67",
+    "update/TBoGT/pc/data/maps/east/queens_m.wpl": "bd59e295b9b68329132b1be7adef71cc1f00f9068dc0f5b6956fd90e1f9cbf9f",
+    "update/TBoGT/pc/data/maps/east/queens_w2.wpl": "47050616e8e8c883c72fe2aa727b860695438a47cd4eae8bf8684da99a806628",
+    "update/TBoGT/pc/data/maps/interiors/e2_int_3.ide": "834a44113f916b7ceb94209e69a26c470ccea1a16fdc46a18b1dbea92e9339b1",
+    "update/TBoGT/pc/data/maps/interiors/e2_int_7.ide": "e0b7aee3a5f4edb46f2c2d02f41a42d0aabab98a74f1f38d93f507369cd1afd7",
+    "update/TBoGT/pc/data/maps/manhat/manhat06.wpl": "71e02d740110c975690353df3c44d5f86c8e6186799b88f63bdf90b7e9c8d6c3",
+    "update/TBoGT/pc/data/maps/manhat/manhat07.wpl": "0d8f3fec88e9b6b17d64ef165a5b5fcc12fbcc32b0311dc33097302da86617f9",
+    "update/TBoGT/pc/data/maps/manhat/manhat08.wpl": "24337f10b4d74b26215cb055da4b7bb67a8a635366566acb7d7a7e3bd30ee7ac",
+    "update/TBoGT/pc/data/maps/manhat/manhat12.wpl": "004644869b0590d03a882ac77323140c6d25d8af1892c72e6fa92a0a8e792c28",
+    "update/TLAD/pc/data/maps/east/bronx_e2.ide": "e1b9a4d376dd90e24f46c4643c27ed548f1be3d360076e9316be66bb5920f2f6",
+    "update/TLAD/pc/data/maps/east/bronx_e2.wpl": "bcb547a8323cf19f3aa5c82045745c580150b148e96c8e7bcdaa44b3ba2792f6",
+    "update/TLAD/pc/data/maps/east/queens_w2.ide": "67d6e311242fe2bb8d80d75a196f15a6534d24f66607f1b8b58709c8b8488b6f",
+    "update/TLAD/pc/data/maps/east/queens_w2.wpl": "0c192341b21887ab6e26429a4127c8a9b9f925e45da45518008d90650416a49d",
+    "update/TLAD/pc/data/maps/manhat/manhat06.wpl": "4f83cfbdb7fcea13f638b0db2674d48ce4c745033435dac9eaec0e4c84356b04",
+    "update/TLAD/pc/data/maps/manhat/manhat07.wpl": "2660a73a5639f689f4bd79b21b774d1a14d93908f0a6418ccd8298be2824e38c",
+    "update/TLAD/pc/data/maps/manhat/manhat08.wpl": "6b948c1ddfd3c41ace48a6f969ae11d53b3794d0b0ffd96f49605883db05ab1d",
+    "update/TLAD/pc/data/maps/manhat/manhat12.wpl": "9581715ee1a2e024020af9609fd3316e29c2081a34cfa7062a14c11e8107f492",
+    "update/Various Fixes/IV/IVWPL.img": "b56695c4f1875060ec0959231075280536f9d9169b72b826978fd9b79531f1ca",
+    "update/Various Fixes/TBoGT/TBoGTWPL.img": "7cb43435e98d56e102a9222c5a2bb8074bab60d59ed9175d1a512ac8ca59f0c0",
+    "update/Various Fixes/TBoGT/VariousFixesTBoGT.img": "5f59707a1b3f70c5f3661613e26c349dce3bd123f3d8819cacebbb6a8f60c7fc",
+    "update/Various Fixes/TLAD/TLADWPL.img": "35ac9694887b4562bb3ec948d935a64bf72cde83784604293b0d9211a40edb02",
+    "update/Various Fixes/TLAD/VariousFixesTLAD.img": "cbc0d8a5ef85f05b207f16f822a24bb8f2afdce833c07daa4fe6f77ae6a53caa",
+    "update/Various Fixes/VariousFixes.img": "25cd210d24d50030f57c31cd27eb79d4e54d64fae0f80b03f9118900d154f538",
+    "update/common/data/ShockingEvents.dat": "c45505451f9bc1684530d826dc62286d8d7df8a6971c22f1b507507ee71de66f",
+    "update/common/data/maps/scenarios.ipl": "28f9a026bf17b3f9de427dfa0d1d8cd998f49e643b176e8ee93e727a806a06d0",
+    "update/pc/data/maps/east/bronx_e2.ide": "9376b9aea2b542db8058d156f435baf37343d0f463da8f2b5a56fc1764767ecc",
+    "update/pc/data/maps/east/bronx_e2.wpl": "b004b37db4aaf81bb08b87e2ae9f3ab9110d9b2ff86a80bfea1318fb5628134b",
+    "update/pc/data/maps/east/bronx_w2.ide": "063f9c38b8758931a963d22238c88ebaae3e97c0f6a49622d4e836c262346c64",
+    "update/pc/data/maps/east/brook_n.ide": "f0ba7d8696af623eff62864773e68693d60028f5423c10089e81d44d973a93c9",
+    "update/pc/data/maps/east/brook_s.ide": "c783a82a900580f81d8d135ce8d5ca25fbfa21726c4928c7b7776023122d0073",
+    "update/pc/data/maps/east/brook_s2.wpl": "e69260812e86573564107920bf91d1645ffb9b3721785af55cc3ba48f96f0b65",
+    "update/pc/data/maps/east/brook_s3.ide": "68050f7a9a7dc7818fb37e901a7ecae3d27616482f92c57bd4b65e0d77133a78",
+    "update/pc/data/maps/east/brook_s3.wpl": "f4a88b06de28d794ab5cddeff7d27ff67a395a751217d5954b2377c88727d584",
+    "update/pc/data/maps/east/queens_e.ide": "4096a3532abaac54d65c9fbb06ac1e387bfb72518d0d8e3b7e1de5796e11926b",
+    "update/pc/data/maps/east/queens_m.wpl": "693b49ec3397c9d3487261bcf754cd719f24b2923215c85c05695592ade26df2",
+    "update/pc/data/maps/east/queens_w.wpl": "370b6dd69ccf5e553e6d66c6f8ff65c78cc9dda1f7ca5e0fa3f1cdb153b8e3ba",
+    "update/pc/data/maps/east/queens_w2.ide": "598acee3379b901b28407518ac63d80f8b55b9f1a8dfa4ee78207096d3191daf",
+    "update/pc/data/maps/east/queens_w2.wpl": "c1b03a2dc625fec928c02c6f489c6c01fc925355105d7cf97cdd8886eee06166",
+    "update/pc/data/maps/interiors/generic/bars_1.ide": "8af4cfdb079d53a91681d81e276cac0d0490b476d1f6d92c8eee14ad043e1866",
+    "update/pc/data/maps/interiors/generic/brownstones.ide": "3a17fc9a0b0654f86ca71799841cc38baa5cecf4d3517bf9df5b37c74ddbd4aa",
+    "update/pc/data/maps/interiors/generic/indust_1.ide": "d2664977a431949f2794ad231ed86bb2e5661c12cd448084651ad3606f1baa30",
+    "update/pc/data/maps/interiors/generic/retail_2.ide": "b96908dc96aeec6277589277d886feb41bda345db26927eccd2ff77d9c737828",
+    "update/pc/data/maps/interiors/mission/level_1.ide": "dadfc4d12a6ba1444d5dc8f7d093ebebafea334c760349957482f1b024286b28",
+    "update/pc/data/maps/jersey/nj_04e.ide": "ae70e9a6be67ff10ee274f2fc71e8f79b874f85106aba15f2d2cee06a088745c",
+    "update/pc/data/maps/manhat/manhat04.ide": "a023587e1eff9f55e07d2a32c7c8a54b2f48cf1f440fc08a5fe8ac78912e4205",
+    "update/pc/data/maps/manhat/manhat05.ide": "3a2490d2d81756c46970763af539426b6606231f4715dde0b94fd99731a7f1ca",
+    "update/pc/data/maps/manhat/manhat06.wpl": "164e4b5f796949c1504765e243eedb6b640acaf2cf58bc1caf4768e6f43d7580",
+    "update/pc/data/maps/manhat/manhat07.wpl": "4397f832cd2fcf118c78291d4c02cc3bfc56bceca17b919983aebdd355a51eff",
+    "update/pc/data/maps/manhat/manhat08.wpl": "c6af17584b2a7dbfd56167f4cfd9e55134f787149c2c8b98a2331b425fe73b9b",
+    "update/pc/data/maps/manhat/manhat12.wpl": "9d5a87130347633c762c5aeedfa181ba8f405576fce5a3e340b637abeb262311",
+    "update/pc/data/maps/props/roadside/fences.ide": "e3e36a46a7bcc4b9adce5271bdb1e6509c0ebcbbfe062ff980e8b4b9599ab7eb"
   }
 }

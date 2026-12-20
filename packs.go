@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/bodgit/sevenzip"
@@ -24,7 +25,7 @@ var required = func() map[string]map[string]string {
 	}
 	return m
 }()
-var packOrder = []string{"fusion", "legacy", "menu", "vol", "console-fences", "console-vegetation"}
+var packOrder = []string{"fusion", "legacy", "menu", "vol", "console-fences", "console-vegetation", "console-anims", "console-peds", "rain", "various"}
 
 func hashBytes(raw []byte) string { return fmt.Sprintf("%x", sha256.Sum256(raw)) }
 
@@ -53,6 +54,9 @@ func unpackPack(ctx context.Context, key, archive, to string, p progress) error 
 		}
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		if slices.Contains(pin.Skip, name) {
+			return nil
 		}
 		if dest := pin.Renamed[name]; dest != "" {
 			name = dest
@@ -112,7 +116,7 @@ func unpackPack(ctx context.Context, key, archive, to string, p progress) error 
 			}
 		}
 	}
-	if count != pin.Entries {
+	if count != pin.Entries-len(pin.Skip) {
 		return fmt.Errorf("incomplete archive · %s", key)
 	}
 	return nil
@@ -127,6 +131,12 @@ func (r request) stage(ctx context.Context, plan *plan, work, cache string, p pr
 		if !plan.need[key] {
 			continue
 		}
+		if key == "various" {
+			if err := stageVarious(ctx, work, cache, output, p); err != nil {
+				return fmt.Errorf("Various Fixes 2.5 · %w", err)
+			}
+			continue
+		}
 		ext := ".zip"
 		if key == "vol" {
 			ext = ".7z"
@@ -135,7 +145,7 @@ func (r request) stage(ctx context.Context, plan *plan, work, cache string, p pr
 		if cache != "" {
 			archive = filepath.Join(cache, key+ext)
 		} else {
-			if err := fetch(ctx, archive, p, pins[key]); err != nil {
+			if err := fetch(ctx, archive, func(_ string, n int) { p("download/"+titles[key], n) }, pins[key]); err != nil {
 				return fmt.Errorf("%s · %s (%w)", titles[key], r.t("Download failed. Please retry.", "Ошибка загрузки. Повторите попытку."), err)
 			}
 		}
@@ -152,10 +162,16 @@ func (r request) stage(ctx context.Context, plan *plan, work, cache string, p pr
 			}
 		}
 	}
+	if err := r.stageImports(ctx, plan, output); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(filepath.Join(output, "plugins"), 0755); err != nil {
 		return err
 	}
-	for path, data := range map[string][]byte{"commandline.txt": plan.line, ffName + ".cfg": []byte(cfg.Cfg)} {
+	if plan.skipLight {
+		r.Addons = nil
+	}
+	for path, data := range map[string][]byte{"commandline.txt": plan.line, ffName + ".cfg": r.config()} {
 		if err := os.WriteFile(filepath.Join(output, path), data, 0644); err != nil {
 			return err
 		}

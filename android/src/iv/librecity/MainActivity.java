@@ -19,6 +19,9 @@ public final class MainActivity extends Activity {
     private static native String progress();
     private WebView ui;
     private volatile Uri root, destination;
+    private final Map<String,Uri> archives=new java.util.concurrent.ConcurrentHashMap<>();
+    private volatile String choosing;
+
     private volatile JSONObject review;
     volatile String resultPath="", backup="";
     volatile boolean custom, basic;
@@ -47,7 +50,14 @@ public final class MainActivity extends Activity {
         settings.setBlockNetworkLoads(true);
         settings.setJavaScriptEnabled(true);
         ui.setWebViewClient(new WebViewClient() {
-            @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest req){ return true; }
+            @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest req){
+                Uri u=req.getUrl();
+                if(req.isForMainFrame() && req.hasGesture() && u.toString().matches("https://www[.]nexusmods[.]com/gta4/mods/[0-9]+[?]tab=files")){
+                    try { startActivity(new Intent(Intent.ACTION_VIEW,u)); }
+                    catch(ActivityNotFoundException e){Toast.makeText(MainActivity.this,u.toString(),Toast.LENGTH_LONG).show();}
+                }
+                return true;
+            }
         });
         ui.addJavascriptInterface(new Actions(),"Android");
         setContentView(layout);
@@ -61,6 +71,13 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public String call(String action,String json) throws Exception {
             if (action.equals("reset") && !running && !stage.equals("done")) {
                 review=null;stage="";error="";
+            } else if (action.equals("archive") && !running && !stage.equals("done")) {
+                String field=new JSONObject(json).getString("field");
+                if(!field.matches("mod-[a-z0-9-]+"))throw new IOException("Unknown mod");
+                choosing=field.substring(4);
+                runOnUiThread(()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),44));
             } else if (action.equals("choose") && !running && !stage.equals("done")) {
                 int code=new JSONObject(json).optString("field").equals("destination")?43:42;
                 runOnUiThread(()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
@@ -78,6 +95,7 @@ public final class MainActivity extends Activity {
                     File work=new File(getCacheDir(),"setup-"+UUID.randomUUID());
                     try {
                         if(!work.mkdir())throw new IOException("Storage unavailable");
+                        copyArchives(options.optJSONObject("addons"),work);
                         review=new GameTree(MainActivity.this,root,copy).run(json,destination,work);
                         stage=review==null ? "done" : "review";
                     }
@@ -105,11 +123,50 @@ public final class MainActivity extends Activity {
         }
     }
 
+    // A user-selected content URI grants read access only to that document.
+    private void copyArchives(JSONObject selected,File work)throws Exception{
+        if(selected==null)return;
+        long remaining=2147483648L;
+        byte[] buffer=new byte[131072];
+        for(Iterator<String> it=selected.keys();it.hasNext();){
+            String key=it.next();
+            Uri uri=archives.get(key);
+            if(uri==null||!key.matches("[a-z0-9-]+"))throw new IOException(t("Select the archive again.","Выберите архив ещё раз."));
+            step("imports",0);
+            try(InputStream src=resolver.openInputStream(uri);
+                OutputStream dst=new FileOutputStream(new File(work,"nexus-"+key))){
+                if(src==null)throw new IOException(t("Cannot open archive","Не удалось прочитать архив"));
+                int n;
+                while((n=src.read(buffer))!=-1){
+                    remaining-=n;
+                    if(remaining<0)throw new IOException("Nexus · 2 GiB");
+                    dst.write(buffer,0,n);
+                }
+            }
+        }
+    }
+
     @Override public void onBackPressed(){
         if(running) Toast.makeText(this,t("Wait for verification","Дождитесь проверки"),Toast.LENGTH_SHORT).show();
         else super.onBackPressed();
     }
     @Override protected void onActivityResult(int request,int result,Intent data) {
+        super.onActivityResult(request,result,data);
+        if(request==44){
+            String key=choosing;choosing=null;
+            if(key==null||result!=RESULT_OK||data==null||running)return;
+            Uri file=data.getData();
+            if(file==null||!"content".equals(file.getScheme()))return;
+            String name=key;
+            String display=android.provider.OpenableColumns.DISPLAY_NAME;
+            try(android.database.Cursor row=resolver.query(file,new String[]{display},null,null,null)){
+                if(row!=null && row.moveToFirst() && !row.isNull(0))name=row.getString(0);
+            }catch(RuntimeException ignored){}
+            archives.put(key,file);
+            error="";review=null;stage="";
+            ui.evaluateJavascript("window.chosen("+JSONObject.quote("mod-"+key)+","+JSONObject.quote(name)+")",null);
+            return;
+        }
         if((request!=42&&request!=43)||result!=RESULT_OK||data==null||running)return;
         Uri tree=data.getData();
         if(tree==null || !"com.android.externalstorage.documents".equals(tree.getAuthority())){

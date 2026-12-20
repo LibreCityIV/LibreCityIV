@@ -44,17 +44,19 @@ type review struct {
 	Changed  bool     `json:"changed"`
 }
 type plan struct {
-	Version string       `json:"version"`
-	Basic   bool         `json:"basic"`
-	Review  *review      `json:"review,omitempty"`
-	Changes []fileChange `json:"changes"`
-	Custom  bool         `json:"custom"`
-	need    map[string]bool
-	line    []byte
+	Version   string       `json:"version"`
+	Basic     bool         `json:"basic"`
+	Review    *review      `json:"review,omitempty"`
+	Changes   []fileChange `json:"changes"`
+	Custom    bool         `json:"custom"`
+	need      map[string]bool
+	line      []byte
+	skipLight bool
 }
 
 var titles = map[string]string{
-	"legacy": "FusionFix Legacy Addon",
+	"legacy":       "FusionFix Legacy Addon",
+	"console-peds": "Console Peds", "console-anims": "Console Anims",
 	"fusion": "FusionFix 5.1.2", "loader": "Ultimate ASI Loader 9.7.4",
 	"vol": "Volumetric Lights 2.00", "menu": "Console Select Menu IV 0.105",
 	"console-fences": "Console Visuals · Fences", "console-vegetation": "Console Visuals · Vegetation",
@@ -88,6 +90,7 @@ func init() {
 	}
 	for _, r := range rows[1:] {
 		known[strings.ToLower(r[0])] = r[2]
+		registerAddon(r[2], r[0], r[1])
 	}
 }
 func isMod(file string) bool {
@@ -130,7 +133,7 @@ func extraID(key string) string {
 	return "file:" + strings.TrimSuffix(key, path.Ext(key))
 }
 func titleFor(id, filename string) string {
-	if t := titles[strings.TrimPrefix(id, "catalog:")]; t != "" {
+	if t := titles[strings.TrimPrefix(strings.TrimPrefix(id, "addon:"), "catalog:")]; t != "" {
 		return t
 	}
 	parts := strings.Split(filename, "/")
@@ -205,8 +208,17 @@ func (r request) decide(files []entry, raw []byte, exe, version string) (*plan, 
 		}
 		return name
 	}
-	input, _ := json.Marshal([]any{files, hashBytes(raw), r.Game, r.Destination, r.Size, r.Copy, exe, version})
-	rev := hashBytes(input)
+	input, _ := json.Marshal([]any{files, hashBytes(raw), r.Game, r.Destination, r.Size, r.Copy, r.Lite, exe, version})
+	// Android restages picked URIs in a new directory on each pass. Bind the
+	// revision to the content and the mod IDs instead of temporary paths.
+	var ids []string
+	for id := range r.Addons {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	selection, _ := json.Marshal(ids)
+	extra, _ := json.Marshal(r.importHashes())
+	rev := hashBytes(append(append(input, selection...), extra...))
 	groups := map[string]*group{}
 	get := func(id, name, kind string) *group {
 		if groups[id] == nil {
@@ -234,10 +246,24 @@ func (r request) decide(files []entry, raw []byte, exe, version string) (*plan, 
 	// An ASI already installed at the root or in scripts must not be loaded
 	// twice. Prefer its existing location. Additional copies are quarantined.
 	duplicates := map[string]bool{}
-	for _, want := range targets(version) {
+	sources := map[string]string{}
+	// Reuse a uniquely named IMG installed in a differently named overloader folder.
+	locations := map[string][]string{}
+	for n := range have {
+		if strings.HasPrefix(n, "update/") && strings.HasSuffix(n, ".img") {
+			locations[path.Base(n)] = append(locations[path.Base(n)], n)
+		}
+	}
+	for _, want := range r.withAddons(version) {
+		sources[want.name] = want.pack
 		key := strings.ToLower(want.name)
 		if orig := alias[want.name]; orig != "" && have[orig].Path != "" && have[key].Path == "" {
 			key = orig
+		}
+		if strings.HasPrefix(want.id, "addon:") && strings.HasSuffix(key, ".img") && have[key].Path == "" {
+			if list := locations[path.Base(key)]; len(list) == 1 && have[list[0]].Path != "" {
+				key = list[0]
+			}
 		}
 		if strings.HasSuffix(key, ".asi") {
 			for _, other := range []string{path.Base(key), "scripts/" + path.Base(key)} {
@@ -267,13 +293,26 @@ func (r request) decide(files []entry, raw []byte, exe, version string) (*plan, 
 			g.Paths = append(g.Paths, dst)
 		}
 		change := fileChange{dst, old.SHA, want.name, want.sha}
-		if old.Path != "" {
+		if old.Path != "" || strings.HasPrefix(want.id, "addon:") {
 			choices[want.id] = append(choices[want.id], change)
 		} else {
 			p.Changes = append(p.Changes, change)
 			if want.pack != "" {
 				p.need[want.pack] = true
 			}
+		}
+	}
+	// Do not mix the missing half of a selected addon into an existing
+	// version if the player elects to keep it. A new addon needs no prompt.
+	for id, list := range choices {
+		if strings.HasPrefix(id, "addon:") && (groups[id] == nil || groups[id].Kind == "same") {
+			p.Changes = append(p.Changes, list...)
+			for _, change := range list {
+				if pack := sources[change.Source]; pack != "" {
+					p.need[pack] = true
+				}
+			}
+			delete(choices, id)
 		}
 	}
 	for key, f := range have {
@@ -330,6 +369,28 @@ func (r request) decide(files []entry, raw []byte, exe, version string) (*plan, 
 		}
 		action := r.Choices[g.ID]
 		if action == "keep" && g.Kind != "duplicate" {
+			// Keep the entire optional group together. Fill absent mandatory files
+			// from the base profile only (never mix in half an incoming preset).
+			if strings.HasPrefix(g.ID, "addon:") {
+				if g.ID == "addon:solitude" {
+					p.skipLight = true
+				}
+				for _, change := range choices[g.ID] {
+					if change.Old != "" {
+						continue
+					}
+					for _, base := range targets(version) {
+						if base.name != change.Source || (r.Lite && base.pack == "various") {
+							continue
+						}
+						change.SHA = base.sha
+						p.Changes = append(p.Changes, change)
+						if base.pack != "" {
+							p.need[base.pack] = true
+						}
+					}
+				}
+			}
 			if g.Kind == "overlap" || g.Kind == "incompatible" {
 				p.Custom = true
 			}
@@ -342,10 +403,8 @@ func (r request) decide(files []entry, raw []byte, exe, version string) (*plan, 
 		for _, change := range choices[g.ID] {
 			p.Changes = append(p.Changes, change)
 			if change.Source != "" {
-				for _, pack := range packOrder {
-					if required[pack][change.Source] != "" {
-						p.need[pack] = true
-					}
+				if pack := sources[change.Source]; pack != "" {
+					p.need[pack] = true
 				}
 			}
 		}

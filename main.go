@@ -52,6 +52,30 @@ func (s *session) update(stage string, n int) {
 	s.Unlock()
 }
 
+func chooseArchive() (string, error) {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		cmd = exec.Command("osascript", "-e", `POSIX path of (choose file with prompt "LibreCity IV · ZIP / 7z / RAR")`)
+	case "windows":
+		cmd = power(`Add-Type -AssemblyName System.Windows.Forms
+ [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
+ $d=New-Object Windows.Forms.OpenFileDialog
+ $d.Filter='ZIP, 7z, RAR|*.zip;*.7z;*.rar|All files|*.*'
+ if ($d.ShowDialog() -eq 'OK') { [Console]::Write($d.FileName) }`)
+	default:
+		cmd = exec.Command("zenity", "--file-selection", "--title=LibreCity IV · ZIP / 7z / RAR")
+		if _, err := exec.LookPath("zenity"); err != nil {
+			cmd = exec.Command("kdialog", "--getopenfilename")
+		}
+	}
+	data, err := cmd.Output()
+	if _, cancelled := err.(*exec.ExitError); cancelled {
+		return "", nil
+	}
+	return strings.TrimRight(string(data), "\r\n"), err
+}
+
 func choose() (string, error) {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
@@ -211,6 +235,13 @@ func main() {
 		}
 		s.Unlock()
 		switch h.URL.Path {
+		case "/archive":
+			path, err := chooseArchive()
+			if err != nil {
+				send(status{Error: "Paste the archive path · Вставьте путь к архиву"})
+				return
+			}
+			send(status{Path: path})
 		case "/choose":
 			path, err := choose()
 			if err != nil {

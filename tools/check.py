@@ -99,7 +99,7 @@ def validate(mods, pins, meta, rows):
                     not r["exact_reference"], f"Excluded input {path}")
         require(r["source_set"] in {"baseline", "supplement"}, path)
         seen = set(filter(None, r["exact_reference"].split(",")))
-        require(seen <= (set(pins) - {"cleo"}) | {"vf-tree"}, path)
+        require(seen <= (set(pins) - {"cleo"}) | {"vf-tree", "vf-zip"}, path)
         refs.update(seen)
         labels = set(filter(None, r["flags"].split(",")))
         require(labels <= {"g5", "ff-baseline", "vf-diff", "alias"}, path)
@@ -113,7 +113,8 @@ def validate(mods, pins, meta, rows):
     require(refs["vf-tree"] == 28 and flags["vf-diff"] == 19, "Various Fixes tree")
     require(set(meta["exclusive_files"]) == {"plugins/DLSS-IV.asi", "plugins/DLSS-IV.cfg"}
             and set(meta["exclusive_providers"]) == {"FoldFSR", "DLSS-IV"}, "Provider collision")
-    require({k for k, p in pins.items() if not p["local_verified"]} ==
+    require(refs["vf-zip"] == 51 and
+            {k for k, p in pins.items() if p["mod"] == "various"} ==
             {"various-1", "various-2", "various-3"}, "Incomplete split archive")
     for item in mods:
         if item["route"] == "direct":
@@ -128,14 +129,17 @@ def validate(mods, pins, meta, rows):
         require(pin["mod"] in ids | {"cleo"} and pin["bytes"] > 0 and
                 url.scheme == "https" and url.netloc == "github.com" and
                 "/releases/download/" in url.path and not url.query, key)
-        if not pin["local_verified"]:
-            require(pin["mod"] == "various" and pin["publisher_digest"] and
+        require(pin["local_verified"], key)
+        if pin["mod"] == "various":
+            require(pin["publisher_digest"] and
                     key == f"various-{pin['part']}" and pin["parts"] == 3, key)
             continue
         if key == "cleo":
             require(pin["scope"] == "diagnostics", key)
             continue
         require(pin["matched"] == refs[key] == pin["entries"] - len(pin["other"]), key)
+        if "skip" in pin:
+            require(key in {"console-anims", "console-peds"} and pin["skip"] == pin["other"], key)
         require(set(pin["renamed"].values()) <= paths, key)
         require(all(path_ok(p) for p in pin["other"] + list(pin["renamed"])), key)
 
@@ -153,7 +157,7 @@ def link(url):
 def generate(mods, rows):
     lines = ["# Каталог модов", "",
              "20 декабря 2026 · [Методика](../docs/audit.md) · [Условия](../docs/rights.md) · [Все пути](files.tsv)", "",
-             "Способ получения указан для будущей установки. Ни одна карточка не разрешает выпуск сама по себе.",
+             "В 0.3 авторские архивы скачиваются с GitHub или выбираются вручную с Nexus. Метки указывают условия распространения.",
              "У каждого мода есть ссылка на источник или на проверяемого кандидата. В подробностях указаны ограничения на изменения.", ""]
     counts = Counter(m["route"] for m in mods)
     buttons = ['<button type="button" aria-pressed="true" data-filter="all">Все <b>%d</b></button>' % len(mods)]
@@ -196,6 +200,25 @@ def generate(mods, rows):
             "site/index.html": make_player()}
 
 
+def nexus_list():
+    mods, _, _, files = read()
+    index = {m["id"]: m for m in mods}
+    items = json.loads((ROOT / "profiles/nexus.json").read_text(encoding="utf-8"))
+    seen = set()
+    for item in items:
+        key = item["id"]
+        require(key in index and key not in seen and re.fullmatch("[a-z0-9-]+", key), key)
+        seen.add(key)
+        mod = index[key]
+        source = mod["source"].split("?")[0]
+        require(re.fullmatch(r"https://www\.nexusmods\.com/gta4/mods/[0-9]+", source), key)
+        require(item.get("strict") or mod["route"] == "guided", key)
+        names = {Path(f["path"]).name.lower() for f in files if f["group"] == key}
+        require(item["required"] and set(item["required"]) <= names, key)
+        item.update(name=mod["name"], url=source + "?tab=files")
+    return json.dumps(items, ensure_ascii=False).replace("<", "\\u003c")
+
+
 def make_player():
     profile = json.loads((ROOT / "profiles/graphics.json").read_text(encoding="utf-8"))
     require(all(re.fullmatch(r"[1-9][0-9]{2,3}x[1-9][0-9]{2,3}", s) for s in profile["sizes"]), "Invalid size")
@@ -205,6 +228,7 @@ def make_player():
     require(len(story) >= 2, "Missing founder story")
     source = (ROOT / "site/player.html").read_text(encoding="utf-8")
     return (source.replace("/*SIZES*/", json.dumps(profile["sizes"]))
+            .replace("/*NEXUS*/", nexus_list())
             .replace("<!--MARK-->", (ROOT / "site/mark.svg").read_text(encoding="utf-8"))
             .replace("<!--LICENSES-->", html.escape((ROOT / "docs/dependencies.txt").read_text(encoding="utf-8")))
             .replace("<!--STORY-->", "\n".join(f"<p>{html.escape(s)}</p>" for s in story)))
@@ -233,7 +257,7 @@ def main():
     suite = unittest.defaultTestLoader.discover(str(ROOT / "tests"))
     if not unittest.TextTestRunner().run(suite).wasSuccessful():
         sys.exit(1)
-    print(f"{len(mods)} records · {len(rows)} paths · {len(pins)} archive fingerprints · release disabled")
+    print(f"{len(mods)} records · {len(rows)} paths · {len(pins)} archive fingerprints · no mod redistribution")
 
 
 if __name__ == "__main__":

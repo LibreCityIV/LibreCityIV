@@ -40,6 +40,20 @@ progress{width:100%;accent-color:#e79235;height:12px;margin:16px 0}
 #changed{padding:11px;background:#ffe4ce;color:#693608;margin:14px 0}#back{display:block;margin:12px auto 0}
 #consequence{font-size:14px}#backups{word-break:break-word}#custom{color:#87440f}
 #review details.same{padding:10px 0;border-top:1px solid #dfe0de}#review details.same summary{color:#236953;font-weight:600}
+
+#nexus {margin:16px 0 0;border-top:1px solid #dfe3dd;padding-top:6px}
+#nexus>summary{font-size:15px;font-weight:650;color:#183d53}
+#nexus small{font-size:13px}
+#nexus .option{padding:10px 0;border-bottom:1px solid #dfe3dd}
+#nexus a{font-size:15px;font-weight:600;overflow-wrap:anywhere}
+#nexus .pickFile{font-size:14px;min-height:40px;padding:8px 11px;flex-shrink:0}
+#nexus input{font-size:14px;min-height:36px;margin:0;padding:6px 9px}
+#nexus input:read-only{background:#f4f6f3}
+#nexus .source{min-width:0;flex:1}
+#nexus .path{margin-top:5px}
+#nexus .chosen{color:#115034;background:#d9efe3}
+#strict summary{font-weight:600;margin-top:8px}
+#count{color:#256b4f}
 </style></head>
 <body><main><header><!--MARK--></header>
 <section>
@@ -57,12 +71,22 @@ progress{width:100%;accent-color:#e79235;height:12px;margin:16px 0}
 <label class="row"><input type="checkbox" id="copy"><span data-ru="Создать новую папку с игрой">Create a new game folder</span></label>
 <small id="hint"></small>
 <div id="mobileTarget" hidden></div>
+<details id="nexus">
+<summary><span data-ru="Моды с Nexus · по желанию">Optional Nexus mods</span><span id="count"></span></summary>
+<small data-ru="Нажмите на название, скачайте архив с Nexus и выберите его здесь. ZIP, 7z или RAR без распаковки. Этот шаг можно пропустить.">Click a mod’s name to open Nexus. Download the ZIP, 7z or RAR and choose it here. You can skip this step.</small>
+<div id="options"></div>
+<details id="strict"><summary data-ru="Ещё моды · точное совпадение">More mods · exact matches</summary>
+<small data-ru="У этих модов проверяем каждый файл по сборке с телефона. Другие версии можно пропустить.">Each file must match the phone build. You can skip other versions.</small>
+<div id="matches"></div></details>
+</details>
 <details id="advanced"><summary data-ru="Дополнительные настройки">Advanced settings</summary>
 <label for="size" data-ru="Разрешение в Winlator">Winlator resolution</label>
 <select id="size"></select>
 <div id="dest"><label for="destination" data-ru="Куда сохранить копию">Where to save the copy</label>
 <div class="row"><input id="destination" autocomplete="off" spellcheck="false"><button id="target" data-ru="Выбрать">Browse</button></div></div>
-<small class="fine">FusionFix 5.1.2 · Ultimate ASI Loader · Volumetric Lights · Console Visuals<br>1.0.7.0 / 1.0.8.0 · Legacy Addon (xlive.dll, XLivelessAddon.asi)<br>1.2.0.x · Console Select Menu IV</small></details>
+<label for="package" data-ru="Набор модов">Mod pack</label>
+<select id="package"><option value="full" data-ru="Полный · с Various Fixes 2.5">Full · includes Various Fixes 2.5</option><option value="lite" data-ru="Без Various Fixes · до 356 МБ">Skip Various Fixes · up to 356 MB</option></select>
+<small class="fine">FusionFix 5.1.2 · Ultimate ASI Loader · Volumetric Lights · FusionRainDroplets<br>Console Visuals · Fences, Vegetation, Anims, Peds<br>1.0.7.0 / 1.0.8.0 · Legacy Addon (xlive.dll, XLivelessAddon.asi)<br>1.2.0.x · Console Select Menu IV</small></details>
 <button class="primary" id="start" data-ru="Подготовить →">Prepare →</button>
 </div>
 <div id="review" hidden>
@@ -98,7 +122,7 @@ progress{width:100%;accent-color:#e79235;height:12px;margin:16px 0}
 const $=q=>document.querySelector('#'+q);
 const mobile=typeof Android!=='undefined',secret=location.hash.slice(1);
 const live=mobile||(/^127\.0\.0\.1$/.test(location.hostname)&&/^[a-f0-9]{48}$/.test(secret));
-const sizes=/*SIZES*/;
+const sizes=/*SIZES*/,addons=/*NEXUS*/;
 let ru=navigator.language.startsWith('ru'),state={},timer,waiting=false,selected={},reviewKey='',pending;
 const t=(a,b)=>ru?b:a;
 const labels=[...document.querySelectorAll('[data-ru]')].map(e=>[e,e.textContent]);
@@ -113,10 +137,54 @@ function mode(){
  $('game').readOnly=$('destination').readOnly=mobile;
  $('show').hidden=mobile;
 }
+function options(){
+ for(const parent of ['options','matches'])$(parent).replaceChildren();
+ for(const mod of addons){
+  const card=add($(mod.strict?'matches':'options'),'div','','option');
+  const top=add(card,'div','','row'),source=add(top,'div','','source');
+  const link=add(source,'a',mod.name+' ↗');link.href=mod.url;
+  if(!mobile){link.target='_blank';link.rel='noopener noreferrer'}
+  const hint=[mod.hint,mod.versions?.join(' / ')].filter(Boolean).join(' · ');
+  if(hint)add(source,'small',hint);
+  const field='mod-'+mod.id;
+  const pick=add(top,'button','','pickFile');
+  const line=add(card,'div','','row path');
+  const input=add(line,'input','');input.id=field;input.readOnly=mobile;
+  input.setAttribute('aria-label',mod.name);input.spellcheck=false;input.autocomplete='off';
+  const remove=add(line,'button','','plain');
+  pick.onclick=()=>run('archive',{field});
+  remove.onclick=()=>{window.chosen(field,'');pick.focus()};
+  input.oninput=()=>{card.classList.add('manual');refreshMods()};
+  if(mobile)input.onclick=()=>pick.click();
+  else input.onblur=()=>{if(!input.value.trim()){card.classList.remove('manual');refreshMods()}};
+ }
+}
+function archives(){
+ return Object.fromEntries(addons.map(m=>[m.id,$('mod-'+m.id).value.trim()]).filter(p=>p[1]));
+}
+function refreshMods(){
+ let total=0;
+ for(const m of addons){
+  const input=$('mod-'+m.id),card=input.closest('.option'),picked=!!input.value.trim();
+  if(picked)total++;
+  const btn=card.querySelector('.pickFile'),clear=input.nextElementSibling;
+  btn.classList.toggle('chosen',picked);
+  btn.textContent=picked?t('Change','Заменить'):t('Choose','Выбрать');
+  btn.setAttribute('aria-label',btn.textContent+' · '+m.name);
+  clear.hidden=!picked;
+  clear.textContent=t('Remove','Убрать');
+  clear.setAttribute('aria-label',clear.textContent+' · '+m.name);
+  input.placeholder=t('Or paste the archive path','Или вставьте путь к архиву');
+  input.parentElement.hidden=!picked && (mobile||!card.classList.contains('manual'));
+ }
+ $('count').textContent=total?' · '+total:'';
+}
 function translate(){
+ refreshMods();
  document.documentElement.lang=ru?'ru':'en';
  for(const [e,v] of labels)e.textContent=t(v,e.dataset.ru);
- $('lead').textContent=t('Close GTA IV and choose the GTA IV folder. Required mods install automatically. Up to 236 MB from GitHub.','Закройте GTA IV и выберите папку GTA IV. Нужные моды установятся автоматически. До 236 МБ с GitHub.');
+ const full=$('package').value==='full';
+ $('lead').textContent=t('Close GTA IV and choose its folder. Mods download automatically. ','Закройте GTA IV и выберите папку игры. Моды скачаются автоматически. ')+(full?t('Up to 2.64 GB. A smaller download is available in Advanced settings.','До 2,64 ГБ. В дополнительных настройках можно уменьшить загрузку.'):t('Up to 356 MB.','До 356 МБ.'));
  mode();
  const size=$('size').value;
  $('size').replaceChildren();
@@ -148,13 +216,14 @@ function review(){
   const lines=add(row,'details','');
   add(lines,'summary',(overlap?t('Different files','Отличающиеся файлы'):dup?t('Duplicate plugin or loader','Дубликат плагина или загрузчика'):t('Existing files','Свои файлы'))+' · '+g.paths.length);
   add(lines,'pre',g.paths.join('\n'));
-  if(g.missing)add(row,'small',t('Missing files to add','Будет добавлено файлов')+' · '+g.missing);
+  if(g.id.startsWith('addon:')&&overlap)add(row,'small',t('Keep skips this entire archive. Replace applies the selected Nexus files.','«Оставить» пропустит весь архив. «Заменить» применит файлы из Nexus.'));
+  else if(g.missing)add(row,'small',t('Missing files to add','Будет добавлено файлов')+' · '+g.missing);
   if(dup){selected[g.id]='omit';add(row,'small',t('Only the main instance will be used.','В сборке останется один экземпляр.'));continue}
   if(g.kind==='incompatible')add(row,'small',t('Designed for another edition. We recommend excluding it.','Для другого издания. Рекомендуем исключить.'));
   const select=add(row,'select','');
   select.setAttribute('aria-label',g.name);select.dataset.id=g.id;
   select.add(new Option(overlap?t('Keep my version','Оставить мою версию'):t('Include in build','Включить в сборку'),'keep'));
-  select.add(new Option(overlap?t('Replace with LibreCity IV files','Заменить версией LibreCity IV'):t('Exclude from build','Исключить из сборки'),overlap?'replace':'omit'));
+  select.add(new Option(overlap&&g.id.startsWith('addon:')?t('Use selected archive','Применить выбранный архив'):overlap?t('Replace with LibreCity IV files','Заменить версией LibreCity IV'):t('Exclude from build','Исключить из сборки'),overlap?'replace':'omit'));
   select.value=selected[g.id]||(g.kind==='incompatible'?'omit':'keep');
   selected[g.id]=select.value;
   select.onchange=()=>{selected[g.id]=select.value;summary()};
@@ -183,7 +252,9 @@ function render(){
  $('apply').disabled=waiting;
  if(reviewing)review();
  if(busy){
-  const words={check:t('Checking files','Проверяем файлы'),download:t('Downloading mods','Скачиваем моды'),unpack:t('Preparing mods','Готовим моды'),copy:t('Copying and verifying','Копируем и проверяем'),write:t('Applying changes','Применяем изменения')};
+  const words={imports:t('Checking Nexus archives','Проверяем архивы Nexus'),check:t('Checking files','Проверяем файлы'),download:t('Downloading mods','Скачиваем моды'),unpack:t('Preparing mods','Готовим моды'),copy:t('Copying and verifying','Копируем и проверяем'),write:t('Applying changes','Применяем изменения')};
+  if(s?.startsWith('download/'))words[s]=t('Downloading ','Скачиваем ')+s.slice(9);
+  if(/^various[123]$/.test(s))words[s]='Various Fixes · '+s.slice(-1)+'/3';
   $('phase').textContent=(words[s]||words.check)+(state.percent?' · '+state.percent+'%':'');
   if(state.percent)$('bar').value=state.percent;else $('bar').removeAttribute('value');
   $('cancel').hidden=mobile;
@@ -212,8 +283,12 @@ async function run(action,data={}){
  clearTimeout(timer);
  try{
   const next=await call(action,data);
-  if(next.error&&['remove','show','choose'].includes(action)){state.error=next.error;render();return}
-  if(action==='choose'){if(!mobile&&next.path)window.chosen(data.field,next.path)}
+  if(action==='archive'&&next.error){
+   const input=$(data.field);input.closest('.option').classList.add('manual');
+   refreshMods();input.focus();
+  }
+  if(next.error&&['remove','show','choose','archive'].includes(action)){state.error=next.error;render();return}
+  if(action==='choose'||action==='archive'){if(!mobile&&next.path)window.chosen(data.field,next.path)}
   else {
    const prev=state.stage;
    state=next;
@@ -221,19 +296,21 @@ async function run(action,data={}){
     if(!pending)pending=state.request;
     selected={};reviewKey='';
    }
+   if(next.error&&Object.keys(archives()).length)$('nexus').open=true;
    if(prev!==next.stage||next.error)window.scrollTo(0,0);
   }
   render();
  }catch(e){state.error=t('Open LibreCity IV again.','Откройте LibreCity IV заново.');render()}
  finally{later()}
 }
-window.chosen=(field,name)=>{$(field).value=name;state={};render()};
+window.chosen=(field,name)=>{$(field).value=name;state={};refreshMods();render()};
 $('game').oninput=()=>{state={};render()};
 $('game').onclick=()=>{if(mobile)$('pick').click()};
 $('destination').onclick=()=>{if(mobile)$('target').click()};
 $('pick').onclick=()=>run('choose',{field:'game'});
 $('target').onclick=()=>run('choose',{field:'destination'});
 $('copy').onchange=()=>{mode();render()};
+$('package').onchange=translate;
 $('lang').onclick=()=>{ru=!ru;translate()};
 $('about').onclick=()=>{$('story').hidden=!$('story').hidden;if(!$('story').hidden)$('story').scrollIntoView()};
 async function start(data){
@@ -243,12 +320,12 @@ async function start(data){
 }
 $('start').onclick=()=>{
  selected={};reviewKey='';
- pending={game:$('game').value.trim(),destination:$('copy').checked?$('destination').value.trim():'',size:$('size').value,copy:$('copy').checked,ru};
+ pending={lite:$('package').value==='lite',addons:archives(),game:$('game').value.trim(),destination:$('copy').checked?$('destination').value.trim():'',size:$('size').value,copy:$('copy').checked,ru};
  start(pending);
 };
 $('back').onclick=()=>run('reset');
 $('apply').onclick=()=>start({...pending,revision:state.review.revision,choices:selected,ru});
 $('remove').onclick=()=>{if(mobile||confirm(t('Move only this helper to the Trash?','Переместить в корзину только этот помощник?')))run('remove')};
 for(let id of ['cancel','quit','show'])$(id).onclick=()=>run(id);
-translate();if(live)run('state');
+options();translate();if(live)run('state');
 </script></body></html>

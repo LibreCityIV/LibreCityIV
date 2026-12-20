@@ -38,7 +38,7 @@
     "identity": "version",
     "redistribution": "GPLv3 · нужен соответствующий исходный код",
     "modification": "Код по GPLv3, правки обозначить",
-    "note": "Архив gtaiv уже содержит сборку 5e9d7f2 с другим SHA-256. Брать только после нового теста или собрать из проверенного исходного кода.",
+    "note": "Сборка 5e9d7f2 с GitHub отличается от установленной cc86ead. В 0.3 ставится проверенный файл автора. На тестовой папке проверена установка, в игре новая версия не проверялась.",
     "source": "https://github.com/ThirteenAG/FusionRainDroplets/releases/tag/gtaiv",
     "evidence": "https://github.com/ThirteenAG/FusionRainDroplets/blob/cc86ead8dd04f565966fdc9101a71667782914bc/license",
     "requires": [
@@ -150,7 +150,7 @@
     "identity": "version",
     "redistribution": "Перезаливка запрещена · есть сторонние материалы",
     "modification": "Нужно разрешение автора",
-    "note": "G5 — смешанный профиль света из 16 путей. Шесть пересекаются с обновлением FusionFix. Не раздавать G5, архив восстановления или файлы FoldLight.",
+    "note": "Импорт основного архива 1.1.5 через Nexus. Файлы света в update имеют приоритет над FusionFix. Профиль G5 с телефона содержит и другие моды. Его архивы не распространяются.",
     "source": "https://www.nexusmods.com/gta4/mods/417?tab=files",
     "evidence": "https://www.nexusmods.com/gta4/mods/417?tab=description",
     "requires": [
@@ -250,7 +250,7 @@
     "identity": "matched",
     "redistribution": "В репозитории GPLv3 · права на игровые ресурсы отдельно",
     "modification": "Ресурсы без подтверждения не менять",
-    "note": "Из четырёх архивов совпали шесть IMG и vehicles.ide. Папки переименованы. Данные эпизодов и weaponinfo.xml требуют отдельной проверки.",
+    "note": "В 0.3 из четырёх авторских архивов ставятся шесть IMG и vehicles.ide. Все семь файлов совпадают с ведомостью. Три файла эпизодов и weaponinfo.xml пропускаются.",
     "source": "https://github.com/Tomasak/Console-Visuals/releases/tag/latest",
     "evidence": "https://github.com/Tomasak/Console-Visuals",
     "requires": []
@@ -259,12 +259,12 @@
     "id": "various",
     "name": "Various Fixes",
     "author": "Attramet и Valentyn_L",
-    "version": null,
+    "version": "2.5",
     "route": "direct",
-    "identity": "named",
+    "identity": "matched",
     "redistribution": "Nexus запрещает перезаливку · есть сторонние материалы",
     "modification": "На Nexus улучшения с указанием автора",
-    "note": "Получать у авторов. В дереве 2.5 из 47 сверенных путей совпали 28. Ни один из шести IMG не совпал. Нужна проверка всех частей ZIP и версии.",
+    "note": "Три части ZIP проверены по размеру и SHA-256. В релизе совпал 51 файл из 54, включая шесть IMG. Три IDE интерьеров отличаются. Проверить выбор перед заменой. В сокращённом профиле этот пакет пропускается.",
     "source": "https://github.com/valentyn-l/GTAIV.EFLC.Various.Fixes/releases/tag/verified_2.5",
     "evidence": "https://www.nexusmods.com/gta4/mods/824",
     "requires": []

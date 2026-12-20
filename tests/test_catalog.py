@@ -19,7 +19,7 @@ class CatalogTests(unittest.TestCase):
 
     def test_baseline(self):
         self.assertEqual(len(self.files), 358)
-        self.assertEqual(sum(bool(r['exact_reference']) for r in self.files), 187)
+        self.assertEqual(sum(bool(r['exact_reference']) for r in self.files), 210)
         self.assertEqual(sum(r['path'].endswith('.asi') for r in self.files), 8)
         self.assertEqual(sum(r['group'] == 'audio' for r in self.files), 27)
         self.assertEqual(sum('alias' in r['flags'] for r in self.files), 11)
@@ -90,5 +90,28 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(Counter(m["route"] for m in self.items),
                          {"bundle": 6, "direct": 6, "guided": 8, "hold": 13})
         self.assertEqual(sum(m["identity"] == "candidate" for m in self.items), 11)
-        self.assertEqual(sum(r['group'].startswith('unverified-') for r in self.files), 53)
-        self.assertEqual(sum(p["local_verified"] for p in self.pins.values()), 11)
+        self.assertEqual(sum(r['group'].startswith('unverified-') for r in self.files), 36)
+        self.assertEqual(sum(p["local_verified"] for p in self.pins.values()), 14)
+
+class InstallerMetadataTests(unittest.TestCase):
+    def test_nexus_source_and_gallery(self):
+        from check import nexus_list
+        import json
+        items = json.loads(nexus_list())
+        doc = (ROOT / 'README.md').read_text()
+        self.assertEqual(len(items), 15)
+        self.assertEqual(sum(bool(x.get('strict')) for x in items), 8)
+        for mod in items:
+            self.assertRegex(mod['url'], r'^https://www\.nexusmods\.com/gta4/mods/\d+\?tab=files$')
+            self.assertIn(mod['url'].replace('?tab=files', '?tab=images'), doc)
+        self.assertIn('Optional Nexus mods', doc)
+
+    def test_joined_release(self):
+        import json
+        parts = json.loads((ROOT / 'profiles/required.json').read_text())['various']
+        self.assertEqual(len(parts), 54)
+        rows = read()[3]
+        refs = {r['path'].lower(): r['sha256'] for r in rows if 'vf-zip' in r['exact_reference']}
+        self.assertEqual(len(refs), 51)
+        self.assertEqual(sum(refs.get(n.lower()) == h for n,h in parts.items()), 51)
+        self.assertEqual(sum(n.endswith('.img') for n in refs), 6)

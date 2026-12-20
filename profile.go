@@ -35,8 +35,13 @@ type asset struct {
 	Bytes       int64
 	Entries     int
 	Renamed     map[string]string
+	Skip        []string
 }
 type request struct {
+	Lite        bool              `json:"lite,omitempty"`
+	Addons      map[string]string `json:"addons,omitempty"`
+	imported    map[string]target
+	importRoot  string
 	Game        string            `json:"game"`
 	Destination string            `json:"destination"`
 	Size        string            `json:"size"`

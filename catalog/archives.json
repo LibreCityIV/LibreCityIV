@@ -36,7 +36,9 @@
     "other": [
       "GTAIV.FusionRainDroplets.asi"
     ],
-    "renamed": {},
+    "renamed": {
+      "GTAIV.FusionRainDroplets.asi": "plugins/GTAIV.FusionRainDroplets.asi"
+    },
     "local_verified": true
   },
   "vol": {
@@ -93,7 +95,12 @@
       "update/ConsoleVisuals/ConsoleAnims/ConsoleAnims.img": "update/07 ConsoleVisuals/ConsoleAnims.img",
       "update/ConsoleVisuals/ConsoleAnims/IV/ConsoleAnims.img": "update/07 ConsoleVisuals/IV/ConsoleAnims.img"
     },
-    "local_verified": true
+    "local_verified": true,
+    "skip": [
+      "update/common/data/weaponinfo.xml",
+      "update/ConsoleVisuals/ConsoleAnims/Tbogt/ConsoleAnims.img",
+      "update/ConsoleVisuals/ConsoleAnims/Tlad/ConsoleAnims.img"
+    ]
   },
   "console-fences": {
     "mod": "console",
@@ -124,7 +131,10 @@
       "update/ConsoleVisuals/ConsolePeds/IV/ConsolePedsIV.img": "update/07 ConsoleVisuals/IV/ConsolePedsIV.img",
       "update/ConsoleVisuals/ConsolePeds/ConsolePeds.img": "update/07 ConsoleVisuals/ConsolePeds.img"
     },
-    "local_verified": true
+    "local_verified": true,
+    "skip": [
+      "update/ConsoleVisuals/ConsolePeds/TLAD/ConsolePedsTLAD.img"
+    ]
   },
   "console-vegetation": {
     "mod": "console",
@@ -156,7 +166,7 @@
     "sha256": "2d08c5ebe7487ab15e59c756a9a4bd42049e4a3d1abcd20a53ed1111135bdd7d",
     "bytes": 1073741824,
     "publisher_digest": true,
-    "local_verified": false,
+    "local_verified": true,
     "part": 1,
     "parts": 3
   },
@@ -166,7 +176,7 @@
     "sha256": "8943c35e5a24ba8f1d0e851a4dff0d60b48279c79d0e46b8995f60d1274dab09",
     "bytes": 1073741824,
     "publisher_digest": true,
-    "local_verified": false,
+    "local_verified": true,
     "part": 2,
     "parts": 3
   },
@@ -176,7 +186,7 @@
     "sha256": "d75187ecb002e5ddab2c6b4f6ccb38e84252727240ecab83f128399f4a18b498",
     "bytes": 133733054,
     "publisher_digest": true,
-    "local_verified": false,
+    "local_verified": true,
     "part": 3,
     "parts": 3
   },

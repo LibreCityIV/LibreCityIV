@@ -2,7 +2,10 @@ module github.com/LibreCityIV/LibreCityIV
 
 go 1.25.0
 
-require github.com/bodgit/sevenzip v1.6.5
+require (
+	github.com/bodgit/sevenzip v1.6.5
+	github.com/nwaples/rardecode/v2 v2.4.6
+)
 
 require (
 	github.com/andybalholm/brotli v1.2.2 // indirect

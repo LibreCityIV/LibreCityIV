@@ -243,6 +243,17 @@ func (r request) build(ctx context.Context, progress progress, cache string) (st
 	if err != nil {
 		return result, err
 	}
+	if len(r.Addons) > 0 {
+		tmp, e := os.MkdirTemp("", "lc-nexus-")
+		if e != nil {
+			return result, e
+		}
+		defer os.RemoveAll(tmp)
+		progress("imports", 0)
+		if e = r.readAddons(ctx, game.version, tmp); e != nil {
+			return result, e
+		}
+	}
 	plan, err := r.decide(files, game.cmd, game.exeHash, game.version)
 	if err != nil {
 		return result, err
@@ -262,7 +273,10 @@ func (r request) build(ctx context.Context, progress progress, cache string) (st
 	parent := game.root
 	needed := uint64(64 * block)
 	if len(plan.need) > 0 {
-		needed += 550 * block
+		needed += 800 * block
+		if plan.need["various"] {
+			needed += 4500 * block
+		}
 	}
 	if r.Copy {
 		parent = filepath.Dir(game.root)
@@ -276,6 +290,11 @@ func (r request) build(ctx context.Context, progress progress, cache string) (st
 			return result, fmt.Errorf("%s", r.t("Choose a destination outside the game.", "Выберите место вне исходной папки игры."))
 		}
 		needed += uint64(game.bytes)
+	}
+	for name := range r.imported {
+		if info, e := os.Stat(filepath.Join(r.importRoot, name)); e == nil {
+			needed += uint64(info.Size())
+		}
 	}
 	if free, ok := available(parent); ok && free < needed {
 		return result, fmt.Errorf("%s %.1f GB", r.t("Free space needed", "Нужно свободного места"), float64(needed)/1e9)

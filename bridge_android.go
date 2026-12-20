@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync/atomic"
+	"syscall"
 	"unsafe"
 )
 
@@ -74,11 +75,34 @@ func mobilePlan(r request, directory, exe string) error {
 	versionPath := filepath.Join(directory, "version.bin")
 	version := readVersion(versionPath, exe)
 	os.Remove(versionPath)
+	if len(r.Addons) > 0 {
+		// Resolve only files copied by the Android picker, never paths from the WebView.
+		for id := range r.Addons {
+			if addonRules[id] == nil {
+				return fmt.Errorf("Nexus · invalid ID")
+			}
+			r.Addons[id] = filepath.Join(directory, "nexus-"+id)
+		}
+		progressText.Store("imports:0")
+		if err = r.readAddons(context.Background(), version, filepath.Join(directory, "imports")); err != nil {
+			return err
+		}
+	}
 	plan, err := r.decide(files, raw, exe, version)
 	if err != nil {
 		return err
 	}
 	if plan.Review == nil {
+		if len(plan.need) > 0 {
+			var st syscall.Statfs_t
+			need := uint64(800 * block)
+			if plan.need["various"] {
+				need += 4500 * block
+			}
+			if syscall.Statfs(directory, &st) == nil && uint64(st.Bavail)*uint64(st.Bsize) < need {
+				return fmt.Errorf("%s %.1f GB", r.t("Free space needed for mods", "Свободное место для модов"), float64(need)/1e9)
+			}
+		}
 		if err = r.stage(context.Background(), plan, directory, "", func(action string, n int) {
 			progressText.Store(fmt.Sprintf("%s:%d", action, n))
 		}); err != nil {
