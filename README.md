@@ -1,6 +1,6 @@
 # GTA IV on Android · LibreCity IV
 
-**Galaxy Z Fold8** · Winlator · Extra mods shown
+**Galaxy Z Fold8** · Extra mods shown
 
 <p>
   <a href="docs/screens/day.png"><img src="docs/screens/day-small.png" width="32%" alt="Android – turning under the tracks in Hove Beach"></a>
@@ -11,12 +11,14 @@
 ## Get started
 
 1. Download GTA IV for Windows or use your existing installation.
-2. Download LibreCity IV for [Android](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.4.0/LibreCityIV-Android-arm64.apk) · [Windows](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.4.0/LibreCityIV-Windows-x64.zip) · [macOS](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.4.0/LibreCityIV-macOS.zip) · [Linux](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.4.0/LibreCityIV-Linux-x64.tar.gz).
-3. Select the folder with `GTAIV.exe` and press **Prepare**. On a computer, choose your phone or tablet first. Android detects it automatically.
+2. Download LibreCity IV for [Android](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.5.0/LibreCityIV-Android-arm64.apk) · [Windows](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.5.0/LibreCityIV-Windows-x64.zip) · [macOS](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.5.0/LibreCityIV-macOS.zip) · [Linux](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.5.0/LibreCityIV-Linux-x64.tar.gz).
+3. Select the folder with `GTAIV.exe` and press **Prepare**. On Android, tap **Install emulator** if prompted, then **Play**.
 
-On a computer? Copy the prepared folder to your phone. Launch GTA IV in [Winlator](https://github.com/StevenMXZ/Winlator-Ludashi/releases).
+**Only have setup.exe?** Choose **I only have the installer** on Android. Some installers require a Windows PC.
 
-Reopen LibreCity IV to change mods or graphics. Select **Save changes** when you’re done.
+**Prepared on a computer?** Scan the QR code for the Android app. Copy the game folder to **Download** on your phone and tap **Prepared on a computer**.
+
+Reopen LibreCity IV to switch mods or change graphics.
 
 [Инструкция на русском](docs/start.md) · [Русская озвучка GTA IV и DLC от Орка-подкастера](https://boosty.to/orkpod/posts/45f5d718-1abb-44c0-9a1a-0397dd80cf1f) (Boosty, устанавливается отдельно)
 

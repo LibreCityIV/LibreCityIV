@@ -18,7 +18,7 @@ public final class MainActivity extends Activity {
     static native String prepare(String args, String folder, String hash);
     private static native String progress();
     private static native String search(String folder,String query);
-    private static native String profile(String record);
+    static native String profile(String record);
     private volatile Uri prepared;
     private static final String RECORD="LibreCityIV.json";
     private static final int ACCESS=Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
@@ -38,7 +38,21 @@ public final class MainActivity extends Activity {
         }catch(SecurityException ignored){}
     }
 
-    private Uri child(Uri dir,String path){
+    private Winlator winlator;
+    Uri readyGame(){ return "done".equals(stage)?prepared:root; }
+    void callback(String fn,String value){
+        runOnUiThread(()->ui.evaluateJavascript("window."+fn+"("+JSONObject.quote(value)+")",null));
+    }
+    @Override public void onResume(){
+        super.onResume();
+        WinlatorInstaller.resume(this);
+        if(ui!=null)ui.evaluateJavascript("window.refreshWinlator && window.refreshWinlator()",null);
+    }
+    @Override public void onPause(){
+        WinlatorInstaller.pause(this);
+        super.onPause();
+    }
+    Uri child(Uri dir,String path){
         for(String part:path.split("/")){
             Uri query=DocumentsContract.buildChildDocumentsUriUsingTree(dir,DocumentsContract.getDocumentId(dir));
             String[] columns={DocumentsContract.Document.COLUMN_DOCUMENT_ID,DocumentsContract.Document.COLUMN_DISPLAY_NAME};
@@ -71,6 +85,7 @@ public final class MainActivity extends Activity {
             if(in==null)return "{}";
             JSONObject result=new JSONObject(profile(new String(read(in,1024*1024),"UTF-8")));
             if(result.has("saved")){
+                if(!resume&&child(game,"GTAIV.exe")!=null)prepared(game);
                 JSONObject values=new JSONObject();
                 JSONObject managed=result.optJSONObject("configs");
                 if(managed==null)return result.put("game",id.substring(id.indexOf(':')+1)).toString();
@@ -109,6 +124,7 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
         resolver=getContentResolver();
+        winlator=new Winlator(this);
         ui=new WebView(this);
         android.widget.FrameLayout layout=new android.widget.FrameLayout(this);
         layout.setBackgroundColor(0xff162432);
@@ -143,6 +159,11 @@ public final class MainActivity extends Activity {
 
     private class Actions {
         @JavascriptInterface public String call(String action,String json) throws Exception {
+            if(action.equals("winlator")){
+                if(running&&!stage.equals("done"))return "{}";
+                try{return winlator.handle(new JSONObject(json)).toString();}
+                catch(Exception e){return new JSONObject().put("problem","link").toString();}
+            }
             if(action.equals("hardware"))return Hardware.current(MainActivity.this).toString();
             if(action.equals("library")&&!running)return library(new JSONObject(json).optString("game").isEmpty());
             if(action.equals("devices")){
@@ -163,9 +184,12 @@ public final class MainActivity extends Activity {
                     .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),44));
             } else if (action.equals("choose") && !running && !stage.equals("done")) {
-                int code=new JSONObject(json).optString("field").equals("destination")?43:42;
-                runOnUiThread(()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
-                    .addFlags(ACCESS|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION),code));
+                JSONObject pick=new JSONObject(json);
+                int code=pick.optString("field").equals("destination")?43:42;
+                Intent folderPicker=new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                    .addFlags(ACCESS|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                if(code==42)folderPicker.putExtra(DocumentsContract.EXTRA_INITIAL_URI,Winlator.initial(pick.optBoolean("prepared")));
+                runOnUiThread(()->startActivityForResult(folderPicker,code));
             } else if (action.equals("start") && !running && root!=null && !stage.equals("done")) {
                 JSONObject options=new JSONObject(json);
                 ru=options.getBoolean("ru");
@@ -238,6 +262,10 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
+        if(request==45){
+            if(result==RESULT_OK&&data!=null&&data.getData()!=null&&!running)winlator.selected(data.getData());
+            return;
+        }
         if(request==44){
             String key=choosing;choosing=null;
             if(key==null||result!=RESULT_OK||data==null||running)return;

@@ -84,7 +84,7 @@ func TestLegacyPack(t *testing.T) {
 		t.Fatal(out, err)
 	}
 	base := filepath.Join(out.Path, "GTAIV")
-	if exists(filepath.Join(base, "dinput8.dll")) || !strings.Contains(read(t, filepath.Join(out.Path, "Winlator.txt")), "xlive=n,b") {
+	if exists(filepath.Join(base, "dinput8.dll")) || !strings.Contains(read(t, filepath.Join(out.Path, "Start.txt")), "xlive=n,b") {
 		t.Fatal("duplicate loader or shortcut")
 	}
 	if exists(filepath.Join(base, "plugins/ConsoleSelectMenuIV.asi")) {

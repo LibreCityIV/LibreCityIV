@@ -59,7 +59,7 @@ func TestSeparateCopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(read(t, filepath.Join(result.Path, "Winlator.txt")), r.Size) {
+	if !strings.Contains(read(t, filepath.Join(result.Path, "Start.txt")), r.Size) {
 		t.Fatal("missing shortcut")
 	}
 	game := filepath.Join(result.Path, "GTAIV")

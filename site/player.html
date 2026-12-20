@@ -84,20 +84,67 @@ html{scroll-padding-bottom:100px}
 #nexus .path{margin-top:5px}
 #nexus .chosen{color:#115034;background:#d9efe3}
 #count{color:#256b4f}
+#wlCard,.transfer{padding:16px;border:1px solid #d5e0dc;border-radius:14px;background:#f1f5f2;margin:16px 0}
+#wlCard button.primary{margin-top:10px}
+#wlCard.solo{background:none;border:0;padding:0}
+#wlCard.solo .primary{margin:0}
+#wlCard progress{margin:8px 0 0}
+#wlCard .row button{min-width:0}
+#wlCard .primary:first-child{margin:0}
+#wlCard p,.transfer p{font-size:14px}
+#wlControls{margin-top:8px}
+#wlControls label{margin:8px 0}
+#wlControls select,#wlControls input{margin-top:5px}
+#wlHint{color:#295d50}
+#wlError{color:#8f311b;font-size:14px}
+#wlError:empty,#wlHint:empty,#wlNote:empty{display:none}
+#wlPath{overflow-wrap:anywhere;white-space:pre-wrap;padding:6px 0;color:#253b45;font-size:14px}
+#wlCard summary,.installerLinks button{font-weight:550}
+#wlHome{margin-top:10px;width:100%}
+#wlCard h2,.transfer h2{font-size:18px;margin:0 0 6px}
+#goInstall{margin-top:6px;width:100%}
+.installerLinks{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:5px 0}
+#backGame{margin-top:8px}
+#setup.installing>:not(#installFlow):not(h1){display:none!important}
+#setup.installing #installFlow{display:block}
+.transfer{display:flex;align-items:center;gap:14px}
+.transfer a{flex-shrink:0}
+.transfer img{display:block;width:144px;height:144px;image-rendering:pixelated}
+#wlBack{width:100%;margin-top:10px}
+#removeBox summary{font-weight:500}
+#wlCard .primary:disabled{opacity:.6}
+@media(max-width:450px){.transfer{align-items:flex-start;flex-direction:column}.transfer img{width:160px;height:160px}#wlCard{padding:13px}}
 </style></head>
 <body><main><header><!--MARK--></header>
 <section>
 <div id="err" role="alert" hidden></div>
 <div id="locked">
-<h1 data-ru="Подготовьте GTA IV для Winlator">Prepare GTA IV for Winlator</h1>
+<h1 data-ru="Подготовьте GTA IV для Android">Prepare GTA IV for Android</h1>
 <p data-ru="Откройте LibreCity IV для своей системы, выберите папку с GTAIV.exe и нажмите «Подготовить». Нужна ваша полная PC-копия игры.">Open LibreCity IV for your system, choose the folder with GTAIV.exe and click Prepare. Bring your own complete PC installation.</p>
 <p data-ru="Windows · macOS · Linux · Android">Windows · macOS · Linux · Android</p>
 </div>
 <div id="setup" hidden>
 <h1 data-ru="GTA IV на Android">GTA IV on Android</h1>
-<div id="session" hidden></div><p id="lead"></p>
+<div id="session" hidden></div>
+<div id="playEntry"></div>
+<div id="installFlow" hidden>
+<button class="plain" id="backGame" data-ru="← К папке игры">← Back to game folder</button>
+<h2 data-ru="Установка игры">Install the game</h2>
+<p id="installText"></p>
+<div id="setupPhone">
+<button id="goInstall" data-ru="Выбрать установщик .exe">Choose a setup .exe</button>
+<div id="installEntry"></div>
+<button id="wlBack" data-ru="Выбрать установленную игру">Select installed game</button>
+</div>
+<div id="setupPC"></div>
+</div>
+<p id="lead"></p>
 <label for="game" data-ru="Папка с GTAIV.exe">Folder with GTAIV.exe</label>
 <div class="row"><input id="game" placeholder="GTA IV" autocomplete="off" spellcheck="false"><button id="pick" data-ru="Выбрать">Browse</button></div>
+<div class="installerLinks">
+<button class="plain" id="installer" data-ru="У меня только установщик">I only have the installer</button>
+<button class="plain" id="fromPC" data-ru="Сборка с компьютера">Prepared on a computer</button>
+</div>
 <label for="device" data-ru="Телефон или планшет">Phone or tablet</label>
 <div id="modelBox"><div class="row">
 <input type="search" id="device" autocomplete="off" spellcheck="false" aria-controls="results" aria-autocomplete="list" maxlength="100">
@@ -158,13 +205,38 @@ html{scroll-padding-bottom:100px}
 <button id="cancel" class="plain" data-ru="Отменить">Cancel</button></div>
 <div id="done" hidden>
 <h1 data-ru="Готово">Ready</h1>
-<p id="editionDone"></p><p id="path"></p><p id="steps"></p><p id="backups"></p><p id="custom"></p><p id="shortcut"></p>
+<div id="gameEntry"></div>
+<div id="pcEntry"></div>
+<p id="editionDone"></p><p id="path"></p><p id="steps"></p><p id="backups"></p><p id="custom"></p>
 <button id="show" class="primary" data-ru="Открыть папку">Open folder</button>
 <button id="edit" data-ru="Изменить моды и настройки">Edit mods and settings</button>
-<div id="removeBox"><b data-ru="Удалить помощник LibreCity IV?">Remove the LibreCity IV helper?</b>
+<details id="removeBox"><summary data-ru="Удалить помощник LibreCity IV?">Remove the LibreCity IV helper?</summary>
 <p data-ru="Чтобы менять сборку позже, оставьте приложение.">Keep the app to change mods and settings later.</p>
 <div class="between"><button id="quit" data-ru="Оставить">Keep it</button><button id="remove" data-ru="Удалить помощник">Remove helper</button></div>
-</div></div>
+</details></div>
+<div id="wlCard" hidden>
+<h2 id="wlTitle"></h2>
+<p id="wlHint"></p>
+<p id="wlNote"></p>
+<div id="wlError" role="alert"></div>
+<progress id="wlBar" max="100" hidden></progress>
+<button id="wlGo" class="primary"></button>
+<button id="wlHome" data-ru="Открыть эмулятор">Open emulator</button>
+<details id="wlControls">
+<summary id="wlSummary"></summary>
+<label id="wlChoices"><span data-ru="Приложение">App</span><select id="wlApp"></select></label>
+<label id="wlContainerRow"><span data-ru="Номер контейнера">Container number</span><input id="wlContainer" type="number" min="1" max="9999" value="1" inputmode="numeric"></label>
+<label id="wlExeRow"><span data-ru="Запускать через">Launch with</span><select id="wlExe"></select></label>
+<div id="wlPath"></div>
+<button id="wlManual" class="plain" data-ru="Открыть главное меню эмулятора">Open emulator home screen</button>
+</details>
+</div>
+<div id="transfer" class="transfer" hidden>
+<a id="androidLink" href="<!--ANDROID_URL-->" target="_blank" rel="noopener noreferrer"><img src="data:image/png;base64,<!--QR-->" alt="LibreCity IV · Android APK"></a>
+<div><h2 data-ru="Продолжить на телефоне">Continue on your phone</h2>
+<p id="transferText"></p>
+</div>
+</div>
 <p id="closed" hidden data-ru="Работа завершена. Эту вкладку можно закрыть.">Finished. You can close this tab.</p>
 </section>
 <section id="story" lang="en" hidden><h1>Why I started LibreCity IV</h1><!--STORY--><details><summary>Open source licenses</summary><pre><!--LICENSES--></pre></details></section>
@@ -191,6 +263,7 @@ function mode(){
  $('show').hidden=mobile;
 }
 /*MANAGER*/
+/*WINLATOR*/
 function options(){
  $('options').replaceChildren();
  for(const mod of addons){
@@ -318,13 +391,12 @@ function render(){
  }
  if(done){
   $('path').textContent=state.path;
-  $('steps').textContent=mobile?t('Open this folder in Winlator and use the settings below.','Откройте эту папку в Winlator и используйте настройки ниже.'):state.copy?t('Copy GTAIV to Download on the phone without merging with old files. See Winlator.txt for setup.','Перенесите GTAIV в Download на телефоне. Не объединяйте с прежней папкой. Дальнейшие шаги в Winlator.txt.'):t('The selected installation is ready. Keep the backup on this computer when transferring the game.','Выбранная папка готова к переносу. Резервную копию оставьте на компьютере.');
+  $('steps').textContent=mobile?'':t('Keep your original folder and backups on this computer.','Сохраните исходные файлы и резервные копии на компьютере.');
   $('backups').textContent=state.backup?t('Backups · ','Резервные копии · ')+state.backup:'';
   $('custom').textContent=state.custom?t('You kept custom files. Check compatibility and the frame cap.','Вы оставили свои версии файлов. Проверьте совместимость и лимит кадров.'):'';
-  const legacy=['1.0.7.0','1.0.8.0'].includes(state.version);
-  $('shortcut').textContent=t('Shortcut resolution ','Разрешение ярлыка ')+state.size+(state.basic?'':' · DXVK · WINEDLLOVERRIDES='+(legacy?'xlive':'dinput8')+'=n,b');
   $('editionDone').textContent=state.basic?t('Graphics settings only','Только настройки графики'):'';
  }
+ handoff(s);
 }
 async function call(action,data={}){
  if(mobile)return JSON.parse(Android.call(action,JSON.stringify(data)));
@@ -390,7 +462,7 @@ $('remove').onclick=()=>{if(mobile||confirm(t('Move only this helper to the Tras
 for(let id of ['cancel','quit','show'])$(id).onclick=()=>run(id);
 $('edit').onclick=async()=>{await run('reset');if(!state.stage){await openGame('');$('advanced').open=true;window.scrollTo(0,0)}};
 async function init(){
- options();setupControls();translate();
+ options();setupControls();setupHandoff();translate();
  if(!live)return;
  if(mobile)await detect();
  await run('state');

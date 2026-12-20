@@ -84,6 +84,36 @@ html{scroll-padding-bottom:100px}
 #nexus .path{margin-top:5px}
 #nexus .chosen{color:#115034;background:#d9efe3}
 #count{color:#256b4f}
+#wlCard,.transfer{padding:16px;border:1px solid #d5e0dc;border-radius:14px;background:#f1f5f2;margin:16px 0}
+#wlCard button.primary{margin-top:10px}
+#wlCard.solo{background:none;border:0;padding:0}
+#wlCard.solo .primary{margin:0}
+#wlCard progress{margin:8px 0 0}
+#wlCard .row button{min-width:0}
+#wlCard .primary:first-child{margin:0}
+#wlCard p,.transfer p{font-size:14px}
+#wlControls{margin-top:8px}
+#wlControls label{margin:8px 0}
+#wlControls select,#wlControls input{margin-top:5px}
+#wlHint{color:#295d50}
+#wlError{color:#8f311b;font-size:14px}
+#wlError:empty,#wlHint:empty,#wlNote:empty{display:none}
+#wlPath{overflow-wrap:anywhere;white-space:pre-wrap;padding:6px 0;color:#253b45;font-size:14px}
+#wlCard summary,.installerLinks button{font-weight:550}
+#wlHome{margin-top:10px;width:100%}
+#wlCard h2,.transfer h2{font-size:18px;margin:0 0 6px}
+#goInstall{margin-top:6px;width:100%}
+.installerLinks{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:5px 0}
+#backGame{margin-top:8px}
+#setup.installing>:not(#installFlow):not(h1){display:none!important}
+#setup.installing #installFlow{display:block}
+.transfer{display:flex;align-items:center;gap:14px}
+.transfer a{flex-shrink:0}
+.transfer img{display:block;width:144px;height:144px;image-rendering:pixelated}
+#wlBack{width:100%;margin-top:10px}
+#removeBox summary{font-weight:500}
+#wlCard .primary:disabled{opacity:.6}
+@media(max-width:450px){.transfer{align-items:flex-start;flex-direction:column}.transfer img{width:160px;height:160px}#wlCard{padding:13px}}
 </style></head>
 <body><main><header><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 200" role="img" aria-labelledby="name">
 <title id="name">LibreCity IV · Open code. Open city.</title>
@@ -117,15 +147,32 @@ html{scroll-padding-bottom:100px}
 <section>
 <div id="err" role="alert" hidden></div>
 <div id="locked">
-<h1 data-ru="Подготовьте GTA IV для Winlator">Prepare GTA IV for Winlator</h1>
+<h1 data-ru="Подготовьте GTA IV для Android">Prepare GTA IV for Android</h1>
 <p data-ru="Откройте LibreCity IV для своей системы, выберите папку с GTAIV.exe и нажмите «Подготовить». Нужна ваша полная PC-копия игры.">Open LibreCity IV for your system, choose the folder with GTAIV.exe and click Prepare. Bring your own complete PC installation.</p>
 <p data-ru="Windows · macOS · Linux · Android">Windows · macOS · Linux · Android</p>
 </div>
 <div id="setup" hidden>
 <h1 data-ru="GTA IV на Android">GTA IV on Android</h1>
-<div id="session" hidden></div><p id="lead"></p>
+<div id="session" hidden></div>
+<div id="playEntry"></div>
+<div id="installFlow" hidden>
+<button class="plain" id="backGame" data-ru="← К папке игры">← Back to game folder</button>
+<h2 data-ru="Установка игры">Install the game</h2>
+<p id="installText"></p>
+<div id="setupPhone">
+<button id="goInstall" data-ru="Выбрать установщик .exe">Choose a setup .exe</button>
+<div id="installEntry"></div>
+<button id="wlBack" data-ru="Выбрать установленную игру">Select installed game</button>
+</div>
+<div id="setupPC"></div>
+</div>
+<p id="lead"></p>
 <label for="game" data-ru="Папка с GTAIV.exe">Folder with GTAIV.exe</label>
 <div class="row"><input id="game" placeholder="GTA IV" autocomplete="off" spellcheck="false"><button id="pick" data-ru="Выбрать">Browse</button></div>
+<div class="installerLinks">
+<button class="plain" id="installer" data-ru="У меня только установщик">I only have the installer</button>
+<button class="plain" id="fromPC" data-ru="Сборка с компьютера">Prepared on a computer</button>
+</div>
 <label for="device" data-ru="Телефон или планшет">Phone or tablet</label>
 <div id="modelBox"><div class="row">
 <input type="search" id="device" autocomplete="off" spellcheck="false" aria-controls="results" aria-autocomplete="list" maxlength="100">
@@ -186,13 +233,38 @@ html{scroll-padding-bottom:100px}
 <button id="cancel" class="plain" data-ru="Отменить">Cancel</button></div>
 <div id="done" hidden>
 <h1 data-ru="Готово">Ready</h1>
-<p id="editionDone"></p><p id="path"></p><p id="steps"></p><p id="backups"></p><p id="custom"></p><p id="shortcut"></p>
+<div id="gameEntry"></div>
+<div id="pcEntry"></div>
+<p id="editionDone"></p><p id="path"></p><p id="steps"></p><p id="backups"></p><p id="custom"></p>
 <button id="show" class="primary" data-ru="Открыть папку">Open folder</button>
 <button id="edit" data-ru="Изменить моды и настройки">Edit mods and settings</button>
-<div id="removeBox"><b data-ru="Удалить помощник LibreCity IV?">Remove the LibreCity IV helper?</b>
+<details id="removeBox"><summary data-ru="Удалить помощник LibreCity IV?">Remove the LibreCity IV helper?</summary>
 <p data-ru="Чтобы менять сборку позже, оставьте приложение.">Keep the app to change mods and settings later.</p>
 <div class="between"><button id="quit" data-ru="Оставить">Keep it</button><button id="remove" data-ru="Удалить помощник">Remove helper</button></div>
-</div></div>
+</details></div>
+<div id="wlCard" hidden>
+<h2 id="wlTitle"></h2>
+<p id="wlHint"></p>
+<p id="wlNote"></p>
+<div id="wlError" role="alert"></div>
+<progress id="wlBar" max="100" hidden></progress>
+<button id="wlGo" class="primary"></button>
+<button id="wlHome" data-ru="Открыть эмулятор">Open emulator</button>
+<details id="wlControls">
+<summary id="wlSummary"></summary>
+<label id="wlChoices"><span data-ru="Приложение">App</span><select id="wlApp"></select></label>
+<label id="wlContainerRow"><span data-ru="Номер контейнера">Container number</span><input id="wlContainer" type="number" min="1" max="9999" value="1" inputmode="numeric"></label>
+<label id="wlExeRow"><span data-ru="Запускать через">Launch with</span><select id="wlExe"></select></label>
+<div id="wlPath"></div>
+<button id="wlManual" class="plain" data-ru="Открыть главное меню эмулятора">Open emulator home screen</button>
+</details>
+</div>
+<div id="transfer" class="transfer" hidden>
+<a id="androidLink" href="https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.5.0/LibreCityIV-Android-arm64.apk" target="_blank" rel="noopener noreferrer"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASYAAAEmAQAAAADnvwB3AAACRElEQVR42u1aQW4EIQyLmgfwJL7Ok3gAEk3swG7Vy56qypoVqnYZLhaJ7Xhq+4PPsufUc+o59UenLD99z1w++zKL5Xv4zAcep77sk89/PZUYA0WgW21YG6vFzxEYreUmnypgnOZ5iYErYMbd9sAV32PT8F0HI4u25d/AiyWHMZpxj+zRqFhAk8JIOI31aWAesI1QP5JXff5eOrxaMpL3mISTt7nHj0cKtVoNCPmIjQGY+VMGI1QDdJro0J6pHbHTl06tjoCZ9iZr1WB1Op3AwgEJ7Qj+HKzYN4JNV0Bq1dCOlAy04eGcDdrpLF0NzsHKxqSUEOm1rAr6GPwJQcyLI/NYp2IuEqyGl0Oh0gzgHo0t6UJzB+klOafmrBSODWp1FX30lyBikCyw8K4SGBeglTVt209vLoqIBsaycIdX24kF0hXIYNysSauIww67GstYQjtoAzrtXA1WG7QzdWarO1KlQZ0MAeyOHhoeIOGcBBKOzryQivgcoLPbjzUsl0TKeACIIMSCVpzXmqOWjpfL6IYAMSAjFkBMxx0Nn0OAmJQ7+Yfph+vkOZtWnIMGCAfpB7IdGZ9TsVVNyi9brtOPuEdOWIh0+jUGQpkV8n/oBdcrbpXi1X7nYg5ZGD1MZu7Yb4EqS5TO3K90qrzvQBvmOx3KBwGail+lLy13SisO+fCKXrXesTaOycWuNLFKGGEANsMrvwGITK1Ou1Hq9a6cHGX86pkTB/GySpnncFPnPXK9pBtow3FCORGMz39jPaeeU//j1DdAK0CInlYC1AAAAABJRU5ErkJggg==" alt="LibreCity IV · Android APK"></a>
+<div><h2 data-ru="Продолжить на телефоне">Continue on your phone</h2>
+<p id="transferText"></p>
+</div>
+</div>
 <p id="closed" hidden data-ru="Работа завершена. Эту вкладку можно закрыть.">Finished. You can close this tab.</p>
 </section>
 <section id="story" lang="en" hidden><h1>Why I started LibreCity IV</h1><p>As a kid, I was fascinated by GTA IV. Playing it felt like a distant dream. I never really got to play it back then, but somehow it stayed with me just as much as San Andreas did.</p>
@@ -1807,6 +1879,202 @@ function showConfigs(files){
  $('discard').onclick=()=>{delete drafts[el.value];el.onchange()}
 }
 
+// The bridge resolves the package, file and saved graphics independently.
+// Only a button press can launch Winlator. Reopening the app is read-only.
+let installing=false,wl={},wlScope='',wlTicket=0,wlBusy=false,wlError='',pickedSetup=false;
+const win=(op,extra={})=>call('winlator',{op,setup:installing,...extra});
+function setupHandoff(){
+ $('fromPC').hidden=!mobile;
+ $('setupPhone').hidden=!mobile;
+ $('installer').onclick=()=>installerView(true);
+ $('backGame').onclick=()=>installerView(false);
+ $('fromPC').onclick=pickPrepared;
+ $('wlBack').onclick=()=>{installerView(false);pickPrepared()};
+ $('goInstall').onclick=()=>win('picker').catch(()=>window.wlProblem('storage'));
+ $('wlGo').onclick=()=>{
+  if($('wlGo').dataset.op==='launch'&&hasEdits()){$('start').click();return}
+  launchWith($('wlGo').dataset.op)
+ };
+ $('setup').addEventListener('input',()=>{if(wlScope&&edition())queueMicrotask(drawWinlator)});
+ $('setup').addEventListener('change',()=>{if(wlScope&&edition())queueMicrotask(drawWinlator)});
+ $('wlHome').onclick=$('wlManual').onclick=()=>launchWith('home');
+ $('wlApp').onchange=()=>{setContainer();drawWinlator()};
+ $('wlExe').onchange=$('wlContainer').oninput=drawWinlator;
+}
+function pickPrepared(){run('choose',{field:'game',prepared:true})}
+function installerView(open){
+ installing=open;
+ state.error='';wlScope='';wlError='';
+ $('setup').classList.toggle('installing',open);
+ $('installFlow').hidden=!open;
+ render();window.scrollTo(0,0);
+}
+function handoff(stage){
+ const done=stage==='done',editing=(!stage||stage==='cancelled')&&!!library.saved&&!opening;
+ $('installText').textContent=mobile?
+ t('Keep the installer and its data files together in Download. Choose a trusted Windows installer. Install the game into an empty folder such as D:\\GTAIV, then return here.',
+ 'Положите установщик и все его файлы вместе в «Загрузки». Выберите проверенный установщик Windows. Установите игру в пустую папку, например D:\\GTAIV, и вернитесь сюда.'):
+ t('On Windows, run the game installer first. Then select the folder with GTAIV.exe. To install on Android, copy all setup files to Download on the phone.',
+ 'В Windows сначала запустите установщик, затем выберите папку с GTAIV.exe. Чтобы установить игру на телефоне, перенесите все файлы установщика в «Загрузки».');
+ if(!mobile){
+  $('transfer').hidden=!installing&&!done;
+  if(installing||done){
+   $(installing?'setupPC':'pcEntry').append($('transfer'));
+   const dir=state.copy?'GTAIV':state.path?.split(/[\\/]/).filter(Boolean).pop()||'GTAIV';
+   $('transferText').textContent=installing?
+    t('Scan to install LibreCity IV on Android. Tap “I only have the installer” and open the .exe in the emulator. Some installers require a PC.',
+    'Отсканируйте код и установите LibreCity IV. Нажмите «У меня только установщик» и откройте .exe через эмулятор. Для некоторых установщиков понадобится ПК.'):
+    t('Scan to install LibreCity IV on Android. Copy the “'+dir+'” folder to Download, then tap “Prepared on a computer” and select it.',
+    'Отсканируйте код и установите LibreCity IV на Android. Скопируйте папку «'+dir+'» в «Загрузки». Нажмите «Сборка с компьютера» и выберите её.');
+  }
+  return
+ }
+ const scope=installing?'installer':done?'result:'+state.path:editing?'saved:'+library.game+library.token:'';
+ if(scope!==wlScope){
+  wlScope=scope;wlError='';wl={};$('wlCard').hidden=true;$('wlControls').open=false;
+  if(scope)window.refreshWinlator();
+ }else if(scope)drawWinlator();
+}
+window.installChosen=async err=>{
+ pickedSetup=!err;wlError=err;await window.refreshWinlator();
+ $('wlCard').scrollIntoView({block:'nearest'});
+};
+window.wlProblem=code=>{wlError=code;drawWinlator()};
+window.refreshWinlator=async()=>{
+ if(!mobile||!wlScope)return;
+ const ticket=++wlTicket,scope=wlScope;
+ try{
+  const result=await win('info');
+  if(ticket!==wlTicket||scope!==wlScope)return;
+  const previous=$('wlApp').value,container=$('wlContainer').value,exe=$('wlExe').value;
+  const same=wl.relative&&wl.relative===result.relative;
+  wl=result;
+  const list=$('wlApp');list.replaceChildren();
+  for(const a of wl.apps||[])list.add(new Option(wl.apps.length>1?a.name:t('Emulator','Эмулятор'),a.id));
+  const selected=same&&previous?previous:wl.preferred;
+  if(wl.apps?.some(a=>a.id===selected))list.value=selected;
+  if(same&&list.value===previous)$('wlContainer').value=container;else setContainer();
+  $('wlExe').replaceChildren();
+  for(const name of wl.exes||[])$('wlExe').add(new Option(name,name));
+  if(wl.exes?.length)$('wlExe').value=same&&wl.exes.includes(exe)?exe:wl.relative.split('/').pop();
+  if(wl.problem)wlError=wl.problem;
+  drawWinlator();
+ }catch{window.wlProblem('link')}
+};
+function edition(){return wl.apps?.find(a=>a.id===$('wlApp').value)}
+function setContainer(){$('wlContainer').value=edition()?.container||1}
+function launchPath(){return installing?wl.relative:wl.dir+'/'+$('wlExe').value}
+function hasEdits(){
+ if(installing||!wlScope.startsWith('saved:')||!library.saved)return false;
+ const saved=library.saved,p=currentProfile(),g=saved.profile;
+ return Object.keys(drafts).length||Object.keys(archives()).length||$('copy').checked||$('size').value!==saved.size||
+  ['device','model','screen','level'].some(k=>p[k]!==g[k])||
+  Object.keys(p.graphics).some(k=>p.graphics[k]!==g.graphics[k])||
+  [...automatic.map(([id])=>id),...Object.keys(saved.nexus||{})].some(k=>!!p.disabled[k]!==!!g.disabled?.[k])
+}
+function drawWinlator(){
+ if(!mobile||!wlScope)return;
+ const app=edition(),box=$('wlCard');
+ const host=$(installing?'installEntry':state.stage==='done'?'gameEntry':'playEntry');
+ if(box.parentNode!==host)host.append(box);
+ box.hidden=false;
+ const ready=!!app&&!!wl.relative&&!wl.missing&&!wl.manual;
+ const fresh=app&&wl.newInstall&&!app.first;
+ const mode=!app?'install':!ready||fresh||!app.direct&&!app.folder?'home':'launch';
+ const errors={
+  path:t('Use a shorter, simpler file or folder name.','Упростите имена папок и файла.'),
+  storage:t('Use internal storage → Download in the file picker.','Выберите «Внутренняя память» → Download в окне выбора.'),
+  open:t('Could not open the emulator. Check the installation.','Не удалось открыть эмулятор. Проверьте установку.'),
+  exe:t('Select the Windows setup .exe from your game files.','Выберите установочный файл Windows с расширением .exe.'),
+  id:t('Enter your container number.','Введите номер контейнера.'),
+  missing:t('Select the complete game folder again.','Заново выберите папку с установленной игрой.'),
+  link:t('Could not prepare the shortcut. Open emulator and select the file manually.','Не удалось создать ярлык. Откройте эмулятор и выберите файл вручную.')
+ };
+ $('wlError').textContent=errors[wlError]||errors[wl.missing?'missing':'']||'';
+ $('wlTitle').textContent=installing&&wl.relative?wl.relative.split('/').pop():fresh?t('Set up the emulator','Настройте эмулятор'):'';
+ $('wlTitle').hidden=!$('wlTitle').textContent;
+ $('wlHint').textContent=!app?'':fresh?t('Finish setting up the emulator, then return here.','Завершите первый запуск и вернитесь сюда.'):
+  wl.manual?t('For quick launch, move the game to internal storage → Download.','Для быстрого запуска перенесите игру во внутреннюю память → Download.'):
+  installing&&!ready?t('Select an .exe above or open it in the emulator.','Выберите .exe выше или откройте его в эмуляторе.'):
+  ready&&!app.direct?t('In the emulator, open ','В эмуляторе откройте ')+launchPath().replace(/^Download\//i,'D:/'):'';
+ $('wlNote').textContent=!app?'':installing?t('Some installers and store clients need a Windows PC.','Некоторым установщикам и клиентам магазинов нужен ПК.'):
+  ready&&!app.first&&!fresh?t('First time? Finish setup in the emulator before playing.','Первый запуск? Сначала завершите настройку эмулятора.'):'';
+ const go=$('wlGo');
+ go.dataset.op=mode;
+ go.disabled=wlBusy||!!wl.missing;
+ go.textContent=mode==='install'?t('Install emulator','Установить эмулятор'):mode==='home'?t('Open emulator','Открыть эмулятор'):
+  app.folder?t('Open folder in the emulator','Открыть папку в эмуляторе'):
+  installing?t('Run installer','Запустить установщик'):t('Play →','Играть →');
+ if(mode==='launch'&&hasEdits())go.textContent=t('Save changes →','Сохранить изменения →');
+ $('wlHome').hidden=mode!=='launch'||!!app.first;
+ $('wlHome').textContent=t('Set up emulator','Настроить эмулятор');
+ $('wlControls').hidden=!app;
+ $('wlBar').hidden=true;
+ box.classList.toggle('solo',!app&&!wl.install?.phase&&!wlError);
+ if(!app)drawInstall(wl.install||{});
+ $('wlChoices').hidden=(wl.apps?.length||0)<2;
+ $('wlContainerRow').hidden=!ready||!(app?.direct||app?.folder);
+ $('wlExeRow').hidden=installing||!app?.direct||!(wl.exes?.length>1);
+ $('wlSummary').textContent=t('Launch settings','Настройки запуска');
+ $('wlPath').textContent=ready?launchPath()+(wl.size?' · '+wl.size:''):'';
+ $('wlManual').hidden=mode==='home';
+ $('goInstall').textContent=pickedSetup?t('Choose another installer','Другой установщик'):t('Choose a setup .exe','Выбрать установщик .exe');
+}
+async function launchWith(op){
+ if(wlBusy)return;
+ const container=Number($('wlContainer').value);
+ if(op==='launch'&&(!Number.isInteger(container)||container<1||container>9999)){
+  $('wlControls').open=true;window.wlProblem('id');return
+ }
+ wlBusy=true;wlError='';drawWinlator();
+ try{
+  const result=await win(op,{container,pkg:$('wlApp').value,relative:launchPath(),exe:$('wlExe').value});
+  if(result.problem)wlError=result.problem;
+  if(['install','allow','pause'].includes(op))wl.install=result;
+ }catch{wlError='open'}
+ finally{wlBusy=false;drawWinlator()}
+}
+
+let progressTimer;
+window.installProgress=()=>window.refreshWinlator();
+function drawInstall({phase,percent}){
+ clearTimeout(progressTimer);
+ if(!phase)return;
+ const go=$('wlGo'),bar=$('wlBar');
+ const active=['loading','checking','staging','confirm','installed'].includes(phase);
+ const text={
+  loading:t('Downloading emulator','Скачиваем эмулятор'),
+  checking:t('Verifying file','Проверяем файл'),
+  staging:t('Preparing installation','Подготовка к установке'),
+  confirm:t('Confirm installation in Android','Подтвердите установку в Android'),
+  installed:t('Opening emulator','Открываем эмулятор'),
+  permission:t('Allow installation from this source in Android, then return here.','Включите «Разрешить установку из этого источника» и вернитесь сюда.'),
+  denied:t('Installation is still disabled. Allow it in Android to continue.','Разрешение не выдано. Включите его в настройках Android, чтобы продолжить.'),
+  paused:t('Download paused.','Загрузка приостановлена.'),
+  network:t('Download interrupted. Check your connection and resume.','Загрузка прервалась. Проверьте подключение и продолжите.'),
+  space:t('Free up space for the download and installation.','Освободите место для загрузки и установки.'),
+  cancelled:t('Installation cancelled.','Установка отменена.'),
+  unsupported:t('Requires a 64-bit ARM device with Android 9 or later.','Нужна 64-битная система ARM с Android 9 или новее.'),
+  invalid:t('The APK did not match the release. Installation stopped.','Файл не прошёл проверку. Установка остановлена.'),
+  blocked:t('Android could not install the emulator. Check storage and app permissions.','Android не смог установить эмулятор. Проверьте свободное место и разрешения.')
+ };
+ $('wlHint').textContent=(text[phase]||'')+(['loading','staging'].includes(phase)?' · '+percent+'%':'');
+ bar.hidden=!active;
+ if(['loading','staging'].includes(phase))bar.value=percent;else bar.removeAttribute('value');
+ go.dataset.op=phase==='loading'?'pause':['permission','denied'].includes(phase)?'allow':'install';
+ go.disabled=wlBusy||phase==='unsupported'||active&&phase!=='loading';
+ go.textContent=phase==='loading'?t('Pause','Приостановить'):['permission','denied'].includes(phase)?t('Allow installation','Разрешить установку'):
+  ['paused','network'].includes(phase)?t('Resume download','Продолжить загрузку'):
+  active?t('Installing emulator','Установка эмулятора'):t('Try again','Повторить');
+ if(active)progressTimer=setTimeout(async()=>{
+  if(edition()||!wlScope)return;
+  try{
+   wl.install=await win('progress');
+   if(wl.install.phase!==phase)await window.refreshWinlator();else drawWinlator()
+  }catch{window.wlProblem('open')}
+ },550)
+}
+
 function options(){
  $('options').replaceChildren();
  for(const mod of addons){
@@ -1934,13 +2202,12 @@ function render(){
  }
  if(done){
   $('path').textContent=state.path;
-  $('steps').textContent=mobile?t('Open this folder in Winlator and use the settings below.','Откройте эту папку в Winlator и используйте настройки ниже.'):state.copy?t('Copy GTAIV to Download on the phone without merging with old files. See Winlator.txt for setup.','Перенесите GTAIV в Download на телефоне. Не объединяйте с прежней папкой. Дальнейшие шаги в Winlator.txt.'):t('The selected installation is ready. Keep the backup on this computer when transferring the game.','Выбранная папка готова к переносу. Резервную копию оставьте на компьютере.');
+  $('steps').textContent=mobile?'':t('Keep your original folder and backups on this computer.','Сохраните исходные файлы и резервные копии на компьютере.');
   $('backups').textContent=state.backup?t('Backups · ','Резервные копии · ')+state.backup:'';
   $('custom').textContent=state.custom?t('You kept custom files. Check compatibility and the frame cap.','Вы оставили свои версии файлов. Проверьте совместимость и лимит кадров.'):'';
-  const legacy=['1.0.7.0','1.0.8.0'].includes(state.version);
-  $('shortcut').textContent=t('Shortcut resolution ','Разрешение ярлыка ')+state.size+(state.basic?'':' · DXVK · WINEDLLOVERRIDES='+(legacy?'xlive':'dinput8')+'=n,b');
   $('editionDone').textContent=state.basic?t('Graphics settings only','Только настройки графики'):'';
  }
+ handoff(s);
 }
 async function call(action,data={}){
  if(mobile)return JSON.parse(Android.call(action,JSON.stringify(data)));
@@ -2006,7 +2273,7 @@ $('remove').onclick=()=>{if(mobile||confirm(t('Move only this helper to the Tras
 for(let id of ['cancel','quit','show'])$(id).onclick=()=>run(id);
 $('edit').onclick=async()=>{await run('reset');if(!state.stage){await openGame('');$('advanced').open=true;window.scrollTo(0,0)}};
 async function init(){
- options();setupControls();translate();
+ options();setupControls();setupHandoff();translate();
  if(!live)return;
  if(mobile)await detect();
  await run('state');

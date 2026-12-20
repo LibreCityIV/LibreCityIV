@@ -1,5 +1,6 @@
 """Build the offline player page, refresh the mod catalog and run local checks."""
 import argparse
+import base64
 import csv
 import hashlib
 import html
@@ -227,7 +228,12 @@ def make_player():
     story = note.split("\n---\n", 1)[0].strip().split("\n\n")
     require(len(story) >= 2, "Missing founder story")
     source = (ROOT / "site/player.html").read_text(encoding="utf-8")
-    return (source.replace("/*MANAGER*/", (ROOT / "site/manager.js").read_text(encoding="utf-8"))
+    link = re.search(r'\[Android\]\((https://github.com/LibreCityIV/LibreCityIV/releases/download/[^)]+\.apk)\)', (ROOT / "README.md").read_text(encoding="utf-8"))
+    require(link, "Android download")
+    return (source.replace("/*WINLATOR*/", (ROOT / "site/winlator.js").read_text(encoding="utf-8"))
+            .replace("<!--ANDROID_URL-->", link.group(1))
+            .replace("<!--QR-->", base64.b64encode((ROOT / "site/phone.png").read_bytes()).decode())
+            .replace("/*MANAGER*/", (ROOT / "site/manager.js").read_text(encoding="utf-8"))
             .replace("/*SIZES*/", json.dumps(profile["sizes"]))
             .replace("/*DEVICES*/", json.dumps(json.loads((ROOT / "profiles/devices.json").read_text(encoding="utf-8")), ensure_ascii=False).replace("<", "\\u003c"))
             .replace("/*NEXUS*/", nexus_list())

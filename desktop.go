@@ -386,9 +386,9 @@ func (r request) build(ctx context.Context, progress progress, cache string) (st
 	if err = ctx.Err(); err != nil {
 		return result, err
 	}
-	guide := r.t("Copy GTAIV to Download on the phone without merging with old files. Map Download to D: in Winlator and locate D:\\GTAIV\\GTAIV.exe. Use the normal launch method for your edition. Shortcut size ",
-		"Скопируйте GTAIV в Download на телефоне. Не объединяйте со старой папкой. Подключите Download как диск D: в Winlator. Игра в D:\\GTAIV\\GTAIV.exe. Запускайте штатным способом для своего издания. Разрешение ярлыка ") + r.Size + ".\n"
-	guide += r.t("If you change graphics later, use the resolution shown in LibreCity IV.", "После смены графики используйте разрешение с экрана LibreCity IV.") + "\n"
+	guide := r.t("1. Copy the GTAIV folder to Download on the phone without merging it with an older copy.\n2. Open LibreCity IV on Android and choose Prepared on a computer.\n3. Select GTAIV. Tap Install emulator if prompted, then Play.",
+		"1. Перенесите папку GTAIV в Download на телефоне. Не объединяйте её со старой копией.\n2. В LibreCity IV на Android нажмите «Сборка с компьютера».\n3. Выберите GTAIV. Если появится кнопка «Установить эмулятор», нажмите её. После настройки нажмите «Играть».")
+	guide += r.t("\n\nFor manual setup only · ", "\n\nДля ручной настройки · ") + r.Size + "\n"
 	if plan.Basic {
 		guide += r.t("Settings only. Your version has no verified mod profile.", "Только настройки. Для этой версии нет проверенного профиля модов.") + "\n"
 	} else {
@@ -402,7 +402,7 @@ func (r request) build(ctx context.Context, progress progress, cache string) (st
 		guide += r.t("You kept custom files. Check compatibility and the frame cap.", "Вы оставили свои файлы. Проверьте совместимость и лимит кадров.") + "\n"
 	}
 	guide += r.t("Keep this personal copy private.", "Не публикуйте эту личную копию.")
-	if err = os.WriteFile(filepath.Join(root, "Winlator.txt"), []byte("\ufeff"+strings.ReplaceAll(guide, "\n", "\r\n")), 0644); err != nil {
+	if err = os.WriteFile(filepath.Join(root, "Start.txt"), []byte("\ufeff"+strings.ReplaceAll(guide, "\n", "\r\n")), 0644); err != nil {
 		return result, err
 	}
 	if err = os.Rename(partial, filepath.Join(root, "GTAIV")); err != nil {
