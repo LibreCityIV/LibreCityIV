@@ -1,4 +1,4 @@
-"""Offline checks and views for the private LibreCity IV audit."""
+"""Build the offline player page, refresh the mod catalog and run local checks."""
 import argparse
 import csv
 import hashlib
@@ -192,7 +192,21 @@ def generate(mods, rows):
                   *details, "</details>", ""]
     template = (ROOT / "site/template.html").read_text(encoding="utf-8")
     page = template.replace("<!--FILTERS-->", "\n".join(buttons)).replace("<!--CARDS-->", "\n".join(blocks))
-    return {"catalog/README.md": "\n".join(lines), "site/index.html": page}
+    return {"catalog/README.md": "\n".join(lines), "site/catalog.html": page,
+            "site/index.html": make_player()}
+
+
+def make_player():
+    profile = json.loads((ROOT / "profiles/graphics.json").read_text(encoding="utf-8"))
+    require(all(re.fullmatch(r"[1-9][0-9]{2,3}x[1-9][0-9]{2,3}", s) for s in profile["sizes"]), "Invalid size")
+    require(profile["exe_sha256"] == read()[3][0]["sha256"], "Game version mismatch")
+    note = (ROOT / "README.md").read_text(encoding="utf-8").split("## Why I started LibreCity IV\n", 1)[1]
+    story = note.split("\n---\n", 1)[0].strip().split("\n\n")
+    require(len(story) >= 2, "Missing founder story")
+    source = (ROOT / "site/player.html").read_text(encoding="utf-8")
+    return (source.replace("/*SIZES*/", json.dumps(profile["sizes"]))
+            .replace("<!--MARK-->", (ROOT / "site/mark.svg").read_text(encoding="utf-8"))
+            .replace("<!--STORY-->", "\n".join(f"<p>{html.escape(s)}</p>" for s in story)))
 
 
 def main():

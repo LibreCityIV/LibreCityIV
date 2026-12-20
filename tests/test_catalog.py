@@ -64,7 +64,7 @@ class CatalogTests(unittest.TestCase):
 
     def test_markup_escaped(self):
         self.items[0]['name'] = '<script>alert(1)</script>'
-        page = generate(self.items, self.files)['site/index.html']
+        page = generate(self.items, self.files)['site/catalog.html']
         self.assertNotIn(self.items[0]['name'], page)
         self.assertIn('&lt;script&gt;', page)
 

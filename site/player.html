@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LibreCity IV</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#142332;background:#e8e8e4;font:16px/1.44 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
+main{width:min(590px,100%);margin:clamp(16px,6vh,78px) auto;background:#fffefa;box-shadow:0 12px 70px #11233312;border-radius:20px;overflow:hidden}
+header{background:#121c27}svg{display:block;width:100%}
+section,footer{padding:26px 36px}h1{font-size:clamp(24px,4vw,30px);letter-spacing:-.045em;line-height:1.13;margin:0 0 9px}
+p{margin:6px 0;color:#4d5b66;font-size:15px;text-wrap:pretty;overflow-wrap:anywhere}
+label{display:block;font-weight:650;font-size:15px;margin:19px 0 7px}
+.row,footer,.between{display:flex;align-items:center;gap:8px}.between,footer{justify-content:space-between}
+input,select,button{font:inherit;border:1px solid #c7cdd0;border-radius:9px;color:inherit;min-height:45px;padding:10px 12px;background:white}
+input,select{width:100%;min-width:0}select{font-size:16px}
+button{cursor:pointer;font-weight:600;background:#eff1ef;border-color:transparent;font-size:15px}
+button:hover{filter:brightness(.96)}button:disabled{opacity:.55;cursor:default}
+.primary{display:block;background:#ffb35f;padding:14px 18px;font-size:17px;width:100%;margin-top:22px}
+input[type=checkbox]{width:19px;min-width:19px;min-height:19px;accent-color:#17293b;margin:0}
+small{display:block;font-size:14px;color:#51616d;line-height:1.48}
+a,.plain{color:#21526b;text-decoration:underline;text-underline-offset:3px}
+.plain{background:none;border:0;padding:0;min-height:34px;font-size:14px}
+#advanced{margin:8px 0 0}summary{cursor:pointer;font-size:14px;color:#344e62;padding:6px 0}
+#advanced label{margin-top:8px}
+footer{padding-top:12px;padding-bottom:12px;border-top:1px solid #e1e2dd;background:#f8f8f5}
+#story{padding-top:0;font:18px/1.5 Georgia,serif}#story p{font-size:18px;margin:1em 0;color:#263743}
+#story p:nth-of-type(2){font-style:italic}
+[hidden]{display:none!important}
+#err{margin:0 0 14px;padding:12px;border-left:3px solid #ad451c;background:#fff2e8;color:#84330e;overflow-wrap:anywhere}
+#removeBox{border-top:1px solid #dfe3dd;margin-top:22px;padding-top:16px}
+#path{font-family:ui-monospace,monospace;font-size:14px;background:#edf3ee;color:#165239;padding:12px;border-radius:8px}
+progress{width:100%;accent-color:#e79235;height:12px;margin:16px 0}
+#locked p{margin:10px 0}
+@media(max-width:620px){main{margin:0;border-radius:0;box-shadow:none}section{padding:22px 20px}footer{padding:10px 20px}body{background:#fffefa}}
+</style></head>
+<body><main><header><!--MARK--></header>
+<section>
+<div id="err" role="alert" hidden></div>
+<div id="locked">
+<h1 data-ru="Подготовьте GTA IV для Winlator">Prepare GTA IV for Winlator</h1>
+<p data-ru="Откройте LibreCity IV для своей системы, выберите папку с GTAIV.exe и нажмите «Подготовить». Нужна ваша полная PC-копия игры.">Open LibreCity IV for your system, choose the folder with GTAIV.exe and click Prepare. Bring your own complete PC installation.</p>
+<p data-ru="Windows · macOS · Linux · Android">Windows · macOS · Linux · Android</p>
+</div>
+<div id="setup" hidden>
+<h1 data-ru="Подготовка к Winlator">Prepare for Winlator</h1>
+<p id="lead"></p>
+<label for="game" data-ru="Папка с GTAIV.exe">Folder with GTAIV.exe</label>
+<div class="row"><input id="game" placeholder="GTA IV Complete Edition" autocomplete="off" spellcheck="false"><button id="pick" data-ru="Выбрать">Browse</button></div>
+<label for="size" data-ru="Разрешение в Winlator">Winlator resolution</label>
+<select id="size"></select>
+<label class="row"><input type="checkbox" checked id="fusion"><span data-ru="Установить FusionFix 5.1.2 · 30 FPS">Install FusionFix 5.1.2 · 30 FPS cap</span></label>
+<small id="hint"></small>
+<details id="advanced"><summary data-ru="Куда сохранить копию">Where to save the copy</summary>
+<small data-ru="По умолчанию рядом с папкой игры. Выберите другую папку, если места мало или запись запрещена.">Defaults to the folder next to the game. Change it if space or write access is limited.</small>
+<label for="destination" data-ru="Папка назначения">Destination</label><div class="row"><input id="destination" autocomplete="off"><button id="target" data-ru="Выбрать">Browse</button></div></details>
+<button class="primary" id="start" data-ru="Подготовить →">Prepare →</button>
+</div>
+<div id="busy" hidden aria-live="polite">
+<h1 id="phase"></h1><progress max="100" id="bar"></progress>
+<p data-ru="Оставьте окно открытым до завершения проверки.">Keep this window open until verification finishes.</p>
+<button id="cancel" class="plain" data-ru="Отменить">Cancel</button></div>
+<div id="done" hidden>
+<h1 data-ru="Готово">Ready</h1>
+<p id="path"></p><p id="steps"></p><p id="shortcut"></p>
+<button id="show" class="primary" data-ru="Открыть папку">Open folder</button>
+<div id="removeBox"><b data-ru="Удалить помощник LibreCity IV?">Remove the LibreCity IV helper?</b>
+<p data-ru="Игра и подготовленные настройки останутся.">Your game and prepared settings will stay in place.</p>
+<div class="between"><button id="quit" data-ru="Оставить">Keep it</button><button id="remove" data-ru="Удалить помощник">Remove helper</button></div>
+</div></div>
+<p id="closed" hidden data-ru="Работа завершена. Эту вкладку можно закрыть.">Finished. You can close this tab.</p>
+</section>
+<section id="story" lang="en" hidden><h1>Why I started LibreCity IV</h1><!--STORY--></section>
+<footer><button id="about" class="plain" data-ru="История проекта · EN">Why I started LibreCity IV</button><button id="lang" class="plain" data-ru="English">Русский</button></footer>
+</main>
+<script>
+'use strict';
+const $=q=>document.querySelector('#'+q);
+const mobile=typeof Android!=='undefined',secret=location.hash.slice(1);
+const live=mobile||(/^127\.0\.0\.1$/.test(location.hostname)&&/^[a-f0-9]{48}$/.test(secret));
+const sizes=/*SIZES*/;
+let ru=navigator.language.startsWith('ru'),state={},timer,waiting=false;
+const t=(a,b)=>ru?b:a;
+const labels=[...document.querySelectorAll('[data-ru]')].map(e=>[e,e.textContent]);
+function translate(){
+ document.documentElement.lang=ru?'ru':'en';
+ for(const [e,v] of labels)e.textContent=t(v,e.dataset.ru);
+ $('lead').textContent=mobile?t('Close GTA IV. Settings are applied in your selected folder. The original commandline.txt is backed up.','Закройте GTA IV. Изменения вносятся в выбранную папку. Исходный commandline.txt сохранится отдельно.'):t('Make a separate copy of your PC game for Android. Your original stays untouched.','Создайте отдельную копию своей PC-игры для Android. Исходная папка останется без изменений.');
+ $('hint').textContent=$('fusion').checked?t('For a clean Complete Edition 1.2.0.59. Downloads 214 MB from GitHub and verifies the archive.','Для чистой Complete Edition 1.2.0.59. Скачаем 214 МБ с GitHub и проверим архив.'):t('Offline. Keep your mods and update graphics settings only.','Без сети. Сохраним ваши моды и изменим только параметры графики.');
+ $('advanced').hidden=mobile;$('game').readOnly=mobile;$('show').hidden=mobile;
+ const size=$('size').value;
+ $('size').replaceChildren();
+ sizes.forEach((s,i)=>$('size').add(new Option(s.replace('x',' × ')+(i>=3?' · Galaxy Z Fold8':' · 16:9'),s)));
+ if(size)$('size').value=size;
+ if(live)render();
+}
+function render(){
+ const s=state.stage,done=s==='done',closed=s==='closed';
+ const busy=!!s&&!['done','closed','cancelled'].includes(s);
+ $('locked').hidden=true;$('setup').hidden=busy||done||closed;
+ $('busy').hidden=!busy;$('done').hidden=!done;$('closed').hidden=!closed;
+ $('err').hidden=!state.error;$('err').textContent=state.error||'';
+ $('start').disabled=!$('game').value.trim()||waiting;
+ if(busy){
+  const words={check:t('Checking files','Проверяем файлы'),download:t('Downloading FusionFix','Скачиваем FusionFix'),unpack:t('Preparing mods','Готовим моды'),copy:t('Copying and verifying','Копируем и проверяем'),write:t('Applying settings','Применяем настройки')};
+  $('phase').textContent=(words[s]||words.check)+(state.percent?' · '+state.percent+'%':'');
+  if(state.percent)$('bar').value=state.percent;else $('bar').removeAttribute('value');
+  $('cancel').hidden=mobile;
+ }
+ if(done){
+  $('path').textContent=state.path;
+  $('steps').textContent=mobile?t('Open this folder in Winlator and use your usual shortcut.','Откройте эту папку в Winlator и используйте привычный ярлык.'):t('Copy GTAIV to Download on the phone without merging with old files. See Winlator.txt for setup.','Перенесите GTAIV в Download на телефоне. Не объединяйте с прежней папкой. Дальнейшие шаги в Winlator.txt.');
+  $('shortcut').textContent=t('Shortcut resolution ','Разрешение ярлыка ')+(state.size||$('size').value)+((state.fusion??$('fusion').checked)?' · DXVK · WINEDLLOVERRIDES=dinput8=n,b':'');
+ }
+}
+async function call(action,data={}){
+ if(mobile)return JSON.parse(Android.call(action,JSON.stringify(data)));
+ const res=await fetch('/'+action,{method:'POST',headers:{'X-LibreCity':secret},body:JSON.stringify(data)});
+ if(!res.ok)throw Error('LibreCity IV');
+ return await res.json();
+}
+function message(text){$('err').textContent=text;$('err').hidden=false}
+function later(){
+ clearTimeout(timer);
+ if(state.stage!=='closed')timer=setTimeout(()=>run('state'),$('busy').hidden?30000:450);
+}
+async function run(action,data={}){
+ clearTimeout(timer);
+ try{
+  let next=await call(action,data);
+  if(next.error&&['remove','show','choose'].includes(action)){message(next.error);return}
+  if(action==='choose'){if(next.path)$(data.field).value=next.path}
+  else state=next;
+  render();
+ }catch(e){message(t('Open LibreCity IV again.','Откройте LibreCity IV заново.'))}
+ finally{later()}
+}
+window.chosen=name=>{$('game').value=name;state={};render()};
+$('game').oninput=()=>{state={};render()};
+$('game').onclick=()=>{if(mobile)$('pick').click()};
+$('pick').onclick=()=>run('choose',{field:'game'});
+$('target').onclick=()=>run('choose',{field:'destination'});
+$('fusion').onchange=translate;
+$('lang').onclick=()=>{ru=!ru;translate()};
+$('about').onclick=()=>{$('story').hidden=!$('story').hidden;if(!$('story').hidden)$('story').scrollIntoView()};
+$('start').onclick=async()=>{
+ if(waiting)return;waiting=true;$('start').disabled=true;
+ await run('start',{game:$('game').value.trim(),destination:$('destination').value.trim(),size:$('size').value,fusion:$('fusion').checked,ru});
+ waiting=false;render();
+};
+$('remove').onclick=()=>{if(mobile||confirm(t('Move only this helper to the Trash?','Переместить в корзину только этот помощник?')))run('remove')};
+for(let id of ['cancel','quit','show'])$(id).onclick=()=>run(id);
+translate();if(live)run('state');
+</script></body></html>
