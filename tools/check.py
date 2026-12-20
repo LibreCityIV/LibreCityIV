@@ -215,8 +215,8 @@ def nexus_list():
         require(item.get("strict") or mod["route"] == "guided", key)
         names = {Path(f["path"]).name.lower() for f in files if f["group"] == key}
         require(item["required"] and set(item["required"]) <= names, key)
-        item.update(name=mod["name"], url=source + "?tab=files")
-    return json.dumps(items, ensure_ascii=False).replace("<", "\\u003c")
+        item.update(name=mod["name"].split(" · ")[0], url=source + "?tab=files")
+    return json.dumps([{k: item[k] for k in ("id", "name", "url")} for item in items], ensure_ascii=False).replace("<", "\\u003c")
 
 
 def make_player():

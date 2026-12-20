@@ -57,11 +57,11 @@ type plan struct {
 var titles = map[string]string{
 	"legacy":       "FusionFix Legacy Addon",
 	"console-peds": "Console Peds", "console-anims": "Console Anims",
-	"fusion": "FusionFix 5.1.2", "loader": "Ultimate ASI Loader 9.7.4",
-	"vol": "Volumetric Lights 2.00", "menu": "Console Select Menu IV 0.105",
+	"fusion": "FusionFix", "loader": "Ultimate ASI Loader",
+	"vol": "Volumetric Lights", "menu": "Console Select Menu IV",
 	"console-fences": "Console Visuals · Fences", "console-vegetation": "Console Visuals · Vegetation",
 	"upscale": "FoldFSR / DLSS-IV", "lighting": "FusionFix · G5 / Solitude",
-	"config": "FusionFix · INI / CFG",
+	"config": "FusionFix", "radar": "HQ Map",
 }
 var known = map[string]string{}
 var light = map[string]bool{}

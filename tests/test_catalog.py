@@ -100,11 +100,17 @@ class InstallerMetadataTests(unittest.TestCase):
         items = json.loads(nexus_list())
         doc = (ROOT / 'README.md').read_text()
         self.assertEqual(len(items), 15)
-        self.assertEqual(sum(bool(x.get('strict')) for x in items), 8)
+        self.assertTrue(all(set(m)=={'id','name','url'} for m in items))
         for mod in items:
             self.assertRegex(mod['url'], r'^https://www\.nexusmods\.com/gta4/mods/\d+\?tab=files$')
             self.assertIn(mod['url'].replace('?tab=files', '?tab=images'), doc)
-        self.assertIn('Optional Nexus mods', doc)
+        self.assertIn('## Nexus Mods', doc)
+        self.assertNotIn('<details', doc)
+        ui = (ROOT / 'site/player.html').read_text()
+        self.assertIn('<div id="nexus">', ui)
+        self.assertNotIn('Optional Nexus', ui)
+        self.assertNotIn('по желанию', ui)
+        self.assertNotIn('можно пропустить', ui)
 
     def test_joined_release(self):
         import json

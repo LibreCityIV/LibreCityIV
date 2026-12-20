@@ -5,8 +5,8 @@
 <style>
 *{box-sizing:border-box}
 body{margin:0;color:#142332;background:#e8e8e4;font:16px/1.44 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
-main{width:min(590px,100%);margin:clamp(16px,6vh,78px) auto;background:#fffefa;box-shadow:0 12px 70px #11233312;border-radius:20px;overflow:hidden}
-header{background:#121c27}svg{display:block;width:100%}
+main{width:min(590px,100%);margin:clamp(16px,6vh,78px) auto;background:#fffefa;box-shadow:0 12px 70px #11233312;border-radius:20px;overflow:clip}
+header{background:#121c27;border-radius:inherit;overflow:hidden;border-bottom-left-radius:0;border-bottom-right-radius:0}svg{display:block;width:100%}
 section,footer{padding:26px 36px}h1{font-size:clamp(24px,4vw,30px);letter-spacing:-.045em;line-height:1.13;margin:0 0 9px}
 p{margin:6px 0;color:#4d5b66;font-size:15px;text-wrap:pretty;overflow-wrap:anywhere}
 label{display:block;font-weight:650;font-size:15px;margin:19px 0 7px}
@@ -39,12 +39,19 @@ progress{width:100%;accent-color:#e79235;height:12px;margin:16px 0}
 .mod summary{padding:4px 0 0}.mod small{margin-top:4px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.5 monospace;padding:8px 0;margin:0}
 #changed{padding:11px;background:#ffe4ce;color:#693608;margin:14px 0}#back{display:block;margin:12px auto 0}
 #consequence{font-size:14px}#backups{word-break:break-word}#custom{color:#87440f}
-#review details.same{padding:10px 0;border-top:1px solid #dfe0de}#review details.same summary{color:#236953;font-weight:600}
+#review .same{padding:10px 0;border-top:1px solid #dfe0de}#review .same strong{color:#236953;font-weight:600}
 
-#nexus {margin:16px 0 0;border-top:1px solid #dfe3dd;padding-top:6px}
-#nexus>summary{font-size:15px;font-weight:650;color:#183d53}
-#nexus small{font-size:13px}
-#nexus .option{padding:10px 0;border-bottom:1px solid #dfe3dd}
+html{scroll-padding-bottom:100px}
+#setup h2{font-size:17px;line-height:1.28;margin:0 0 6px;letter-spacing:-.025em}
+#auto,#nexus{margin-top:18px;border-top:1px solid #dfe3dd;padding-top:16px}
+#auto p{display:flex;flex-wrap:wrap;gap:5px;font-size:13px;line-height:1.4}
+#auto span{background:#edf1ef;color:#304c4a;padding:3px 7px;border-radius:5px}
+#nexus small{margin-bottom:6px}
+#prepareBar{position:sticky;bottom:0;background:#fffefa;padding:12px 0 10px;display:flex;align-items:center;gap:14px;z-index:2;box-shadow:0 -8px 10px -8px #13263124}
+#prepareBar button{margin:0;flex:1}
+#amount{flex:none;font-variant-numeric:tabular-nums}
+#nexus .option:focus-within{scroll-margin-bottom:100px}
+#nexus .option{padding:7px 0;border-bottom:1px solid #e6e9e6}
 #nexus a{font-size:15px;font-weight:600;overflow-wrap:anywhere}
 #nexus .pickFile{font-size:14px;min-height:40px;padding:8px 11px;flex-shrink:0}
 #nexus input{font-size:14px;min-height:36px;margin:0;padding:6px 9px}
@@ -52,7 +59,6 @@ progress{width:100%;accent-color:#e79235;height:12px;margin:16px 0}
 #nexus .source{min-width:0;flex:1}
 #nexus .path{margin-top:5px}
 #nexus .chosen{color:#115034;background:#d9efe3}
-#strict summary{font-weight:600;margin-top:8px}
 #count{color:#256b4f}
 </style></head>
 <body><main><header><!--MARK--></header>
@@ -64,30 +70,34 @@ progress{width:100%;accent-color:#e79235;height:12px;margin:16px 0}
 <p data-ru="Windows · macOS · Linux · Android">Windows · macOS · Linux · Android</p>
 </div>
 <div id="setup" hidden>
-<h1 data-ru="Подготовка к Winlator">Prepare for Winlator</h1>
+<h1 data-ru="GTA IV на Android">GTA IV on Android</h1>
 <p id="lead"></p>
 <label for="game" data-ru="Папка с GTAIV.exe">Folder with GTAIV.exe</label>
 <div class="row"><input id="game" placeholder="GTA IV" autocomplete="off" spellcheck="false"><button id="pick" data-ru="Выбрать">Browse</button></div>
 <label class="row"><input type="checkbox" id="copy"><span data-ru="Создать новую папку с игрой">Create a new game folder</span></label>
 <small id="hint"></small>
 <div id="mobileTarget" hidden></div>
-<details id="nexus">
-<summary><span data-ru="Моды с Nexus · по желанию">Optional Nexus mods</span><span id="count"></span></summary>
-<small data-ru="Нажмите на название, скачайте архив с Nexus и выберите его здесь. ZIP, 7z или RAR без распаковки. Этот шаг можно пропустить.">Click a mod’s name to open Nexus. Download the ZIP, 7z or RAR and choose it here. You can skip this step.</small>
-<div id="options"></div>
-<details id="strict"><summary data-ru="Ещё моды · точное совпадение">More mods · exact matches</summary>
-<small data-ru="У этих модов проверяем каждый файл по сборке с телефона. Другие версии можно пропустить.">Each file must match the phone build. You can skip other versions.</small>
-<div id="matches"></div></details>
-</details>
 <details id="advanced"><summary data-ru="Дополнительные настройки">Advanced settings</summary>
 <label for="size" data-ru="Разрешение в Winlator">Winlator resolution</label>
 <select id="size"></select>
 <div id="dest"><label for="destination" data-ru="Куда сохранить копию">Where to save the copy</label>
 <div class="row"><input id="destination" autocomplete="off" spellcheck="false"><button id="target" data-ru="Выбрать">Browse</button></div></div>
 <label for="package" data-ru="Набор модов">Mod pack</label>
-<select id="package"><option value="full" data-ru="Полный · с Various Fixes 2.5">Full · includes Various Fixes 2.5</option><option value="lite" data-ru="Без Various Fixes · до 356 МБ">Skip Various Fixes · up to 356 MB</option></select>
-<small class="fine">FusionFix 5.1.2 · Ultimate ASI Loader · Volumetric Lights · FusionRainDroplets<br>Console Visuals · Fences, Vegetation, Anims, Peds<br>1.0.7.0 / 1.0.8.0 · Legacy Addon (xlive.dll, XLivelessAddon.asi)<br>1.2.0.x · Console Select Menu IV</small></details>
+<select id="package"><option value="full" data-ru="Полный">Full</option><option value="lite" data-ru="Без Various Fixes">Without Various Fixes</option></select>
+</details>
+<div id="auto">
+<h2 data-ru="Автоматическая установка">Installed automatically</h2>
+<p><span>FusionFix</span><span>Volumetric Lights</span><span>FusionRainDroplets</span><span>Console Vegetation</span><span>Console Fences</span><span>Console Anims</span><span>Console Peds</span><span id="fixes">Various Fixes</span><span>Console Select Menu IV</span></p>
+</div>
+<div id="nexus">
+<h2>Nexus Mods<span id="count"></span></h2>
+<small data-ru="Нажмите на название мода, скачайте архив и выберите его здесь.">Click a mod’s name, download the archive and choose it here.</small>
+<div id="options"></div>
+</div>
+<div id="prepareBar">
+<small id="amount"></small>
 <button class="primary" id="start" data-ru="Подготовить →">Prepare →</button>
+</div>
 </div>
 <div id="review" hidden>
 <span class="flag" data-ru="Проверка папки">Folder review</span>
@@ -132,20 +142,18 @@ function mode(){
  const copy=$('copy').checked;
  $('dest').hidden=!copy;
  $('mobileTarget').hidden=!mobile||!copy;
- $('hint').textContent=copy?(mobile?t('Select a separate destination. The original stays untouched.','Выберите отдельное место для копии. Оригинал останется без изменений.'):t('The original stays untouched. The copy goes next to it unless you choose another destination.','Исходная игра останется без изменений. Копия появится рядом с ней.')):t('Edit the selected folder. Changed and excluded files will be backed up first.','Изменим выбранную папку. Перед заменой или исключением файлов сохраним их резервные копии.');
+ $('hint').textContent=copy?(mobile?t('Select a separate destination. The original stays untouched.','Выберите отдельное место для копии. Оригинал останется без изменений.'):t('Your original stays intact.','Исходная игра останется без изменений.')):t('Changes go into this folder. We’ll back up replaced files first.','Изменим выбранную папку. Сначала сохраним резервные копии.');
  $('destination').placeholder=mobile?t('Choose a different folder','Другая папка'):t('Next to the game','Рядом с игрой');
  $('game').readOnly=$('destination').readOnly=mobile;
  $('show').hidden=mobile;
 }
 function options(){
- for(const parent of ['options','matches'])$(parent).replaceChildren();
+ $('options').replaceChildren();
  for(const mod of addons){
-  const card=add($(mod.strict?'matches':'options'),'div','','option');
+  const card=add($('options'),'div','','option');
   const top=add(card,'div','','row'),source=add(top,'div','','source');
   const link=add(source,'a',mod.name+' ↗');link.href=mod.url;
   if(!mobile){link.target='_blank';link.rel='noopener noreferrer'}
-  const hint=[mod.hint,mod.versions?.join(' / ')].filter(Boolean).join(' · ');
-  if(hint)add(source,'small',hint);
   const field='mod-'+mod.id;
   const pick=add(top,'button','','pickFile');
   const line=add(card,'div','','row path');
@@ -184,7 +192,9 @@ function translate(){
  document.documentElement.lang=ru?'ru':'en';
  for(const [e,v] of labels)e.textContent=t(v,e.dataset.ru);
  const full=$('package').value==='full';
- $('lead').textContent=t('Close GTA IV and choose its folder. Mods download automatically. ','Закройте GTA IV и выберите папку игры. Моды скачаются автоматически. ')+(full?t('Up to 2.64 GB. A smaller download is available in Advanced settings.','До 2,64 ГБ. В дополнительных настройках можно уменьшить загрузку.'):t('Up to 356 MB.','До 356 МБ.'));
+ $('lead').textContent=t('Close GTA IV before you start.','Закройте GTA IV перед началом.');
+ $('amount').textContent=full?t('Up to 2.64 GB','До 2,64 ГБ'):t('Up to 356 MB','До 356 МБ');
+ $('fixes').hidden=!full;
  mode();
  const size=$('size').value;
  $('size').replaceChildren();
@@ -205,7 +215,7 @@ function review(){
  const groups=$('groups');groups.replaceChildren();
  const same=[];
  $('reviewTitle').textContent=state.basic?t('Check your game version','Проверьте версию игры'):t('Mods detected','Найдены моды');
- $('edition').textContent=state.version?'GTA IV · '+state.version:t('Version unknown','Версия не определена');
+ $('edition').textContent=state.basic?t('No matching mod profile','Нет подходящего набора модов'):'';
  $('apply').textContent=state.basic?t('Prepare without new mods','Подготовить без новых модов'):t('Apply choices and prepare','Применить выбор и подготовить');
  if(state.basic)$('explain').textContent=t('No verified mod set for this version. We can prepare your folder and graphics settings without installing new mods.','Для этой версии нет проверенного набора модов. Можно подготовить папку и графику без установки новых модов.');
  for(const g of data.groups||[]){
@@ -229,8 +239,8 @@ function review(){
   select.onchange=()=>{selected[g.id]=select.value;summary()};
  }
  if(same.length){
-  const block=add(groups,'details','','same');
-  add(block,'summary',t('Already match','Уже совпадают')+' · '+same.length);
+  const block=add(groups,'div','','same');
+  add(block,'strong',t('Already match','Уже совпадают')+' · '+same.length);
   for(const g of same)add(block,'small',g.name+' · '+g.same+(g.missing?t(' files to add · ',' добавить · ')+g.missing:''));
  }
  summary();
@@ -266,7 +276,7 @@ function render(){
   $('custom').textContent=state.custom?t('You kept custom files. Check compatibility and the frame cap.','Вы оставили свои версии файлов. Проверьте совместимость и лимит кадров.'):'';
   const legacy=['1.0.7.0','1.0.8.0'].includes(state.version);
   $('shortcut').textContent=t('Shortcut resolution ','Разрешение ярлыка ')+state.size+(state.basic?'':' · DXVK · WINEDLLOVERRIDES='+(legacy?'xlive':'dinput8')+'=n,b');
-  $('editionDone').textContent=(state.version?'GTA IV '+state.version:'GTA IV')+' · '+(state.basic?t('Graphics settings only','Только настройки графики'):legacy?'FusionFix + Legacy Addon':'FusionFix');
+  $('editionDone').textContent=state.basic?t('Graphics settings only','Только настройки графики'):'';
  }
 }
 async function call(action,data={}){
@@ -296,7 +306,6 @@ async function run(action,data={}){
     if(!pending)pending=state.request;
     selected={};reviewKey='';
    }
-   if(next.error&&Object.keys(archives()).length)$('nexus').open=true;
    if(prev!==next.stage||next.error)window.scrollTo(0,0);
   }
   render();

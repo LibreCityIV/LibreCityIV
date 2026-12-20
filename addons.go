@@ -108,7 +108,7 @@ func (r *request) readAddons(ctx context.Context, version, folder string) error 
 		return nil
 	}
 	if !supported(version) {
-		return fmt.Errorf("%s", r.t("Remove optional archives for this unsupported game version.", "Уберите архивы модов. Для этой версии доступны только настройки."))
+		return fmt.Errorf("%s", r.t("This edition supports graphics settings only. Remove the mod archives to continue.", "Уберите архивы модов. Для этой версии доступны только настройки."))
 	}
 	r.imported = map[string]target{}
 	r.importRoot = folder
@@ -119,7 +119,7 @@ func (r *request) readAddons(ctx context.Context, version, folder string) error 
 			return fmt.Errorf("Nexus · %s", r.t("Choose a local archive.", "Выберите локальный архив."))
 		}
 		if len(a.Versions) > 0 && !slices.Contains(a.Versions, version) {
-			return fmt.Errorf("%s · %s %s", titles[id], r.t("Remove the archive. Supported versions:", "Уберите архив. Поддерживаются версии"), strings.Join(a.Versions, ", "))
+			return fmt.Errorf("%s · %s", titles[id], r.t("This mod does not support your copy of GTA IV. Remove its archive to continue.", "Мод не поддерживает ваше издание GTA IV. Уберите его архив, чтобы продолжить."))
 		}
 		seen := map[string]bool{}
 		err := readArchive(ctx, filename, func(name string, size int64, in io.Reader) error {
@@ -158,7 +158,7 @@ func (r *request) readAddons(ctx context.Context, version, folder string) error 
 			sum := fmt.Sprintf("%x", h.Sum(nil))
 			ext := strings.ToLower(path.Ext(dest))
 			if (a.Strict || ext == ".asi") && sum != f.SHA {
-				return fmt.Errorf("%s · %s", path.Base(dest), r.t("Unrecognized version (SHA-256). Use the listed original or remove it.", "Неизвестная версия (SHA-256). Выберите указанный оригинал или уберите архив."))
+				return fmt.Errorf("%s", r.t("The files didn’t match. Choose another archive or click Remove.", "Файлы не совпали. Выберите другой архив или нажмите «Убрать»."))
 			}
 			r.imported[dest] = target{dest, sum, "", "addon:" + id}
 			seen[strings.ToLower(path.Base(dest))] = true

@@ -1,6 +1,6 @@
 # GTA IV on Android · LibreCity IV
 
-**Galaxy Z Fold8** · Winlator · Test builds with extra mods
+**Galaxy Z Fold8** · Winlator · Extra mods shown
 
 <p>
   <a href="docs/screens/day.png"><img src="docs/screens/day-small.png" width="32%" alt="Android – turning under the tracks in Hove Beach"></a>
@@ -11,16 +11,14 @@
 ## Get started
 
 1. Download GTA IV for Windows or use your existing installation.
-2. Download LibreCity IV for [Android](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.3.0/LibreCityIV-Android-arm64.apk) · [Windows](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.3.0/LibreCityIV-Windows-x64.zip) · [macOS](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.3.0/LibreCityIV-macOS.zip) · [Linux](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.3.0/LibreCityIV-Linux-x64.tar.gz).
+2. Download LibreCity IV for [Android](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.3.1/LibreCityIV-Android-arm64.apk) · [Windows](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.3.1/LibreCityIV-Windows-x64.zip) · [macOS](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.3.1/LibreCityIV-macOS.zip) · [Linux](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.3.1/LibreCityIV-Linux-x64.tar.gz).
 3. Open LibreCity IV, select the folder containing `GTAIV.exe` and press **Prepare**.
 
-If you used a computer, copy the prepared folder to your phone. Launch the game in [Winlator](https://github.com/StevenMXZ/Winlator-Ludashi/releases) using the settings shown in LibreCity IV.
+On a computer? Copy the prepared folder to your phone. Launch GTA IV in [Winlator](https://github.com/StevenMXZ/Winlator-Ludashi/releases).
 
 [Инструкция на русском](docs/start.md) · [Русская озвучка GTA IV и DLC от Орка-подкастера](https://boosty.to/orkpod/posts/45f5d718-1abb-44c0-9a1a-0397dd80cf1f) (Boosty, устанавливается отдельно)
 
-## Mods
-
-LibreCity IV installs these automatically on 1.0.7.0, 1.0.8.0 and Complete Edition (1.2.0.x).
+## Installed automatically
 
 - **FusionFix** · Ambient occlusion [off](https://fusionfix.io/assets/previews/GTAIV.EFLC.FusionFix/MISC.AmbientOcclusion.0.full.webp) / [on](https://fusionfix.io/assets/previews/GTAIV.EFLC.FusionFix/MISC.AmbientOcclusion.1.full.webp)
 - **Console Vegetation** · [Original](https://tjgm.dev/assets/shared/consolevisuals/vegetationpcslidecomparisons/12%20%28PC%29.webp) / [Modded](https://tjgm.dev/assets/shared/consolevisuals/vegetationpcslidecomparisons/12%20%28Console%29.webp)
@@ -29,29 +27,19 @@ LibreCity IV installs these automatically on 1.0.7.0, 1.0.8.0 and Complete Editi
 - **Console Anims** · [Weapon stance](https://tjgm.dev/assets/shared/consolevisuals/animationsslidecomparisons/Baretta%20%28Console%29.webp)
 - **Console Peds** · [Pedestrian models](https://tjgm.dev/assets/shared/consolevisuals/pedsin-gameslidecomparisons/ig_pgirl_01/hair_diff_000_a_uni%20%28Console%29.webp)
 - **FusionRainDroplets** · [Rain on the camera](https://i.imgur.com/MyQAw7f.png)
-- **Various Fixes 2.5** · [Map fixes](https://media.githubusercontent.com/media/valentyn-l/GTAIV.EFLC.Various.Fixes/verified_2.5/project_comparisonpics/v2.2/v2.2_14.png) · Skip in **Advanced settings** to save 2.28 GB
-- **Console Select Menu IV** · [Episode selection](https://i.imgur.com/grkONd0.png) · Complete Edition only
+- **Various Fixes** · [Map fixes](https://media.githubusercontent.com/media/valentyn-l/GTAIV.EFLC.Various.Fixes/verified_2.5/project_comparisonpics/v2.2/v2.2_14.png)
+- **Console Select Menu IV** · [Episode selection](https://i.imgur.com/grkONd0.png)
 
-[Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader) loads the plugins. Older versions also use the [FusionFix Legacy Addon](https://github.com/ThirteenAG/GTAIV.EFLC.FusionFix/releases/tag/v5.1.2).
+## Nexus Mods
 
-## Optional Nexus mods
+Here, mod names link to screenshots. In LibreCity IV, click a name to open Nexus, download the mod and select its archive with **Choose**.
 
-The links below open screenshot galleries. In LibreCity IV, open **Optional Nexus mods** and click a name to download the mod from Nexus. Click **Choose**, select its ZIP, 7z or RAR and press **Prepare**.
-
-- **Lighting** · [Solitude 3](https://www.nexusmods.com/gta4/mods/417?tab=images) 1.1.5
+- **Lighting and glass** · [Solitude 3](https://www.nexusmods.com/gta4/mods/417?tab=images) · [Project Glass](https://www.nexusmods.com/gta4/mods/845?tab=images)
 - **Controls** · [Liberty Loadout](https://www.nexusmods.com/gta4/mods/1226?tab=images) · [Proper Cover and Drive-By](https://www.nexusmods.com/gta4/mods/1608?tab=images)
-- **World** · [Proper Grass](https://www.nexusmods.com/gta4/mods/1660?tab=images) · [Project Glass](https://www.nexusmods.com/gta4/mods/845?tab=images) · [Restored Graffiti](https://www.nexusmods.com/gta4/mods/1021?tab=images) · [More Visible Interiors](https://www.nexusmods.com/gta4/mods/910?tab=images)
-
-<details>
-<summary>8 more mods · exact file matches only</summary>
-
-These imports require the same files as our test phone. Other versions will be rejected.
-
-- [Better Procedural Grass](https://www.nexusmods.com/gta4/mods/1489?tab=images) · [Restored Pedestrians](https://www.nexusmods.com/gta4/mods/911?tab=images) · [Clothing Props Fix Overhaul](https://www.nexusmods.com/gta4/mods/1354?tab=images)
-- [HQ Map](https://www.nexusmods.com/gta4/mods/356?tab=images) · [Statue of Happiness LOD Fix](https://www.nexusmods.com/gta4/mods/1756?tab=images) · [Restored Vegetation](https://www.nexusmods.com/gta4/mods/806?tab=images)
-- [Higher Resolution Vehicle Pack](https://www.nexusmods.com/gta4/mods/282?tab=images) · [Higher Resolution Miscellaneous Pack](https://www.nexusmods.com/gta4/mods/357?tab=images)
-
-</details>
+- **Grass and trees** · [Proper Grass](https://www.nexusmods.com/gta4/mods/1660?tab=images) · [Better Procedural Grass](https://www.nexusmods.com/gta4/mods/1489?tab=images) · [Restored Vegetation](https://www.nexusmods.com/gta4/mods/806?tab=images)
+- **City** · [Restored Graffiti](https://www.nexusmods.com/gta4/mods/1021?tab=images) · [More Visible Interiors](https://www.nexusmods.com/gta4/mods/910?tab=images) · [Statue of Happiness LOD Fix](https://www.nexusmods.com/gta4/mods/1756?tab=images)
+- **People and clothing** · [Restored Pedestrians](https://www.nexusmods.com/gta4/mods/911?tab=images) · [Clothing Props Fix Overhaul](https://www.nexusmods.com/gta4/mods/1354?tab=images)
+- **Map and textures** · [HQ Map](https://www.nexusmods.com/gta4/mods/356?tab=images) · [Higher Resolution Vehicle Pack](https://www.nexusmods.com/gta4/mods/282?tab=images) · [Higher Resolution Miscellaneous Pack](https://www.nexusmods.com/gta4/mods/357?tab=images)
 
 ## Contribute
 
