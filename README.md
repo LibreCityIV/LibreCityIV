@@ -5,15 +5,7 @@
 <p>
   <a href="docs/screens/day.png"><img src="docs/screens/day-small.png" width="32%" alt="Android – turning under the tracks in Hove Beach"></a>
   <a href="docs/screens/street.png"><img src="docs/screens/street-small.png" width="32%" alt="Android – Niko on a neighborhood sidewalk"></a>
-  <a href="docs/screens/night.png"><img src="docs/screens/night-small.png" width="32%" alt="Android – driving past the grocery store at night"></a>
-</p>
-
-**Original GTA IV on PC** · [GameGPU](https://en.gamegpu.com/test-gpu/retro-test-gpu/grand-theft-auto-iv-2008-retro-test-gpu) · Similar scenes from different angles
-
-<p>
-  <a href="https://gamegpu.com/images/stories/Test_GPU/Retro/Grand_Theft_Auto_IV/game_6.jpg?v=1719350011"><img src="https://gamegpu.com/images/stories/Test_GPU/Retro/Grand_Theft_Auto_IV/game_6.jpg?v=1719350011" width="32%" alt="PC – driving under the elevated tracks"></a>
-  <a href="https://gamegpu.com/images/stories/Test_GPU/Retro/Grand_Theft_Auto_IV/game_3.jpg?v=1719350011"><img src="https://gamegpu.com/images/stories/Test_GPU/Retro/Grand_Theft_Auto_IV/game_3.jpg?v=1719350011" width="32%" alt="PC – Niko on foot at a street corner"></a>
-  <a href="https://gamegpu.com/images/stories/Test_GPU/Retro/Grand_Theft_Auto_IV/game_5.jpg?v=1719350007"><img src="https://gamegpu.com/images/stories/Test_GPU/Retro/Grand_Theft_Auto_IV/game_5.jpg?v=1719350007" width="32%" alt="PC – driving Roman through town at night"></a>
+  <a href="docs/screens/night.png"><img src="docs/screens/night-small.png" width="32%" alt="Android – Hove Beach at night with Solitude 3"></a>
 </p>
 
 ## Get started
@@ -22,7 +14,9 @@
 2. Download LibreCity IV for [Android](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.2.0/LibreCityIV-Android-arm64.apk) · [Windows](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.2.0/LibreCityIV-Windows-x64.zip) · [macOS](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.2.0/LibreCityIV-macOS.zip) · [Linux](https://github.com/LibreCityIV/LibreCityIV/releases/download/v0.2.0/LibreCityIV-Linux-x64.tar.gz).
 3. Open LibreCity IV, select the folder containing `GTAIV.exe` and press **Prepare**.
 
-If you used a computer, copy the prepared folder to your phone. Launch the game in [Winlator](https://github.com/StevenMXZ/Winlator-Ludashi/releases) using the settings shown in LibreCity IV. [По-русски](docs/start.md)
+If you used a computer, copy the prepared folder to your phone. Launch the game in [Winlator](https://github.com/StevenMXZ/Winlator-Ludashi/releases) using the settings shown in LibreCity IV.
+
+[Инструкция на русском](docs/start.md) · [Русская озвучка GTA IV и DLC от Орка-подкастера](https://boosty.to/orkpod/posts/45f5d718-1abb-44c0-9a1a-0397dd80cf1f) (Boosty, устанавливается отдельно)
 
 ## Mods
 
