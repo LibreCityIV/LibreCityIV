@@ -28,9 +28,11 @@ ADVANCE, UNION, COUNT, FIRST = 0x863030, 0x862360, 0x861EE0, 0x8620A0
 A, B, C, D, E, F, G, H, I, J = (DATA + 0x2000 * i for i in range(10))
 # Invented vtables in the test arena, with just the slots exercised here.
 # An unexpected virtual call sees a null slot on both architectures.
-PED, ANIM_PLAYER, MELEE_TASK, RAW_INT = (DATA + 0x18000 + 0x200 * i for i in range(4))
+PED, ANIM_PLAYER, MELEE_TASK, RAW_INT, PLAYER, MOVE_BLEND = (
+    DATA + 0x18000 + 0x200 * i for i in range(6))
 METHODS = {PED + 40 * 4: 0x1D4FC0, ANIM_PLAYER + 2 * 4: 0x8624F0,
-           MELEE_TASK + 3 * 4: 0xC4010, RAW_INT + 5 * 4: 0x29B070}
+           MELEE_TASK + 3 * 4: 0xC4010, RAW_INT + 5 * 4: 0x29B070,
+           PLAYER + 0x12C: 0x62B3A0, MOVE_BLEND + 0x4C: 0x8BFD80}
 
 
 def sample(rva, name, this, args, mem, out=()):
@@ -408,6 +410,41 @@ def cameras(image):
         yield case, ref
 
 
+def shoves(image):
+    # The carried model matching the phone changes this choice. Neither the
+    # weapon slot nor IS_CHAR_ARMED is a substitute. Keep just two model IDs.
+    for gait, model, side in product((2, 3, 4), (0, 22, 24), (-1, 0, 1)):
+        mem = {A: words(PLAYER), A + 0x20: words(D), A + 0xB80: words(gait),
+               A + 0x2C4: words(F if model else 0), A + 0xEAC: words(22), B + 0x20: words(E),
+               C + 0x18: words(B), D: floats(1, 0, 0), E + 0x30: floats(side * .32, .45, 0),
+               F + 0x2E: struct.pack("<H", model)}
+        name = f"shove/{gait}/{model}/{side}"
+        case = sample(0x7E5090, name, C, [A], mem)
+        clip = 150
+        if side:
+            clip = (151 if gait == 2 else 153) + (side > 0)
+        if model == 22:
+            clip = 153 if side <= 0 else 0xFFFFFFFF
+        result = reference(case, image)
+        if result["eax"] != clip:
+            raise ValueError(f"{name} expected {clip}, got {result['eax']}")
+        yield case, result
+
+    # Active, before a clip handle exists, versus the completion callback
+    # already observed. Priority 2 can interrupt and reset locomotion.
+    for gait, priority, done in product((2, 3, 4), (0, 1, 2), (False, True)):
+        mem = {A + 0xB80: words(gait), A + 0xA80: words(D), D: words(MOVE_BLEND),
+               D + 0x10: floats(gait - 1), D + 0x24: words(A), C + 0x20: bytes([done])}
+        name = f"abort/{gait}/{priority}/{done}"
+        case = sample(0x7E6B80, name, C, [A, priority, 0], mem, [(A + 0xB80, 4), (D + 0x10, 4)])
+        result = reference(case, image)
+        state = 1 if not done and priority == 2 else gait
+        reset = [words(state), floats(state - 1)]
+        if (result["eax"] & 255) != (done or priority == 2) or result["out"] != reset:
+            raise ValueError(f"{name} unexpected interrupt or movement")
+        yield case, result
+
+
 def check(image):
     nominal = Counter()
     for series in (commands(image), positions(), sectors(), selectors(), windows(), presses(), events()):
@@ -434,10 +471,11 @@ def check(image):
         raise ValueError(f"boundary distribution changed {nominal}")
     yield from approaches(image)
     yield from steps(image)
-    for i, record in enumerate(cameras(image)):
-        if not i % 12:
-            gc.collect()
-        yield record
+    for series in (shoves(image), cameras(image)):
+        for i, record in enumerate(series):
+            if not i % 12:
+                gc.collect()
+            yield record
 
 
 # Only the virtual callees exercised by these fixtures are supported.
@@ -457,6 +495,7 @@ L_012800C0 L_012800F0 L_01280230 L_0172F170 L_0172F230 L_0172F350 L_013D9D40
 L_014A26E0 L_0140CEA0 L_0127FE70
 L_015F2D40 L_013CB4A0 L_01790EBA L_015F3910 L_015F34A0 L_015F2BC0 L_015F2C80 L_00E29D20
 L_014E6170 L_015F2070 L_0172EF20 L_0172EF30
+L_014BF940 L_015F2AB0
 """.split()
 
 

@@ -4,6 +4,31 @@
 
 **Next independent result wanted** · Run [the clean checkout checks](../CONTRIBUTING.md). For Android, start with the empty fixture, then reproduce the mission and both cold loads on one identified build.
 
+## 26 December 2026 · separate the shoulder gesture and contact physics
+
+Mac [two-sided collision study](../docs/motion-bump.ru.md). The CE
+selector and Delirium SDK agreed on 300 inputs, but event admission had
+already excluded 120. With the actual weapon query as the “armed” input
+84 of 135 clip choices disagreed. Matching the carried model to the phone
+instead agreed on all 270 including model swaps. Injury state explained
+another 144 of 288 disagreements. Some flag combinations were artificial.
+
+Compared the calls suggested by No Auto Push Peds, without running its
+binaries. Priority 2 reset requested forward movement and the gait in 54
+active trials. The completed callback did not. A pre-selection switch
+removed 126 gestures in 216 configurations at the TBoGT episode index.
+It wrote the flag but had no effect at the base index. Skipping assignment
+also changed repeat contact, unlike interrupting an assigned task.
+
+The original CE physics path admitted 108 of 324 synthetic contacts with
+and without the gesture. A separate flag on the recipient stopped all
+requests after its physics flags updated. A melee action can suppress the
+player event and still leave a physics request. No world step or rendered
+timing. The 27 selector and 18 abort controls bring the optional
+`motion_ce.py` run to 1,213 matching x86 and emulated ARM64 cases
+(`precise`, local translation). No behavior change. Next check IV's
+own passing and evasive movement before contact.
+
 ## 26 December 2026 · what the fist actually broke
 
 Mac [melee and object study](../docs/motion-objects.ru.md). Original

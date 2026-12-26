@@ -108,7 +108,7 @@ below to compare the actual continuations.
 
 Use [the existing Unicorn harness with synthetic actors](../../fold8/checks/motion_ce.py).
 The script loads the owner's pinned PC executable through `ce_jit.read_image`.
-The test arena defines four synthetic dispatch tables, each with a single
+The test arena defines six synthetic dispatch tables, each with a single
 known virtual method. No game tables are stored or required in the checkout.
 It runs isolated melee and event predicates in emulation, without starting the game.
 Use the project's Python environment with pefile and Unicorn. For the
@@ -125,7 +125,8 @@ units in a temporary directory, then compares results, live stack, general
 and SIMD registers, arena and write ranges against x86. Unsupported
 dispatches trap. The suite has 75 command, 307 position, 108 angular sector,
 120 player selection, 95 timing, 120 button history, 72 event queries, 12 clip ticks,
-30 [approach](../../docs/motion-spacing.ru.md#gap), 100 footstep and
+30 [approach](../../docs/motion-spacing.ru.md#gap), 100 footstep,
+27 [shove choices and 18 interruptions](../../docs/motion-bump.ru.md) and
 129 [camera cases](../../docs/motion-camera.ru.md). These last
 cases cover mode selection, a held stick and the shared field of view
 update. The [offline timing comparison](framing.hpp) runs separately in
