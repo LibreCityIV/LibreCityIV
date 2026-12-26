@@ -172,6 +172,10 @@ On the 16 paths counted once, ordinary / ordered / precise executed 23,778 / 26,
 
 **Deferred scalar NaN handling.** Runtime's separate Mac prototype reduced the 16 precise paths from 17,314 to 16,815 instructions. All 203 final states agreed. On 26 GJK inputs it introduced further changes in the order of adjacent guest writes relative to x86. The independent unpack change preserved write order but saved only 0.97% on `gjk_search`. Dropped both. Reconsider if ordering can be preserved on a larger fraction of measured work.
 
+**Repeated stack pointer loads.** In [Drive 12](#drive12), 1,076 of 16,952 Render CPU samples landed in `L_00DB6180`. The app and symbol build IDs matched. Runtime found 545 on loads involving the guest stack pointer. Ordinary / precise ARM64 had 21 / 7 such reads and 30 / 12 writes. This is potential coverage only. Sampling can attribute a stall to a nearby instruction.
+
+Increasing [LLVM capture tracking](https://github.com/llvm/llvm-project/blob/llvmorg-19.1.7/llvm/lib/Analysis/CaptureTracking.cpp#L36-L48) to 512 or providing [separate storage information](https://clang.llvm.org/docs/LanguageExtensions.html#builtin-assume-separate-storage) reduced the summed text of 3,827 sampled lifted functions by 7.72% or 20.65% in isolated recompiles. Both reordered stores in a synthetic interrupted push sequence. A prior write was missing when the fourth push failed. Forcing order saved only 24 bytes in this function and added work to short sequences. Leave these options off. Revisit with a way to preserve completed writes and restore the guest stack pointer on faults. The ordinary and precise paths also need the latter check. No gameplay failure has been traced to this probe.
+
 <a id="lab-display-phase"></a>
 ## 26 December 2026 · what the two presenter clocks measure
 
