@@ -9,15 +9,14 @@ import unittest
 HERE = Path(__file__).resolve().parent
 
 
-def run_probe(source, *, link_memory=True):
+def run_probe(source, *, core="mem.c"):
     with tempfile.TemporaryDirectory() as work:
         exe = Path(work) / "probe"
-        memory = [HERE.parents[1] / "runtime/core/mem.c"] if link_memory else []
         strip = "-Wl,-dead_strip" if sys.platform == "darwin" else "-Wl,--gc-sections"
         subprocess.run(["clang", "-O1", "-std=gnu11", "-DGTA4_FOLD8_CE=1", "-fvisibility=hidden",
                         "-ffunction-sections", "-fdata-sections", strip, "-pthread",
                         "-fsanitize=undefined", "-fno-sanitize-recover=all",
-                        HERE / "audit" / source, *memory,
+                        HERE / "audit" / source, HERE.parents[1] / "runtime/core" / core,
                         "-o", exe], check=True, timeout=60)
         result = subprocess.run([exe], cwd=work, env={"HOME": work, "TMPDIR": work},
                                 capture_output=True, text=True, timeout=30)
@@ -38,7 +37,7 @@ class SlotViewsTests(unittest.TestCase):
         self.assertIn("one descriptor and shutdown passed", output)
 
     def test_guest_stack_recovery(self):
-        self.assertIn("Guest stacks returned", run_probe("stacks.c", link_memory=False))
+        self.assertIn("Guest stacks returned", run_probe("stacks.c", core="tls_seh.c"))
 
 
 if __name__ == "__main__":
