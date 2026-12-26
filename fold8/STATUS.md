@@ -4,6 +4,17 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-later"></a>
+## 26 December 2026 · A second mission on the ordered build
+
+**Cold load and retry.** Same signed [`5cc0d0f` IV Lab APK](#lab-alignment), unfolded Fold8 offline, High textures, sleep, reserve, centre PS12 and Clip Capture off. m18 stopped on an activity check before launch. Verified the restored template and waited for idle. In m19 only the [new manual slot](#lab-first-save) was present. Saw the load confirmation, apartment and $25. Walked to the taxi depot, watched the dialogue and drove Roman’s car. The first attempt ended in vehicle damage. The game played the failure scene and returned control. Walked back into the mission, skipped the intro and reached Dillon Street. Answered the in-game call, warned Roman through the contacts menu and started the chase. Niko died. The game resumed outside the hospital with $23. **It’s Your Call remains incomplete.** No new checkpoint or autosave.
+
+**Inputs and timing.** Used Android key events and test joystick events through the activity, including 42 command groups combining steering and throttle or brake. One guest start, no rotation or pause. 49,281 CPU Presents over 1,642.55 s, none failed or skipped. Four start-to-start gaps above 66.5 ms, worst 123.97 ms near the hospital transition. No display trace. Mixer underruns held at five over 821 reports, with no reported ordering, deadlock or OpenAL errors. No listening or physical controller test. Live SKIN 32.8 °C at launch, peak 44.7 °C at status 2. Intermittent frame previews and time parked rule this out as a sustained driving comparison.
+
+**Shutdown.** The previous controller could still be attached when cleanup stopped the app. [Android can report this as a crash](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/services/core/java/com/android/server/am/ActivityManagerService.java). On this run the controller received its finish request only after the clean guest stop. It [returned](https://developer.android.com/reference/android/app/Instrumentation#finish(int,%20android.os.Bundle)) its own success marker and result code −1 before cleanup. Neither success depended on the save check. This does not resolve the cause of the earlier report. An Android graphics thread reported a shader/pipeline error at the first preview, as on m15. Check against a normal launch. Verified unchanged profile and manual slot, full Lab restoration, original settings and reference 150. Removed and verified removal of the temporary input package.
+
+**Next experiment.** Keep A stock selection on the experimental DXVK, B fold-slot. Run A–B–B–A. On matching moving windows with equal goals, position within 10 m, heading within 10° and speed within 3 m/s, look for a 30% reduction of positive dxvk-cs GPU memory increments at least 128 KiB per presented interval in both orders. Also compare summed increments, direct reclaim, command thread cost, display gaps, queueing, CPU, GPU and audio across all windows. A proxy alone cannot promote the change.
+
 <a id="lab-blocked"></a>
 ## 26 December 2026 · More CPU headroom, two incomplete High drives
 
