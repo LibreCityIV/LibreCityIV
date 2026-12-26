@@ -4,6 +4,10 @@
 
 ## 26 December 2026 · isolated Lab runs
 
+[Parked presenter wait](lab-wait.csv) · [conditions and interpretation](../STATUS.md#lab-sleep). A uses DXVK sleep, B waits on the absolute deadline. Same parked protocol as below. Divide the intersection of Lab Running time and the first-to-last display range by `n` displayed intervals. This gives CPU milliseconds per displayed interval by thread and for the process. `frame_ready_ms` uses state R for the presenter. `r` counts overlapping R spans and `r*_us` describes their durations. Spans include preemption. `drift_ns` is the range of the MONOTONIC offset and `loss` sums absolute Perfetto data loss counters.
+
+`shown` includes the first endpoint. Stage quantiles use the same numbered buffer across Queue, Acquire, Latch and display. `queue_as_ready` counts third latency timestamps that match Queue. `queue_before_prev_shown` counts arrivals before display of the previous numbered buffer. Stage intervals do not include input sampling.
+
 [Parked PS12 comparison](lab-park.csv) · [conditions and interpretation](../STATUS.md#lab-post). Each row covers 100 consecutive windows starting five seconds into the parked view, with Clip Capture off. A uses the original shader and B allows the center variant. `ps12_min` is the last logged cumulative count for the process. `trace` indicates a deep system trace. Skin readings in °C and maximum Android thermal status cover the entire process. Vehicle counts use the median of 1,700 observations in the display window.
 
 The [road reader](../checks/road.py) weights GPU frequency by measured busy time. Divide the sum of busy microseconds times MHz by a million and by the displayed interval count for Mcycles per display. `first_mcycles` and `second_mcycles` use the two halves separately. `gpu_active_ms_per_display` divides summed busy time by the same count. These device counters include other GPU users. They do not measure shader duration or power.

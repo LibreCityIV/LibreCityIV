@@ -4,6 +4,11 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="thread-storage"></a>
+## 26 December 2026 · retrying guest thread allocations
+
+On the Mac at `184e476` and `c24cc71`, [the real CE allocators](checks/audit/stacks.c) passed with ASan and UBSan on 16 KiB pages. The old 256-entry return list could lose space. Allocating all 352 minimum stacks twice now preserved each guard and live value. All 256 heap fallbacks returned to the starting heap cursor. Injected failures in the pool, heap and last of 252 thread information blocks allowed the next attempt to succeed. An address alone still cannot identify a stale return after reuse. No evidence connects these defects to the foreground freeze. The host suite passed 734 of 737 tests with three private trace skips. All 72 portable checks passed.
+
 <a id="lab-sleep"></a>
 ## 26 December 2026 · what the limiter costs at 30 FPS
 
@@ -12,6 +17,17 @@ Two fresh builds of the empty fixture on the same Mac at `6c102dc` [matched](che
 The [Drive 11 and Park 1/2 traces](#lab-fences) in the same 170 s display windows give 7.514 / 7.488 / 7.514 ms of on-CPU time on `dxvk-frame` per displayed interval. The whole Lab process used 69.06 / 54.68 / 54.17 CPU ms respectively across all cores. Sum the intersection of Lab Running slices with the display range under the measured Perfetto clock offset. No reported data loss. Independent analysis of the longer drive trace found 7.51 ms. The [pinned sleep](https://github.com/doitsujin/dxvk/blob/19ed75f/src/util/util_sleep.cpp#L60-L104) leaves 2 ms plus a sixth of the wait for polling on Linux. At 30 Hz this can occupy about 7.56 ms per frame.
 
 **Decision before testing.** Change only the [presenter](https://github.com/doitsujin/dxvk/blob/19ed75f/src/dxvk/dxvk_presenter.cpp) sleep on IV. Use the same [absolute monotonic deadline](https://man7.org/linux/man-pages/man2/clock_nanosleep.2.html), retry interruptions and fall back to DXVK on error. Use one APK, the same clock, 30 Hz limit, queue, IV preset, warm caches and exit wake, with PS12 and ADPF off. Compare two parked controls then both orders. Seek ≥80% less presenter CPU per displayed interval beyond control variation, lower process CPU, ≥29.7 FPS, no reproducible increase in long gaps, p99, heat or failures. Check the [sustained limits](../RECOMP-PLAN.md#sustained) on the road. Only try a short spin if problems appear.
+
+**Six [parked runs](evidence/lab-wait.csv).** Fresh processes, 5–175 s in each, Clip Capture off. Same camera, position, game time and weather in all 1,700 observations per run. Median vehicles varied from 6 to 18 in A/A and 6 to 7 in A/B/B/A. Verified the wait switch and clean exit on each launch. All 30,607 numbered display times matched the SurfaceFlinger history. The probes include FrameTracer and scheduler tracing throughout.
+
+| CPU ms per displayed interval | A01 | A02 | A03 | B04 | B05 | A06 |
+|---|---:|---:|---:|---:|---:|---:|
+| Presenter | 7.522 | 7.493 | 7.511 | 0.066 | 0.065 | 7.511 |
+| Lab, all threads | 52.37 | 56.07 | 53.79 | 49.42 | 49.03 | 54.28 |
+
+**Result.** Presenter CPU fell 99.1% and process CPU fell 8.1% and 9.7% in the two orders. The A/A process difference was 7.1%. Main and Render together took 1.41 and 1.23 ms more in B. All six averaged 30 FPS. Only A02 had gaps over 49.9 ms (5). In A/B/B/A, p99 was 37.50 / 33.33 / 33.33 / 33.33 ms. Peak skin rose across the series from 38.6 to 40.3 °C despite similar starting readings. No energy or cooling conclusion.
+
+**Unresolved.** Median Queue to display was 38.14 / 21.57 / 19.38 / 34.86 / 20.07 / 20.43 ms. In A01 and B04, 4,981 and 3,690 buffers respectively queued before the previous display. In each other run at most five did. Both waits show both patterns. This measures a portion of frame latency. Verify the actual presentation clock and startup phase, then test moving and sustained play before changing defaults.
 
 <a id="iv-private-slots"></a>
 ## 26 December 2026 · protecting the last complete IV save
