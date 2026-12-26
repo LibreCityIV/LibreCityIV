@@ -67,6 +67,16 @@ class FootPlant(unittest.TestCase):
     def test_skeleton_and_boundaries(self):
         self.assertIn("40000 pose controls", run_cpp(self.work, "pose_check"))
 
+    def test_sparring_and_stop(self):
+        self.assertIn("10000 sweeps and six exchanges", run_cpp(self.work, "action_check"))
+
+    @unittest.skipUnless(shutil.which("node"), "optional viewer needs Node")
+    def test_playback(self):
+        track = run_cpp(self.work, "record")
+        result = subprocess.check_output(["node", LAB / "view/timeline_test.mjs"],
+                                         input=track, text=True, timeout=30)
+        self.assertIn("no lost or duplicate cues", result)
+
     def test_moving_support(self):
         results = measure.controls(self.exe)
         self.assertEqual(len(results), 24)

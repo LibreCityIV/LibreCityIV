@@ -33,54 +33,6 @@ struct Solution {
     bool reset = false, limited = false, singular = false;
 };
 
-// Transport the original bend plane instead of using a fixed world "forward".
-// Keep the hip and both lengths. Reduce the correction if the requested ankle
-// would require a sudden change in flexion. Never stretch or move the root.
-inline double solve_knee(const Leg& leg, Vec delta, Vec& knee) {
-    const Vec axis = leg.ankle - leg.hip;
-    const double d = length(axis);
-    if (d < 1e-5) return 0;
-    const Vec u = axis*(1/d);
-    const Vec k = leg.knee - leg.hip;
-    const Vec pole = k - u*dot(k,u);
-    if (length(pole) < 1e-5) return 0;
-    const double a = length(k), b = length(leg.knee-leg.ankle);
-    const double flex = std::acos(std::clamp((d*d-a*a-b*b)/(2*a*b), -1., 1.));
-    const auto reach2 = [a,b](double angle) {
-        return a*a + b*b + 2*a*b*std::cos(angle);
-    };
-    constexpr double max_bend_change = 8*pi/180;
-    const double far2 = reach2(std::max(.5*flex, flex-max_bend_change));
-    const double near2 = reach2(std::min(.5*(pi+flex), flex+max_bend_change));
-    // Intersect the actual correction segment with the reachable annulus.
-    // The projected length may go down and back up between the endpoints.
-    const double q = dot(delta,delta), p = dot(axis,delta);
-    double t = 1;
-    if (q < 1e-24) return 1;
-    const double r = dot(axis,axis);
-    const double closest = std::clamp(-p/q, 0., 1.);
-    const Vec mid = axis + delta*closest;
-    if (dot(mid,mid) < near2) {
-        const double root = std::sqrt(std::max(0., p*p - q*(r-near2)));
-        t = (r-near2)/(-p+root);
-    } else if (dot(axis+delta,axis+delta) > far2) {
-        const double root = std::sqrt(std::max(0., p*p + q*(far2-r)));
-        t = p > 0 ? (far2-r)/(root+p) : (root-p)/q;
-    }
-    t = std::clamp(t, 0., 1.);
-    const Vec target = axis + delta*t;
-    const double distance = length(target);
-    if (distance < 1e-5) return 0;
-    const Vec v = target*(1/distance);
-    if (dot(u,v) < -.9999) return 0;
-    const Vec c = cross(u,v);
-    const Vec transported = pole + cross(c,pole) + cross(c,cross(c,pole))*(1/(1+dot(u,v)));
-    const double x = (distance*distance+a*a-b*b)/(2*distance);
-    const double h = std::sqrt(std::max(0., a*a-x*x));
-    knee = leg.hip + v*x + unit(transported)*h;
-    return t;
-}
-
 class Plant {
     // These are comparison parameters for the offline scene, not CE constants.
     static constexpr double max_shift = .03, max_turn = .10, tau = .05;
@@ -152,7 +104,8 @@ public:
         }
 
         if (length(shift) > 1e-12 || std::abs(turn) > 1e-12) {
-            const double t = solve_knee(leg, s.deck.rotation.rotate(shift), out.leg.knee);
+            const double t = solve_joint(leg.hip,leg.knee,leg.ankle,
+                                         s.deck.rotation.rotate(shift),out.leg.knee);
             if (!(t > 0)) {
                 reset();
                 out = {leg, {}, 0, true, true, true};

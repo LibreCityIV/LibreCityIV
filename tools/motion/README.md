@@ -90,3 +90,33 @@ duplicate declarations and unsupported row formats. Results say nothing
 about animation archives, scripts, load order, frame timing or damage.
 Do not derive combat windows from a nearby file named `melee.dat`. The two
 bindings actually checked here point to `MeleeAnims.dat` and `WeaponInfo.xml`.
+
+## Whole-body fixtures
+
+[The stop](step.hpp) and [the sparring exchange](spar.hpp) use original
+two-link limbs at 120 Hz. Both use a shared geometric solve. All timings
+are illustrative. The support labels, control release and outcomes are
+external to the correction. The fighting poses are authored in metres,
+with standing feet and a lifted trailing heel. Body mass transfer is
+suggested by coordinated motion. There is no physical simulation of a
+human, a gameplay hit test or a model of injury.
+
+[Response](exchange.hpp) accepts at most one terminal observation per action.
+A miss consumes the action silently. A new task, missed simulation tick,
+lost target or dynamic takeover cancels it. Only a confirmed hit or block
+with plausible geometry can close a gap up to 22 mm. The small correction
+decays over 100 ms without chasing the opponent. Moving-marker sweeps
+are diagnostics. A skipped **display** image is different from a lost
+simulation observation. The [playback test](view/timeline_test.mjs)
+walks all crossed events independently of the displayed pose.
+
+For only the numeric checks and the optional timing test, in a scratch directory:
+
+```sh
+c++ -O2 -std=c++17 tools/motion/action_check.cpp -o "$TMPDIR/action_check"
+"$TMPDIR/action_check"
+c++ -O2 -std=c++17 tools/motion/record.cpp -o "$TMPDIR/record"
+"$TMPDIR/record" | node tools/motion/view/timeline_test.mjs
+```
+
+The Python test uses a fresh temporary directory for all executables.

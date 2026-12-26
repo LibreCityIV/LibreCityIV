@@ -4,6 +4,28 @@
 
 **Next independent result wanted** · Run [the clean checkout checks](../CONTRIBUTING.md). For Android, start with the empty fixture, then reproduce the mission and both cold loads on one identified build.
 
+## 26 December 2026 · synthetic exchange and stop
+
+On `6d72608` plus [the two-person fixture](../tools/motion/spar.hpp),
+a first block overlapped by 57.8 mm. During an early counter preparation
+the fist clipped a forearm by 66 mm. Moved the staged block to the earlier
+encounter, moved the guard with the duck, changed the counter preparation
+and slowed the head and arm reaction. No enlarged reach. Over six drills
+at 120 Hz, contact gaps of 10.87, 10.91 and 12.56 mm fell below 0.001 mm
+in the body, guard and reply cases. The outgoing hand cleared the near
+forearm by 80.25 mm during the duck and reply (through tick 145). Results
+are for these sphere/segment markers, not skinned mesh collisions.
+
+[Headless tests](../tools/motion/action_check.cpp) also passed 10,000
+relative linear sweeps, ASan and UBSan. Compiled a separate ARM64 NDK
+object, not run. The new stop fixture measures an **entire** heel plant,
+20 to 0 mm and 50 to 20 mm. It fires one wet cue and releases the authored
+control at tick 105 (875 ms) across variants. With dry pavement there is
+no wet cue. 90 clip/schedule cases over four loops each retained all cues,
+including repeated and missed renders. Next, inspect the animated silhouettes,
+timing of audible cues and edge of the water. Mac only. No driver, runtime,
+profile or game timing changes.
+
 ## 26 December 2026 · offline unarmed registration survey
 
 On `b8eee3f` plus [roster](../tools/motion/roster.py), loose IV declarations

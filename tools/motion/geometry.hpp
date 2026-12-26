@@ -50,4 +50,68 @@ struct Frame {
     Vec local(Vec p) const { return rotation.inverse(p-origin); }
     Vec world(Vec p) const { return origin + rotation.rotate(p); }
 };
+
+inline double smooth(double u) {
+    u = std::clamp(u,0.,1.);
+    return u*u*(3-2*u);
+}
+inline Vec mix(Vec a, Vec b, double u) { return a+(b-a)*u; }
+
+// Transport the original bend plane instead of using a fixed world "forward".
+// Keep the base joint and both lengths. Reduce the correction if the requested end
+// would require a sudden change in flexion. Never stretch or move the root.
+inline double solve_joint(Vec base, Vec mid_joint, Vec end, Vec delta, Vec& joint) {
+    joint = mid_joint;
+    const Vec axis = end - base;
+    const double d = length(axis);
+    if (d < 1e-5) return 0;
+    const Vec u = axis*(1/d);
+    const Vec k = mid_joint - base;
+    const Vec pole = k - u*dot(k,u);
+    if (length(pole) < 1e-5) return 0;
+    const double a = length(k), b = length(mid_joint-end);
+    const double flex = std::acos(std::clamp((d*d-a*a-b*b)/(2*a*b), -1., 1.));
+    const auto reach2 = [a,b](double angle) {
+        return a*a + b*b + 2*a*b*std::cos(angle);
+    };
+    constexpr double max_bend_change = 8*pi/180;
+    const double far2 = reach2(std::max(.5*flex, flex-max_bend_change));
+    const double near2 = reach2(std::min(.5*(pi+flex), flex+max_bend_change));
+    // Intersect the actual correction segment with the reachable annulus.
+    // The projected length may go down and back up between the endpoints.
+    const double q = dot(delta,delta), p = dot(axis,delta);
+    double t = 1;
+    if (q < 1e-24) return 1;
+    const double r = dot(axis,axis);
+    const double closest = std::clamp(-p/q, 0., 1.);
+    const Vec mid = axis + delta*closest;
+    if (dot(mid,mid) < near2) {
+        const double root = std::sqrt(std::max(0., p*p - q*(r-near2)));
+        t = (r-near2)/(-p+root);
+    } else if (dot(axis+delta,axis+delta) > far2) {
+        const double root = std::sqrt(std::max(0., p*p + q*(far2-r)));
+        t = p > 0 ? (far2-r)/(root+p) : (root-p)/q;
+    }
+    t = std::clamp(t, 0., 1.);
+    const Vec target = axis + delta*t;
+    const double distance = length(target);
+    if (distance < 1e-5) return 0;
+    const Vec v = target*(1/distance);
+    if (dot(u,v) < -.9999) return 0;
+    const Vec c = cross(u,v);
+    const Vec transported = pole + cross(c,pole) + cross(c,cross(c,pole))*(1/(1+dot(u,v)));
+    const double x = (distance*distance+a*a-b*b)/(2*distance);
+    const double h = std::sqrt(std::max(0., a*a-x*x));
+    joint = base + v*x + unit(transported)*h;
+    return t;
+}
+
+// Only for authored fixtures. Invalid dimensions deliberately fail the
+// finite/length checks in the scene tests, rather than stretching a limb.
+inline Vec hinge(Vec base, Vec end, Vec pole, double a, double b) {
+    const Vec d=end-base;
+    const double r=length(d), along=(r*r+a*a-b*b)/(2*r);
+    const Vec axis=d*(1/r);
+    return base+axis*along+unit(pole-axis*dot(pole,axis))*std::sqrt(a*a-along*along);
+}
 }
