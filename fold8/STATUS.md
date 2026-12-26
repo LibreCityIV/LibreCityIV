@@ -4,6 +4,32 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-origin"></a>
+## 26 December 2026 · Trace the buffer request through the missed display
+
+**A real internal allocation.** In [the list experiment](#lab-slots) we could see memory increases but could not attribute them to graphics commands or image uploads. A Lab build of `7022644` pairs the separate secondary pool experiment for [DXVK command lists](https://github.com/doitsujin/dxvk/blob/19ed75f/src/dxvk/dxvk_cmdlist.cpp) `04a0f1a` with the [existing Vulkan binding report](https://docs.vulkan.org/refpages/latest/refpages/source/VK_EXT_device_address_binding_report.html). Record size, object type, pass and a monotonic timestamp on the recording thread, defer logging to submission, omit addresses. GPU memory increases below are positive steps, not retained bytes. Same offline IV High, clips off, sleep, reserve, PS12, ordered guest, aligned DXVK. Lab APK SHA-256 `c20698800587e28484a4e7da34e6f8b5e96e6100c65f43fc3905f6e9f3a3ace3`.
+
+**Control origin01.** During the 170 s display window all 184 increments of exactly 128 or 256 KiB from dxvk-cs matched a unique callback at that size within 1 ms. Observed lag 2.9–80.7 µs, no lost records. All were internal (type 3). 115 of 129 at 128 KiB and all 55 at 256 KiB came while recording a secondary with four color targets, first format A2R10G10B10_UNORM_PACK32, depth D24_UNORM_S8_UINT. This identifies the recording scope, not the particular internal stream.
+
+**Worst two gaps.** Both inside already used secondary buffers at index 6, both the four-target pass. Order-5 direct reclaim on dxvk-cs took 44.951 and 25.864 ms just before 128 KiB increases. All 11 and seven samples inside the respective intervals were at the Turnip allocation ioctl (`kgsl_bo_init+0xe8`). For #3992 the Present backend returned at previous display +25.21 ms. Queue followed at +52.74 ms. #3992 was replaced. #3993 appeared at +91.53 ms. For #5422 Queue came at +34.95 ms, shown at +58.31 ms. A separate 50.00 ms interval had no direct reclaim. The two stalls explain a specific failure mode. They do not account for every late frame.
+
+**Separate pools, origin02.** Route matching found 36 moving pairs (same goal, within 10 m, 3 m/s and 10°). There were 1,834 → 1,835 display intervals, 3 → 1 gaps over 49.9 ms, 121 → 36 positive changes of at least 128 KiB and 33.53 → 11.00 MiB in positive GPU memory steps. Average command-thread time fell from 8.033 to 7.513 ms. Reclaim in the same windows took 93 → 98 ms. Over the whole display window 40/43 increases of 128 or 256 KiB matched a unique callback within 1 ms (1.6–240.3 µs). Of 41 callbacks, 34 were in the same four-target scope, 29 using the new pool and 5 on fallback. No reported record loss.
+
+For #3987, command recording was in a reused buffer in the new pool. Direct reclaim (order 6) from previous display +5.56 to +97.60 ms took 92.04 ms including 91.18 ms of running time. All 22 samples were in the same allocation ioctl. The 256 KiB increment followed at +99.72 ms. The interval lasted 133.09 ms. Reusing a secondary did not prevent its internal storage from growing. Check whether the heavy pass can record with its working set already available. Include first-use time, memory, fallbacks and teardown.
+
+**Reverse pair without callbacks or CPU sampling.** Keep scheduler, GPU memory, direct reclaim and display records. `origin03` and `origin04` used the same APK. Compare control → scene in both orders. The heavy pair used 251 Hz sampling and the binding report. Counts and durations for allocations cover successive Queue boundaries, including intervening replaced frames. CPU is scheduled application time per displayed interval.
+
+| Run | Scene pool | Road m | Over 49.9 ms / intervals | Max ms | CPU ms | ≥128 KiB | MiB | Reclaim ms | SKIN start → peak °C |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| origin01 | off | 813 | 3 / 5,099 | 91.53 | 66.32 | 188 | 50.04 | 105.65 | 36.2 → 41.6 |
+| origin02 | on | 940 | 1 / 5,101 | 133.09 | 65.32 | 48 | 13.97 | 99.49 | 36.1 → 41.6 |
+| origin03 | on | 939 | 1 / 5,100 | 50.00 | 64.72 | 34 | 8.94 | 4.87 | 36.1 → 41.7 |
+| origin04 | off | 939 | 1 / 5,100 | 50.00 | 64.03 | 199 | 47.36 | 51.92 | 31.2 → 39.5 |
+
+On 41 matched moving pairs in the lighter comparison, 132 → 19 large increases, 30.52 → 5.08 MiB, 46.20 → 2.71 ms reclaim. Neither side had a long interval in these pairs. The two 50 ms gaps elsewhere had no reclaim on this thread. All four drives around 30 FPS, p99 33.33 ms, no surface changes, reset errors or reported trace loss. One replacement in origin01. Audio counter stable in the first three drives, 1 → 2 during origin04. No stated cause. Guest closed, settings restored and protected files unchanged each time. The light controls started 4.9 °C apart. Large growth fell in both orders. There is no consistent reduction in CPU cost, pauses or heat.
+
+**Decision.** Leave this off. Compare the same pass with storage prepared before use. Look for fewer stalls over 25 ms inside reclamation, check for displacement to other passes and larger sizes, first use, retained footprint, missed or replaced displays and exit. Stop if it merely relocates the growth.
+
 <a id="lab-profile-use"></a>
 ## 26 December 2026 · A real drive makes the next one cheaper on the CPU
 
