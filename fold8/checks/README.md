@@ -4,6 +4,7 @@ All commands run from the repository root. Start with `python3 -B tools/check.py
 
 | What do you want to check? | Command |
 | --- | --- |
+| [Team worktrees](../../RECOMP-PLAN.md#team) and handoffs in temporary Git repositories | `python3 -B tools/team_test.py` |
 | Display gaps from overlapping SurfaceFlinger samples | `python3 -B fold8/checks/cadence_test.py` |
 | Save structure, titles and statistics | `python3 -B fold8/checks/iv_save_test.py` |
 | Draw counts and CPU time per block | `python3 -B fold8/checks/batch_perf_test.py` |

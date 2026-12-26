@@ -1,8 +1,43 @@
 # Project log
 
-[Roadmap](../RECOMP-PLAN.md) · [Device evidence](evidence/README.md) · [Tests](checks/README.md) · [Active issues](https://github.com/LibreCityIV/LibreCityIV/issues)
+[Project plan](../RECOMP-PLAN.md) · [Device evidence](evidence/README.md) · [Tests](checks/README.md) · [Active issues](https://github.com/LibreCityIV/LibreCityIV/issues)
 
-**Next independent result wanted** · Run [the clean checkout checks](../CONTRIBUTING.md). For Android, start with the empty fixture, then reproduce the mission and both cold loads on one identified build.
+This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
+
+<a id="decision-review"></a>
+## 26 December 2026 · what would change our next experiment?
+
+**Question.** Would a good display p99 and average rate rule out a bad session? Would a large buffer wait explain most long display gaps? Rechecked the [display report](checks/display_cost.py) on Mac against `d9cbc6d` with synthetic timestamps and historical aggregates. No new APK or phone run.
+
+- **One freeze.** Give `summarize` a single window of 36,000 intervals of 33,333,333 ns with pacing enabled. Replace one interval with 1 s. The resulting 29.976 Hz, p99 of 33.333 ms and 0.028 long gaps per 1,000 look good. The one-second maximum fails the foreground stall check. In a separate regular stream, increasing ready-to-display time from 4 to 70 ms leaves the interval distribution unchanged. This measures buffer age, not physical input latency.
+- **Earlier drive.** In the [40 paired ARM64 windows](evidence/display-cost.csv), 74 waits exceeded 50 ms, all in three windows. Of those, 55 accompanied regular display intervals. At most 19 could coincide with a long interval. At least 50 of the 69 gaps over 49.9 ms therefore ended on a buffer whose wait was at most 50 ms. This bound says nothing about earlier frames causing a later delay.
+- **Separate control.** The [fixed-view FoldBatch blocks](evidence/engine-plain.csv) saved 25.37% of draws while mean render-thread CPU between Present calls rose by 0.705 ms. Neither number establishes a device energy gain. Keep batching optional.
+
+**Decision.** A1–A3 must preserve the longest stall, buffer age and display gaps independently. Replace the assumption of a global queue adjustment with an M1 check for recurring backlog versus short bursts. Record the lead-in to each burst and compare another location. Reopen a queue-limit trial if repeated, matched drives show a persistent delay or a repeatable queue buildup before a burst. If the delay starts before submission, investigate the blocking dependency first.
+
+## 26 December 2026 · parallel work rehearsal
+
+On Mac ARM64, five [team checks](../RECOMP-PLAN.md#team) ran in temporary Git repositories against the working changes over `d9cbc6d`. They covered three and four roles, dirty inputs, overlapping paths, missing workers, wrong ownership, stale submissions and review after a prerequisite. On an isolated project snapshot the four worktrees shared one revision. Core merged a synthetic edit by exact SHA, passed the 66 portable checks and reverted to the original tree. The original checkout correctly refused a start with pending changes. No project branches, phone or APK were used in the rehearsal. Can a second clean checkout reproduce the C1 fixture on the integrated revision?
+
+<a id="host-probes"></a>
+## 26 December 2026 · timing, dependency and physics probes
+
+Synthetic Mac ARM64 checks against `d9cbc6d`. No APK, device run or change to runtime behavior.
+
+- **Clock.** A C++17 probe called the [present clock](../tools/android/fold8_clock.h) twice with consecutive IDs, fresh feedback and a 33,333,333 ns period. Submitting 3, 2, 1 or 0 ms before the next nominal target produced steps of 33,333,333, 33,333,333, 34,333,333 and 35,333,333 ns respectively. The [audit](checks/deadline_audit.py) labels the last two `other` because its `large` threshold of 52,333,333 ns assumes a restart. At exactly 2 ms the late branch looks regular. Record the version and branch at the source.
+- **Comparison.** The strict [series validator](checks/drive_series.py) accepted synthetic control runs starting at 39 and 44 °C. It rejected two different native builds in the comparison series because it expects one build per platform and Winlator in the middle. Diagnostic mode relaxes checks. A matched native comparison still needs an explicit contract.
+- **Dependencies.** With publication just after the first read, an isolated C++17 test of the pinned DXVK `19ed75f` handle selection returned 1/0/2 for base, concurrent and fast cases. The [upstream correction](https://github.com/doitsujin/dxvk/commit/1970773e61a605666504394a4c6205d1c801bf33) gave 1/1/2. Both orders of applying it and the Android changes gave the same source. This does not explain the earlier stalled run. The [SGSR1 Vulkan sample](https://github.com/SnapdragonGameStudios/adreno-gpu-vulkan-code-sample-framework/tree/60a13ff4bfa2eb4e5b293babbeccb9be9e4bfc4f/samples/sgsr/shaders) shader pair linked unchanged with glslang 16.7.0 targeting Vulkan 1.1. The standalone mobile shader needed changes. The three generated Oboe configuration keys were absent from OpenAL Soft 1.24.3's `alc` sources. Verify actual stream settings.
+- **Physics.** A separate checkout on an M1 Pro tested support-vertex selection with a shared decoder. Preserving direction normalization matched 129/129 XYZ results bitwise and 128/128 requested indices. Omitting it gave two counterexamples. With 32 vertices, one hot shape, 256 directions and 12 rounds, median index search took 39.34 ns for native scalar, 16.83 ns for packed NEON, 9.15 ns for pre-expanded coordinates and 23.92 ns rebuilding them each time. Rebuilding lost to packed at all nine sizes. Expansion adds 12 bytes per vertex. Timings exclude guest calls, normalization, result writes, cache lookup and synchronization. This tree has no such harness or game integration.
+
+The plan review passed 66 portable tests and the Mac native probes. Of 638 tests discovered by `verify.py`, 635 passed. Two private `a5` trace tests and one `rate1` test were unavailable. The synthetic probes above still need permanent regression coverage.
+
+Which lost intervals can we explain on a repeated native drive? How often does the same shape get queried before it changes?
+
+## 26 December 2026 · host stress checks
+
+On `d9cbc6d` (macOS 15.7.9 ARM64, Apple Clang 17, CE, `-O2` and `-O1` with UBSan), allocate 4 KiB blocks simultaneously, then release them in reverse order. At 4,096 VirtualAlloc blocks or 512 anonymous MapViewOfFile views, heap usage returned to baseline. With one extra entry in either [tracking table](../runtime/win32/kernel32_shim.c) every release reported success but 8,208 bytes including overhead remained. Do real drives approach either limit?
+
+With synthetic inputs the [HUD](../android/app/src/main/cpp/frame_times.h) reported 30 FPS after 128 regular 30 Hz intervals and a one-second stall. With sysfs unavailable, 4,000 mV and an unsupported current reading (`INT32_MIN`), the [power fallback](../android/app/src/main/cpp/jni_bridge.cpp) reported 8,590 W. Count foreground stalls separately and reject missing power samples before comparing energy. A host test of the pinned DXVK wait also showed that replacing polling with sleep can delay wakeups. Measure both CPU time and missed display deadlines on Android. No device or APK run in this series.
 
 ## 26 December 2026 · standalone sources
 
@@ -16,7 +51,8 @@ The Android launcher, runtime, static recompiler and tests are tracked directly.
 - **22 December · Fold8.** First mission, two cold loads, display gaps, shadow comparisons and a failed control run. [Build IDs, evidence and limits](evidence/README.md). The runs used different builds.
 - **Winlator 150 · reference only.** Old settings, timings and mod inventories help interpret earlier measurements. Keep the installation and its files intact.
 
-## Device rules
+<a id="device-rules"></a>
+## Device rules for every test
 
 A log entry never reserves a phone. Check current use, the owner’s changes, active sessions, reservations, pending users and stop markers first. Do not overlap another test. Record the original package, settings and file hashes. Use a separate offline installation, copies of saves and natural cooling only. Stop on owner activity, loss of focus, thermal status 3 or higher, or SKIN at 45 °C. Restore and verify the profile and package before releasing a shared device.
 

@@ -1,0 +1,117 @@
+"""Exercise the local team commands only in disposable Git repositories."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+class TeamTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.src, self.team = self.root / "source", self.root / "m0a"
+        self.src.mkdir()
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        self.env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
+                        GIT_ALLOW_PROTOCOL="", GIT_TERMINAL_PROMPT="0")
+        self.git(self.src, "init", "-q")
+        self.git(self.src, "config", "user.name", "Local Test")
+        self.git(self.src, "config", "user.email", "test@example.invalid")
+        (self.src / "tools").mkdir()
+        shutil.copyfile(Path(__file__).with_name("team.py"), self.src / "tools/team.py")
+        (self.src / "AGENTS.md").write_text("baseline\n")
+        self.git(self.src, "add", "tools/team.py", "AGENTS.md")
+        self.git(self.src, "commit", "-qm", "base")
+        self.base = self.git(self.src, "rev-parse", "HEAD")
+
+    def git(self, cwd, *args):
+        return subprocess.check_output(["git", *args], cwd=cwd, env=self.env, text=True).strip()
+
+    def cli(self, cwd, *args, code=0):
+        job = subprocess.run([sys.executable, "-B", "tools/team.py", *args], cwd=cwd,
+                             text=True, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.assertEqual(job.returncode, code, job.stdout)
+        return job.stdout
+
+    def change(self, path, filename, data="updated"):
+        (path / filename).write_text(data)
+        self.git(path, "add", filename)
+        self.git(path, "commit", "-qm", "change")
+        return self.git(path, "rev-parse", "HEAD")
+
+    def test_preview_and_start_guards(self):
+        self.cli(self.src, "start", self.team)
+        self.assertFalse(self.team.exists())
+        self.cli(self.src, "start", self.src / "nested", "--apply", code=2)
+        (self.src / "new").write_text("uncommitted")
+        self.assertIn("local changes", self.cli(self.src, "start", self.team, "--apply", code=2))
+        self.assertFalse(self.team.exists())
+        self.assertEqual(self.git(self.src, "show", "HEAD:AGENTS.md"), "baseline")
+        self.assertEqual(self.git(self.src, "branch", "--list", "team/*"), "")
+
+    def test_three_roles_and_review(self):
+        self.cli(self.src, "start", self.team, "--agents", "3", "--apply")
+        self.assertFalse((self.team / "performance").exists())
+        core, runtime = self.team / "core", self.team / "runtime"
+        self.assertEqual(self.git(core, "rev-parse", "HEAD"), self.base)
+        self.cli(runtime, "note", "--submit", "no commits", code=2)
+        self.cli(runtime, "note", "continue with boundary test")
+        self.assertIn("boundary test", self.cli(core, "status"))
+        head = self.change(runtime, "test.c")
+        self.cli(runtime, "note", "--submit", "tested change")
+        self.assertIn(head + "  REVIEW", self.cli(core, "status"))
+        (runtime / "next.c").touch()
+        self.assertIn("stale", self.cli(core, "status"))
+        self.cli(runtime, "note", "--submit", "dirty", code=2)
+        self.change(runtime, "next.c")
+        self.assertIn("UNSUBMITTED", self.cli(core, "status"))
+        self.git(core, "merge", "--no-ff", "-qm", "accept exact head", head)
+        self.assertIn("UNSUBMITTED", self.cli(core, "status"))
+        self.git(core, "merge", "--no-ff", "-qm", "second", self.git(runtime, "rev-parse", "HEAD"))
+        self.assertIn("ANCESTOR", self.cli(core, "status"))
+        self.assertEqual(self.git(self.src, "rev-parse", "HEAD"), self.base)
+
+    def test_four_roles_collisions_and_wrong_owner(self):
+        self.git(self.src, "checkout", "--detach", "-q")
+        self.cli(self.src, "start", self.team, "--apply")
+        self.cli(self.src, "start", self.team, "--apply", code=2)
+        runtime, perf = self.team / "runtime", self.team / "performance"
+        self.change(runtime, "shared.py")
+        (perf / "shared.py").write_text("parallel edit")
+        self.assertIn("overlap runtime / performance", self.cli(self.src, "status", self.team, code=1))
+        self.change(runtime, "AGENTS.md")
+        self.assertIn("owner mismatch", self.cli(runtime, "status", code=1))
+        self.assertIn("another role", self.cli(runtime, "note", "--submit", "wrong", code=2))
+        self.git(runtime, "checkout", "--detach", "-q")
+        self.assertIn("Wrong branch", self.cli(perf, "status", code=2))
+
+    def test_partial_round_is_visible_and_left_intact(self):
+        self.cli(self.src, "start", self.team, "--apply")
+        self.git(self.src, "worktree", "remove", self.team / "graphics")
+        self.assertIn("graphics MISSING", self.cli(self.src, "status", self.team, code=2))
+        self.assertEqual(self.git(self.team / "core", "rev-parse", "HEAD"), self.base)
+        self.assertEqual(self.git(self.src, "rev-parse", "team/m0a/graphics"), self.base)
+
+    def test_overlap_clears_after_accepting_prerequisite(self):
+        self.cli(self.src, "start", self.team, "--apply")
+        core, graphics = self.team / "core", self.team / "graphics"
+        head = self.change(core, "event.h")
+        (graphics / "event.h").write_text("draft")
+        self.assertIn("overlap core / graphics", self.cli(core, "status", code=1))
+        (graphics / "event.h").unlink()
+        self.git(graphics, "merge", "--ff-only", "-q", head)
+        self.change(graphics, "event.h", "final")
+        self.cli(graphics, "note", "--submit", "verified against core")
+        self.assertIn("REVIEW", self.cli(core, "status"))
+        self.cli(graphics, "note", "withdraw for another check")
+        self.assertIn("UNSUBMITTED", self.cli(core, "status"))
+        (self.team / "graphics.json").write_text("[]")
+        self.assertIn("Invalid note", self.cli(core, "status", code=2))
+
+
+if __name__ == "__main__":
+    unittest.main()
