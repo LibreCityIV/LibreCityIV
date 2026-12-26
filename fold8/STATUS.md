@@ -4,6 +4,30 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-secondary-grid"></a>
+## 26 December 2026 · IV secondary recording on the same display grid
+
+Test the [reuse change](#lab-secondary) with the compact grid and absolute sleep. Isolated IV build `cab522f`, APK SHA-256 `ebdfc3074b9a1a6825d17b8ae0e89576d6b0c6eff8d70859db8f8c19bb7dcba5`, DXVK `63cffef8d280a7e121cb070ce40523d5cc1ff208a4fe39b39c5baa615e373bee`. Stock shader, Clip Capture off, no ADPF. Mac passed 72 portable and 742/745 plus native checks. Same three unavailable traces. The separate empty fixture built from a clean checkout.
+
+Keep FrameTracer, scheduler, GPU process memory and the recording timer. Replace periodic samples with [switch samples](#lab-navigation) to check a different source of long frames. We can still compare positive memory deltas and CPU time within this pair. There is no sampled driver PC for these recording spans.
+
+**B, [secroad04](evidence/lab-drive.csv).** Of 5,100 intervals in 170 s, 12 exceeded 49.9 ms, max 58.31 ms. All 12 buffers entered Queue by the nominal slot but Acquire missed it. The [polling proxy](#lab-fences) alone detected only seven. Median Queue to display was 24.45 ms with 39.42 ms available from the previous backend return. The command thread used 7.41 CPU ms per interval. Its highest between-Queue CPU time was 20.19 ms.
+
+The command thread accounted for 524 increases of 33.10 MiB in total, 27.18 MiB in the first half and 5.92 in the second. GPU memory peaked at 1,409 MiB. All three recordings ≥16 ms were the first scene pass. None contained a positive GPU memory delta on that thread. The longest took 19.78 ms with 12.87 ms of CPU time. Buffer 4236 entered Queue 3.88 ms later and the display interval reached 50 ms. No audio counter growth, live SKIN 36.2 to 42.3 °C. Clean exit with verified settings and files.
+
+<a id="lab-navigation"></a>
+## 26 December 2026 · IV Main blocked while worker 2017 sleeps
+
+**Before collecting stacks.** Revisit cue03, miniroad01/02/04/05, secroad01/02 and adpfroad01. Use Perfetto `thread_state` to select Main sleeps that ended in a direct wake from `GTA4_W32_2017` in the same Lab process. Five lasted over 10 ms in four captures. Worker 2017 slept in 10.04–10.14 ms intervals during all five. Overlap in ms was 24.55/34.66 and 11.86/17.91 on cue03, 10.10/16.00 on miniroad04, 10.25/15.51 on secroad02 and 24.04/36.79 on adpfroad01.
+
+On adpfroad01 frame 5061 Render spent 38.24 ms asleep before Main woke it. The display gap was 70.78 ms. On secroad02 there were zero long display intervals. A stall on Main can fit inside the available budget. Neither a waker nor a 10 ms sleep alone identifies a lock.
+
+Runtime found two ways for Main to request the pedestrian navigation lock while unloading a section, through `L_015B2630` or `L_015B3C60`. Worker 2017 can call `Sleep(10)` inside `L_0174D6A0` during a search. Look for both call paths during the same wait. Do not drop a lock while its polygons are in use.
+
+**Stack check.** The first launch (secroad03) stopped before measurement. Android's thread list enclosed the worker name in brackets. No thread was selected. F10 closed Lab cleanly and the preset was restored. Recognize both spellings and still require one matching thread in the Lab PID. In the [repeat](#lab-secondary-grid) sample at blocking switches only on these two threads. Resolve the saved stacks against the matching runtime build ID. Pair a sleep with a unique sample on that thread in the preceding 60 µs, after its previous wake. Count unmatched sleeps separately.
+
+**secroad04.** Perfetto reported no data loss. Joined stacks for 146,431 of 148,082 sleeps on Main and 6,420 of 6,517 on 2017. Found 42 sleeps totalling 421.11 ms on the search path. No matching Main wait through either expected call site. Only one Main sleep ended in a direct wake from 2017. It lasted 1.482 ms, of which 1.399 ms overlapped the worker sleeping in the search. Main was actually in `L_016EAFF0 → L_015B3E30 → L_015B3E60 → L_00D93FA0 → EnterCriticalSection`. This was the only matched Main critical section wait overlapping those 42 sleeps. The long Main waits seen in earlier sessions did not recur here.
+
 <a id="lab-adpf"></a>
 ## 26 December 2026 · IV and Android performance hints
 
