@@ -140,8 +140,8 @@ def check_route(a, b, limits):
 
 
 def analyze(arm, win, offsets, zone, pad_ms=100, limits=(100, 750), *, other_is_arm=False):
-    # Keep the original API and output for comparisons against Winlator.
-    platforms = ("ARM64_A", "ARM64_B") if other_is_arm else ("ARM64", "Winlator")
+    # Keep the original API and output for comparisons against Reference 150.
+    platforms = ("ARM64_A", "ARM64_B") if other_is_arm else ("ARM64", "Reference 150")
     if other_is_arm:
         cadence.same_package((arm, win))
     a = drive_path.read(arm/"fold-drive.csv", False)[0]
@@ -169,14 +169,14 @@ def main():
     parser.add_argument("--distance-m", type=int, nargs=2, default=(100, 750))
     parser.add_argument("--arm", type=Path, required=True)
     other = parser.add_mutually_exclusive_group(required=True)
-    other.add_argument("--winlator", type=Path)
+    other.add_argument("--reference", type=Path)
     other.add_argument("--arm-other", type=Path, help="another native FoldDrive recording (ARM64_B)")
     args = parser.parse_args()
     if args.pad_ms < 0 or not 0 <= args.distance_m[0] < args.distance_m[1]:
         parser.error("invalid padding or distance range")
     try:
         offsets = motion.clocks(args.tool, args.trace)
-        rows = list(analyze(args.arm, args.arm_other or args.winlator, offsets, ZoneInfo(args.log_zone),
+        rows = list(analyze(args.arm, args.arm_other or args.reference, offsets, ZoneInfo(args.log_zone),
                             args.pad_ms, args.distance_m, other_is_arm=args.arm_other is not None))
     except (OSError, KeyError, TypeError, IndexError, ValueError, OverflowError, csv.Error,
             subprocess.CalledProcessError):

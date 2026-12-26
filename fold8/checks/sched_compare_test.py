@@ -1,3 +1,5 @@
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 import json
 from pathlib import Path
 import tempfile
@@ -19,12 +21,49 @@ def data():
 
 
 class Scheduling(unittest.TestCase):
+    host = "org.example.reference"
+
     def test_game_uid_and_pid(self):
-        policy = "10 21 com.winlator.cmod\n10 42 C:\\path\\GTAIV.exe\n20 33 GTAIV.exe"
-        self.assertEqual(sc.ids(policy, True), ("10", "42"))
+        policy = "  10   21 org.example.reference\n  10   42 C:\\Game Files\\GTAIV.exe\n20 33 GTAIV.exe"
+        self.assertEqual(sc.ids(policy, True, reference_package=self.host), ("10", "42"))
         self.assertEqual(sc.ids("  30 55 com.gta4recomp.fold8", False), ("30", "55"))
-        with self.assertRaises(ValueError):
-            sc.ids(policy+"\n10 15 GTAIV.exe", True)
+
+    def test_selects_the_named_host_among_two_recordings(self):
+        policy = ("10 21 org.example.other\n10 42 GTAIV.exe\n"
+                  "20 22 org.example.reference\n20 55 /games/gtaiv.exe")
+        self.assertEqual(sc.ids(policy, True, reference_package=self.host), ("20", "55"))
+        self.assertEqual(sc.ids(policy, True, reference_package="org.example.other"), ("10", "42"))
+
+    def test_reference_requires_exact_package_uid_and_game(self):
+        host = "10 21 org.example.reference"
+        game = "10 42 GTAIV.exe"
+        valid = host+"\n"+game
+        for policy in (game, host, "20 21 org.example.reference\n"+game,
+                       "10 21 org.example.other\n"+game, host+".other\n"+game,
+                       valid+"\n20 22 org.example.reference", valid+"\n10 15 GTAIV.exe",
+                       valid+"\n10 22 org.example.other", valid+"\n10 22 com.gta4recomp.fold8.lab"):
+            with self.subTest(policy=policy), self.assertRaises(ValueError):
+                sc.ids(policy, True, reference_package=self.host)
+
+    def test_rejects_missing_invalid_or_native_reference_package(self):
+        for package in (None, "", "private", "GTAIV.exe", "org.*", "org.0app", "org.host:child",
+                        "org.host\n", "com.gta4recomp.fold8", "com.gta4recomp.fold8.lab"):
+            policy = f"10 21 {package}\n10 42 GTAIV.exe"
+            with self.subTest(package=package), self.assertRaises(ValueError):
+                sc.ids(policy, True, reference_package=package)
+
+    def test_cli_requires_package_and_keeps_it_private(self):
+        argv = ["sched_compare.py", "--arm", "a", "--reference", "b"]
+        err = StringIO()
+        with patch("sys.argv", argv), redirect_stderr(err), self.assertRaises(SystemExit):
+            sc.main()
+        self.assertIn("--reference-package", err.getvalue())
+        out = StringIO()
+        with patch("sys.argv", argv+["--reference-package", self.host]), redirect_stdout(out), \
+                patch("sched_compare.analyze", side_effect=[({}, [], {}), ({}, [], {})]) as analyze:
+            sc.main()
+        self.assertEqual(analyze.call_args.kwargs, {"reference_package": self.host})
+        self.assertEqual(json.loads(out.getvalue()), {"ARM64": {}, "Reference 150": {}})
 
     def test_weighting_and_redaction(self):
         summary = sc.summarize(data(), 10**9, 20)

@@ -8,7 +8,7 @@
     "drive",
     "done"
   ],
-  "winlator_released": true,
+  "reference_released": true,
   "duration_s": 190.0,
   "moving_mps": 0.65,
   "long_stop_s": 5.0,
@@ -34,7 +34,7 @@
       }
     ]
   },
-  "winlator": {
+  "reference": {
     "seconds": 190.0,
     "distance_m": 823.99,
     "max_gap_ms": 357,
@@ -89,7 +89,7 @@
         }
       ]
     },
-    "winlator": {
+    "reference": {
       "seconds": 190.0,
       "distance_m": 823.99,
       "max_gap_ms": 357,

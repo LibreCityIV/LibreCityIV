@@ -1,6 +1,6 @@
 """Summarize private Turnip pass records and Fold8 DXVK counter batches.
 
-Use the same start/end fields as the earlier Winlator passes.py. Per-pass
+Use the same start/end fields as the earlier Reference 150 passes.py. Per-pass
 times exclude gaps between passes. A thread's DXVK endFrame is not a GPU
 clock, so these two streams are never joined by line number.
 """

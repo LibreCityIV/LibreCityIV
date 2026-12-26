@@ -4,6 +4,7 @@ Read the [project plan](RECOMP-PLAN.md) and [project log](fold8/STATUS.md) first
 
 | Question | Start here | Check |
 | --- | --- | --- |
+| Which Android devices can run the build? | [APK target](fold8/checks/apk.py), [manifest](android/app/src/main/AndroidManifest.xml), [Vulkan loader](android/app/src/main/cpp/adreno_driver.cpp) | Check the [driver requirements](docs/build.md#android-target) and [tested configuration](fold8/evidence/README.md#lab) |
 | Can the last good save survive an interrupted overwrite? | [Slot classification](runtime/win32/iv_slot.h), [writer and recovery](runtime/win32/kernel32_shim.c), [Android import](android/app/src/main/java/com/gta4recomp/FoldSlots.kt) | [Synthetic faults](fold8/checks/save_commit_test.py), then [cold load and retry](fold8/STATUS.md#lab-save-retry) |
 | Do input and packet number agree? | [XInput reader](runtime/input/sdl_rp6_input.c), [concurrent test](fold8/checks/xinput_packet.c) | [Separate a host race from a gameplay observation](fold8/STATUS.md#input-snapshot) |
 | Did two drives see the same scene? | [Native series](fold8/checks/native_series.py), [matching](fold8/checks/drive_pairs.py), [FrameTracer](fold8/checks/sf_frames.py) | [Read both full and matched results](fold8/STATUS.md#lab-m1-repeat) |

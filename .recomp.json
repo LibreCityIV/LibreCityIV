@@ -11,11 +11,15 @@
   "targets": [
     "Android"
   ],
-  "approach": "Static recompilation of GTA IV PC Complete Edition for Android ARM64, with Direct3D 9 translated to Vulkan through DXVK. The first target is offline play in the original campaign.",
+  "approach": "Static recompilation of GTA IV PC Complete Edition for Android ARM64 phones and tablets. DXVK translates Direct3D 9 to Vulkan. Our first goal is to play the original campaign offline with reliable saves and sustained 30 FPS.",
   "links": [
     {
       "label": "Project plan",
       "url": "https://github.com/LibreCityIV/LibreCityIV/blob/main/RECOMP-PLAN.md"
+    },
+    {
+      "label": "Android compatibility",
+      "url": "https://github.com/LibreCityIV/LibreCityIV/blob/main/docs/build.md#android-target"
     },
     {
       "label": "Measurements",
@@ -36,6 +40,6 @@
     "Compare repeat drives on one build",
     "Check Android package reproducibility"
   ],
-  "notes": "On Fold8, one build completed the first mission and both cold loads. Another completed a 21-minute drive with Low textures. Sustained results at matched quality and the full campaign remain unverified. Separate motion research on Mac. Requires your own PC game. No public ARM64 APK. Earlier releases are for Winlator.",
+  "notes": "On one test device, one build passed the first mission and two cold loads. Another completed a 21-minute drive with Low textures. GPU and driver support need testing on each device. Requires your own PC game. No public APK.",
   "toolchain": "Pcrecomp"
 }

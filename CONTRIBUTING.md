@@ -12,7 +12,7 @@ Run from the root of a Git clone with Python 3.10+ on macOS or Linux. The first 
 python3 -B tools/check.py
 ```
 
-You should see passing tests, two [pairs of repeat drives](fold8/evidence/README.md#repeats) and the historical ARM64 / Winlator comparison. [Report a result](https://github.com/LibreCityIV/LibreCityIV/issues/new?template=result.yml) with the commit, OS, Python version, command and first failure. If your setup already has a report, add new information there. A successful first run on a different platform is useful too.
+You should see passing tests, two [pairs of repeat drives](fold8/evidence/README.md#repeats) and the [historical comparison with Reference 150](fold8/evidence/README.md#reference). [Report a result](https://github.com/LibreCityIV/LibreCityIV/issues/new?template=result.yml) with the commit, OS, Python version, command and first failure. If your setup already has a report, add new information there. A successful first run on a different platform is useful too.
 
 ## Reproduce a result
 
@@ -24,7 +24,11 @@ You should see passing tests, two [pairs of repeat drives](fold8/evidence/README
 | Are the package contents identical? | `python3 -B fold8/checks/fixture_match_test.py` | Change a synthetic payload file independently of the signing data. |
 | Does the last good save survive a failed retry? | `python3 -B fold8/checks/save_commit_test.py` | With Clang on Mac or Linux, exercise [the recovery cases](fold8/STATUS.md#lab-save-retry) on synthetic slots. |
 
-For a new device report, start with the [build guide](docs/build.md) and [device rules](fold8/STATUS.md#device-rules). For performance comparisons, run an unchanged control twice before trying a variant. Include the APK identifier, Clip Capture state, camera, route, starting temperature, measured duration and reason for each stop. Report a freeze even if the frame log ends early.
+## Report an Android ARM64 result
+
+Reports from other phones and tablets help establish compatibility. Start with the [current driver requirements](docs/build.md#android-target) and [device rules](fold8/STATUS.md#device-rules). Include the device model, GPU, Android version, Vulkan driver, resolution and refresh rate. Give the first failed step or the furthest point you verified, such as a visible menu, responsive driving or a successful cold load.
+
+For performance comparisons, run an unchanged control twice on the same device before trying a variant. Include the APK identifier, Clip Capture state, camera, route, starting temperature, measured duration and reason for each stop. Report a freeze even if the frame log ends early.
 
 [Shadow batching](https://github.com/LibreCityIV/LibreCityIV/issues/4) is a separate profiling question. [Motion & Physics](fold8/evidence/motion.md) is independent research on Mac. Leave [optional effects](fold8/mods/README.md) out of campaign measurements.
 

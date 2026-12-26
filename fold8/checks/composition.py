@@ -58,7 +58,7 @@ def history(root, layer):
     if not (root / "sf.jsonl").exists():
         return None
     windows = []
-    cadence.analyze(root, winlator=bool(cadence.XLAYER.fullmatch(layer)), intervals=windows)
+    cadence.analyze(root, reference=bool(cadence.XLAYER.fullmatch(layer)), intervals=windows)
     start = cadence.history(root / "layer00.txt")[0][-1]
     return list(accumulate(chain.from_iterable(windows), initial=start))
 

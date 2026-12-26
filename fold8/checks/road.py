@@ -70,8 +70,8 @@ def summarize(times, meters):
                 **clock_probe.describe(times), **resources, **shares, **long_intervals(times))
 
 
-def analyze(root, winlator, *, per_window=False):
-    rows = cadence.analyze(root, periods=True, winlator=winlator)
+def analyze(root, reference, *, per_window=False):
+    rows = cadence.analyze(root, periods=True, reference=reference)
     sections = list(ranges(len(rows), per_window))
     replacements = {}
     times = cadence.triplets(root, rows, replacements=replacements)
@@ -87,7 +87,7 @@ def analyze(root, winlator, *, per_window=False):
         if per_window:
             details = {k: selected[0][k] for k in ("i", "phase", "overlap", "begin_period_ns",
                                                      "end_period_ns")}
-        yield dict(run=rows[0]["run"], platform="Winlator" if winlator else "ARM64",
+        yield dict(run=rows[0]["run"], platform="Reference 150" if reference else "ARM64",
                    section=section, **details, first=first, last=last, windows=len(selected),
                    active_windows=sum(r["phase"] == "active" for r in selected),
                    replaced=sum(replacements.get(t, 0) for t, _, _ in block[1:]),
@@ -99,14 +99,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--windows", action="store_true", help="one row per measured window")
     parser.add_argument("--arm", type=Path, nargs="+", default=[])
-    parser.add_argument("--winlator", type=Path, nargs="+", default=[])
+    parser.add_argument("--reference", type=Path, nargs="+", default=[])
     args = parser.parse_args()
-    roots = args.arm + args.winlator
+    roots = args.arm + args.reference
     if not roots or len({p.name for p in roots}) != len(roots):
         parser.error("specify unique run names")
     try:
         cadence.same_package(args.arm)
-        rows = [r for p in roots for r in analyze(p, p in args.winlator, per_window=args.windows)]
+        rows = [r for p in roots for r in analyze(p, p in args.reference, per_window=args.windows)]
     except (ValueError, IndexError, OSError, OverflowError) as exc:
         parser.error(exc.strerror if isinstance(exc, OSError) else str(exc))
     writer = csv.DictWriter(sys.stdout, fieldnames=rows[0].keys(), lineterminator="\n")

@@ -145,17 +145,17 @@ class CadenceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "SurfaceView"):
             cadence.analyze(self.root)
 
-    def test_winlator_requires_explicit_layer_and_keeps_gap_order(self):
+    def test_reference_requires_explicit_layer_and_keeps_gap_order(self):
         self.sample(1, "quiet", [0, 40_000_000, 70_000_000])
         for layer in (LAYER, "X++ window", "RequestedLayerState{X++ window#1}"):
             (self.root / "layer").write_text(layer)
-            with self.assertRaisesRegex(ValueError, "Winlator"):
-                cadence.analyze(self.root, winlator=True)
+            with self.assertRaisesRegex(ValueError, "Reference 150"):
+                cadence.analyze(self.root, reference=True)
         (self.root / "layer").write_text("X++ window#23")
         with self.assertRaisesRegex(ValueError, "SurfaceView"):
             cadence.analyze(self.root)
         intervals = []
-        cadence.analyze(self.root, winlator=True, intervals=intervals)
+        cadence.analyze(self.root, reference=True, intervals=intervals)
         self.assertEqual(intervals, [[40_000_000, 30_000_000]])
 
     def test_multiple_runs_and_redaction(self):

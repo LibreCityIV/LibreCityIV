@@ -115,18 +115,41 @@ def summarize(rows, duration, displays):
                 max_core_coverage=max(spans.values())/duration, groups=groups)
 
 
-def ids(policy, win, native=cadence.PACKAGE):
-    package = "com.winlator.cmod" if win else native
-    uid, = set(re.findall(r"^[ \t]*(\d+) +\d+ +"+re.escape(package)+r"$", policy, re.M))
-    game = r"(?:.*[\\/])?GTAIV\.exe" if win else re.escape(package)
-    pid, = set(re.findall(r"^[ \t]*"+uid+r" +(\d+) +"+game+r"$", policy, re.M | re.I if win else re.M))
-    return uid, pid
+ANDROID_PACKAGE = re.compile(r"[A-Za-z]\w*(?:\.[A-Za-z]\w*)+", re.ASCII)
 
 
-def analyze(root, tool, win):
-    native = None if win else cadence.native_package((root/"layer").read_text().strip())
-    uid, pid = ids((root/"policy").read_text(), win, native)
-    windows = cadence.analyze(root, winlator=win, periods=True)
+def check_reference_package(package):
+    if (not package or not ANDROID_PACKAGE.fullmatch(package) or package.lower().endswith(".exe")
+            or package in (cadence.PACKAGE, cadence.LAB_PACKAGE)):
+        raise ValueError("expected a non-native Android package for the reference recording")
+
+
+def ids(policy, reference, native=cadence.PACKAGE, *, reference_package=None):
+    if not reference:
+        match, = set(re.findall(r"^[ \t]*(\d+) +(\d+) +"+re.escape(native)+r"$", policy, re.M))
+        return match
+    check_reference_package(reference_package)
+    processes = re.findall(r"^[ \t]*([0-9]+)[ \t]+([0-9]+)[ \t]+(.+)$", policy, re.M)
+    owners = {uid for uid, _, name in processes if name == reference_package}
+    if len(owners) != 1:
+        raise ValueError("expected exactly one UID for the reference package")
+    uid = owners.pop()
+    # App totals cover the whole UID. Sharing it with a second host would mix runs.
+    names = {name for u, _, name in processes if u == uid and ANDROID_PACKAGE.fullmatch(name)
+             and not name.lower().endswith(".exe")}
+    if names != {reference_package}:
+        raise ValueError("ambiguous reference package ownership")
+    games = {pid for u, pid, name in processes if u == uid
+             and re.fullmatch(r"(?:.*[\\/])?GTAIV\.exe", name, re.I)}
+    if len(games) != 1:
+        raise ValueError("expected exactly one game PID for the reference package")
+    return uid, games.pop()
+
+
+def analyze(root, tool, reference, *, reference_package=None):
+    native = None if reference else cadence.native_package((root/"layer").read_text().strip())
+    uid, pid = ids((root/"policy").read_text(), reference, native, reference_package=reference_package)
+    windows = cadence.analyze(root, reference=reference, periods=True)
     if len(windows) != 42 or [r["i"] for r in windows if r["phase"] == "active"] != [15,29]:
         raise ValueError("expected 42 windows and two W inputs")
     times = cadence.triplets(root, windows, replacements={})
@@ -166,9 +189,10 @@ def subset(rows, blocks, indices):
     return report
 
 
-def compare(arm, win, tool):
+def compare(arm, reference, tool, *, reference_package):
+    check_reference_package(reference_package)
     a, ar, ab = analyze(arm, tool, False)
-    w, wr, wb = analyze(win, tool, True)
+    w, wr, wb = analyze(reference, tool, True, reference_package=reference_package)
     for pct in (90, 95, 99, 100):
         shared = common_clock(ar, ab, pct) & common_clock(wr, wb, pct)
         if shared:
@@ -178,13 +202,23 @@ def compare(arm, win, tool):
                     section["groups"] = {k: v for k, v in section["groups"].items()
                                          if k in ("app", "game_dxvk_named", "game_rest")}
                 report[f"common_998400_khz_{pct}pct"] = section
-    return {"ARM64": a, "Winlator": w}
+    return {"ARM64": a, "Reference 150": w}
 
 
-if __name__ == "__main__":
+def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tool", default="trace_processor_shell")
     parser.add_argument("--arm", type=Path, required=True)
-    parser.add_argument("--winlator", type=Path, required=True)
+    parser.add_argument("--reference", type=Path, required=True)
+    parser.add_argument("--reference-package", metavar="PACKAGE", required=True,
+                        help="exact Android host package from the Reference 150 recording")
     args = parser.parse_args()
-    print(json.dumps(compare(args.arm, args.winlator, args.tool), indent=2))
+    try:
+        report = compare(args.arm, args.reference, args.tool, reference_package=args.reference_package)
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        parser.error("check both recordings, the exact reference package and trace processor")
+    print(json.dumps(report, indent=2))
+
+
+if __name__ == "__main__":
+    main()

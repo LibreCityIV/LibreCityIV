@@ -21,14 +21,14 @@ FIRST_BOOT = 10_000_100
 OFFSETS = ((START+5-FIRST_BOOT)*10**9, 100*10**9)
 
 
-def fixture(root, count, winlator, *, shift_s=0):
-    road_test.fixture(root, count, winlator, shift_s=shift_s, drive=True)
+def fixture(root, count, reference, *, shift_s=0):
+    road_test.fixture(root, count, reference, shift_s=shift_s, drive=True)
     _, events = drive_path_test.recordings(root)
     # First display at t=5 s. Stops span [11,21] in driver time.
     for i in range(count+1):
         meter = root/f"meters{i:02}.txt"
         meter.write_text(str(FIRST_BOOT+shift_s+i)+" "+meter.read_text().split(" ", 1)[1])
-    if winlator:
+    if reference:
         rows = json.loads(events.read_text())
         for r in rows:
             r["epoch_ms"] = (START+shift_s)*1000 + r["elapsed_ms"]
@@ -110,7 +110,7 @@ class DriveMotionTest(unittest.TestCase):
             fixture(arm, 1, False)
             fixture(win, 1, True)
             cmd = ["drive_motion.py", "--trace", "private.pftrace", "--tool", "tool",
-                   "--arm", str(arm), "--winlator", str(win)]
+                   "--arm", str(arm), "--reference", str(win)]
             output = io.StringIO()
             rb, bm = OFFSETS
             with patch.object(sys, "argv", cmd), patch("drive_motion.subprocess.run") as query:

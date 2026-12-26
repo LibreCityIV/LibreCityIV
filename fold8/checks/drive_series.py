@@ -1,7 +1,7 @@
 """Audit chronological FoldDrive pairs offline, without publishing capture paths.
 
 --pair is exploratory. --aa checks two runs of the same ARM64 package and
-optionally four subsequent drives in ARM64 / Winlator / Winlator / ARM64 order.
+optionally four subsequent drives in ARM64 / Reference 150 / Reference 150 / ARM64 order.
 A single reference trace is valid only on the same uninterrupted clock base.
 """
 import argparse
@@ -53,11 +53,11 @@ def identity(root, win):
             matches = [line[:64] for line in setup.splitlines()
                        if re.match(r"^[0-9a-f]{64}  ", line) and line.endswith(suffix)]
             if len(matches) != 1:
-                raise InvalidSeries("missing or ambiguous Winlator checksum")
+                raise InvalidSeries("missing or ambiguous Reference 150 checksum")
             return matches[0]
 
         if checksum("  GTAIV.exe") != launch_stop.VERIFIED.split("=")[1]:
-            raise InvalidSeries("unexpected Winlator CE")
+            raise InvalidSeries("unexpected Reference 150 CE")
         build = checksum("/syswow64/d3d9.dll")
         arch = "x86"
     else:
@@ -83,7 +83,7 @@ def load(root, offsets, zone, limits, pad, *, scan=False):
     layer = (root/"layer").read_text().strip()
     win = bool(cadence.XLAYER.fullmatch(layer))
     package = None if win else cadence.native_package(layer)
-    rows = cadence.analyze(root, winlator=win, periods=True)
+    rows = cadence.analyze(root, reference=win, periods=True)
     if any(r["phase"] != "quiet" or not 16_600_000 <= r[k] <= 16_750_000
            for r in rows for k in ("begin_period_ns", "end_period_ns")):
         raise InvalidSeries("expected automated drive at 60 Hz")
@@ -148,7 +148,7 @@ def metrics(run, selected):
             cost["replaced"] != pooled["replaced"] or
             cost["long"] != pooled["over_49_9_ms"] or sum(counts.values()) != cost["long"]):
         raise InvalidSeries("window and display counts disagree")
-    return dict(platform="Winlator" if run.win else "ARM64", build_sha256=run.build,
+    return dict(platform="Reference 150" if run.win else "ARM64", build_sha256=run.build,
                 **{k: run.heat[k] for k in ("launch_skin_c", "session_peak_c", "session_status_max",
                                            "window_first_c", "window_last_c", "window_peak_c")},
                 **{k: pooled[k] for k in ("pairs", "speed_mps", "seconds", "n", "fps", "gpu_mhz",
@@ -225,7 +225,7 @@ def scan_route(runs, limits, pad):
             # The centre fixes the location across runs even if traffic
             # changes the amount of time spent inside the distance band.
             x, y, z, _ = dp.interpolate(path, ds, ts, (start+end)/2)
-            yield dict(sequence=sequence, platform="Winlator" if run.win else "ARM64",
+            yield dict(sequence=sequence, platform="Reference 150" if run.win else "ARM64",
                        build_sha256=run.build, from_m=start, to_m=end, pad_ms=pad,
                        mid_x=x, mid_y=y, mid_z=z, n=len(gaps), seconds=sum(gaps)/1e9,
                        over_49_9_ms=sum(counts.values()), replaced=changes,

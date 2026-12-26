@@ -118,7 +118,7 @@ def analyze(arm, win, offsets, zone):
         raise ValueError("short shared prefix")
     runs, moving = [], []
     for side, root in enumerate((arm, win)):
-        rows = cadence.analyze(root, winlator=bool(side))
+        rows = cadence.analyze(root, reference=bool(side))
         replacements = {}
         times = cadence.triplets(root, rows, replacements=replacements)
         runs.append((rows, times, replacements))
@@ -132,7 +132,7 @@ def analyze(arm, win, offsets, zone):
                 ids = [p[side]["i"] for p in pairs]
                 selected = set(ids)
                 extra = sensitivity(data, runs[1-side], ids, [p[1-side]["i"] for p in pairs])
-            yield dict(selection=key, platform=("ARM64", "Winlator")[side],
+            yield dict(selection=key, platform=("ARM64", "Reference 150")[side],
                        **summarize(*data, selected), **extra)
 
 
@@ -142,10 +142,10 @@ if __name__ == "__main__":
     p.add_argument("--trace", type=Path, required=True)
     p.add_argument("--log-zone", required=True)
     p.add_argument("--arm", type=Path, required=True)
-    p.add_argument("--winlator", type=Path, required=True)
+    p.add_argument("--reference", type=Path, required=True)
     args = p.parse_args()
     try:
-        rows = list(analyze(args.arm, args.winlator, dp.motion.clocks(args.tool, args.trace),
+        rows = list(analyze(args.arm, args.reference, dp.motion.clocks(args.tool, args.trace),
                             ZoneInfo(args.log_zone)))
     except (OSError, KeyError, TypeError, IndexError, ValueError, OverflowError, csv.Error,
             subprocess.CalledProcessError):

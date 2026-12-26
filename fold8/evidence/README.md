@@ -1,6 +1,6 @@
-# What ran on a Galaxy Z Fold8
+# Android ARM64 test results
 
-**GTA IV Complete Edition 1.2.0.59 · Android ARM64.** These were separate offline tests on one phone. Each short APK ID is the start of a SHA-256 hash. The current checkout has not been through the entire sequence.
+**GTA IV Complete Edition 1.2.0.59 · Android ARM64.** These offline tests used one Galaxy Z Fold8. Other devices need their own [compatibility reports](../../CONTRIBUTING.md). Each short APK ID is the start of a SHA-256 hash. The current checkout has not been through the entire sequence.
 
 [Current milestone](../../RECOMP-PLAN.md#first) · [Experiment log](../STATUS.md) · [Motion & Physics on Mac](motion.md) · [Earlier mission](#mission)
 
@@ -82,14 +82,15 @@ Read [lab-drive.csv](lab-drive.csv) with the [build and limitations](../STATUS.m
 
 The player drove Roman home in *The Cousins Bellic* with an Xbox controller and heard dialogue and radio. After a full restart the game loaded the new autosave. The player saved at the bed, quit again and loaded with only the manual save present. Returning from the home screen also worked. The [31 checkpoints](iv-mission.csv) cover the main campaign without mods on build `765d91f1`. Touch controls, folding, later missions and both episodes remain outside this test.
 
+<a id="reference"></a>
 ### Why frame pacing matters
 
-Both runs had a 30 FPS cap. The average was 29.56 FPS on ARM64 (`c041da70`) and 29.99 on Winlator 150. Android recorded more long gaps between displayed frames on ARM64.
+Reference 150 ran the Windows build under translation on the same phone. Both runs had a 30 FPS cap. The native ARM64 build (`c041da70`) averaged 29.56 FPS and Reference 150 averaged 29.99. Android recorded more long gaps between displayed frames on the native build.
 
 | Build | Gaps over 49.9 ms / all intervals | Share |
 | --- | ---: | ---: |
 | ARM64 | 69 / 2,013 | 3.43% |
-| Winlator | 25 / 2,047 | 1.22% |
+| Reference 150 | 25 / 2,047 | 1.22% |
 
 One drive per build gave 40 pairs of moving windows on the 100–750 m stretch. Midpoints matched within 10 m. Speed, traffic and camera angles differed. This short comparison cannot establish sustained speed or isolate the cost of recompilation.
 

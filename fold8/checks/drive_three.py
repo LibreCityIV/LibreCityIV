@@ -1,4 +1,4 @@
-"""Compare two ARM64 builds and Winlator on the same ordered moving windows.
+"""Compare two ARM64 builds and Reference 150 on the same ordered moving windows.
 
 All three drives and the clock trace must come from the same boot. Public
 output contains aggregates only. By default use the first shared stretch
@@ -85,7 +85,7 @@ def analyze(roots, offsets, zone, limits=None, pad_ms=100):
             ("speed", speed),
             ("speed_and_mhz", [g for g in speed if spread(g, "gpu_mhz") <= 5])]:
         gaps = [diameter(g) for g in groups]
-        for i, build in enumerate(("baseline", "candidate", "winlator")):
+        for i, build in enumerate(("baseline", "candidate", "reference")):
             stats = pairs.summarize([g[i] for g in groups], meters[i])
             count = stats.pop("pairs")
             yield dict(selection=label, build=build, triples=count, pad_ms=pad_ms,
@@ -99,7 +99,7 @@ def analyze(roots, offsets, zone, limits=None, pad_ms=100):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("baseline", "candidate", "winlator", "trace"):
+    for name in ("baseline", "candidate", "reference", "trace"):
         parser.add_argument("--"+name, type=Path, required=True)
     parser.add_argument("--tool", default="trace_processor_shell")
     parser.add_argument("--log-zone", default="UTC")
@@ -108,7 +108,7 @@ def main():
     args = parser.parse_args()
     try:
         offsets = pairs.motion.clocks(args.tool, args.trace)
-        rows = list(analyze((args.baseline, args.candidate, args.winlator), offsets,
+        rows = list(analyze((args.baseline, args.candidate, args.reference), offsets,
                             ZoneInfo(args.log_zone), args.distance_m, args.pad_ms))
     except (OSError, KeyError, TypeError, IndexError, ValueError, OverflowError, csv.Error,
             subprocess.CalledProcessError):

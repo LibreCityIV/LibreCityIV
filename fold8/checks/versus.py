@@ -1,4 +1,4 @@
-"""Fold8 CE and isolated Winlator 150. Analyze private samples, print aggregates only."""
+"""Fold8 CE and isolated Reference 150. Analyze private samples, print aggregates only."""
 import argparse
 import csv
 import math
@@ -74,9 +74,9 @@ def summarize(windows, meters, first, last, *, strict=True):
                 **info)
 
 
-def analyze(root, winlator, *, per_window=False):
+def analyze(root, reference, *, per_window=False):
     windows = []
-    rows = cadence.analyze(root, periods=True, winlator=winlator, intervals=windows)
+    rows = cadence.analyze(root, periods=True, reference=reference, intervals=windows)
     if len(rows) != 42 or [r["i"] for r in rows if r["phase"] == "active"] != [15, 29]:
         raise ValueError("expected 42 windows and two W inputs at 15 and 29")
     if any(not 16_600_000 <= r[key] <= 16_750_000 for r in rows
@@ -86,13 +86,13 @@ def analyze(root, winlator, *, per_window=False):
     if per_window:
         for i, row in enumerate(rows):
             part = summarize(windows, meters, i+1, i+1, strict=False)
-            yield dict(**row, platform="Winlator" if winlator else "ARM64",
+            yield dict(**row, platform="Reference 150" if reference else "ARM64",
                        **{k: part[k] for k in ("fps", "p99_ms", "target_pct", "within_5ms_pct", "cpu_pct",
                                                 "cpu_ticks_pct", "nonidle_pct",
                                                 "gpu_pct", "gpu_mhz", "gpu_mcycles_per_display")})
         return
     for first, last in ((1, 42), (3, 42), (3, 14)):
-        yield dict(run=root.name, platform="Winlator" if winlator else "ARM64",
+        yield dict(run=root.name, platform="Reference 150" if reference else "ARM64",
                    **summarize(windows, meters, first, last))
 
 
@@ -100,14 +100,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--windows", action="store_true", help="one row per display window")
     parser.add_argument("--arm", type=Path, nargs="+", required=True)
-    parser.add_argument("--winlator", type=Path, nargs="+", required=True)
+    parser.add_argument("--reference", type=Path, nargs="+", required=True)
     args = parser.parse_args()
-    names = [p.name for p in args.arm + args.winlator]
+    names = [p.name for p in args.arm + args.reference]
     if len(names) != len(set(names)):
         parser.error("duplicate run name")
     try:
         cadence.same_package(args.arm)
-        rows = [r for win, group in [(False, args.arm), (True, args.winlator)]
+        rows = [r for win, group in [(False, args.arm), (True, args.reference)]
                 for root in group for r in analyze(root, win, per_window=args.windows)]
     except (ValueError, IndexError, OSError) as exc:
         parser.error(exc.strerror if isinstance(exc, OSError) else str(exc))

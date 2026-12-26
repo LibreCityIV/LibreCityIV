@@ -54,9 +54,9 @@ class SeriesTest(unittest.TestCase):
         rows = list(series.analyze(self.runs, (0, 250), 100))
         base = [r for r in rows if r["selection"] == "speed3"]
         self.assertEqual([r["order"] for r in base], ["AA", "AA", "AB", "AB", "BA", "BA"])
-        self.assertEqual([r["platform"] for r in base], ["ARM64"]*3+["Winlator"]*2+["ARM64"])
+        self.assertEqual([r["platform"] for r in base], ["ARM64"]*3+["Reference 150"]*2+["ARM64"])
         for r in rows:
-            self.assertEqual(r["build_sha256"], ("b" if r["platform"] == "Winlator" else "a")*64)
+            self.assertEqual(r["build_sha256"], ("b" if r["platform"] == "Reference 150" else "a")*64)
             self.assertEqual(r["over_49_9_ms"], 1)
             self.assertEqual(r["both_long_windows"], 1)
             self.assertEqual(r["p99_ms"], 33.333343)

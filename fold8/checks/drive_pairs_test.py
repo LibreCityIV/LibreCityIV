@@ -44,7 +44,7 @@ class DrivePairsTest(unittest.TestCase):
             synthetic.fixture(arm, 20, False)
             synthetic.fixture(win, 20, True, shift_s=300)
             argv = ["drive_pairs.py", "--trace", "private.pftrace", "--distance-m", "0", "250",
-                    "--arm", str(arm), "--winlator", str(win)]
+                    "--arm", str(arm), "--reference", str(win)]
             output = io.StringIO()
             with patch.object(sys, "argv", argv), redirect_stdout(output), \
                     patch("drive_pairs.motion.clocks", return_value=synthetic.OFFSETS):
@@ -52,7 +52,7 @@ class DrivePairsTest(unittest.TestCase):
             for value in (temp, "private", "12345", str(synthetic.START)):
                 self.assertNotIn(value, output.getvalue())
             rows = list(csv.DictReader(io.StringIO(output.getvalue())))
-            self.assertEqual([r["platform"] for r in rows[:2]], ["ARM64", "Winlator"])
+            self.assertEqual([r["platform"] for r in rows[:2]], ["ARM64", "Reference 150"])
             for row in rows[:2]:
                 self.assertEqual(int(row["pairs"]), 8)
                 self.assertEqual(float(row["mean_gap_m"]), 0)
@@ -99,7 +99,7 @@ class DrivePairsTest(unittest.TestCase):
                              [("ARM64_A", "8"), ("ARM64_B", "8")])
             for r in rows[:2]:
                 self.assertEqual((r["pairs"], float(r["max_gap_m"])), ("8", 0))
-            with patch.object(sys, "argv", argv+["--winlator", str(b)]), \
+            with patch.object(sys, "argv", argv+["--reference", str(b)]), \
                     redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 pairs.main()
             (b/"fold-drive.result").write_text("FAIL")

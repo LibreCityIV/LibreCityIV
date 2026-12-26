@@ -12,9 +12,9 @@ def clocks(residency):
     return tuple(residency.get(f, 0) for f in MHZ)
 
 
-def run_files(root, winlator):
+def run_files(root, reference):
     root.mkdir()
-    layer = ("X++ window#1" if winlator else
+    layer = ("X++ window#1" if reference else
              "SurfaceView[com.gta4recomp.fold8/com.gta4recomp.MainActivity]@1(BLAST)#1")
     (root / "layer").write_text(layer)
     history = []
@@ -26,8 +26,8 @@ def run_files(root, winlator):
         times = [i*10**9 + n*10**9//30 for n in range(31)]
         (root / f"layer{i:02}.txt").write_text(
             "16666664\n" + "".join(f"0 {t} 0\n" for t in times))
-        # Window 3 meets 95% exactly. Window 4 misses by 1 us on Winlator only.
-        other = 25_000 if i == 3 else 25_001 if i == 4 and winlator else 0
+        # Window 3 meets 95% exactly. Window 4 misses by 1 us on Reference 150 only.
+        other = 25_000 if i == 3 else 25_001 if i == 4 and reference else 0
         delta = clocks({282: 500_000-other, 222: other})
         total = [x+y for x, y in zip(total, delta)]
         # The second gpubusy reading is stale, including in the shorter selection.

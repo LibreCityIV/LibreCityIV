@@ -2,9 +2,9 @@
 
 [Project plan](../RECOMP-PLAN.md) · [Device evidence](evidence/README.md) · [Tests](checks/README.md) · [Active issues](https://github.com/LibreCityIV/LibreCityIV/issues)
 
-This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
+See the [current milestone](../RECOMP-PLAN.md#first) for Android ARM64 priorities. The device series below used one Galaxy Z Fold8. The observations apply to the specified builds, drivers and settings. Report other devices separately using the [same test questions](../CONTRIBUTING.md).
 
-**26 December · find a result** · [Fold8 summary](evidence/README.md#lab) · [Motion & Physics on Mac](evidence/motion.md) · [Device rules](#device-rules)
+**26 December · find a result** · [Android results](evidence/README.md#lab) · [Motion & Physics on Mac](evidence/motion.md) · [Device rules](#device-rules)
 
 | Question | Records |
 | --- | --- |
@@ -66,7 +66,7 @@ Costs per displayed interval. High started at 36.2 °C live SKIN, peaked at 40.8
 <a id="lab-visual"></a>
 ## 26 December 2026 · M1 visual check against reference 150
 
-**Matched daylight view.** Personally compared the Hove Beach crosswalk, storefront and road surface on the [same Lab APK](#lab-combination) with archived Winlator 150 frames w1 and w2. Their original comparison tables match the [archived evidence](evidence/README.md). The reference had the same graphics settings in all four archived runs. Both rendered at 2040×1540. Copied slot, same outdoor location and viewing direction. Reference clock 12:52, Lab menus 12:59 and 12:56 after the captures. Street traffic, animation and cloud shadows varied. Used stock PS12, absolute sleep, no reserve, Clip Capture off. No screenshot was taken during performance measurements.
+**Matched daylight view.** Personally compared the Hove Beach crosswalk, storefront and road surface on the [same Lab APK](#lab-combination) with archived Reference 150 frames w1 and w2. Their original comparison tables match the [archived evidence](evidence/README.md). The reference had the same graphics settings in all four archived runs. Both rendered at 2040×1540. Copied slot, same outdoor location and viewing direction. Reference clock 12:52, Lab menus 12:59 and 12:56 after the captures. Street traffic, animation and cloud shadows varied. Used stock PS12, absolute sleep, no reserve, Clip Capture off. No screenshot was taken during performance measurements.
 
 | Lab launch | Textures / filtering | View / detail / traffic in menu | Reflection / water / shadows | Menu estimate |
 |---|---|---|---|---|
@@ -113,7 +113,7 @@ The [synthetic test](checks/dma_play.c) uses OpenAL Soft 1.24.3 loopback. Three 
 
 **[comb01](evidence/lab-drive.csv).** Fresh drive, both enabled. Active from frame 33 for pacing. All 96 periodic shader reports through draw 6,080 selected centre with c79.w exactly one and no forced fallback. Live SKIN 36.3 to peak 41.2 °C, status 1. In 170 s, 30.00 displayed FPS, one gap of 50 ms in 5,100 intervals. No replacements, DMA counter unchanged. Clean exit, slot, settings and protected files verified. The one miss at buffer 1751 followed 37.05 ms between the last backend return and Present. Its buffer became ready 9.25 ms after the nominal display time.
 
-Request lead 6.253 ms, Queue to display p50 **26.80 ms** against 31.01 and 31.46 ms on M1. CPU 73.94 ms and 105.46 Mcycles per display. GPU 8.396 estimated Mcycles per display at 331.6 MHz, 25.32 active ms. The route covered 713 m. This checks activation and coexistence. The single drive cannot attribute gains to individual changes, measure input response or establish energy savings. The new Lab settings and previous Winlator controls differ. Compare quality at the [M1 visual check](../RECOMP-PLAN.md#graphics).
+Request lead 6.253 ms, Queue to display p50 **26.80 ms** against 31.01 and 31.46 ms on M1. CPU 73.94 ms and 105.46 Mcycles per display. GPU 8.396 estimated Mcycles per display at 331.6 MHz, 25.32 active ms. The route covered 713 m. This checks activation and coexistence. The single drive cannot attribute gains to individual changes, measure input response or establish energy savings. The new Lab settings and Reference 150 controls differ. Compare quality at the [M1 visual check](../RECOMP-PLAN.md#graphics).
 
 **Host.** 72 portable checks, 742 of 745 tests and the native suite passed on the combination and again with the [joystick change](#lab-pad). Three private trace replays were unavailable. Separate `72e27e5` Lab APK SHA-256 `8d5e0cbe3d47e1d8cc04c0d76de7b87cea1666d97fa369deae4cf8d0d242df28` linked all 27 JNI methods with matching descriptors. It was not the APK used for comb01.
 
@@ -817,7 +817,7 @@ The launcher now logs window generation, wait for borrowers, D3D9 query outcome 
 <a id="lab-initial"></a>
 ## 26 December 2026 · first isolated Fold8 control
 
-**Setup.** Offline Galaxy Z Fold8, unfolded, USB power, fixed brightness setting 1, natural cooling. Lab package `com.gta4recomp.fold8.lab`, commit `d5a63d8`, APK SHA-256 `e5ea2ab996f35a8f624e8547302f921f39b15abd928ed746037cc146979c1c07`. Verified 5,017 IV files and one copied slot. The old guest archive did not match the generator, so this build uses a fresh lift from the verified CE input, ThinLTO, PGO off. Turnip `bea4a64ad6bf`, DXVK `c269ca36fb38`, FIFO 30, 1540×2040, 60 Hz, FoldStream and FoldProfiler on. Installed alongside the original trial and Winlator reference 150.
+**Setup.** Offline Galaxy Z Fold8, unfolded, USB power, fixed brightness setting 1, natural cooling. Lab package `com.gta4recomp.fold8.lab`, commit `d5a63d8`, APK SHA-256 `e5ea2ab996f35a8f624e8547302f921f39b15abd928ed746037cc146979c1c07`. Verified 5,017 IV files and one copied slot. The old guest archive did not match the generator, so this build uses a fresh lift from the verified CE input, ThinLTO, PGO off. Turnip `bea4a64ad6bf`, DXVK `c269ca36fb38`, FIFO 30, 1540×2040, 60 Hz, FoldStream and FoldProfiler on. Installed alongside the original trial and Reference 150.
 
 **Cold loads.** The first attempt drew a startup error (Social Club code 1) while reporting 30 CPU Presents/s. With the [original local prerequisite](../docs/build.md) in the private profile, two fresh processes loaded the copied save, reached the apartment and street checkpoint and completed F10 → WM_CLOSE → clean stop. The copied slot and original fingerprints were unchanged. SKIN peaked at 37.9 °C, status 0. No new mission or save was verified. DXVK reported calibration failure −1 and local fallback at frame 24. A wrapped layer name first failed validation, then returned only a display period. One exact layer history yielded 126 intervals in 4.2 s, maximum 33.334 ms rounded up. Next, look for clustered misses under motion.
 
@@ -872,7 +872,7 @@ On Mac ARM64, five [team checks](../RECOMP-PLAN.md#team) ran in temporary Git re
 Synthetic Mac ARM64 checks against `d9cbc6d`. No APK, device run or change to runtime behavior.
 
 - **Clock.** A C++17 probe called the [present clock](../tools/android/fold8_clock.h) twice with consecutive IDs, fresh feedback and a 33,333,333 ns period. Submitting 3, 2, 1 or 0 ms before the next nominal target produced steps of 33,333,333, 33,333,333, 34,333,333 and 35,333,333 ns respectively. The [audit](checks/deadline_audit.py) labels the last two `other` because its `large` threshold of 52,333,333 ns assumes a restart. At exactly 2 ms the late branch looks regular. Record the version and branch at the source.
-- **Comparison.** The strict [series validator](checks/drive_series.py) accepted synthetic control runs starting at 39 and 44 °C. It rejected two different native builds in the comparison series because it expects one build per platform and Winlator in the middle. Diagnostic mode relaxes checks. A matched native comparison still needs an explicit contract.
+- **Comparison.** The strict [series validator](checks/drive_series.py) accepted synthetic control runs starting at 39 and 44 °C. It rejected two different native builds in the comparison series because it expects one build per platform with Reference 150 in the middle. Diagnostic mode relaxes checks. A matched native comparison still needs an explicit contract.
 - **Dependencies.** With publication just after the first read, an isolated C++17 test of the pinned DXVK `19ed75f` handle selection returned 1/0/2 for base, concurrent and fast cases. The [upstream correction](https://github.com/doitsujin/dxvk/commit/1970773e61a605666504394a4c6205d1c801bf33) gave 1/1/2. Both orders of applying it and the Android changes gave the same source. This does not explain the earlier stalled run. The [SGSR1 Vulkan sample](https://github.com/SnapdragonGameStudios/adreno-gpu-vulkan-code-sample-framework/tree/60a13ff4bfa2eb4e5b293babbeccb9be9e4bfc4f/samples/sgsr/shaders) shader pair linked unchanged with glslang 16.7.0 targeting Vulkan 1.1. The standalone mobile shader needed changes. The three generated Oboe configuration keys were absent from OpenAL Soft 1.24.3's `alc` sources. Verify actual stream settings.
 - **Physics.** A separate checkout on an M1 Pro tested support-vertex selection with a shared decoder. Preserving direction normalization matched 129/129 XYZ results bitwise and 128/128 requested indices. Omitting it gave two counterexamples. With 32 vertices, one hot shape, 256 directions and 12 rounds, median index search took 39.34 ns for native scalar, 16.83 ns for packed NEON, 9.15 ns for pre-expanded coordinates and 23.92 ns rebuilding them each time. Rebuilding lost to packed at all nine sizes. Expansion adds 12 bytes per vertex. Timings exclude guest calls, normalization, result writes, cache lookup and synchronization. This tree has no such harness or game integration.
 
@@ -896,11 +896,11 @@ The Android launcher, runtime, static recompiler and tests are tracked directly.
 
 - **24 December · Mac.** Controlled weather and movement probes, Kotlin and ARM64 link checks on an earlier archive. Stock recovery after falling remains the reference. Footstep ripples and local gusts remain optional. [Example run records](evidence/mac-visual-runs.json).
 - **22 December · Fold8.** First mission, two cold loads, display gaps, shadow comparisons and a failed control run. [Build IDs, evidence and limits](evidence/README.md). The runs used different builds.
-- **Winlator 150 · reference only.** Old settings, timings and mod inventories help interpret earlier measurements. Keep the installation and its files intact.
+- **[Reference 150](evidence/README.md#reference).** Archived settings, timings and mod inventories help interpret earlier measurements. Keep the installation and its files intact.
 
 <a id="device-rules"></a>
 ## Device rules for every test
 
-A log entry never reserves a phone. Check current use, the owner’s changes, active sessions, reservations, pending users and stop markers first. Do not overlap another test. Record the original package, settings and file hashes. Use a separate offline installation, copies of saves and natural cooling only. Stop on owner activity, loss of focus, thermal status 3 or higher, or SKIN at 45 °C. Restore and verify the profile and package before releasing a shared device.
+A log entry never reserves a device. Check current use, the owner’s changes, active sessions, reservations, pending users and stop markers first. Do not overlap another test. Record the original package, settings and file hashes. Use a separate offline installation, copies of saves and natural cooling only. Stop on owner activity, loss of focus, thermal status 3 or higher, or SKIN at 45 °C. Restore and verify the profile and package before releasing a shared device.
 
-For a new series record the date, revision, APK hash, device, graphics and driver settings, scene, conditions, outcome and failures. Separate host tests, previous builds and new device observations. Link only sanitized evidence. State what was restored and what should be repeated.
+For a new series record the date, revision, APK hash, device model, GPU, Android version, active driver, display mode, graphics settings, scene, conditions, outcome and failures. Separate host tests, previous builds and new device observations. Link only sanitized evidence. State what was restored and what should be repeated.

@@ -51,13 +51,13 @@ class DrivePathTest(unittest.TestCase):
     def test_driver_formats_clipping_and_red(self):
         with tempfile.TemporaryDirectory() as temp:
             arm, win = recordings(Path(temp))
-            cmd = [sys.executable, "-B", path.__file__, "--arm", arm, "--winlator", win]
+            cmd = [sys.executable, "-B", path.__file__, "--arm", arm, "--reference", win]
             output = subprocess.check_output(cmd, text=True)
             for value in ("private-code", "12345", "epoch_ms", "957.025", temp):
                 self.assertNotIn(value, output)
             report = json.loads(output)
             self.assertTrue(report["common"]["complete"])
-            self.assertEqual(report["arm"], report["winlator"])
+            self.assertEqual(report["arm"], report["reference"])
             row = report["arm"]
             self.assertEqual(row["goals_s"], [11])
             self.assertEqual(row["seconds"], 190)
@@ -116,7 +116,7 @@ class DrivePathTest(unittest.TestCase):
         common = path.compare((a, []), (split, []))["common"]
         self.assertFalse(common["complete"])
         self.assertEqual(common["arm"]["distance_m"], 10)
-        self.assertEqual(common["winlator"]["goals_reached"], 0)
+        self.assertEqual(common["reference"]["goals_reached"], 0)
         one = path.compare((a, []), (line((0, 0), (0, 20)), []))["common"]
         self.assertIsNone(one["arm"]["mean_kmh"])
         self.assertIsNone(path.shared_prefix(a, line((0, 40))))

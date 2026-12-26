@@ -106,7 +106,7 @@ class NativeAB(unittest.TestCase):
 
     def test_drive_result(self):
         recordings(self.root)
-        self.assertEqual(ab.route(self.root, winlator=True)["drive_moving_s"], 180)
+        self.assertEqual(ab.route(self.root, reference=True)["drive_moving_s"], 180)
         path = self.root / "fold-drive.result"
         path.write_text("OK 12345 1")
         self.assertEqual(ab.route(self.root)["drive_moving_s"], 180)
@@ -114,7 +114,7 @@ class NativeAB(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "mismatched"):
             ab.route(self.root)
 
-    def test_winlator_control_has_separate_layer_and_graphics_check(self):
+    def test_reference_control_has_separate_layer_and_graphics_check(self):
         win = self.root.parent / "win"
         walk(win)
         (win/"layer").write_text("X++ window#2")
@@ -122,10 +122,10 @@ class NativeAB(unittest.TestCase):
         (win/"raw").mkdir()
         cfg = win/"raw/road.cfg"
         cfg.write_bytes(b"X"+bytes(1468))
-        cmd = [sys.executable, "-B", ab.__file__, self.root, "--winlator", win]
+        cmd = [sys.executable, "-B", ab.__file__, self.root, "--reference", win]
         result = subprocess.run(cmd, capture_output=True, check=True, text=True)
         a, b = csv.DictReader(io.StringIO(result.stdout))
-        self.assertEqual([a["platform"], b["platform"]], ["ARM64", "Winlator"])
+        self.assertEqual([a["platform"], b["platform"]], ["ARM64", "Reference 150"])
         self.assertEqual(a["n"], b["n"])
         self.assertEqual(a["window_peak_c"], b["window_peak_c"])
         self.assertEqual(b["app_cores"], "")
@@ -135,7 +135,7 @@ class NativeAB(unittest.TestCase):
         self.assertIn("settings differ", rejected.stderr)
         self.assertFalse(rejected.stdout)
         with self.assertRaisesRegex(ValueError, "complete recording"):
-            ab.analyze(win, prefix=34, winlator=True)
+            ab.analyze(win, prefix=34, reference=True)
 
 
 if __name__ == "__main__":

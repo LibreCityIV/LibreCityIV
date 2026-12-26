@@ -45,7 +45,7 @@ class DriveReportTest(unittest.TestCase):
         with Path(__file__).with_name("deep-pairs.csv").open(encoding="utf-8", newline="") as src:
             self.assertEqual(report.report(src).splitlines(), [
                 "| ARM64 | 69 / 2,013 | 3.43% |",
-                "| Winlator | 25 / 2,047 | 1.22% |",
+                "| Reference 150 | 25 / 2,047 | 1.22% |",
             ])
 
 

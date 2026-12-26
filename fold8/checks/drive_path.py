@@ -58,32 +58,32 @@ def continuous(a, b):
     check(math.dist(a.pos, b.pos) <= limit, "discontinuous drive")
 
 
-def read(path, winlator, *, sustained=False):
-    check(not (sustained and winlator), "sustained mode is native only")
+def read(path, reference, *, sustained=False):
+    check(not (sustained and reference), "sustained mode is native only")
     limit = SUSTAINED_MS if sustained else LIMIT_MS
     with path.open() as src:
-        events = json.load(src) if winlator else list(csv.DictReader(src))
+        events = json.load(src) if reference else list(csv.DictReader(src))
     phases = [e["phase"] for e in events]
-    tail = ["done", "released"] if winlator else ["done"]
+    tail = ["done", "released"] if reference else ["done"]
     check(phases[:5] == PHASES and phases[-len(tail):] == tail and "drive" in phases,
           "incomplete drive or phase failure")
-    if winlator:
+    if reference:
         check(events[-1]["data"] is True, "release failure")
         check([e["seq"] for e in events] == list(range(1, len(events)+1)) and
               len({e["run"] for e in events}) == 1, "mixed or missing events")
-    order = [int(e["epoch_ms" if winlator else "frame"]) for e in events]
+    order = [int(e["epoch_ms" if reference else "frame"]) for e in events]
     check(order == sorted(order), "reversed event order")
     elapsed = [int(e["elapsed_ms"]) for e in events[4:]]
     check(0 <= elapsed[0] < limit and elapsed == sorted(elapsed), "reversed drive clock")
-    if winlator:
+    if reference:
         check(len({t-ms for t, ms in zip(order[4:], elapsed)}) == 1, "inconsistent drive clock")
     route = goals()
     car = int(events[2].get("data", events[2])["car"])
     points, reached = [], []
-    goal = None if winlator else 0
-    for e in events[2:-1] if winlator else events[2:]:
+    goal = None if reference else 0
+    for e in events[2:-1] if reference else events[2:]:
         phase = e["phase"]
-        data = e["data"] if winlator else e
+        data = e["data"] if reference else e
         ms = int(e["elapsed_ms"] or 0)
         if phase in ("parked", "seat", "start"):
             p = point(data, 0, car)
@@ -93,17 +93,17 @@ def read(path, winlator, *, sustained=False):
             else:
                 continuous(parked, p)
             if phase == "start":
-                check(winlator or int(data["goal"]) == 0, "wrong first goal")
+                check(reference or int(data["goal"]) == 0, "wrong first goal")
                 points.append(p)
             continue
-        check(phase in ("drive", "done") or (winlator and phase == "destination"),
+        check(phase in ("drive", "done") or (reference and phase == "destination"),
               "unexpected drive event")
         previous = points[-1]
         # ARM logs the old goal in the sample that triggers the switch, then
         # the new goal on the next row. CLEO logs a separate destination event.
-        if not winlator or phase == "destination":
+        if not reference or phase == "destination":
             new = int(data["goal"])
-            if winlator:
+            if reference:
                 check(0 <= new < len(route) and tuple(data["pt"]) == route[new],
                       "wrong destination")
                 why = "start" if goal is None else "retry" if new == goal else "next"
@@ -124,7 +124,7 @@ def read(path, winlator, *, sustained=False):
         if phase == "done":
             # CLEO takes a fresh sample after its loop condition. It can cross
             # the deadline in the few milliseconds after the last drive note.
-            if winlator and previous.ms < limit <= ms:
+            if reference and previous.ms < limit <= ms:
                 points.append(p)
             break
         check(int(data["goal"]) == goal, "unassigned goal")
@@ -201,9 +201,9 @@ def summarize(points, reached):
 def compare(arm, win):
     a, ga = arm
     w, gw = win
-    report = dict(phases=PHASES+["drive", "done"], winlator_released=True,
+    report = dict(phases=PHASES+["drive", "done"], reference_released=True,
                   duration_s=LIMIT_MS/1000, moving_mps=MOVING_MPS, long_stop_s=STOP_MS/1000,
-                  radius_m=RADIUS_M, arm=summarize(a, ga), winlator=summarize(w, gw),
+                  radius_m=RADIUS_M, arm=summarize(a, ga), reference=summarize(w, gw),
                   common=None)
     matched = shared_prefix(a, w)
     if matched is not None:
@@ -211,17 +211,17 @@ def compare(arm, win):
         complete = i == len(a)-1 and j == len(w)-1
         report["common"] = dict(complete=complete, max_separation_m=round(separation, 2))
         if not complete:
-            report["common"].update(arm=summarize(a[:i+1], ga), winlator=summarize(w[:j+1], gw))
+            report["common"].update(arm=summarize(a[:i+1], ga), reference=summarize(w[:j+1], gw))
     return report
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--arm", type=Path, required=True, help="Fold8 fold-drive.csv")
-    parser.add_argument("--winlator", type=Path, required=True, help="CLEO events.json")
+    parser.add_argument("--reference", type=Path, required=True, help="CLEO events.json")
     args = parser.parse_args()
     try:
-        result = compare(read(args.arm, False), read(args.winlator, True))
+        result = compare(read(args.arm, False), read(args.reference, True))
     except Invalid as exc:
         parser.error(str(exc))
     except (OSError, ValueError, TypeError, IndexError, KeyError, AttributeError, OverflowError, csv.Error):

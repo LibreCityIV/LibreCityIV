@@ -79,14 +79,14 @@ def history(path):
     return times, duplicates, int(lines[0])
 
 
-def analyze(root, *, periods=False, winlator=False, intervals=None, p99=False):
+def analyze(root, *, periods=False, reference=False, intervals=None, p99=False):
     run = root.name or root.resolve().name
     if not re.fullmatch(r"[A-Za-z0-9][\w.-]*", run):
         raise ValueError("invalid run name")
     layer = (root / "layer").read_text().strip()
-    if winlator:
+    if reference:
         if not XLAYER.fullmatch(layer):
-            raise ValueError("expected the Winlator X++ game window")
+            raise ValueError("expected the Reference 150 X++ game window")
     else:
         native_package(layer)
     rows = []
@@ -180,11 +180,11 @@ def main():
                         help="include SurfaceFlinger refresh periods at both window boundaries")
     parser.add_argument("--p99", action="store_true",
                         help="append the nearest-rank p99 display interval in ms for each window")
-    parser.add_argument("--winlator", action="store_true",
-                        help="require the direct X++ layer of an isolated Winlator run")
+    parser.add_argument("--reference", action="store_true",
+                        help="require the direct X++ layer of an isolated Reference 150 run")
     parser.add_argument("runs", type=Path, nargs="+")
     args = parser.parse_args()
-    if not args.winlator:
+    if not args.reference:
         try:
             same_package(args.runs)
         except (OSError, ValueError) as exc:
@@ -193,7 +193,7 @@ def main():
     seen = set()
     for root in args.runs:
         try:
-            block = analyze(root, periods=args.periods, winlator=args.winlator, p99=args.p99)
+            block = analyze(root, periods=args.periods, reference=args.reference, p99=args.p99)
         except OSError as exc:
             parser.error(f"cannot read sample files ({exc.strerror})")
         except ValueError as exc:

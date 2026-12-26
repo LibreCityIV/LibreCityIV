@@ -9,7 +9,7 @@ import sys
 def report(source):
     # Other radii and speed filters reuse the same drive. Never pool them.
     bands = (("100", "300"), ("300", "500"), ("500", "750"))
-    platforms = ("ARM64", "Winlator")
+    platforms = ("ARM64", "Reference 150")
     records = {}
     for line, row in enumerate(csv.DictReader(source, strict=True), 2):
         if row["selection"] not in ("location", "band") or row["radius_m"] != "10":
@@ -39,7 +39,7 @@ def report(source):
         _, n, slow = total
         output.append(f"| {platform} | {slow:,} / {n:,} | {100 * slow / n:.2f}% |")
     for a, b in bands:
-        if records["ARM64", "band", a, b][0] != records["Winlator", "band", a, b][0]:
+        if records["ARM64", "band", a, b][0] != records["Reference 150", "band", a, b][0]:
             raise ValueError(f"unpaired road windows at {a}–{b} m")
     return "\n".join(output)
 

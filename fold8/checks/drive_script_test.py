@@ -74,7 +74,7 @@ class CleoSimulation(unittest.TestCase):
                 self.assertNotIn("retry", assignments)
                 log = Mock()
                 log.open.return_value = io.StringIO(json.dumps(events))
-                points, reached = drive_path.read(log, winlator=True)
+                points, reached = drive_path.read(log, reference=True)
                 self.assertEqual(points[-1].ms, 190_000)
                 self.assertGreaterEqual(len(reached), 4)
                 self.assertEqual(any(p.signal for p in points), scenario == "red")

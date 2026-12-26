@@ -12,9 +12,9 @@ import road
 import versus
 
 
-def fixture(root, count, winlator=False, *, shift_s=0, drive=False):
+def fixture(root, count, reference=False, *, shift_s=0, drive=False):
     root.mkdir()
-    (root / "layer").write_text("X++ window#5" if winlator else
+    (root / "layer").write_text("X++ window#5" if reference else
         "SurfaceView[com.gta4recomp.fold8/com.gta4recomp.MainActivity]@7(BLAST)#1")
     meta = []
     stamp = 10**16 + shift_s*10**9
@@ -145,12 +145,12 @@ class RoadTest(unittest.TestCase):
             arm, win = Path(temp)/"a1", Path(temp)/"w1"
             fixture(arm, 1)
             fixture(win, 120, True)
-            cmd = [sys.executable, "-B", road.__file__, "--arm", arm, "--winlator", win]
+            cmd = [sys.executable, "-B", road.__file__, "--arm", arm, "--reference", win]
             text = subprocess.check_output(cmd, text=True)
             self.assertNotIn(temp, text)
             rows = list(csv.DictReader(io.StringIO(text)))
             self.assertEqual([r["windows"] for r in rows], ["1", "120", "60", "60"])
-            self.assertEqual(rows[-1]["platform"], "Winlator")
+            self.assertEqual(rows[-1]["platform"], "Reference 150")
             rows = list(csv.DictReader(io.StringIO(subprocess.check_output(cmd+["--windows"], text=True))))
             self.assertEqual(len(rows), 121)
             self.assertEqual(rows[-1]["i"], "120")

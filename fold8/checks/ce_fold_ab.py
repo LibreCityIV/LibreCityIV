@@ -1,7 +1,7 @@
 """Offline comparison of native CE walks or drives with the same game settings.
 
 Complete native runs require a verified F10 stop and new displays in every window.
-Optional Winlator controls use the direct X++ layer and the same graphics
+Optional Reference 150 controls use the direct X++ layer and the same graphics
 words. They lack native F10 and process CPU data, so those cells stay empty.
 --prefix N is diagnostic only. Never assign whole-run CPU or heat to a prefix.
 Task CPU is expressed in occupied cores over each pair of /proc snapshots.
@@ -114,11 +114,11 @@ def windows(root, records, prefix):
         return cadence.analyze(view, periods=True)
 
 
-def route(root, winlator=False):
+def route(root, reference=False):
     """Whole 190 s drive, deliberately separate from the display sample."""
-    path = root / ("events.json" if winlator else "fold-drive.csv")
-    info = drive_path.summarize(*drive_path.read(path, winlator))
-    if not winlator:
+    path = root / ("events.json" if reference else "fold-drive.csv")
+    info = drive_path.summarize(*drive_path.read(path, reference))
+    if not reference:
         with path.open() as stream:
             last = list(csv.DictReader(stream))[-1]
         if (root / "fold-drive.result").read_text().split() != ["OK", last["car"], last["goal"]]:
@@ -126,15 +126,15 @@ def route(root, winlator=False):
     return {"drive_" + k: info[k] for k in ("seconds", "distance_m", "moving_s", "goals_reached")}
 
 
-def analyze(root, drive=False, prefix=None, *, winlator=False):
+def analyze(root, drive=False, prefix=None, *, reference=False):
     records = (root / "sf.jsonl").read_text().splitlines()
     count = len(records)-1
     expected = 100 if drive else 42
     if not (0 < (prefix or expected) <= count <= expected):
         raise ValueError(f"expected {expected} windows, found {count}")
-    if winlator and prefix is not None:
-        raise ValueError("Winlator control requires a complete recording")
-    rows = cadence.analyze(root, periods=True, winlator=True) if winlator else windows(root, records, prefix)
+    if reference and prefix is not None:
+        raise ValueError("Reference 150 control requires a complete recording")
+    rows = cadence.analyze(root, periods=True, reference=True) if reference else windows(root, records, prefix)
     if any((w["phase"] == "active") != (not drive and w["i"] in (15, 29)) for w in rows):
         raise ValueError("unexpected movement windows")
     if any(not 16_600_000 <= w[k] <= 16_750_000 for w in rows for k in ("begin_period_ns", "end_period_ns")):
@@ -148,7 +148,7 @@ def analyze(root, drive=False, prefix=None, *, winlator=False):
     if info["cpu_pct"] is None:
         raise ValueError("system CPU accounting incomplete")
     clean = None
-    if not winlator:
+    if not reference:
         try:
             with (root / "run.log").open(errors="replace") as log:
                 launch_stop.verify(log)
@@ -157,7 +157,7 @@ def analyze(root, drive=False, prefix=None, *, winlator=False):
             if not prefix:
                 raise
             clean = False
-    first, last = (None, None) if prefix or winlator else (meters[0][0], meters[-1][0])
+    first, last = (None, None) if prefix or reference else (meters[0][0], meters[-1][0])
     return dict(run=root.name, mode="drive" if drive else "walk", scope="prefix" if prefix else "full",
                 recorded_windows=count, windows=len(rows), clean_stop=clean,
                 replaced=sum(replaced.get(t, 0) for t, _, _ in shown[1:]),
@@ -165,24 +165,24 @@ def analyze(root, drive=False, prefix=None, *, winlator=False):
                                         "max_ms", "over_49_9_ms", "over_66_5_ms", "ready_to_show_p95_ms",
                                         "cpu_pct", "gpu_pct", "gpu_mhz", "gpu_mcycles_per_display")},
                 **cpu(root, first, last), **thermal(root, None if prefix else info["meter_s"]),
-                **(route(root, winlator) if drive and not prefix else {}))
+                **(route(root, reference) if drive and not prefix else {}))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--drive", action="store_true")
     parser.add_argument("--prefix", type=int, help="first N windows only, ignoring later exit errors")
-    parser.add_argument("--winlator", type=Path, action="append", default=[],
-                        help="additional complete Winlator control directory, repeatable")
+    parser.add_argument("--reference", type=Path, action="append", default=[],
+                        help="additional complete Reference 150 control directory, repeatable")
     parser.add_argument("runs", type=Path, nargs="+")
     args = parser.parse_args()
     if args.prefix is not None and args.prefix <= 0:
         parser.error("prefix must be positive")
-    roots = args.runs + args.winlator
+    roots = args.runs + args.reference
     if len({p.name for p in roots}) != len(roots):
         parser.error("duplicate run name")
-    if args.prefix is not None and args.winlator:
-        parser.error("Winlator control requires a complete recording")
+    if args.prefix is not None and args.reference:
+        parser.error("Reference 150 control requires a complete recording")
     try:
         cadence.same_package(args.runs)
     except (OSError, ValueError) as error:
@@ -191,7 +191,7 @@ def main():
     settings = None
     for root in roots:
         try:
-            win = root in args.winlator
+            win = root in args.reference
             cfg = (root / ("raw/road.cfg" if win else "game.cfg")).read_bytes()
             if settings is None:
                 settings = cfg
@@ -200,9 +200,9 @@ def main():
             matches = settings[580:632] == cfg[580:632] if win else settings == cfg
             if len(cfg) != 1469 or cfg[628:632] != bytes(4) or not matches:
                 raise ValueError("settings differ or clips enabled")
-            row = analyze(root, args.drive, args.prefix, winlator=win)
-            if args.winlator:
-                row["platform"] = "Winlator" if win else "ARM64"
+            row = analyze(root, args.drive, args.prefix, reference=win)
+            if args.reference:
+                row["platform"] = "Reference 150" if win else "ARM64"
             rows.append(row)
         except (OSError, ValueError, KeyError, IndexError, OverflowError) as error:
             parser.error(f"{root.name}: " + (error.strerror if isinstance(error, OSError) else str(error)))

@@ -133,13 +133,13 @@ def distance_bounds(points, limits):
     return points[left].ms/1000, points[right].ms/1000
 
 
-def analyze(root, winlator, offsets, zone, pad_ms=100, distance_m=None):
+def analyze(root, reference, offsets, zone, pad_ms=100, distance_m=None):
     rb, bm = offsets
-    path = root/("events.json" if winlator else "fold-drive.csv")
-    points, _ = drive_path.read(path, winlator)
-    rows = list(road.analyze(root, winlator, per_window=True))
+    path = root/("events.json" if reference else "fold-drive.csv")
+    points, _ = drive_path.read(path, reference)
+    rows = list(road.analyze(root, reference, per_window=True))
     meters = [versus.meter(root/f"meters{i:02}.txt") for i in range(len(rows)+1)]
-    if winlator:
+    if reference:
         # drive_path.read has checked epoch-elapsed consistency through release.
         event = json.loads(path.read_text())[4]
         start = (event["epoch_ms"]-event["elapsed_ms"])/1000
@@ -190,9 +190,9 @@ def main():
     parser.add_argument("--distance-m", type=int, nargs=2, metavar=("START", "END"),
                         help="full windows inside path length range, after checking route agreement")
     parser.add_argument("--arm", type=Path, nargs="+", default=[])
-    parser.add_argument("--winlator", type=Path, nargs="+", default=[])
+    parser.add_argument("--reference", type=Path, nargs="+", default=[])
     args = parser.parse_args()
-    roots = args.arm + args.winlator
+    roots = args.arm + args.reference
     if not roots or len(set(p.name for p in roots)) != len(roots) or args.pad_ms < 0:
         parser.error("specify unique run names and a nonnegative padding")
     try:
@@ -200,7 +200,7 @@ def main():
         offsets = clocks(args.tool, args.trace)
         zone = ZoneInfo(args.log_zone)
         rows = [r for p in roots for r in analyze(
-            p, p in args.winlator, offsets, zone, args.pad_ms, args.distance_m)]
+            p, p in args.reference, offsets, zone, args.pad_ms, args.distance_m)]
     except (OSError, KeyError, TypeError, IndexError, ValueError, OverflowError, csv.Error,
             subprocess.CalledProcessError):
         parser.error("check drive logs, time zone, counters and same-boot trace")

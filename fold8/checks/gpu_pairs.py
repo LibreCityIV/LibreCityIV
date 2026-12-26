@@ -1,4 +1,4 @@
-"""Fold8 KGSL and display totals for positional ARM64/Winlator pairs.
+"""Fold8 KGSL and display totals for positional ARM64/Reference 150 pairs.
 
 Read the private versus.py inputs. Emit only numbered runs and aggregates.
 Frequency shares refer to active GPU time, not the length of the window.
@@ -37,9 +37,9 @@ def counters(path):
     return elapsed, tuple(map(int, rows[3].split())), (busy, sampled)
 
 
-def read_run(root, winlator):
+def read_run(root, reference):
     # Reuse the layer, history overlap, schedule, refresh and KGSL reset checks.
-    rows = list(versus.analyze(root, winlator, per_window=True))
+    rows = list(versus.analyze(root, reference, per_window=True))
     start, prev, last_busy = counters(root / "meters00.txt")
     result = []
     for row in rows:
@@ -97,15 +97,15 @@ def summarize(windows):
                 gpubusy_s=sampled/1e6, gpubusy_coverage_pct=pct(sampled, elapsed))
 
 
-def analyze(arm, winlator):
-    if not arm or len(arm) != len(winlator):
-        raise ValueError("expected one Winlator run per ARM64 run, in matching order")
-    if len({p.resolve() for p in arm + winlator}) != 2 * len(arm):
+def analyze(arm, reference):
+    if not arm or len(arm) != len(reference):
+        raise ValueError("expected one Reference 150 run per ARM64 run, in matching order")
+    if len({p.resolve() for p in arm + reference}) != 2 * len(arm):
         raise ValueError("duplicate run")
     cadence.same_package(arm)
-    runs = [(read_run(a, False), read_run(w, True)) for a, w in zip(arm, winlator)]
+    runs = [(read_run(a, False), read_run(w, True)) for a, w in zip(arm, reference)]
     for selection in ("all", "before_walk", "quiet", "paired95", "paired100"):
-        pooled = {"ARM64": [], "Winlator": []}
+        pooled = {"ARM64": [], "Reference 150": []}
         for i, (a, w) in enumerate(runs, 1):
             for platform, subset in zip(pooled, select(a, w, selection)):
                 pooled[platform].extend(subset)
@@ -120,10 +120,10 @@ def analyze(arm, winlator):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--arm", type=Path, nargs="+", required=True)
-    parser.add_argument("--winlator", type=Path, nargs="+", required=True)
+    parser.add_argument("--reference", type=Path, nargs="+", required=True)
     args = parser.parse_args()
     try:
-        rows = list(analyze(args.arm, args.winlator))
+        rows = list(analyze(args.arm, args.reference))
     except (ValueError, IndexError, OSError, OverflowError):
         parser.error("invalid or incomplete GPU comparison inputs")
     writer = csv.DictWriter(sys.stdout, fieldnames=rows[0].keys(), lineterminator="\n")
