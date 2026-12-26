@@ -40,6 +40,7 @@ class Run:
     meters: list
     display: tuple
     origin: float | None
+    package: str | None
 
 
 def identity(root, win):
@@ -79,7 +80,9 @@ def identity(root, win):
 
 
 def load(root, offsets, zone, limits, pad, *, scan=False):
-    win = bool(cadence.XLAYER.fullmatch((root/"layer").read_text().strip()))
+    layer = (root/"layer").read_text().strip()
+    win = bool(cadence.XLAYER.fullmatch(layer))
+    package = None if win else cadence.native_package(layer)
     rows = cadence.analyze(root, winlator=win, periods=True)
     if any(r["phase"] != "quiet" or not 16_600_000 <= r[k] <= 16_750_000
            for r in rows for k in ("begin_period_ns", "end_period_ns")):
@@ -109,10 +112,12 @@ def load(root, offsets, zone, limits, pad, *, scan=False):
         origin = None
     replacements = {}
     times = cadence.triplets(root, rows, replacements=replacements)
-    return Run(win, build, cfg, heat, path, moving, meters, (rows, times, replacements), origin)
+    return Run(win, build, cfg, heat, path, moving, meters, (rows, times, replacements), origin, package)
 
 
 def validate(runs, diagnostic):
+    if len({r.package for r in runs if not r.win}) > 1:
+        raise InvalidSeries("native packages differ")
     if not diagnostic and (len(runs) not in (2, 6) or
                            any(r.win != (i in (3, 4)) for i, r in enumerate(runs))):
         raise InvalidSeries("expected native A/A then optionally A/B B/A")

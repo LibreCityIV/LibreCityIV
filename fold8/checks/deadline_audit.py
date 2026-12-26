@@ -212,6 +212,11 @@ def main():
                         help="read linked clock decisions in v1 event files instead of run directories")
     parser.add_argument("runs", type=Path, nargs="+")
     args = parser.parse_args()
+    if not args.decisions:
+        try:
+            cadence.same_package(args.runs)
+        except (OSError, ValueError):
+            parser.error("expected a single Fold8 package across histories")
     output = []
     for index, root in enumerate(args.runs, 1):
         try:

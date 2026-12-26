@@ -14,7 +14,6 @@ from pathlib import Path
 from statistics import median
 import subprocess
 
-import cadence
 from deadline_audit import histories, P
 import deadline_trace as trace
 
@@ -129,10 +128,8 @@ def summarize(frames, windows, *, deadlines=False):
 def analyze(root, tool, *, deadlines=False):
     times, requests = histories(root)
     layer = (root/"layer").read_text().strip()
-    if not cadence.LAYER.fullmatch(layer):
-        raise ValueError("invalid game layer")
     result = subprocess.run([tool, "query", "--no-agent", "--quiet", "--format", "csv",
-                             root/"trace.pftrace", trace.SQL.replace("LAYER", layer)+SQL],
+                             root/"trace.pftrace", trace.query_sql(layer, SQL)],
                             text=True, capture_output=True, check=True)
     clocks, displays, events, calls, state_rows = result.stdout.strip().split("\n\n")
     clock, display, event, queue = [list(csv.DictReader(io.StringIO(s)))

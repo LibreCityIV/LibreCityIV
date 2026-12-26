@@ -12,11 +12,26 @@ from pathlib import Path
 import re
 import sys
 
-LAYER = re.compile(r"(?:[\da-fA-F]+ +)?SurfaceView\[com\.gta4recomp\.fold8/"
+PACKAGE = "com.gta4recomp.fold8"
+LAB_PACKAGE = PACKAGE + ".lab"
+LAYER = re.compile(r"(?:[\da-fA-F]+ +)?SurfaceView\[(?P<package>com\.gta4recomp\.fold8(?:\.lab)?)/"
                    r"com\.gta4recomp\.MainActivity\]@\d+\(BLAST\)#\d+")
 XLAYER = re.compile(r"X\+\+ window#\d+")
 FIELDS = ("run i phase overlap duplicates intervals duration_s p95_ms max_ms "
           "over_49_9_ms over_66_5_ms quiet_inner peaks_window_s peaks_run_s").split()
+
+
+def native_package(layer):
+    match = LAYER.fullmatch(layer)
+    if not match:
+        raise ValueError("expected the Fold8 game BLAST SurfaceView")
+    return match["package"]
+
+
+def same_package(roots):
+    """Compare native inputs by package, independent of BLAST instance or layer number."""
+    if len(roots) > 1 and len({native_package((root/"layer").read_text().strip()) for root in roots}) != 1:
+        raise ValueError("native packages differ")
 
 
 def fixed(ns, digits=9):
@@ -59,8 +74,8 @@ def analyze(root, *, periods=False, winlator=False, intervals=None, p99=False):
     if winlator:
         if not XLAYER.fullmatch(layer):
             raise ValueError("expected the Winlator X++ game window")
-    elif not LAYER.fullmatch(layer):
-        raise ValueError("expected the Fold8 game BLAST SurfaceView")
+    else:
+        native_package(layer)
     rows = []
     previous = []
     for i, line in enumerate((root / "sf.jsonl").read_text().splitlines()):
@@ -156,6 +171,11 @@ def main():
                         help="require the direct X++ layer of an isolated Winlator run")
     parser.add_argument("runs", type=Path, nargs="+")
     args = parser.parse_args()
+    if not args.winlator:
+        try:
+            same_package(args.runs)
+        except (OSError, ValueError) as exc:
+            parser.error(exc.strerror if isinstance(exc, OSError) else str(exc))
     rows = []
     seen = set()
     for root in args.runs:
