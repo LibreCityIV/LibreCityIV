@@ -345,6 +345,182 @@ int main() {
         for (_, code, ns), (_, sample, *_) in zip(records, calls):
             self.assertTrue(audit.valid_result(audit.BRANCHES[code], sample, ns))
 
+    @unittest.skipUnless(os.getenv("FOLD8_ANDROID_DXVK"), "requires DXVK sources")
+    def test_lab_reserve_marker(self):
+        from audit.acquire import method
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            code = self.patched_android(root)
+            start = code.index('    const auto dir = env::getEnvVar("GTA4_FOLD_FILES");')
+            marker = code[start:code.index("#endif", start)]
+            env = method((root / "src/util/util_env.cpp").read_text(), "std::string getEnvVar(")
+            exe = root / "marker"
+            subprocess.run(["clang++", "-std=c++17", "-x", "c++", "-", "-o", exe],
+                           check=True, text=True, input=r"""
+#include <cstdlib>
+#include <string>
+#include <string_view>
+#include <sys/stat.h>
+#include <unistd.h>
+namespace env {
+""" + env + """
+}
+int main() {
+  bool m_foldReserveEnabled = false;
+""" + marker + """
+  return m_foldReserveEnabled;
+}
+""")
+            lab = root / "com.gta4recomp.fold8.lab/files"
+            lab.mkdir(parents=True)
+            flag = lab / "fold-reserve"
+            other = root / "fold-reserve"
+            other.touch()
+
+            def enabled(path=lab, turnip="1", sleep="1"):
+                return subprocess.run([exe], env={"GTA4_FOLD_FILES": path,
+                    "GTA4_FOLD8_TURNIP": turnip, "GTA4_FOLD8_FRAME_SLEEP": sleep}).returncode
+
+            self.assertEqual(enabled(), 0)
+            flag.symlink_to(other)
+            self.assertEqual(enabled(), 0)
+            flag.unlink()
+            flag.write_bytes(b"1")
+            self.assertEqual(enabled(), 0)
+            flag.write_bytes(b"")
+            self.assertEqual((enabled(root), enabled(turnip="0"), enabled(sleep=""), enabled()), (0, 0, 0, 1))
+            os.link(flag, lab / "link")
+            self.assertEqual(enabled(), 0)
+
+    def test_lab_reserve_transition(self):
+        # Feed the four shifted releases back into the submit times. A
+        # positive shift can otherwise put the first WSI request beyond P.
+        with tempfile.TemporaryDirectory() as work:
+            exe = Path(work) / "grid"
+            subprocess.run(["clang++", "-std=c++17", "-Wall", "-Wextra", "-Werror",
+                            "-I", TOOLS, "-x", "c++", "-", "-o", exe], check=True, text=True,
+                           input=r"""
+#include <cassert>
+#include <initializer_list>
+#include "fold8_clock.h"
+using u = uint64_t;
+constexpr u p = 33333333, start = 10000000000, advance = 2000000, lead = 8250000;
+int main() {
+  for (int delta : {-8333332, -7600000, 0, 5000000, 8333332}) {
+    FoldPresentClock c;
+    c.grid.observe(19, start - 12*(p/2) + delta + lead);
+    for (u n = 0; n < 16; ++n) {
+      u h = start + n*p, host = h, old = c.target;
+      u now = h - 4*p + 13000000 + (n < 4 ? 0 : delta);
+      c.grid.observe(20+n, h - 10*(p/2) + delta + lead);
+      auto v2 = c.deadline(22+n, now, p, 1, 20+n, c.grid.shown);
+      bool used = c.applyGrid(host, old, 20+n);
+      assert(host == h+delta && used == (n >= 4));
+      assert(c.target == (used ? host-3*p+advance : v2));
+      assert(c.target > old && now+2000000 <= c.target && c.target <= now+p);
+      assert(c.lastDecision.targetNs == v2);
+    }
+    for (u ahead : {1999999ull, 2000000ull, 33333333ull, 33333334ull}) {
+      auto t = c;
+      u h = start+16*p, host = h, old = t.target, now = h+delta-3*p+advance-ahead;
+      t.deadline(38, now, p, 1, t.grid.report, t.grid.shown);
+      bool used = t.applyGrid(host, old, t.grid.report);
+      assert(used && host == h+delta && t.target > old);
+      assert(t.target == now+std::clamp<u>(ahead, 2000000, p));
+    }
+    // At P+1 ns the old grid fell back to v2 Early, then returned
+    // after six frames with a 49,999,999 ns request step. Sweep to
+    // the earliest possible submit after a paced D3D9 return.
+    // Reuse miniroad02 #2501's measured preparation times. This
+    // models the phase transition, not the unrecorded DXVK inputs.
+    constexpr u queue = 18780000, acquire = 12480000;
+    static_assert(queue+acquire > 22730000);
+    for (u early : {1ull, 1000000ull, 2000000ull}) {
+      auto t = c;
+      for (u n = 16; n <= 23; ++n) {
+        u h = start+n*p, host = h, old = t.target, due = h+delta-3*p+advance;
+        u release = h+delta-4*p;
+        u now = n==16 ? due-p-early : release+queue;
+        t.grid.observe(20+n, h-10*(p/2)+delta+lead);
+        assert(t.deadline(22+n, now, p, 1, 20+n, t.grid.shown));
+        assert(t.applyGrid(host, old, 20+n) && host == h+delta);
+        assert(t.target-old >= p-early && t.target-old <= p+early);
+        assert(t.target >= now+2000000 && t.target <= now+p);
+        assert(t.target == (n==16 ? due-early : due));
+        u slot = release+p+lead;
+        assert(slot-t.target < p/4 && now+acquire < slot);
+        if (n==16) assert(t.lastDecision.branch == FoldPresentClock::Branch::Early);
+      }
+    }
+    // CS stalls can reseed v2 while the existing host schedule is
+    // still valid. Expiry and a change of time domain both disarm it.
+    for (u stall : {u(95000000), u(145000000), 5*p-1, 5*p}) {
+      auto t = c;
+      u h = start+16*p, host = h, now = h+delta-4*p+stall;
+      auto raw = t.deadline(38, now, p, 1, 35, t.grid.shown);
+      assert(raw == now+21000000);
+      bool used = t.applyGrid(host, c.target, 35);
+      assert(used == (stall < 5*p));
+      assert(host == (used ? h+delta : h));
+      assert(t.target == (used ? now+2000000 : raw));
+      assert(used || !t.grid.first);
+    }
+    // A 50/12.5/37.5 ms catch-up must not move the release grid.
+    auto recovery = c;
+    for (u n = 16; n < 19; ++n) {
+      u h = start+n*p, host = h, old = recovery.target;
+      u shown = h-10*(p/2)+delta+lead;
+      if (n==16) shown += p/2;
+      if (n==17) shown -= p/8;
+      recovery.grid.observe(20+n, shown);
+      assert(recovery.deadline(22+n, h+delta-4*p+13000000, p, 1, 20+n, shown));
+      assert(recovery.applyGrid(host, old, 20+n) && host == h+delta);
+      assert(recovery.target == old+p);
+    }
+    // A single 37.5/29.167 ms pair must not move the release grid.
+    // Two displays in a different phase require new evidence.
+    auto t = c;
+    for (u n = 16; n < 20; ++n) {
+      u h = start+n*p, host = h, old = t.target, now = h+delta-4*p+13000000;
+      t.grid.observe(20+n, h-10*(p/2)+delta+lead+(n == 17 ? 0 : 4166666));
+      auto v2 = t.deadline(22+n, now, p, 1, 20+n, t.grid.shown);
+      bool used = t.applyGrid(host, old, 20+n);
+      assert(used == (n < 19) && host == (used ? h+delta : h));
+      assert(t.target == (used ? host-3*p+advance : v2));
+    }
+    for (u frame : {37, 38, 39}) {
+      auto s = c;
+      u h = start+16*p, host = h;
+      auto v2 = s.deadline(frame, h+delta-4*p+1000000, p, frame==38 ? 2 : 1, 35, s.grid.shown);
+      assert(!s.applyGrid(host, c.target, 35) && !s.grid.first && host == h);
+      assert(frame == 37 ? !v2 : v2 == s.target);
+    }
+    // v2 tolerates a short report outage. The trial needs fresh evidence.
+    for (u n = 16; n <= 22; ++n) {
+      u h = start+n*p, host = h, old = c.target, now = h+delta-4*p+13000000;
+      auto v2 = c.deadline(22+n, now, p, 1, 35, c.grid.shown);
+      bool used = c.applyGrid(host, old, 35);
+      assert(v2 && used == (22+n-35 <= 8));
+      assert(used || (host == h && c.target == v2 && !c.grid.report));
+    }
+    auto pause = start + 300*p;
+    assert(!c.deadline(45, pause, p, 1, 35, start+15*p) && !c.grid.first);
+    assert(c.deadline(46, pause+p, p, 2, 45, pause) == pause+p+21000000);
+  }
+  FoldPresentClock c;
+  c.grid.observe(7, start);
+  c.grid.observe(7, start);
+  assert(!c.grid.anchor);
+  c.grid.observe(8, start+p+4166666);
+  assert(!c.grid.anchor);
+  c.grid.observe(9, start+2*p+4166666);
+  assert(c.grid.anchor);
+  c.resetPhase();
+  assert(!c.grid.anchor && !c.grid.report);
+}
+""")
+            subprocess.run([exe], check=True)
+
     def test_deadlines(self):
         with tempfile.TemporaryDirectory() as work:
             exe = Path(work) / "clock"

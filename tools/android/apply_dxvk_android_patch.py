@@ -156,7 +156,8 @@ def patch_fold8(src: Path) -> None:
 def patch_fold8_clock(src: Path) -> None:
     presenter = src / "dxvk/dxvk_presenter.cpp"
     previous = presenter.read_text()
-    if "Fold8 display clock" in previous and "Fold8 display clock v2" not in previous:
+    if "m_foldGridEnabled" in previous or (
+            "Fold8 display clock" in previous and "Fold8 display clock v2" not in previous):
         raise RuntimeError("Rebuild from clean DXVK sources to replace an older Fold8 clock")
     target = src / "dxvk/fold8_clock.h"
     data = Path(__file__).with_name(target.name).read_bytes()
@@ -316,6 +317,88 @@ def patch_android_frame_sleep(src: Path) -> None:
     }
 #endif
 """ + original),
+    ])
+
+
+def patch_android_reserve(src: Path) -> None:
+    """Lab IV only. Align the existing sleep and request to the same refresh."""
+    clock = "    FoldPresentClock                        m_foldClock;"
+    patch_file(src / "dxvk/dxvk_presenter.h", "m_foldReserveEnabled", [
+        (clock, clock + """
+    bool m_foldReserveEnabled = false, m_foldGridReady = false, m_foldGridLogged = false;"""),
+    ])
+
+    def before(anchor: str, code: str) -> tuple[str, str]:
+        return anchor, f"#if defined(__ANDROID__)\n{code}\n#endif\n{anchor}"
+
+    def reset_if(condition: str, statement: str) -> tuple[str, str]:
+        branch = f"      if ({condition})"
+        line = f"        {statement};"
+        _, body = before(line, "        if (m_foldGridReady) m_foldClock.grid = {};")
+        return branch + "\n" + line, branch + " {\n" + body + "\n      }"
+
+    end = """            timingInfo.flags |= VK_PRESENT_TIMING_INFO_PRESENT_AT_NEAREST_REFRESH_CYCLE_BIT_EXT;
+        }
+      }"""
+    reset = "if (m_foldGridReady) m_foldClock.grid = {};"
+    patch_file(src / "dxvk/dxvk_presenter.cpp", "FoldReserve active", [
+        ("#include <time.h>", """#include <time.h>
+#include <string_view>
+#include <sys/stat.h>
+#include <unistd.h>"""),
+        before("    // Only enable FSE", """    // JNI sets this private directory only for the base game.
+    const auto dir = env::getEnvVar("GTA4_FOLD_FILES");
+    constexpr std::string_view lab = "/com.gta4recomp.fold8.lab/files";
+    struct stat st = {};
+    m_foldReserveEnabled = dir.size() >= lab.size() && dir.compare(dir.size() - lab.size(), lab.size(), lab) == 0
+      && env::getEnvVar("GTA4_FOLD8_TURNIP") == "1"
+      && env::getEnvVar("GTA4_FOLD8_FRAME_SLEEP") == "1"
+      && !::lstat((dir + "/fold-reserve").c_str(), &st) && S_ISREG(st.st_mode)
+      && st.st_uid == ::getuid() && st.st_nlink == 1 && st.st_size == 0;"""),
+        before("    if (m_frameRateLimit != frameRate) {", """    if (m_foldReserveEnabled) {
+      m_foldGridReady = maxLatency == 3;
+      if (!m_foldGridReady) m_foldClock.grid = {};
+    }"""),
+        before("    auto frameTargetTime = PresenterTimingFeedback();", "    bool gridApplied = false;"),
+        before("      if (isFifoMode && m_timingMode.presentStage) {", "      const auto previous = m_foldClock.target;"),
+        (end, end + """
+#if defined(__ANDROID__)
+      if (m_foldGridReady) {
+        // DXVK sets NEAREST only on a nonzero, absolute fixed-refresh
+        // request. Only the v2 fallback advances m_foldClock.id.
+        if (frameId && m_foldClock.id == frameId && m_hasPresentId && m_presentMode == VK_PRESENT_MODE_FIFO_KHR
+         && timingInfo.flags == VK_PRESENT_TIMING_INFO_PRESENT_AT_NEAREST_REFRESH_CYCLE_BIT_EXT
+         && timingInfo.presentStageQueries == VK_PRESENT_STAGE_IMAGE_FIRST_PIXEL_VISIBLE_BIT_EXT
+         && m_timingDisplayInfo && m_timingDisplayInfo->refreshIntervalNs >= 16666664
+         && m_timingDisplayInfo->refreshIntervalNs <= 16666667) {
+          gridApplied = m_foldClock.applyGrid(frameTargetTime.presentTimeHost, previous, m_timingMode.lastReport.frameId);
+          if (gridApplied) timingInfo.targetTime = m_foldClock.target;
+        } else {
+          m_foldClock.grid = {};
+        }
+      }
+#endif"""),
+        ("    pushFrame(frame);", """    pushFrame(frame);
+#if defined(__ANDROID__)
+    if (gridApplied && status == VK_SUCCESS && !m_foldGridLogged) {
+      m_foldGridLogged = true;
+      Logger::info(str::format("FoldReserve active frame=", frameId));
+    }
+#endif"""),
+        reset_if("!time.time || time.stage != m_timingMode.presentStage", "continue"),
+        before('        Logger::warn(str::format("Presenter: Skipping report for frame ", report.presentId));', "        " + reset),
+        before('      Logger::warn(str::format("Presenter: Failed to query past present timings: ", status));', "      " + reset),
+        before("      if (reportTimeLocal) {", """      if (m_foldGridReady) {
+        if (report.presentStageCount == 1 && time.stage == VK_PRESENT_STAGE_IMAGE_FIRST_PIXEL_VISIBLE_BIT_EXT
+         && report.timeDomain == VK_TIME_DOMAIN_PRESENT_STAGE_LOCAL_EXT
+         && report.timeDomainId == frameEntry->timingDomainId && !reportTimeHost
+         && frameEntry->mode == VK_PRESENT_MODE_FIFO_KHR && frameEntry->result == VK_SUCCESS
+         && frameEntry->stageQueries == time.stage && reportTimeLocal == time.time)
+          m_foldClock.grid.observe(report.presentId, time.time);
+        else
+          m_foldClock.grid = {};
+      }"""),
+        reset_if("!m_timingMode.reference.frameId || updateReference", "m_timingMode.reference = feedback"),
     ])
 
 
@@ -1395,6 +1478,7 @@ def main() -> int:
     patch_fold8(dxvk_root / "src")
     patch_fold8_clock(dxvk_root / "src")
     patch_android_frame_sleep(dxvk_root / "src")
+    patch_android_reserve(dxvk_root / "src")
     patch_android_skipped_present(dxvk_root / "src")
     patch_android_acquire(dxvk_root / "src")
     patch_android_window(dxvk_root / "src")
