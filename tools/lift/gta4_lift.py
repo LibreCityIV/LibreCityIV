@@ -1630,17 +1630,15 @@ class GTA4Lifter(Lifter):
             init, save, load = plan.transfers()
             out.extend(init)
             if precise:
-                # Never share an address base or scalar chain across a label or a CPU barrier.
-                chains = self.promote_registers == "precise-chain"
+                if self.promote_registers == "precise-chain":
+                    self.register_stats["merged_nan_checks"] += _ordered_sse.lower_scalar_chains(body)
+                # Never share an address base across a label or a CPU barrier.
                 first = 0
                 for pos in range(len(body) + 1):
                     if pos < len(body) and not isinstance(body[pos], str) and body[pos][1] is not None:
                         continue
-                    if pos - first >= (2 if chains else 6):
+                    if pos - first >= 6:
                         group = lower_addresses([entry[1] for entry in body[first:pos]])
-                        if chains:
-                            saved = _ordered_sse.lower_scalar_chains(group, first)
-                            self.register_stats["merged_nan_checks"] += saved
                         for k, lowered in enumerate(group, first):
                             body[k] = (body[k][0], lowered, *body[k][2:])
                     first = pos + 1

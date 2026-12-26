@@ -94,5 +94,5 @@ def chunk_header(promote_registers, ordered_sse):
     if promote_registers in ORDERED_MEMORY:
         lines.insert(2, "#define GTA4_ORDERED_GUEST_MEMORY 1")
     if promote_registers == "precise-chain":
-        lines.insert(2, "/* shared scalar SSE NaN checks */")
+        lines.insert(2, "/* scalar SSE NaN checks shared by expression trees */")
     return "\n".join(lines)

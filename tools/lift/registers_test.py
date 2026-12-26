@@ -79,6 +79,15 @@ def sources(mode=True):
             raw = bytes.fromhex(f"f30f59c1 {middle} f30f58c2 c3")
             code = lf.lift_function(PREFIX + raw, TARGET)
             assert ("gta4_sse_nan32" in code) == merged, middle
+        # XMM4 produces a right operand. Require a full overwrite on both
+        # paths, with no intervening use, including a use on just one arm.
+        cases["right"] = bytes.fromhex("f30f59e5 f30f58f4 0f28e3 c3")
+        for tail in ("c3", "7403 0f28fc 0f28e3 c3", "7403 0f28e3 c3", "f30f10e3 c3",
+                     "ffd0 0f28e3 c3", "0f5afc 0f28e3 c3"):
+            raw = bytes.fromhex(f"f30f59e5 f30f58f4 {tail}")
+            assert "gta4_sse_nan32" not in lf.lift_function(PREFIX + raw, TARGET)
+        cases["both"] = bytes.fromhex("f30f59e5 f30f59f7 f30f58f4 7403 0f28d3 0f28e3 c3")
+        cases["width"] = bytes.fromhex("f20f58e5 0f2ee6 0f94c0 0f28e3 c3")
     harness = ['#include "cpu.h"', f'#define TARGET 0x{TARGET:08X}u']
     for i, (name, suffix) in enumerate(cases.items()):
         va = 0x00D91000 + i * 0x100
@@ -107,6 +116,11 @@ def sources(mode=True):
         if name == "stack":
             assert "rdxm(" not in body and body.count("rd64(") == 2
             assert "((volatile CPU *)c)->esp = _r_esp;" in body
+        if name in ("right", "both"):
+            assert body.count("GTA4_UNLIKELY(isnan(") == 1
+            assert body.count("gta4_sse_nan32") == (2 if name == "right" else 3)
+        if name == "width":
+            assert "gta4_sse_addsd(" in body
         if name == "alias":
             assert body.count("gta4_sse_nan32") == (3 if mode == "precise-chain" else 0)
         generated.append(body)
@@ -232,6 +246,30 @@ int main(void) {
     test_repeat(&cpu);
     assert(cpu.ecx == 0 && cpu.eax == 0x200 + 42 && cpu.edi == 0x300 + 42);
     assert(!memcmp(mem + 0x200, mem + 0x300, 42));
+#ifdef test_right
+    /* Both NaNs favor the left. Otherwise preserve an invalid 0 * infinity. */
+    for (unsigned i = 0; i < 4; ++i) {
+        reset(0);
+        cpu.xmm[4].u32[0] = (i & 1) ? 0x7f800123 : 0;
+        cpu.xmm[5].u32[0] = 0x7f800000;
+        cpu.xmm[6].u32[0] = (i & 1) ? 0xffc05678 : 0x3f800000;
+        cpu.xmm[6].u32[3] = 0x7f800007;
+        cpu.xmm[7].f32[0] = 1;
+        if (i < 2) test_right(&cpu);
+        else test_both(&cpu);
+        assert(cpu.xmm[6].u32[0] == ((i & 1) ? 0xffc05678 : 0xffc00000));
+        assert(cpu.xmm[6].u32[3] == 0x7f800007);
+        assert(!memcmp(&cpu.xmm[4], &cpu.xmm[3], 16));
+    }
+    /* UCOMISS reads the low bits of the ADDSD result before MOVAPS.
+     * The two double NaNs encode different finite floats there. */
+    reset(0);
+    cpu.xmm[4].u64[0] = UINT64_C(0x7ff800003f800000);
+    cpu.xmm[5].u64[0] = UINT64_C(0x7ff0000040000000);
+    cpu.xmm[6].f32[0] = 1;
+    test_width(&cpu);
+    assert((cpu.eax & 255) == 1);
+#endif
 #ifdef test_stack
     reset(0);
     test_stack(&cpu);
