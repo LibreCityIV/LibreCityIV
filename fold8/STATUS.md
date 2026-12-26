@@ -4,6 +4,13 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-afp"></a>
+## 26 December 2026 · Hardware floating-point mode or fewer checks?
+
+**Fold8, standalone.** Following [FEX's AFP work](https://fex-emu.com/FEX-2311/), checked [Arm's alternate handling](https://support.arm.com/documentation/111108/2026-09/Shared-Pseudocode/shared-functions-float) against the [current SSE result bits](../runtime/core/lifted_sse.h). Two isolated NDK 28.2 programs with synthetic inputs, O2, no fast math or contraction. No game code. The Fold reported HWCAP2_AFP, FPCR 0 on entry and 2 after enabling AH. For each of four rounding modes, both with and without flushing, compared 96 × 96 ordered operand pairs × four scalar operations in FP32 and FP64. Included infinities, signed zeros, subnormals, quiet and signalling NaNs. With AH and FIZ matched to the flush setting, all 589,824 results matched. In ordinary mode without repair, 116 differences per type per rounding mode without flushing and 325 / 296 with flushing. This checks our masked result policy, not all x86 instructions or exception flags.
+
+**Cost.** Group an expression's NaN checks at its final result or use AH locally and restore the caller's state. Two and three operations per expression, 48, 96, 192, 384 and 768 scalar operations per call. Four paths in rotating order, two warm-ups and 13 measured rounds. Zero differences across 38,400 word comparisons. The grouped version beat both per-call mode switches in all ten median comparisons. At 192 operations and three per expression, the individual checks, grouped checks, AH with barriers and AH without barriers took 24.5 / 19.1 / 49.7 / 39.2 ns per call. Clocks varied across shapes. Verified FPCR and FPSR restoration, probe removal and protected device state after each. Prefer portable grouping. Revisit AH only for long arithmetic stretches with a safe boundary before native calls. No whole-game performance claim.
+
 <a id="lab-later"></a>
 ## 26 December 2026 · A second mission on the ordered build
 
