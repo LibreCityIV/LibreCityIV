@@ -22,11 +22,27 @@ libdxvk_d3d9.so:
   8. Routes DXVK buffer/staging allocations away from HOST_CACHED BOs into
      uncached Write-Combined HOST_VISIBLE|HOST_COHERENT memory on Android KGSL.
 
-Zero effect on non-Android (Linux x86_64 / Windows) builds.
+The Android source tree also gets the upstream pipeline handle fix from 1970773e.
 """
 
+import hashlib
 from pathlib import Path
 import sys
+
+
+def patch_pipeline_handle(src: Path) -> None:
+    """Backport doitsujin/dxvk 1970773e61a605666504394a4c6205d1c801bf33."""
+    path = src / "dxvk/dxvk_graphics.h"
+    raw = path.read_bytes()
+    # A worker may publish fastHandle after getHandle took its snapshot.
+    old, new = b"likely(fastHandle)", b"likely(result.handle)"
+    # Accept only the pinned 19ed75f header or that same header with this fix.
+    original = raw.replace(new, old, 1).replace(b"\r\n", b"\n")
+    if hashlib.sha256(original).hexdigest() != "0937da51f307a04c402fc5016a5d5a30fc3a1b6e6c9ea6ff717457dd82904cb0":
+        raise RuntimeError(f"Expected DXVK 19ed75f getHandle context in {path}")
+    if old in raw:
+        path.write_bytes(raw.replace(old, new, 1))
+        print(f"[OK] Patched: {path.name}")
 
 
 def patch_file(path: Path, marker: str, replacements: list[tuple[str, str]]) -> None:
@@ -418,6 +434,7 @@ def main() -> int:
         return 2
 
     dxvk_root = Path(sys.argv[1])
+    patch_pipeline_handle(dxvk_root / "src")
 
     # 1. src/vulkan/vulkan_loader.cpp
     vl_path = dxvk_root / "src/vulkan/vulkan_loader.cpp"
