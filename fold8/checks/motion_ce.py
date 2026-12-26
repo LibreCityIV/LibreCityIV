@@ -499,13 +499,18 @@ L_014BF940 L_015F2AB0
 """.split()
 
 
-def build(root, work, image, records, *, virtual=VIRTUAL, unused=UNUSED, native=()):
+def build(root, work, image, records, *, virtual=VIRTUAL, unused=UNUSED, native=(),
+          thread=None, prepare=None):
     """Keep the original dispatch targets and trap unexercised dependencies."""
     info, _ = lift.checked(root)
     chunks = root / "chunks"
     calls = {case["va"] for case, _ in records}
     for _, result in records:
         calls.update(ce_compare.x86_calls(image, result["path"]))
+    if thread is not None:
+        # Model only the test thread's storage lookup. Keep the actual CE RNG.
+        storage, block = thread
+        calls.remove(storage)
     names = {f"{address:08X}" for address in calls}
     if any("L_" + x in unused for x in names) or any(BASE + x not in calls for x in virtual):
         raise ValueError("a virtual target was not exercised or a blocked call was reached")
@@ -516,6 +521,8 @@ def build(root, work, image, records, *, virtual=VIRTUAL, unused=UNUSED, native=
     print("Compiling selected units", info["lowering"], flush=True)
     for path in sorted(set(units.values())):
         obj = work / path.with_suffix(".o").name
+        if prepare is not None:
+            path = prepare(path, work)
         subprocess.run([cc, *flags, "-c", path, "-o", obj], check=True)
         objects.append(obj)
     for source in native:
@@ -539,10 +546,14 @@ void gta4_dispatch_ic_slow(CPU *c, uint32_t va, gta4_ic_slot_t *slot) {
         src.write(" __builtin_trap();\n}\n")
         for symbol in unused:
             src.write(f"void __wrap_{symbol}(CPU *c) {{ __builtin_trap(); }}\n")
+        if thread is not None:
+            src.write(f"void __wrap_L_{storage:08X}(CPU *c) {{ c->eax={block}u; c->esp+=4; }}\n")
     lib = work / "selected.elf"
     roots = [f"-Wl,-u,L_{addr:08X}" for addr in sorted({case["va"] for case, _ in records})]
     # A different partition can place an unused callee in a selected unit.
     guards = [f"-Wl,--wrap={name}" for name in unused]
+    if thread is not None:
+        guards.append(f"-Wl,--wrap=L_{storage:08X}")
     subprocess.run([cc, *flags, "-nostdlib", "-static", "-Wl,--gc-sections", *roots, *guards,
                     f"-Wl,-e,L_{records[0][0]['va']:08X}", *objects, shim, "-o", lib], check=True)
     return lib

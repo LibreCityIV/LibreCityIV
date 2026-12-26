@@ -149,6 +149,30 @@ do not parse mods, run a physics solver or measure device performance.
 The [separate study](../../docs/motion-counters.ru.md) also tested the
 26 original incoming windows using private local table inputs.
 
+<a id="ce-step"></a>
+## Optional CE pedestrian step on Mac
+
+Use the same private prerequisites as [the CE controls](#ce-melee).
+
+```sh
+python3 -B fold8/checks/motion_avoid.py --pe "$IV_ROOT/GTAIV.exe"
+python3 -B fold8/checks/motion_avoid.py --pe "$IV_ROOT/GTAIV.exe" --lift "$PRIVATE_LIFT"
+```
+
+[The test](../../fold8/checks/motion_avoid.py) exercises the actual final
+step selector, random draw and child construction. A synthetic thread
+block, one task slot and an oriented reference avoid OS and actor setup.
+It first reproduces [the empty selection on a sector boundary](../../docs/motion-avoidance.ru.md#sector).
+Only sector 4 for a non-dive is folded into sector 0. The expected clip
+comes from the neighbouring valid IV run. The whole task slot, next RNG
+state and unchanged paths are checked. Dives are a negative control.
+The second command compares stock and experimental ARM64 against their
+respective x86 results. Only a temporary copy of one translation unit
+gets the extra comparison. The script discards both builds. Unexpected
+lowering, dispatch or output fails the comparison. Dynamic instruction
+counts are for the isolated call in Unicorn. The test stops before clip
+playback and has no effect on a normal build.
+
 <a id="ce-hit"></a>
 ## Optional CE limb contacts and damage queue on Mac
 

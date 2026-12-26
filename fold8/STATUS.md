@@ -4,6 +4,43 @@
 
 **Next independent result wanted** · Run [the clean checkout checks](../CONTRIBUTING.md). For Android, start with the empty fixture, then reproduce the mission and both cold loads on one identified build.
 
+## 26 December 2026 · recover the missing pedestrian step in a private comparison
+
+Mac [pre-contact study](../docs/motion-avoidance.ru.md). IV registered
+a warning in 321 of 1,240 artificial paths. Changing just the intersection
+rule would add 80. In 560 targeted trials the handler picked a step but
+the active melee task prevented assignment. Skipping the original draw
+shifted the RNG. In a separate same-stream control, one extra draw changed
+302 of 728 head hit outcomes per guard state. Gameplay frequency unknown.
+
+Delirium agreed on all 720 clip choices including 30 empty ones. Using
+its raw group indices failed against the CE registration. A full sector
+replacement would also change 61 valid cases. Returning only sector four
+to zero recovered 34 steps in a deliberately skewed boundary sweep, with
+1,377 valid selections and 68 earlier exits unchanged. In a further
+180 trials both left and right steps were restored (18 each).
+
+[Repeatable control](../tools/motion/README.md#ce-step) under Unicorn.
+Each of `precise`, Core `22e8753` `off` and `precise-ordered` agreed with
+x86 on 84 stock plus 84 experimental calls. Only six empty steps changed.
+72 valid and six empty dive trials stayed stock. Two extra emulated
+instructions on the ordinary path. No new runtime or generator code.
+Next confirm visible playback, clearance and return to the activity at
+the boundary in an eligible game run. No build, settings or device used
+for this comparison outside temporary local probes.
+
+## 26 December 2026 · check both Core lowering modes against the same motion cases
+
+Used an isolated archive of Core commit `22e8753`, its headers, generator
+and checks with the optional research cases at `35aea2f`. Regenerated the
+private PC CE lift for each mode. `off` and `precise-ordered` each matched
+x86 on 1,213 movement and melee cases, 163 geometry and contact cases,
+and 147 fragment cases. These are the same 1,523 synthetic comparisons
+twice. The combined result does not establish performance, visible pose
+or long-session behaviour. No shared inputs, build or phone changed.
+Next check the angular boundary of the pedestrian response against both
+modes before attributing a missing clip to the translator.
+
 ## 26 December 2026 · separate the shoulder gesture and contact physics
 
 Mac [two-sided collision study](../docs/motion-bump.ru.md). The CE
