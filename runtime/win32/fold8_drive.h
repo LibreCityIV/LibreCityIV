@@ -467,10 +467,10 @@ static void fold_drive_step(struct fold_drive_call *d, uint64_t now) {
         s->next=now+240; return;
     case FD_DRIVING: break;
     }
-    if (!FD(IS_CHAR_IN_CAR,ped,car) || fold_drive_out(d,FD_GET_DRIVER_OF_CAR,car)!=ped ||
-        FD(IS_CAR_UPSIDEDOWN,car) || fabsf(fold_drive_scalar(d,FD_GET_CAR_ROLL))>=60) {
-        fold_drive_fail("driver-or-car");return;
-    }
+    if (!FD(IS_CHAR_IN_CAR,ped,car)) {fold_drive_fail("not-in-car");return;}
+    if (fold_drive_out(d,FD_GET_DRIVER_OF_CAR,car)!=ped) {fold_drive_fail("driver-changed");return;}
+    if (FD(IS_CAR_UPSIDEDOWN,car)) {fold_drive_fail("upside-down");return;}
+    if (fabsf(fold_drive_scalar(d,FD_GET_CAR_ROLL))>=60) {fold_drive_fail("car-roll");return;}
     if (s->park) {
         /* A pause can skip the pump. Retain the full recording, flag
          * missing coverage at finish without diagnosing a frame stall. */

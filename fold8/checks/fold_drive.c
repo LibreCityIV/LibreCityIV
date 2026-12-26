@@ -9,7 +9,8 @@
 enum { INFO=0x401000, POOL=0x402000, PED=0x404000, MATRIX=0x406000,
        TAGS=0x407000, TABLE=0x408000, THREAD=0x409000, HANDLE=0x107, CAR=0x301 };
 enum run { GOOD, NO_THREAD, BLOCKED, DRIVER_LOST, MISSING, OCCUPIED, MISSION, TRAFFIC,
-           SUSTAINED, PARK, RAINY, ROLL, NO_VIEW, BAD_SLOT, NO_TIME, NO_ROT, PARK_GAP };
+           SUSTAINED, EXITED, OVERTURNED, TILTED,
+           PARK, RAINY, ROLL, NO_VIEW, BAD_SLOT, NO_TIME, NO_ROT, PARK_GAP };
 enum { CAM_POOL=0x40a000, CAM_TAG=0x40b000, CAM_BASE=0x40c000, CAM=0x105,
        VEH_POOL=0x40d000, VEH_TAG=0x40e000 };
 static enum run trial;
@@ -113,12 +114,16 @@ mock:
         assert(rd32(ctx+4)==6 && rd32(a)==0x39da2754 && rd32(a+20)==1);
         memcpy(car,GTA4_PTR(a+4),sizeof(car));wr32(rd32(a+16),CAR);break;
     case FD_GET_CAR_SPEED: wr32(rd32(a+4),fold_drive_float(velocity));break;
-    case FD_GET_CAR_HEADING: case FD_GET_CAR_ROLL: case FD_GET_CAR_PITCH:
+    case FD_GET_CAR_ROLL:
+        wr32(rd32(a+4),fold_drive_float(trial==TILTED && tasks ? -60.f : 0.f));break;
+    case FD_IS_CAR_UPSIDEDOWN: wr32(ret,trial==OVERTURNED && tasks);break;
+    case FD_GET_CAR_HEADING: case FD_GET_CAR_PITCH:
         wr32(rd32(a+4),0);break;
     case FD_TASK_ENTER_CAR_AS_DRIVER:
         assert(!hidden && !entered++ && rd32(a)==HANDLE && rd32(a+4)==CAR);
         assert(rd32(a+8)==14500);break;
-    case FD_IS_CHAR_IN_CAR: case FD_IS_CHAR_SITTING_IN_CAR: wr32(ret,entered);break;
+    case FD_IS_CHAR_IN_CAR: case FD_IS_CHAR_SITTING_IN_CAR:
+        wr32(ret,entered && !(trial==EXITED && tasks));break;
     case FD_GET_DRIVER_OF_CAR:
         wr32(rd32(a+4),entered && !(trial==DRIVER_LOST && tasks)? HANDLE:0);break;
     case FD_TASK_CAR_DRIVE_TO_COORD_NOT_AGAINST_TRAFFIC:
@@ -143,7 +148,7 @@ mock:
     case FD_REQUEST_COLLISION_AT_POSN: case FD_LOAD_SCENE: case FD_SET_CHAR_HEADING:
     case FD_SET_CAM_BEHIND_PED: case FD_SET_CAR_HEADING: case FD_SET_CAR_ON_GROUND_PROPERLY:
     case FD_IS_CAR_DEAD: case FD_IS_CAR_IN_WATER: case FD_IS_CAR_ON_FIRE:
-    case FD_IS_CAR_WAITING_FOR_WORLD_COLLISION: case FD_IS_CAR_UPSIDEDOWN:
+    case FD_IS_CAR_WAITING_FOR_WORLD_COLLISION:
     case FD_MARK_MODEL_AS_NO_LONGER_NEEDED:
         break;
     default: abort();
@@ -237,7 +242,8 @@ static void exercise(enum run mode,const char *prefix) {
         assert(!fclose(f) && n>=740);
     }
     if(mode==BLOCKED) assert(tasks==3);
-    if(mode==DRIVER_LOST) assert(!cleared);
+    if(mode==DRIVER_LOST || mode==EXITED) assert(!cleared);
+    if(mode==OVERTURNED || mode==TILTED) assert(cleared==1);
 }
 static void park_world(void) {
     /* A stale result must never look like a newly accepted request. */
@@ -290,7 +296,10 @@ int main(void) {
     exercise(SUSTAINED,"OK ");
     exercise(NO_THREAD,"FAIL no-thread");
     exercise(BLOCKED,"FAIL road-blocked");
-    exercise(DRIVER_LOST,"FAIL driver-or-car");
+    exercise(DRIVER_LOST,"FAIL driver-changed");
+    exercise(EXITED,"FAIL not-in-car");
+    exercise(OVERTURNED,"FAIL upside-down");
+    exercise(TILTED,"FAIL car-roll");
     exercise(MISSING,"FAIL handler");
     exercise(OCCUPIED,"FAIL phase-timeout");
     exercise(MISSION,"FAIL world-changed");
@@ -303,6 +312,6 @@ int main(void) {
     exercise(NO_TIME,"FAIL park-world");
     exercise(NO_ROT,"FAIL park-handler");
     exercise(PARK_GAP,"FAIL park-gap");
-    puts("PASS 9 drive and 8 parked scenarios, synthetic CE world, CPU/TIB and script restoration");
+    puts("PASS 12 drive and 8 parked scenarios, synthetic CE world, CPU/TIB and script restoration");
     return 0;
 }
