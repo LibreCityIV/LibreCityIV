@@ -1,7 +1,36 @@
-// Mac probe: a save may be published only after its last writable reference.
-// Use the real Win32 handle table and a fresh directory of one-byte fixtures.
-#include "../../../runtime/win32/kernel32_shim.c"
+// A save may be published only after its last writable reference.
+#define _GNU_SOURCE
+#define _FILE_OFFSET_BITS 64
 #include <assert.h>
+#include <errno.h>
+#include <unistd.h>
+
+enum failure { NONE, SHORT, FULL, ZERO, IO, SYNC };
+static enum failure fault;
+
+static ssize_t test_pwrite(int fd, const void *buf, size_t n, off_t off) {
+    if (fault == SHORT) {
+        assert(n == 2);
+        fault = FULL;
+        return pwrite(fd, buf, 1, off);
+    }
+    if (fault == ZERO) return 0;
+    if (fault == FULL || fault == IO) {
+        errno = fault == FULL ? ENOSPC : EIO;
+        return -1;
+    }
+    return pwrite(fd, buf, n, off);
+}
+
+static int test_fsync(int fd) {
+    if (fault != SYNC) return fsync(fd);
+    errno = EIO;
+    return -1;
+}
+
+#define pwrite test_pwrite
+#define fsync test_fsync
+#include "../../../runtime/win32/kernel32_shim.c"
 
 #if !defined(GTA4_FOLD8_CE) || defined(NDEBUG)
 #error Build with GTA4_FOLD8_CE and assertions enabled.
@@ -52,6 +81,12 @@ static int probe(uint32_t name, enum order order) {
 
     int live = version("SGTA400"), backup = version("SGTA400.bak");
     int early = order != FILE_LAST && (live != 'A' || backup != '0');
+    if (order != FILE_LAST) {
+        assert(call(k32_CreateFileA, open_args, 7) == UINT32_MAX);
+        assert(gta4_get_last_error(&cpu) == GTA4_ERROR_SHARING_VIOLATION);
+        assert(call(k32_GetFileAttributesA, &name, 1) == 0x80);
+        assert(!access("SGTA400.tmp", F_OK));
+    }
     if (order == KEEP_MAPPING) {
         // No views were open at file close. The mapping still permits a new one.
         view = call(k32_MapViewOfFile, view_args, 5);
@@ -73,6 +108,56 @@ static int probe(uint32_t name, enum order order) {
     return early;
 }
 
+static void failed_writeback(uint32_t name, enum failure cause, int view_last) {
+    assert(!gta4_atomic_write_file("SGTA400", "0", 1));
+    assert(!gta4_atomic_write_file("SGTA400", "A", 1));
+    uint32_t open_args[] = {name, 0xc0000000u, 0, 0, 3, 0, 0};
+    uint32_t file = call(k32_CreateFileA, open_args, 7);
+    assert(file && file != UINT32_MAX);
+    uint32_t map_args[] = {file, 0, 4, 0, 2, 0};
+    uint32_t mapping = call(k32_CreateFileMappingA, map_args, 6);
+    assert(mapping);
+    uint32_t args[] = {mapping, 2, 0, 0, 2};
+    uint32_t view = call(k32_MapViewOfFile, args, 5);
+    assert(view && rd8(view) == 'A');
+    assert(call(k32_CloseHandle, &file, 1));
+    if (view_last) assert(call(k32_CloseHandle, &mapping, 1));
+    wr8(view, 'B');
+    wr8(view + 1, 'C');
+    fault = cause;
+    int ok = call(k32_UnmapViewOfFile, &view, 1);
+    assert(ok == (cause == SYNC && !view_last));
+    if (!ok) assert(gta4_get_last_error(&cpu) ==
+                    (cause == SHORT ? GTA4_ERROR_DISK_FULL : GTA4_ERROR_WRITE_FAULT));
+    if (!view_last) {
+        assert(!call(k32_CloseHandle, &mapping, 1));
+        assert(gta4_get_last_error(&cpu) == GTA4_ERROR_WRITE_FAULT);
+    }
+    fault = NONE;
+    assert(!g_save_claims && !call(k32_UnmapViewOfFile, &view, 1));
+    assert(!gta4_atomic_recover_file("SGTA400"));
+    assert(version("SGTA400") == 'A' && version("SGTA400.bak") == '0');
+    assert(access("SGTA400.tmp", F_OK) != 0 && errno == ENOENT);
+    assert(!gta4_atomic_write_file("SGTA400", "R", 1));
+    assert(version("SGTA400") == 'R' && version("SGTA400.bak") == 'A');
+}
+
+static void read_only_mapping(uint32_t name) {
+    uint32_t open_args[] = {name, 0xc0000000u, 0, 0, 3, 0, 0};
+    uint32_t file = call(k32_CreateFileA, open_args, 7);
+    uint32_t map_args[] = {file, 0, 2, 0, 0, 0}; // PAGE_READONLY
+    uint32_t mapping = call(k32_CreateFileMappingA, map_args, 6);
+    assert(mapping && call(k32_CloseHandle, &file, 1));
+    assert(!g_save_claims);
+    uint32_t view_args[] = {mapping, 2, 0, 0, 1};
+    assert(!call(k32_MapViewOfFile, view_args, 5));
+    assert(gta4_get_last_error(&cpu) == GTA4_ERROR_ACCESS_DENIED);
+    view_args[1] = 4;
+    uint32_t view = call(k32_MapViewOfFile, view_args, 5);
+    assert(view && call(k32_CloseHandle, &mapping, 1));
+    assert(call(k32_UnmapViewOfFile, &view, 1));
+}
+
 int main(void) {
     const char *tmp = getenv("TMPDIR");
     char dir[] = "fold8-views-XXXXXX", root[960];
@@ -88,6 +173,13 @@ int main(void) {
     probe(name, FILE_LAST);
     int early = probe(name, KEEP_MAPPING);
     early += probe(name, KEEP_VIEW);
+    for (int last = 0; last < 2; ++last) {
+        failed_writeback(name, SHORT, last);
+        failed_writeback(name, ZERO, last);
+        failed_writeback(name, IO, last);
+        failed_writeback(name, SYNC, last);
+    }
+    read_only_mapping(name);
     gta4_mem_shutdown();
     assert(!unlink("SGTA400") && !unlink("SGTA400.bak") && !chdir("..") && !rmdir(dir));
     printf("Premature publications: %d/2\n", early);
