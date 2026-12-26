@@ -4,6 +4,36 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-road-sleep"></a>
+## 26 December 2026 · IV CPU waiting during a drive
+
+**Conditions.** Isolated candidate `1b31534` includes the save fixes and Graphics' `44b5caf`. APK SHA-256 `e44e3f5848171e1a8b0e55f9f7067cb7aef6da25e2957abbd92aa95ca5e9776c`, packaged DXVK `d634193fc3684f0f81942176935ca0bff981350e0ae1ed582f660207016f0eb2`. Two independent clean fixtures had identical inputs and 12 payload members. 72 portable checks and 742 of 745 Mac checks passed plus native probes. The same three private replays were unavailable.
+
+[IV drive](#lab-cue) on the compact 60 Hz grid with the original shader and no phase recorder. Clip Capture off, warm caches, default exit wake, ADPF off, same APK and profile. Alternate the [parked test](#lab-sleep) waits A–B–B–A. A uses the original DXVK wait. B sleeps to the same absolute deadline. Check actual display phase throughout. A single startup message only proves the first successful use. Use [Perfetto SPAN_JOIN](https://perfetto.dev/docs/analysis/perfetto-sql-getting-started) on scheduler slices per CPU against actual display windows. Cross-check totals with the sum of Running time by thread.
+
+| Drive | Wait | CPU ms per interval, presenter / process | CPU Mcycles per interval | Median Queue to display, ms | Gaps >49.9 ms / intervals | Live SKIN start / peak °C |
+|---|---|---:|---:|---:|---:|---:|
+| miniroad01 | A | 7.511 / 81.99 | 121.52 | 25.37 | 3 / 5,100 | 36.3 / 42.9 |
+| miniroad02 | B | 0.066 / 75.03 | 105.41 | 24.56 | 6 / 5,098 | 36.5 / 42.6 |
+| miniroad04 | B | 0.064 / 78.03 | 109.19 | 23.94 | 11 / 5,101 | 36.5 / 42.9 |
+| miniroad05 | A | 7.509 / 80.11 | 116.58 | 25.49 | 3 / 5,101 | 36.7 / 42.8 |
+
+**Decision.** Sleep removed over 99% of presenter CPU per displayed interval. Whole-process CPU time fell by 8.50% and 2.59%. However B had more long gaps in both orders. p99 was 33.33 ms on the first pair and 37.50 ms on the second. Request to display stayed at a median 6.25 ms throughout each drive. Median time from the previous backend return to the nominal slot was 39.52, 39.38, 39.38 and 39.52 ms respectively. Do not promote either change on this evidence.
+
+**What changed on the CPU.** The app's time-weighted frequency on cores 0–5 went from 1,557 to 1,444 MHz and from 1,521 to 1,452 MHz (A to B). Across Render spans between Presents, p95 scheduled time rose from 16.70 to 18.30 ms and from 16.86 to 18.96 ms. Corresponding p95 estimated work was 24.49 to 24.09 and 24.09 to 24.87 Mcycles. Removing a busy loop can coincide with less headroom elsewhere. Workload, placement and frequency all changed. These are estimates from scheduled time and reported frequencies, not hardware cycle counts or energy.
+
+**Limits.** Only 27/47 moving windows matched by position and speed over 100–750 m on the first pair. The second pair shared only 747 m on the shorter path. Exploring 100–650 m for both retained 20/38 and 18/36. Process CPU ms per interval A to B was 82.86 to 75.72 and 79.79 to 79.16, with 0 to 1 and 1 to 3 gaps. Both miss the [80% threshold](checks/native_series.py). All four exited cleanly with unchanged slots and restored settings. One DMA underrun increment occurred between 67.47 and 69.47 s of drive 05. No counter growth on the other three. Audibility is unknown.
+
+**Long intervals.** On drive 02, buffers 2403, 2485 and 3770 were displayed after gaps of 104.00, 99.84 and 116.46 ms. Between consecutive Queue events the command thread alone accumulated 68.37, 64.35 and 98.12 ms on CPU, against its 7.31 ms median. The estimated work rose to 130, 121 and 157 Mcycles even at mean running frequencies of 1.90, 1.88 and 1.60 GHz. Queue to Acquire then took 13.66, 15.24 and 15.02 ms. The previous backend end times were still spaced by 33.31, 33.11 and 33.07 ms. All three are expensive before Queue. These traces lack allocation events and stacks. Check [command buffer growth](#lab-pool) separately. Two replaced buffers remain counted in the [full series](evidence/lab-drive.csv).
+
+**Rejected attempt.** miniroad03 (B) ended with `road-blocked` after 176.50 s. The last sample at or above 0.65 m/s was at 97.30 s, on goal 2. Two retries failed. The player process continued to display frames and returned cleanly after F10. The window had 6 gaps in 5,100 intervals, maximum 66.62 ms. Live SKIN at launch was only 34.3 °C. The guard verified the Lab settings on entry and restoration, but the normal end-of-drive copy is absent. Exclude it and repeat B before A.
+
+**One recovery deserves separate attention.** After the large stalls, requested steps on 2498–2501 were 16.67, 33.33, 33.33 and 47.64 ms. The displayed intervals were 16.67, 33.33, 33.33 and 50.00 ms. At 2501 the request lead returned from 3.89 to 6.25 ms. Only 22.73 ms remained from the preceding backend return to the nominal slot, compared with about 39.5 ms before the stalls. Reaching Queue took 18.78 ms and Acquire took another 12.48 ms. Moving only the request earlier would still miss that slot. Test transitions with delayed or missing feedback before relying on the grid.
+
+On drive 04 all eleven gaps were 50 ms. Acquire missed the nominal slot ten times. For 5342, the request preceded the slot by 10.42 ms and Acquire by 5.46 ms. Latch occurred 4.64 ms after the slot, then the next display followed in 12.50 ms. Count that miss even though both the request and buffer were ready. The two request steps over 40 ms on this drive both led to 33.33 ms display intervals.
+
+**A separate lead on CPU work.** In [Drive 12](#drive12), Runtime found all 2,058 sampled stacks containing `L_0123DB80` passed through `L_0123F600` on worker 2009. The two native coordinate transforms together accounted for only 46 of these samples. Reusing the spatial coefficients for the same position is unsafe. In a host probe with synthetic data, changing a nested descriptor or the category changed coefficients. Applying a gain delta after rounding differed in 12 of 1,000 cases. At the two-child caller, even ideal reuse of one equal-cost evaluation per pair would save about 0.31 CPU ms per interval. Leave the cache out unless complete input matches prove common in play.
+
 <a id="lab-blocks"></a>
 ## 26 December 2026 · IV PS12 with one display phase per drive
 
