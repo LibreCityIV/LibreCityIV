@@ -4,6 +4,28 @@
 
 **Next independent result wanted** · Run [the clean checkout checks](../CONTRIBUTING.md). For Android, start with the empty fixture, then reproduce the mission and both cold loads on one identified build.
 
+## 26 December 2026 · testing the recovery probe on Mac
+
+On `e8d6174` plus [the host comparison](../tools/motion/clearance.c),
+the initial assertion that every clear widened cast agreed with individual
+segments failed. With initial overlaps counted, on 10,080 synthetic paths
+per obstacle, there were 1,410 plane and 2,352 sphere contacts only in the
+widened test. It also missed 32 and 44 segment contacts at nominal tangency.
+Inflating only widened shoulder casts by one float step and rechecking hits
+per segment resolved disagreements **in these cases**. Under a hypothetical
+skip-initial-overlap rule the same policy missed 2,256 wall contacts, 2,080
+away from nominal tangency. Not an in-game rate. The fixture also passed
+ASan and UBSan. No runtime change. Next, establish initial-overlap behavior
+before using a widened hit or miss to choose a recovery.
+
+The [selector harness](checks/getup_demo.py) initially failed to compile
+the available private precise-pairs input. After checking the four input
+hashes in the local lift manifest and supplying its Clang FP contraction
+directive only to the fixture, it ran. Off, open and enclosed kept 0x5c.
+The simulated wall led to 0x5d with margins of −0.15 and +0.15 m for the
+two candidates. Both paths use synthetic poses, scores and query results.
+No gameplay capture, device run or change to the original recovery.
+
 ## 26 December 2026 · offline leg solve on the motion branch
 
 On `70e5aea` plus the [isolated lab](../tools/motion/README.md), Apple Clang 17,

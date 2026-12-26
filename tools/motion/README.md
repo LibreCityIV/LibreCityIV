@@ -48,3 +48,25 @@ References for the method include [Kovar, Schreiner and Gleicher](https://resear
 and [foot locking](https://www.theorangeduck.com/page/inverse-kinematics-foot-locking).
 The measurements compare the longest drift **inside a single continuous
 marker phase**. An injected offset across the entire step is a different quantity.
+
+## Recovery clearance
+
+[Clearance](clearance.c) exercises the unchanged CE sweep with synthetic
+sphere and plane responses, seven poses per path. Use the same portable
+test command above. Compare a widened sweep against one call per original
+segment. At tangency, try one float step of radius inflation on just the
+widened query. Recheck positive results against the unexpanded segments.
+This hypothesis depends on how an initially overlapping query behaves.
+The skip-overlap control disproves it for one possible policy. Keep stock
+until actual query behavior is known. Passing the test means that the
+counterexample was **detected**.
+
+For the existing macOS CE selector harness, with trusted private inputs,
+use a new path outside the checkout:
+
+```sh
+python3 -B fold8/checks/getup_demo.py --chunks "$PRIVATE_CHUNKS" --html "$NEW_OUTPUT"
+```
+
+Even the linked test supplies synthetic poses, task state and collision
+responses. It cannot certify what a player does in a running campaign.

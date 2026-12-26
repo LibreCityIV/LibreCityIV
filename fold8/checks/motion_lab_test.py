@@ -65,5 +65,27 @@ class FootPlant(unittest.TestCase):
                 measure.evaluate(self.exe, source)
 
 
+@unittest.skipUnless(shutil.which("clang"), "requires Clang")
+class ShoulderClearance(unittest.TestCase):
+    def test_expanded_sweep_is_not_a_contact(self):
+        with tempfile.TemporaryDirectory() as work:
+            exe = Path(work) / "clearance"
+            subprocess.run(["clang", "-std=c11", "-O2", "-DGTA4_FOLD8_CE=1",
+                            LAB / "clearance.c", LAB.parents[1] / "runtime/motion/ce_sweep.c",
+                            "-o", exe], check=True, timeout=30)
+            rows = subprocess.check_output([exe], text=True, timeout=30).splitlines()
+        self.assertIn("initial-overlap counterexample", rows[0])
+        self.assertEqual(len(rows), 7)
+        for line in rows[1:]:
+            obstacle, *fields = line.split()
+            counts = dict(field.split("=") for field in fields)
+            self.assertEqual(counts["cases"], "10080")
+            if counts["initial"] == "hit" and counts["ulp"] == "1":
+                self.assertEqual(counts["missed"], "0")
+                self.assertGreater(int(counts["widened_only"]), 0)
+            elif obstacle == "wall" and counts["initial"] == "skip":
+                self.assertGreater(int(counts["missed_non_tangent"]), 0)
+
+
 if __name__ == "__main__":
     unittest.main()
