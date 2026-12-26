@@ -1069,7 +1069,8 @@ void gta4_d3d9_set_pre_exit_hook(void (*cb)(void)) {
 }
 
 uint32_t gta4_d3d9_get_frame_count(void) {
-    return g_d3d9_frames;
+    /* The counter advances at Present entry. It does not publish frame data. */
+    return __atomic_load_n(&g_d3d9_frames, __ATOMIC_RELAXED);
 }
 
 void gta4_d3d9_set_dump_frame(uint32_t frame_num, const char *ppm_path) {
@@ -1105,7 +1106,7 @@ void gta4_d3d9_add_dump_frame(uint32_t frame_num, const char *ppm_path) {
 void gta4_d3d9_get_telemetry(gta4_d3d9_telemetry_t *out) {
     if (!out) return;
     memset(out, 0, sizeof(*out));
-    out->frames           = g_d3d9_frames;
+    out->frames           = gta4_d3d9_get_frame_count();
     out->total_draws      = g_stat_draws + __atomic_load_n(&g_draws_this_frame, __ATOMIC_RELAXED);
     out->last_frame_draws = g_last_frame_draws;
     out->peak_frame_draws = g_peak_frame_draws;
@@ -1125,11 +1126,11 @@ void gta4_d3d9_get_telemetry(gta4_d3d9_telemetry_t *out) {
     out->const_writes     = g_stat_const_writes;
     out->const_skipped    = g_stat_const_skipped;
     out->const_flushes    = g_stat_const_flushes;
-    if (g_d3d9_frames > 1u && g_last_present_end_ns > g_first_present_ns) {
+    if (out->frames > 1u && g_last_present_end_ns > g_first_present_ns) {
         double secs = (double)(g_last_present_end_ns - g_first_present_ns) / 1e9;
         if (secs > 0.0) {
-            out->avg_fps = (double)(g_d3d9_frames - 1u) / secs;
-            out->avg_frame_ms = (secs * 1000.0) / (double)(g_d3d9_frames - 1u);
+            out->avg_fps = (double)(out->frames - 1u) / secs;
+            out->avg_frame_ms = (secs * 1000.0) / (double)(out->frames - 1u);
         }
     }
     pthread_mutex_lock(&g_cpu_stats_mtx);
@@ -5636,7 +5637,7 @@ void gta4_d3d9_shutdown(void) {
     g_bench_cpu_frame_sum_ns = 0ull;
     g_bench_wall_sum_ns = 0ull;
     pthread_mutex_unlock(&g_cpu_stats_mtx);
-    g_d3d9_frames      = 0;
+    __atomic_store_n(&g_d3d9_frames, 0u, __ATOMIC_RELAXED);
     g_stat_tex         = 0;
     g_stat_vb          = 0;
     g_stat_ib          = 0;
