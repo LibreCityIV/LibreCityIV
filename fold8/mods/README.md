@@ -1,16 +1,27 @@
-# Choosing what belongs in the game
+# Mods and optional effects
 
-Start from an unmodified PC Complete Edition. The profiles below describe the intended experience. A mod selector and a curated pack are still planned.
+## Two experiments in the Android launcher
 
-| Choice | Examples | What it takes |
+Select **GTA IV** in a private build. Under **Engine features**, enable one effect and launch the game. Both start off and require the original weather shaders. The episodes keep their original weather. Clear the switch and relaunch to return to stock.
+
+| Switch | Where to look | What could go wrong |
 | --- | --- | --- |
-| Original | Stock weather, handling, camera, missions | Always available for comparison and rollback |
-| Default fixes | A missing collision, a flickering seam, an input bug | Show the defect, preserve the original look and behavior elsewhere, verify compatibility and cost |
-| Optional extras | Different lighting, denser vegetation, a new control scheme | One independent switch, documented conflicts and performance cost, clean removal |
-| Engine work | Save integrity, frame scheduling, streaming or a replacement render pass | A repeatable failure or bottleneck, tests, a measured outcome and a safe fallback |
+| [Local rain gusts](../../runtime/weather/rain_gusts.h) | Watch rain as wind changes along a street | The entire scene moves at once or rain jumps when the camera turns |
+| [Footstep ripples in puddles](../../runtime/weather/iv_ripples.c) | Step into shallow water, then onto dry concrete | The ripple leads the foot, crosses the curb or appears on dry ground |
 
-A fix that changes the mood of a whole district belongs with the extras until the tradeoff is understood. Test combinations as well as individual switches. Never silently overwrite saves or settings.
+These are built into the [launcher](../../android/app/src/main/java/com/gta4recomp/MainActivity.kt) and [runtime](../../android/app/src/main/cpp/jni_bridge.cpp). They still need a [matched scene on a phone](../../ENGINE-PLAN.md). Without the game, you can test the trace readers with synthetic frames.
 
-**To propose an improvement**, [describe one scene](https://github.com/LibreCityIV/LibreCityIV/issues/new?template=scene.yml). Give a location, time, weather, action, original behavior and one thing to preserve. For an existing mod, link to its author, version and terms. Leave archives, textures and shaders out of issues and PRs.
+```sh
+python3 -B fold8/checks/rain_paths_test.py
+python3 -B fold8/checks/iv_ripple_draw_test.py
+```
 
-The TSV files here describe a historical Winlator 150 reference. They help reproduce comparisons. They are neither an install list nor a compatibility promise.
+## Choosing the default set
+
+- **Default candidates** fix a specific defect, such as a missing collision or flickering seam. Show the original problem and check nearby scenes and missions.
+- **Optional mods** change the lighting, vegetation, controls or handling. Give each a switch and document conflicts, performance cost and removal.
+- **Engine work** changes how the game schedules frames, renders shadows, streams assets or saves progress. Show a repeatable improvement and preserve a safe fallback.
+
+The selector for third-party mods is planned. Work on FusionFix compatibility is experimental and separate from this build. The TSV files here describe an older Winlator 150 installation used for comparison.
+
+[Propose one change](https://github.com/LibreCityIV/LibreCityIV/issues/new?template=scene.yml) with the location, time, weather, action and expected result. For an existing mod, include the author, version and a link to its terms. Leave game files and mod archives out of the report.

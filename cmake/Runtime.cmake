@@ -15,16 +15,13 @@ set(GTA4_RUNTIME_NATIVE_SOURCES
     "${GTA4_RUNTIME_DIR}/native_overrides/rage_hash_math.cpp"
     "${GTA4_RUNTIME_DIR}/native_overrides/rage_hotspots_neon.cpp"
 )
-set(GTA4_RUNTIME_FONT "${GTA4_RUNTIME_DIR}/native_overrides/rage_font.cpp")
-
 # The isolated NDK link probe calls only the native override registrar.
 set(GTA4_RUNTIME_PROBE_SOURCES
     ${GTA4_RUNTIME_CORE_SOURCES}
     ${GTA4_RUNTIME_NATIVE_SOURCES}
-    "${GTA4_RUNTIME_FONT}"
 )
 
-function(gta4_runtime_sources output ce dxvk)
+function(gta4_runtime_sources output dxvk)
     set(sources
         ${GTA4_RUNTIME_CORE_SOURCES}
         ${GTA4_RUNTIME_NATIVE_SOURCES}
@@ -49,10 +46,6 @@ function(gta4_runtime_sources output ce dxvk)
         "${GTA4_RUNTIME_DIR}/input/sdl_rp6_input.c"
         "${GTA4_RUNTIME_DIR}/input/dinput8_xinput_shim.c"
     )
-    # Fold8 uses CE files directly and the lifted CFont implementations.
-    if(NOT ce)
-        list(APPEND sources "${GTA4_RUNTIME_FONT}" "${GTA4_RUNTIME_DIR}/rage_fixes/vfs_hud_scaler.cpp")
-    endif()
     if(dxvk)
         list(APPEND sources "${GTA4_RUNTIME_DIR}/d3d9_bridge/dxvk_backend.cpp")
     endif()

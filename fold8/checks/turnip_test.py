@@ -44,8 +44,8 @@ class TurnipPackaging(unittest.TestCase):
             adreno = root / "tools/android/fold8-adrenotools.patch"
             common = [checks / "android.py", checks / "native_inputs.py", checks / "ce.py",
                       checks / "build_record.py", checks / "ce_toolchain.py", checks / "lift.py",
-                      checks.parent / "evidence/layout.txt", root / "tools/asset_check/verify_gta4_assets.py",
-                      checks.parent / "ce.json", root / "cmake/Runtime.cmake"]
+                      checks.parent / "evidence/layout.txt", checks.parent / "ce.json",
+                      root / "cmake/Runtime.cmake"]
             table = checks / "android/table.c"
             for f in (checks / "apk.py", checks / "apk_jars.txt", checks / "pgo.py", *common, table,
                       main / "AndroidManifest.xml", root / "tools/android/stage_adrenotools.py", adreno,

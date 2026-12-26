@@ -8,7 +8,7 @@ set(GTA4_LIFTED_ARCHIVE "" CACHE FILEPATH "Mach-O CE archive with the IV hooks")
 if(NOT GTA4_LIFTED_ARCHIVE)
     message(FATAL_ERROR "Provide GTA4_LIFTED_ARCHIVE, the visual target cannot run with stubs")
 endif()
-gta4_runtime_sources(visual_src TRUE TRUE)
+gta4_runtime_sources(visual_src TRUE)
 add_library(visual_runtime STATIC ${visual_src}
     runtime/composition/session.cpp runtime/composition/guest_entry.c runtime/composition/guest_runtime.cpp
     runtime/weather/iv_weather.c runtime/weather/ripple_contacts.c runtime/weather/ce_ripple_edge.c runtime/weather/iv_ripples.c

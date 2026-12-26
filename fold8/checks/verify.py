@@ -27,7 +27,6 @@ def table(name):
 
 
 def workspace():
-    subprocess.run([sys.executable, "-B", ROOT / "tools/base.py", "check"], cwd=ROOT, check=True)
     for audit in (["cleanroom_repo_audit.py"], ["boundaries.py", "--check-core"]):
         subprocess.run([sys.executable, "-B", ROOT / "tools/audit" / audit[0], *audit[1:]],
                        cwd=ROOT, check=True)

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 200" role="img" aria-labelledby="name">
-<title id="name">LibreCity IV · Open code. Open city.</title>
+<title id="name">LibreCity IV · Mods and engine for Android ARM64</title>
 <defs>
  <linearGradient id="sky" x2="0.9" y2="0.18"><stop stop-color="#131a21"/><stop offset=".44" stop-color="#1b2532"/><stop offset=".84" stop-color="#85545a"/><stop offset="1" stop-color="#da804e"/></linearGradient>
  <linearGradient id="sun" x2="0" y2="1"><stop stop-color="#fff5c3"/><stop offset="1" stop-color="#ff9952"/></linearGradient>
@@ -24,5 +24,5 @@
  <path d="M470 200Q638 170 803 157T1120 161V200Z" fill="#121922"/>
  <g transform="translate(49 53) scale(1.65)" fill="#ffb35f"><path d="M12 7L2 18L12 29M34 7L44 18L34 29" fill="none" stroke="#ffb35f" stroke-width="3.3" stroke-linejoin="round"/><path d="M14 28V16H18V28ZM20 28V8H21V5H22V2H23V5H24V8H25V28ZM27 28V12H31V28Z"/></g>
  <g font-family="Helvetica,Arial,sans-serif"><text x="144" y="106" fill="#fffaf1" font-size="63" font-weight="700" letter-spacing="-3.4"><tspan fill="#ffb35f">Libre</tspan>City IV</text>
- <text x="149" y="143" font-size="16" letter-spacing="3.1" fill="#e1dcdc">OPEN CODE. OPEN CITY.</text></g>
+ <text x="149" y="143" font-size="15" letter-spacing="2.1" fill="#e1dcdc">MODS &amp; ENGINE · ANDROID ARM64</text></g>
 </g></svg>

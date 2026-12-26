@@ -10,6 +10,7 @@ import struct
 import zlib
 
 import ce
+import ce_cfg
 from depth import need
 import phase_rules
 from visual_assets import checked_path, digest
@@ -199,9 +200,9 @@ def inspect(data):
 
     pe = pefile.PE(data=data, fast_load=True)
     base = pe.OPTIONAL_HEADER.ImageBase
-    cfg = json.loads((ce.ANALYSIS / "GTAIV_cfg.json").read_bytes())
+    cfg = ce_cfg.metadata("GTAIV_cfg.json")
     ref = int(cfg["image_base"], 16)
-    tables = json.loads((ce.ANALYSIS / "rtti_seeds.json").read_bytes())["vtables"]
+    tables = ce_cfg.metadata("rtti_seeds.json")["vtables"]
     table, = [v for v in tables if v["class_name"] == ".?AVptxSprite@rage@@"]
     rva = int(table["vtable_va"], 16)-ref
     ce.match_slots((rva, pe.get_data(rva, 4*len(table["methods"]))), rva, table["methods"], base-ref)

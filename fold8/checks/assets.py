@@ -8,18 +8,24 @@ import os
 from pathlib import Path
 import re
 import shutil
+import struct
 import sys
 import xml.etree.ElementTree as ET
+import zlib
 
 import ce
-from tools.asset_check import verify_gta4_assets as upstream
 
 REFERENCE = ce.ROOT / "fold8/evidence/assets.json"
 GAME = ("GTAIV.exe", "common", "pc", "movies", "TLAD", "TBoGT")
 G5 = "pc/data/timecycext.dat"
 OWNER = (G5, "plugins", "update", "commandline.txt", "dinput8.dll", "metadata.dat", "title.rgl")
-LAUNCH_FILES = ("GTAIV.exe", "common/data/hud.dat", "common/data/fonts.dat",
-       "common/text/american.gxt", "TLAD/common/text/american.gxt", "TBoGT/common/text/american.gxt")
+EPISODES = ("TLAD", "TBoGT")
+LAUNCH_FILES = (
+    "GTAIV.exe", "common/data/hud.dat", "common/data/fonts.dat", "common/text/american.gxt",
+    *(f"{episode}/{name}" for episode in EPISODES
+      for name in ("common/text/american.gxt", "setup2.xml", "content.dat")),
+)
+LAUNCH_DIRS = ("pc", "movies", *(f"{episode}/pc" for episode in EPISODES))
 
 
 def require(ok, reason):
@@ -119,23 +125,86 @@ def episode_list(root, episode, filename, rows):
                 present_in_iv=[p for p in missing if p in rows])
 
 
+def inspect_gxt(data):
+    """Check all CE string offsets before reporting dictionary coverage."""
+    def block(offset, tag, stride):
+        require(offset + 8 <= len(data) and data[offset:offset + 4] == tag,
+                f"Missing {tag.decode()} block")
+        length, = struct.unpack_from("<I", data, offset + 4)
+        end = offset + 8 + length
+        require(length % stride == 0 and end <= len(data), f"Invalid {tag.decode()} length")
+        return offset + 8, end
+
+    require(data[:4] == struct.pack("<HH", 4, 16), "Invalid GXT header")
+    start, end = block(4, b"TABL", 12)
+    entries = 0
+    for row in range(start, end, 12):
+        offset, = struct.unpack_from("<I", data, row + 8)
+        # Named subtables include an eight-byte label before TKEY.
+        if data[offset:offset + 4] != b"TKEY":
+            offset += 8
+        keys, keys_end = block(offset, b"TKEY", 8)
+        text, text_end = block(keys_end, b"TDAT", 1)
+        # Every aligned offset at or before the final UTF-16 NUL can terminate.
+        size = text_end - text
+        last_nul = next((i for i in range(size - size % 2 - 2, -1, -2)
+                         if data[text + i:text + i + 2] == b"\0\0"), -1)
+        for key in range(keys, keys_end, 8):
+            pos, = struct.unpack_from("<I", data, key)
+            require(pos % 2 == 0 and pos < size, "Invalid GXT string offset")
+            require(pos <= last_nul, "Unterminated GXT string")
+            entries += 1
+    require(entries, "Empty GXT dictionary")
+    return dict(size=len(data), tables=(end - start) // 12, entries=entries)
+
+
+def inspect_archive(path, kind):
+    """Probe the headers of the verified inventory and decompress each WTD."""
+    size = path.stat().st_size
+    with path.open("rb") as stream:
+        if kind == "bik":
+            header = stream.read(8)
+            require(len(header) == 8 and header.startswith(b"BIK"), "Invalid Bink header")
+        elif kind == "rpf":
+            magic, toc, count = struct.unpack("<4sII", stream.read(12))
+            require(magic in (b"RPF2", b"RPF3") and count and 0 < toc <= size - 2048,
+                    "Invalid RPF header or directory")
+        elif kind == "img":
+            require(size >= 2048 and size % 2048 == 0, "Invalid IMG alignment")
+            magic, version, count, toc, item = struct.unpack("<5I", stream.read(20))
+            # Only the unencrypted v3 variant exposes its directory fields.
+            if magic == 0xA94E2A52 and version == 3:
+                require(count and item and toc + 20 <= size, "Invalid IMG directory")
+        elif kind == "wtd":
+            magic, version, flags = struct.unpack("<3I", stream.read(12))
+            require(magic == 0x05435352 and version == 8, "Invalid WTD header")
+            virtual = (flags & 0x7FF) << (8 + ((flags >> 11) & 15))
+            physical = ((flags >> 15) & 0x7FF) << (8 + ((flags >> 26) & 15))
+            require(len(zlib.decompress(stream.read())) == virtual + physical,
+                    "Invalid WTD decompressed size")
+
+
 def inspect_game(root, rows):
-    """Keep the original Tier 0 verdict independent of the CE and launcher checks."""
-    launch_missing = [name for name in LAUNCH_FILES if name not in rows]
-    if not (root / "pc").is_dir():
-        launch_missing.append("pc/")
-    stock = upstream.verify_game_dir(root)
-    stock.pop("game_dir")
-    gxt = {name: upstream.verify_gxt_file(root / name) for name in sorted(rows)
-           if name.lower().endswith(".gxt")}
+    """Only inspect the files already checked against the CE group digests."""
+    missing = [name for name in LAUNCH_FILES if name not in rows]
+    missing.extend(name + "/" for name in LAUNCH_DIRS if not (root / name).is_dir())
+    require(not missing, f"Missing launcher inputs: {missing}")
+    archives = dict.fromkeys(("rpf", "img", "wtd", "bik"), 0)
+    gxt = {}
+    for name in sorted(rows):
+        kind = Path(name).suffix[1:].lower()
+        try:
+            if kind == "gxt":
+                gxt[name] = inspect_gxt((root / name).read_bytes())
+            elif kind in archives:
+                inspect_archive(root / name, kind)
+                archives[kind] += 1
+        except (ValueError, struct.error, zlib.error) as exc:
+            raise ValueError(f"{name}: {exc}") from exc
+    require(len(gxt) == 19, "Incomplete base GXT set")
     lists = {k: episode_list(root, k, f"E{i}_List.txt", rows)
-             for i, k in enumerate(("TLAD", "TBoGT"), 1)}
-    require(not launch_missing, f"Missing launcher inputs: {launch_missing}")
-    bad = [k for k in ("rpf", "img", "wtd", "bik") if stock[k]["bad"]]
-    require(not bad, f"Archive format errors: {bad}")
-    require(len(gxt) == 19 and all(r["ok"] and r["entries"] > 0 for r in gxt.values()),
-            "Invalid or incomplete base GXT set")
-    return dict(jni_missing=launch_missing, gxt=gxt, episode_lists=lists, tier0=stock)
+             for i, k in enumerate(EPISODES, 1)}
+    return dict(gxt=gxt, episode_lists=lists, archives=archives)
 
 
 def copy_independent(src, dest):
@@ -211,7 +280,7 @@ def main():
             report = check_trial(args.check, expected)
             saved = args.check / "checks.json"
             require(not saved.is_symlink() and json.loads(saved.read_text(encoding="utf-8")) == report,
-                    "Probe result differs from the original trial")
+                    "Trial report differs from checks.json. Create a fresh trial in a new directory.")
         else:
             rows = scan(args.game_dir, owner=args.owner)
             groups = GAME + (OWNER if args.owner else ())
@@ -228,13 +297,8 @@ def main():
             if not args.stage:
                 return
             report = stage(args.game_dir, args.stage, rows, expected)
-        stock = report["tier0"]
-        print("PASS: independent CE trial, launcher file list, 19 GXT, archive probes")
-        print("Original Tier 0:", "PASS" if stock["passed"] else "FAIL",
-              "(separate upstream requirements)")
-        for kind in ("rpf", "img", "wtd", "bik"):
-            print(f"{kind}: {stock[kind]['count']}/{stock[kind]['expected_min']} minimum, "
-                  f"{len(stock[kind]['bad'])} invalid")
+        counts = ", ".join(f"{n} {kind.upper()}" for kind, n in report["archives"].items())
+        print(f"PASS: independent CE trial, launcher inputs, {len(report['gxt'])} GXT, {counts}")
     except (OSError, ValueError, KeyError) as exc:
         parser.exit(1, f"Asset check failed: {exc}\n")
 

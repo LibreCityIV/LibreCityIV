@@ -22,13 +22,15 @@ def capture():
 
 
 class StackCostTest(unittest.TestCase):
+    tables = [dict(methods=["0x01199040"], class_name=".?AVGjkPairDetector@rage@@")]
+
     def test_only_unambiguous_type(self):
         tables = [dict(methods=["0x10000000", "0x20000000"], class_name=n) for n in ("A", "A")]
         tables.append(dict(methods=["0x20000000"], class_name="B"))
         self.assertEqual(sc.unique_types(tables), {"L_10000000": "A"})
 
     def test_count_stacks_once_and_only_in_game(self):
-        data = sc.analyze(StringIO(capture()))
+        data = sc.analyze(StringIO(capture()), self.tables)
         self.assertEqual(data["gjk_stack"], 1)
         self.assertEqual(data["candidate_pc"], 2)
         self.assertEqual(data["groups"]["guest_workers"]["child_pc_gjk_parent"], 1)
@@ -36,13 +38,13 @@ class StackCostTest(unittest.TestCase):
         self.assertNotIn("private", json.dumps(data))
         foreign = capture().replace("file: " + hs.GAME, "file: foreign.so").replace(
             "/private/" + hs.GAME, "/private/foreign.so")
-        self.assertEqual(sc.analyze(StringIO(foreign))["gjk_stack"], 0)
+        self.assertEqual(sc.analyze(StringIO(foreign), self.tables)["gjk_stack"], 0)
 
     def test_reject_lost_and_unresolved(self):
         for bad in (capture().replace("lost_count: 0", "lost_count: 1"),
                     capture().replace(sc.GJK, "*unknown")):
             with self.assertRaises(ValueError):
-                sc.analyze(StringIO(bad))
+                sc.analyze(StringIO(bad), self.tables)
 
 
 class DisplayCostTest(unittest.TestCase):

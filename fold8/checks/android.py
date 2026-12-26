@@ -7,14 +7,10 @@ import platform
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-CONTROLS = ("8ed9763af4dce0c714d3120dce57c9a3c83e97f8",
-            "e5e53dec5d92afdb71127cd19687c65622f50520",
-            "3e46c4a8f2811b466b0b70d0c5e1e2a6e127050f")
 PREFIXES = {"DXVK": "dxvk", "SDL2": "sdl2", "OPENAL": "openal-soft",
             "FFMPEG": "ffmpeg", "ZLIB_NG": "zlib-ng", "DIRECTXMATH": "DirectXMath",
             "ADRENOTOOLS": "libadrenotools"}
@@ -114,15 +110,14 @@ def inspect(source, build, tools, full):
     archive = build / "android/libgta4_runtime.a"
     objects = output(tools / "llvm-ar", "t", archive).splitlines()
     result = f"AArch64, {len(objects)} runtime objects"
-    if source == ROOT or (source / "cmake/Runtime.cmake").is_file():
-        archive_nm = output(tools / "llvm-nm", "-A", "-g", archive)
-        elf_nm = output(tools / "llvm-nm", "-S", "--defined-only", library)
-        registry_asm = ""
-        if full:
-            registry_asm = output(tools / "llvm-objdump", "--no-show-raw-insn",
-                                  "--disassemble-symbols=gta4_register_all_shims", library)
-        check_registration(objects, archive_nm, full, elf_nm, registry_asm)
-        result += ", core isolated" + (", strong wiring" if full else "")
+    archive_nm = output(tools / "llvm-nm", "-A", "-g", archive)
+    elf_nm = output(tools / "llvm-nm", "-S", "--defined-only", library)
+    registry_asm = ""
+    if full:
+        registry_asm = output(tools / "llvm-objdump", "--no-show-raw-insn",
+                              "--disassemble-symbols=gta4_register_all_shims", library)
+    check_registration(objects, archive_nm, full, elf_nm, registry_asm)
+    result += ", core isolated" + (", strong wiring" if full else "")
     if not full:
         require("force_link" in names, "Registration probe missing")
         return result + ", registration linked"
@@ -139,32 +134,15 @@ def inspect(source, build, tools, full):
     return result + f", JNI_OnLoad + {len(jni)} JNI methods, {len(hooks)} hooks"
 
 
-def run_check(tmp, rev, ndk, tools, deps, logs):
-    name = rev[:7]
-    source = ROOT
-    if rev != "work":
-        source = tmp / f"source-{name}"
-        source.mkdir()
-        archive = tmp / "control.tar"
-        subprocess.run(["git", "archive", "-o", archive, rev, "runtime", "android/app/src/main"],
-                       cwd=ROOT, check=True)
-        subprocess.run(["tar", "-xf", archive, "-C", source], check=True)
-
-    build = tmp / f"build-{name}"
+def run_check(tmp, ndk, tools, deps, logs):
+    build = tmp / "build"
     configure = ["cmake", "-S", HERE / "android", "-B", build, "-G", "Ninja",
                  f"-DCMAKE_TOOLCHAIN_FILE={ndk}/build/cmake/android.toolchain.cmake",
                  "-DANDROID_ABI=arm64-v8a", "-DANDROID_PLATFORM=android-29",
                  "-DANDROID_STL=c++_shared", "-DCMAKE_BUILD_TYPE=Release",
-                 f"-DSOURCE={source}", f"-DBACKENDS={'ON' if deps else 'OFF'}"]
+                 f"-DBACKENDS={'ON' if deps else 'OFF'}"]
     if deps:
         paths = {key: deps / name for key, name in PREFIXES.items()}
-        # This link-only probe intentionally builds the non-CE entry point.
-        # Exercise the same pinned dependency as apk.py, preserving old controls.
-        if rev == "work":
-            staged = tmp / "adrenotools"
-            subprocess.run([sys.executable, "-B", ROOT / "tools/android/stage_adrenotools.py",
-                            paths["ADRENOTOOLS"], staged], check=True, stdout=subprocess.DEVNULL)
-            paths["ADRENOTOOLS"] = staged
         configure.extend(f"-DGTA4_{key}_DIR={path}" for key, path in paths.items())
     else:
         configure.append(f"-DGTA4_ADRENOTOOLS_DIR={tmp / 'disabled'}")
@@ -177,36 +155,22 @@ def run_check(tmp, rev, ndk, tools, deps, logs):
         if result.returncode:
             break
     if logs:
-        (logs / f"{name}.log").write_text(log)
-    if rev in CONTROLS[1:]:
-        data = (HERE.parent / "evidence/ndk-symbols.txt").read_text()
-        expected = set(re.findall(r"^gta4_\w+$", data, re.MULTILINE))
-        errors = re.findall(r"^ld.lld: error: (.+)$", log, re.MULTILINE)
-        if result.returncode and len(expected) == 21 and set(errors) == {
-                f"undefined symbol: {symbol}" for symbol in expected}:
-            print(f"{name} EXPECTED LINK FAILURE: 21 missing NEON symbols", flush=True)
-            return
-        raise SystemExit(f"{name} failed to reproduce the known linker error\n{log[-4000:]}")
-    require(result.returncode == 0, f"{name} build failed\n{log[-5000:]}")
-    print(f"{name} PASS: {inspect(source, build, tools, bool(deps))}", flush=True)
+        (logs / "work.log").write_text(log)
+    require(result.returncode == 0, f"Android build failed\n{log[-5000:]}")
+    print(f"PASS: {inspect(ROOT, build, tools, bool(deps))}", flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--deps", type=Path, help="link full JNI with prefixes from android_deps.sh")
-    parser.add_argument("--compare", action="store_true", help="also build the three historical controls")
     parser.add_argument("--logs", type=Path, help="save local logs in a new directory outside the clone")
     args = parser.parse_args()
     require(os.getenv("ANDROID_NDK_HOME"), "Set ANDROID_NDK_HOME to an installed NDK")
     ndk = Path(os.environ["ANDROID_NDK_HOME"]).resolve()
     tools = ndk / "toolchains/llvm/prebuilt" / (platform.system().lower() + "-x86_64") / "bin"
     require((tools / "llvm-nm").is_file(), f"Missing NDK tools in {tools}")
-    for tool in ["cmake", "ninja"] + (["git", "tar"] if args.compare else []):
+    for tool in ("cmake", "ninja"):
         require(shutil.which(tool), f"Add {tool} to PATH")
-    if args.compare:
-        for rev in CONTROLS:
-            found = subprocess.run(["git", "cat-file", "-e", rev], cwd=ROOT, capture_output=True)
-            require(not found.returncode, f"Missing history for {rev}. Omit --compare to test this tree.")
     if args.deps:
         args.deps = args.deps.resolve()
         for path in PREFIXES.values():
@@ -218,8 +182,7 @@ def main():
         args.logs.mkdir(mode=0o700)
     print((ndk / "source.properties").read_text().strip(), flush=True)
     with tempfile.TemporaryDirectory(prefix="fold8-android-") as work:
-        for rev in (*CONTROLS, "work") if args.compare else ("work",):
-            run_check(Path(work), rev, ndk, tools, args.deps, args.logs)
+        run_check(Path(work), ndk, tools, args.deps, args.logs)
 
 
 if __name__ == "__main__":

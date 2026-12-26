@@ -12,7 +12,7 @@ done
 dest="$(python3 -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve())' "${1:?Usage: bash android_deps.sh NEW_DIRECTORY}")"
 case "$dest/" in "$repo/"*) echo 'Choose a destination outside the repository' >&2; exit 1;; esac
 mkdir "$dest"
-export GTA4_BUILD_ROOT="$dest/work" GTA4_ANDROID_ONLY=1 GTA4_FOLD8_CE=1 GTA4_JOBS="${GTA4_JOBS:-5}"
+export GTA4_BUILD_ROOT="$dest/work" GTA4_FOLD8_CE=1 GTA4_JOBS="${GTA4_JOBS:-5}"
 export SOURCE_DATE_EPOCH=946684800 TZ=UTC LC_ALL=C
 unset CFLAGS CXXFLAGS ASFLAGS LDFLAGS CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH
 unset CCC_OVERRIDE_OPTIONS DEPENDENCIES_OUTPUT COMPILER_PATH DESTDIR PKG_CONFIG_PATH

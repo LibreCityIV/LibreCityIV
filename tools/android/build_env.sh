@@ -1,16 +1,25 @@
-# Shared by the native dependency builds. Android-only runs keep all products
-# inside the private build root and do not touch the normal build directories.
+# Both Android build wrappers supply a private root outside the checkout.
 NDK_HOME="${ANDROID_NDK_HOME:-/opt/android-ndk/current}"
 TOOLCHAIN_CMAKE="${NDK_HOME}/build/cmake/android.toolchain.cmake"
+# The NDK uses this host directory on macOS (including Apple silicon) and Linux.
 TOOLCHAIN_BIN="${NDK_HOME}/toolchains/llvm/prebuilt/$(uname -s | tr '[:upper:]' '[:lower:]')-x86_64/bin"
-ANDROID_ONLY="${GTA4_ANDROID_ONLY:-0}"
-if [[ "${ANDROID_ONLY}" == 1 ]]; then
-    BUILD_ROOT="${GTA4_BUILD_ROOT:?Set GTA4_BUILD_ROOT to a private Android build directory}"
-    DEPS_ARM64="${BUILD_ROOT}/deps"
-else
-    BUILD_ROOT="${GTA4_BUILD_ROOT:-/tmp/gta4_deps_build}"
-    DEPS_ARM64="${REPO_ROOT}/build/android_arm64/deps"
-fi
+
+missing_android_input() {
+    echo "Missing Android build input: $1" >&2
+    echo "Run bash fold8/checks/android_deps.sh NEW_DIRECTORY" >&2
+    exit 1
+}
+
+require_android_inputs() {
+    local path
+    for path in "$@"; do
+        [[ -f "$path" ]] || missing_android_input "$path"
+    done
+}
+
+[[ -n "${GTA4_BUILD_ROOT:-}" ]] || missing_android_input GTA4_BUILD_ROOT
+BUILD_ROOT="${GTA4_BUILD_ROOT}"
+DEPS_ARM64="${BUILD_ROOT}/deps"
 
 verify_arm64_files() {
     local lib

@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 
 import ce
+import ce_cfg
 import visual_targets as visual
 
 NAMES = ("gtaRainEmitter", "gtaRainRender", "gtaStormEmitter", "gtaStormRender")
@@ -49,7 +50,7 @@ def sequence(events, calls):
 
 
 def check(path):
-    cfg = json.loads((ce.ANALYSIS / "GTAIV_cfg.json").read_bytes())
+    cfg = ce_cfg.metadata("GTAIV_cfg.json")
     rain = visual.check_rain(path, cfg, visual.CE_BASE)
     with path.open("rb") as stream:
         data = stream.read(ce.CE_SIZE + 1)

@@ -1,60 +1,12 @@
-2026-12-21, macOS ARM64, Android API 29, Release, c++_shared, ThinLTO
-Inputs: simulated empty dispatch table only. Outputs inspected, never executed.
-work: 3e46c4a + rage_hotspots_neon.cpp in Android runtime sources
+26 December 2026, macOS ARM64, Android API 29, Release, c++_shared, ThinLTO
+Android NDK r28c (28.2.13676358)
 android_sources.txt SHA-256: 6f1ea2e50e5df52fa2abaa3dab1f07072b0f2ef8d624c99854447320f695a5b0
 
-Core, no external prefixes
-Pkg.Desc = Android NDK
-Pkg.Revision = 28.2.13676358
-Pkg.BaseRevision = 28.2.13676358
-Pkg.ReleaseName = r28c
-8ed9763 PASS: AArch64, 10 runtime objects, registration linked
-e5e53de EXPECTED LINK FAILURE: 21 missing NEON symbols
-3e46c4a EXPECTED LINK FAILURE: 21 missing NEON symbols
-work PASS: AArch64, 11 runtime objects, registration linked
+python3 -B fold8/checks/android.py
+PASS: AArch64, 9 runtime objects, core isolated, registration linked
 
-JNI with all prefixes
-Pkg.Desc = Android NDK
-Pkg.Revision = 28.2.13676358
-Pkg.BaseRevision = 28.2.13676358
-Pkg.ReleaseName = r28c
-8ed9763 PASS: AArch64, 29 runtime objects, JNI_OnLoad + 21 JNI methods, 10 hooks
-e5e53de EXPECTED LINK FAILURE: 21 missing NEON symbols
-3e46c4a EXPECTED LINK FAILURE: 21 missing NEON symbols
-work PASS: AArch64, 30 runtime objects, JNI_OnLoad + 21 JNI methods, 10 hooks
+python3 -B fold8/checks/android.py --deps "$DEPS"
+PASS: AArch64, 30 runtime objects, core isolated, strong wiring, JNI_OnLoad + 24 JNI methods, 13 hooks
 
-Negative probes (first compiler / linker diagnostics, grouped by probe)
-3e46c4a: external backends disabled, runtime enabled
-android/app/src/main/cpp/jni_bridge.cpp:1847:9: error: use of undeclared identifier 'gta4_dinput8_shutdown'; did you mean 'gta4_dispatch_shutdown'?
-runtime/audio/dsound_openal_shim.c:25:10: fatal error: 'AL/al.h' file not found
-runtime/audio/wmvcore_ffmpeg_shim.c:17:10: fatal error: 'libavcodec/avcodec.h' file not found
-runtime/d3d9_bridge/d3dx9_math.cpp:12:10: fatal error: 'DirectXMath.h' file not found
-runtime/input/sdl_rp6_input.c:21:10: fatal error: 'SDL.h' file not found
-runtime/video/binkw32_ffmpeg_shim.c:18:10: fatal error: 'libavcodec/avcodec.h' file not found
-work: DXVK disabled, no adrenotools, empty dispatch table
-ld.lld: error: undefined symbol: gta4_d3d9_set_window_hooks
-work: all prefixes, neither runtime test table nor game archive
-ld.lld: error: undefined symbol: g_gta4_lifted_count
-ld.lld: error: undefined symbol: g_gta4_lifted_funcs
-e5e53de and 3e46c4a: common unresolved names when linking JNI
-gta4_native_Matrix34_RotateAxis
-gta4_native_aud_biquad4_svf
-gta4_native_aud_biquad_bank_ftz
-gta4_native_aud_category_tree_walk
-gta4_native_aud_dir_atten_5ch
-gta4_native_aud_fir8_delay_mix
-gta4_native_aud_spatial_doppler_gain
-gta4_native_aud_voice_combine_params
-gta4_native_bt_sap_sweep_insert
-gta4_native_bvh_collect_aabb_leaves
-gta4_native_cr_anim_blend_dispatch
-gta4_native_cr_anim_eval_bone_pose
-gta4_native_cr_anim_eval_vec4
-gta4_native_cr_anim_sibling_eval_a
-gta4_native_cr_anim_sibling_eval_b
-gta4_native_cr_skel_update_world_mats
-gta4_native_grc_portal_frustum_cull
-gta4_native_ph_bucket_weight_norm
-gta4_native_skel_bone_slerp_xform
-gta4_native_vis_obb_hull_cull
-gta4_rage_hotspots_neon_link_anchor
+The full CE link used freshly built dependencies and an empty dispatch table.
+No game archive, APK installation or execution on a device.

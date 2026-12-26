@@ -136,13 +136,13 @@ class Build(unittest.TestCase):
         self.cfg = self.root / "cfg"
         for name in lift.EXPORT:
             put(self.cfg / name, "{}")
-        functions = put(self.cfg / "GTAIV_funcs.txt", "0x00DF922B  1  FUN_00DF922B\n")
+        put(self.cfg / "GTAIV_funcs.txt", "0x00DF922B  1  FUN_00DF922B\n")
         spec = dict(sha256=records.digest(self.pe), disk_base="0x00400000", image_base="0x00D90000",
                     dispatch_count=len(self.addresses),
                     dispatch_sha256=hashlib.sha256("\n".join(self.addresses).encode()).hexdigest())
         deps = dict(python="3", capstone="5", pefile="1", sha256=dict.fromkeys(lift.LIBRARIES, "a" * 64))
         stack.enter_context(patch.multiple(ce, ROOT=self.clone, CE_SHA256=spec["sha256"], check_contract=lambda: spec))
-        stack.enter_context(patch.multiple(ce_cfg, FUNCS_SHA256=records.digest(functions), compare=lambda *a: None))
+        stack.enter_context(patch.object(ce_cfg, "DIGESTS", records.hashes(self.cfg, lift.EXPORT)))
         stack.enter_context(patch.multiple(lift, CHUNKS=lift.CHUNKS[:2], PCRECOMP_SHA256=records.digest(self.cpu),
                                            dependencies=lambda: deps, relocate=lambda data: (None, lift.BASE - 0x400000)))
         stack.enter_context(patch.object(pgo, "check_dispatch", lambda values: self.assertEqual(tuple(values), self.addresses)))
@@ -240,6 +240,14 @@ class Build(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "changed"):
             self.generate("failed")
         self.assertFalse((self.root / "failed/complete").exists())
+
+    def test_changed_ce_export_rejected_before_lift(self):
+        for i, name in enumerate(lift.EXPORT):
+            path = self.cfg / name
+            with self.subTest(name=name), replaced(path, path.read_bytes() + b" "), \
+                    self.assertRaisesRegex(ValueError, "hash mismatch"):
+                self.generate(f"changed-{i}")
+            self.assertFalse((self.root / f"changed-{i}/complete").exists())
 
     def test_changed_partial_extra_and_mixed_lift_rejected_before_compilation(self):
         folder = self.generate()

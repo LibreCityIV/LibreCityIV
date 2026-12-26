@@ -4,28 +4,34 @@ import re
 import subprocess
 import sys
 
-import base
-
-ROOT = base.ROOT
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def check_tree():
     tracked = set(subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT,
                                           text=True).split("\0")) - {""}
-    sources = set(base.manifest())
-    if sources & tracked:
-        sys.exit(f"Upstream files in index: {sorted(sources & tracked)}")
-    ignored = subprocess.check_output(["git", "check-ignore", "--no-index", "--stdin"], cwd=ROOT,
-                                      text=True, input="\n".join(sorted(sources)) + "\n")
-    if set(ignored.splitlines()) != sources:
-        sys.exit("Imported files must be ignored")
+    ignored = subprocess.check_output(
+        ["git", "ls-files", "-ci", "--exclude-from=.gitignore", "-z"], cwd=ROOT, text=True)
+    if ignored:
+        sys.exit(f"Tracked private or build files: {ignored.split(chr(0))[:-1]}")
+    # Check the files Android and the Mac harness compile, even on a host without an NDK.
+    inventory = (ROOT / "cmake/Runtime.cmake").read_text()
+    inventory += (ROOT / "android/app/src/main/cpp/CMakeLists.txt").read_text()
+    runtime = re.findall(r'"\$\{GTA4_RUNTIME_DIR\}/([^"]+\.(?:c|cpp))"', inventory)
+    required = {"CMakeLists.txt", "android/app/src/main/AndroidManifest.xml",
+                "android/app/src/main/cpp/CMakeLists.txt", "android/app/src/main/cpp/jni_bridge.cpp",
+                "android/app/src/main/java/com/gta4recomp/MainActivity.kt",
+                "tools/lift/gta4_lift.py", "tools/lift/export_gta4_cfg.py",
+                *("runtime/" + name for name in runtime)}
+    if not runtime:
+        sys.exit("No runtime sources found in the CMake inventory")
+    if not required <= tracked:
+        sys.exit(f"Missing sources in checkout: {sorted(required - tracked)}")
     count = 0
     for name in sorted(tracked):
         path = ROOT / name
-        if name.startswith("upstream/edits/") and (
-                not name.endswith(".diff") or name.removeprefix("upstream/edits/").removesuffix(".diff") not in sources):
-            sys.exit(f"Unknown upstream edit: {name}")
-        if (path.is_symlink() or name.startswith(("analysis/", "build/", "generated/", "game_data/"))
+        if (path.is_symlink() or not path.is_file()
+                or name.startswith(("analysis/", "build/", "generated/", "lifted/", "game_data/"))
                 or path.name.startswith(("SGTA", "chat-")) or path.suffix.lower() in {
                     ".apk", ".exe", ".dll", ".img", ".rpf", ".p12", ".sav", ".asi", ".bin",
                     ".zip", ".so", ".a", ".o", ".gxt", ".jks", ".keystore", ".bik", ".log"}):
@@ -57,6 +63,8 @@ def run(folder, *args):
 
 if __name__ == "__main__":
     check_tree()
-    run("tools", "base_test.py")
-    run("fold8/checks", "-m", "unittest", "cadence_test", "iv_save_test", "batch_perf_test")
+    run("tools/audit", "boundaries.py", "--check-core")
+    run("fold8/checks", "-m", "unittest", "cadence_test", "iv_save_test", "batch_perf_test",
+        "scene_passes_test", "frame_diff_test", "rain_paths_test", "iv_ripple_draw_test",
+        "rain_xml_test", "assets_test", "ce_test")
     run("fold8/evidence", "report.py")

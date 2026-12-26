@@ -8,13 +8,8 @@ All commands run from the repository root. Start with `python3 -B tools/check.py
 | Save structure, titles and statistics | `python3 -B fold8/checks/iv_save_test.py` |
 | Draw counts and CPU time per block | `python3 -B fold8/checks/batch_perf_test.py` |
 | Totals in the published comparison | `python3 -B fold8/evidence/report.py` |
-| Missing inputs, inconsistent source edits and conflicting local files | `python3 -B tools/base_test.py` |
-
-After [source preparation](../../upstream/README.md), try these in order.
-
-| Question | Command |
-| --- | --- |
-| Are the imported bytes correct? | `python3 -B tools/base.py check` |
+| Rain rendering and footstep ripples | `python3 -B fold8/checks/rain_paths_test.py` and `python3 -B fold8/checks/iv_ripple_draw_test.py` |
+| CE files and archive validation | `python3 -B fold8/checks/assets_test.py` and `python3 -B fold8/checks/ce_test.py` |
 | Can we identify four shadow passes? | `python3 -B fold8/checks/scene_passes_test.py` |
 | Is the frame complete and comparable? | `python3 -B fold8/checks/frame_diff_test.py` |
 | Can core code stay independent? | `python3 -B tools/audit/boundaries.py --check-core` |

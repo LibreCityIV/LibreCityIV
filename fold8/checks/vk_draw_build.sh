@@ -27,7 +27,7 @@ esac
 stage="$(cd "$1" && pwd -P)"
 out="$(python3 -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve())' "$2")"
 case "$out/" in "$repo/"*|"$stage/"*) die 'Choose OUT outside the repository and stage 1';; esac
-export GTA4_BUILD_ROOT="$out" GTA4_ANDROID_ONLY=1
+export GTA4_BUILD_ROOT="$out"
 export SOURCE_DATE_EPOCH=946684800 TZ=UTC LC_ALL=C
 unset CFLAGS CXXFLAGS ASFLAGS LDFLAGS CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH
 unset CCC_OVERRIDE_OPTIONS DEPENDENCIES_OUTPUT COMPILER_PATH

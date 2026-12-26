@@ -4,11 +4,11 @@
 
 **Next independent result wanted** · Run [the clean checkout checks](../CONTRIBUTING.md). For Android, start with the empty fixture, then reproduce the mission and both cold loads on one identified build.
 
-## 26 December 2026 · source transition, Mac only
+## 26 December 2026 · standalone sources
 
-The active project moved from the Winlator installer to the Android ARM64 work based on the private development snapshot `1e32365`. The public history starts from the old LibreCity IV repository. Unrelated chat exports, personal paths, local game materials and the old installer were excluded from the new tree. [The source loader](../upstream/README.md) reconstructs the base locally from a fixed revision.
+The Android launcher, runtime, static recompiler and tests are tracked directly. Clone this repository and run `python3 -B tools/check.py`. Local game analysis now comes from [your own CE input](../docs/build.md). Rebuild native dependencies after the script changes. Use a new directory for the trial installation because its verification report changed.
 
-[Host checks and unsuccessful attempts](evidence/checkout.md). The [Linux workflow](https://github.com/LibreCityIV/LibreCityIV/actions/workflows/checks.yml) passed. [Three starting tasks](https://github.com/LibreCityIV/LibreCityIV/issues?q=is%3Aissue%20label%3A%22help%20wanted%22) cover saves, shadow classification and p99. No Android package was built here and no phone was used. The Android mod port, experimental renderer and other parallel work have not been merged into this baseline.
+[Results and failed attempts](evidence/checkout.md) · [Android link checks](evidence/android.txt) · [Linux workflow](https://github.com/LibreCityIV/LibreCityIV/actions/workflows/checks.yml). No device work in this series. The experimental FusionFix port and renderer remain separate.
 
 ## Earlier results
 

@@ -4,9 +4,15 @@
 
 The goal is to play GTA IV and both episodes offline on Android ARM64 with the atmosphere and mechanics of the PC Complete Edition. A steady 30 FPS after warm-up is the first target. The Fold8 is our reference device. Compatibility elsewhere needs reports.
 
-## Now · get a repeatable baseline
+## Now · mods and engine
 
-1. **Another checkout.** Run the [portable checks](CONTRIBUTING.md), prepare the pinned base, then test the Android fixture. Record the revision, OS, tool versions and first failed stage. A fixture proves packaging only.
+- **Weather and motion.** Compare [gusts and footstep ripples](fold8/mods/README.md) separately on wet and dry surfaces. Keep the original recovery from falls while testing movement probes.
+- **Mod compatibility.** Reproduce one fix on the original game, check it with other changes enabled and measure the cost. Track FusionFix work separately until individual changes pass those checks.
+- **Rendering.** Identify the source of long frames before changing draw scheduling. Keep the same shadows and visibility at each step.
+
+## What to verify first
+
+1. **Another checkout.** Run the [portable checks](CONTRIBUTING.md), then [build the Android fixture](docs/build.md). Record the revision, OS, tool versions and first failed stage. A fixture proves packaging only.
 2. **Another trip home.** With a private build, repeat the [mission and save test](fold8/evidence/README.md) on current code with optional effects off. Record both cold starts, audio, input, pause/resume and clean shutdown. One failed reload blocks promotion.
 3. **Account for the long frames.** Repeat the same drive twice with the same build to measure variation. Then alternate builds in both orders. Match camera, route, graphics, warm-up and temperature. Report displayed p95/p99, gaps over 49.9 ms and their denominator, missed frames and stalls. Keep rejected runs and explain why.
 

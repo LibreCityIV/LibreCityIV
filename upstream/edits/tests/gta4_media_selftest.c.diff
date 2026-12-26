@@ -1,9 +1,0 @@
-d36 12
-d371 1
-a371 6
-    if (g_failures) return 1;
-    gta4_register_winmm_audio_shims();
-    gta4_register_dinput8_shims();
-    gta4_register_dsound_shims();
-    gta4_register_media_shims();
-    if (gta4_dispatch_registration_failed()) return 1;

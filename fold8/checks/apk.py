@@ -40,8 +40,7 @@ def sources(fixture=False):
     files = [HERE / "apk.py", HERE / "apk_jars.txt", MAIN / "AndroidManifest.xml",
              HERE / "android.py", HERE / "native_inputs.py", HERE / "ce.py", HERE.parent / "ce.json",
              HERE / "pgo.py", HERE / "build_record.py", HERE / "ce_toolchain.py", HERE / "lift.py",
-             HERE.parent / "evidence/layout.txt", ROOT / "tools/asset_check/verify_gta4_assets.py",
-             ROOT / "cmake/Runtime.cmake",
+             HERE.parent / "evidence/layout.txt", ROOT / "cmake/Runtime.cmake",
              ROOT / "tools/android/apply_dxvk_android_patch.py",
              ROOT / "tools/android/fold8_clock.h", ROOT / "tools/android/fold8_rotation.py",
              ROOT / "tools/android/stage_adrenotools.py", ROOT / "tools/android/fold8-adrenotools.patch"]
@@ -201,7 +200,7 @@ def native(args, ndk, tools, build):
     run("cmake", "-S", MAIN / "cpp", "-B", build, "-G", "Ninja",
         f"-DCMAKE_TOOLCHAIN_FILE={ndk}/build/cmake/android.toolchain.cmake",
         "-DANDROID_ABI=arm64-v8a", "-DANDROID_PLATFORM=android-29", "-DANDROID_STL=c++_shared",
-        "-DCMAKE_BUILD_TYPE=Release", "-DGTA4_FOLD8_CE=ON", "-DGTA4_LINK_RUNTIME=ON",
+        "-DCMAKE_BUILD_TYPE=Release", "-DGTA4_LINK_RUNTIME=ON",
         f"-DGTA4_ENABLE_THINLTO={'ON' if args.thinlto else 'OFF'}",
         "-DGTA4_IV_WEATHER=" + ("OFF" if args.fixture else "ON"),
         "-DGTA4_IV_GETUP=" + ("ON" if args.pass953 and not args.fixture else "OFF"),
@@ -273,7 +272,7 @@ def frontend(args, tmp, sdk, bt):
             root.remove(perm)
     app = root.find("application")
     app.attrib.pop(ANDROID + "requestLegacyExternalStorage", None)
-    app.set(ANDROID + "label", "Fold8 · Link test" if args.fixture else "GTA IV · Fold8 CE")
+    app.set(ANDROID + "label", "Fold8 · Link test" if args.fixture else "LibreCity IV")
     if args.fixture:
         app.set(ANDROID + "testOnly", "true")
     app.find("activity").set(ANDROID + "name", ACTIVITY)

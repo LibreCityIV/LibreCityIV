@@ -1,8 +1,0 @@
-a16 1
-#include "../runtime/composition/registry.h"
-d23 13
-d88 1
-a88 1
-    if (gta4_dispatch_init() != 0) return 1;
-a90 1
-    if (gta4_dispatch_registration_failed()) return 1;

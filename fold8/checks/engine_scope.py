@@ -12,9 +12,10 @@ import subprocess
 import sys
 
 import archive
+import ce_cfg
 import pgo
 import pgo_coverage as coverage
-from stack_cost import RTTI, unique_types
+from stack_cost import unique_types
 
 EVIDENCE = Path(__file__).resolve().parents[1] / "evidence"
 PATTERNS = ("NmRs NmRsCBU CTask.*NM CTask CTaskComplexMove CTaskComplexCombat CTaskComplexCar "
@@ -75,7 +76,7 @@ if __name__ == "__main__":
     parser.add_argument("raw", nargs=2, type=Path)
     args = parser.parse_args()
     try:
-        tables = json.loads(RTTI.read_bytes())["vtables"]
+        tables = ce_cfg.runtime_tables()
         rows = list(report(tables, *activity(args.profile, args.raw, tables)))
     except (OSError, KeyError, ValueError, subprocess.CalledProcessError) as exc:
         parser.error(str(exc))

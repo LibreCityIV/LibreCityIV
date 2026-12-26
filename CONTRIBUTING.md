@@ -16,7 +16,8 @@ You should see passing tests and two rows of [display timing results](fold8/evid
 | --- | --- | --- |
 | Python or testing | [Save fixtures](fold8/checks/iv_save_test.py) | [Reject malformed inputs safely](https://github.com/LibreCityIV/LibreCityIV/issues/1) |
 | Performance | [Frame intervals](fold8/checks/cadence_test.py) | [Report p99 without changing the default CSV](https://github.com/LibreCityIV/LibreCityIV/issues/3) |
-| Graphics | [Prepare the base](upstream/README.md), then [shadow passes](fold8/checks/scene_passes_test.py) | [Test ambiguous clears](https://github.com/LibreCityIV/LibreCityIV/issues/2) |
+| Graphics | [shadow passes](fold8/checks/scene_passes_test.py) | [Test ambiguous clears](https://github.com/LibreCityIV/LibreCityIV/issues/2) |
+| Mods | [Rain and ripples](fold8/mods/README.md) | Test one effect on wet pavement and dry ground |
 | The feel of IV | [Describe a scene](https://github.com/LibreCityIV/LibreCityIV/issues/new?template=scene.yml) | One specific mismatch and a way to judge it in motion |
 | Android or C++ | [Build instructions](docs/build.md) and [source map](ARCHITECTURE.md) | Reproduce an issue on one build with one setting changed |
 
@@ -25,10 +26,10 @@ You should see passing tests and two rows of [display timing results](fold8/evid
 ## Send a change or share a fork
 
 1. Pick one issue or open a short proposal for a larger change. Work in a branch of your fork. A draft PR is welcome.
-2. Keep stock behavior available. [Export edits](upstream/README.md) to imported files. New code and tests go in regular tracked files.
-3. Run the relevant test and `python3 -B tools/check.py`. For runtime work, run `python3 -B fold8/checks/verify.py` after preparation on Mac. Say which checks you skipped and why. Include failed attempts that change the conclusion.
+2. Keep stock behavior available. Edit the sources directly and add a regression test.
+3. Run the relevant test and `python3 -B tools/check.py`. For runtime work, run `python3 -B fold8/checks/verify.py` on Mac. Say which checks you skipped and why. Include failed attempts that change the conclusion.
 4. Explain the original problem, the smallest reproduction and how to undo the change. To share an independent fork, link a focused diff and one result in the related issue. A merge is optional.
 
-Only submit work you can share under the [project terms](upstream/README.md). Keep game files, lifted code, keys, APKs, save files, mod archives, full logs, personal paths and device identifiers private. Review generated changes yourself and describe what you actually tested.
+Only submit work you can share under the [project terms](notices/README.md). Keep game files, lifted code, keys, APKs, save files, mod archives, full logs, personal paths and device identifiers private. Review generated changes yourself and describe what you actually tested.
 
 Device tests are optional. Use a separate offline installation with copied slots. Read the [device rules](fold8/STATUS.md) first. Do not disturb an existing installation or someone else's measurements.

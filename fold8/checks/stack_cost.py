@@ -4,9 +4,9 @@ from collections import Counter, defaultdict
 import json
 from pathlib import Path
 
+import ce_cfg
 import host_samples as hs
 
-RTTI = Path(__file__).resolve().parents[2] / "analysis/rtti_seeds.json"
 # Freeze the ten transfer-promotion candidates so later codegen edits do not
 # change the reference. These are sample locations, not expected savings.
 CANDIDATES = {"L_" + x for x in (
@@ -34,8 +34,8 @@ def symbol(row):
     return name
 
 
-def analyze(lines):
-    owners = unique_types(json.loads(RTTI.read_text())["vtables"])
+def analyze(lines, tables=None):
+    owners = unique_types(ce_cfg.runtime_tables() if tables is None else tables)
     hs.check(owners.get(GJK) == ".?AVGjkPairDetector@rage@@", "unexpected CE mapping")
     groups, nearest, heads = defaultdict(Counter), defaultdict(Counter), defaultdict(Counter)
     meta, main = {}, set()
@@ -81,8 +81,13 @@ def analyze(lines):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("samples", type=Path)
+    args = parser.parse_args()
     try:
-        with parser.parse_args().samples.open() as stream:
-            print(json.dumps(analyze(stream), indent=2))
+        tables = ce_cfg.runtime_tables()
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
+    try:
+        with args.samples.open() as stream:
+            print(json.dumps(analyze(stream, tables), indent=2))
     except (OSError, KeyError, ValueError, TypeError):
         parser.error("check CE symbols, CPU event, threads, sample count and --show-callchain")

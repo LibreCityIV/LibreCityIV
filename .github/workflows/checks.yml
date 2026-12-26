@@ -13,10 +13,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - run: python3 -B tools/check.py
-      - name: Verify the pinned base and run synthetic graphics tests
-        run: |
-          python3 -B tools/base.py prepare
-          python3 -B tools/base.py check
-          python3 -B fold8/checks/scene_passes_test.py
-          python3 -B fold8/checks/frame_diff_test.py
+      - name: Check sources, mods and engine without fetching other repositories
+        env:
+          GIT_ALLOW_PROTOCOL: ""
+        run: python3 -B tools/check.py

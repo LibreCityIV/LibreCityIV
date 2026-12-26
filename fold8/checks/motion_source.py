@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 import ce
+import ce_cfg
 from visual_assets import checked_path
 from visual_targets import CE_BASE, address
 
@@ -58,7 +59,7 @@ def check(root, base):
     import capstone as cs
     import pefile
 
-    cfg = json.loads((ce.ANALYSIS / "GTAIV_cfg.json").read_bytes())
+    cfg = ce_cfg.metadata("GTAIV_cfg.json")
     ref = int(cfg["image_base"], 16)
     (a, b), = cfg["functions"][f"0x{ref + SETUP:08X}"]["blocks"]
     start, end = int(a, 16)-ref, int(b, 16)-ref

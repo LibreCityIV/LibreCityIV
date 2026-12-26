@@ -1,7 +1,7 @@
-Source commit e5e53dec5d92afdb71127cd19687c65622f50520
+PC Complete Edition 1.2.0.59, local input
 GTAIV.exe SHA256 9432ec0c4cf02234f027f4a216ae2d640237ae1d6fb3ee6180d423d7a5574c7e
 file bytes 17425752 mapped size 29254656 base 0x400000
-Expected mapped size 28225536 base 0xd90000
+Guest execution base 0xd90000
 section name, virtual bytes, raw bytes
 .text 10952442 10952704
 .rdata 1821443 1821696
@@ -12,30 +12,3 @@ _RDATA 5856 6144
 .reloc 1268588 1268736
 .rkstr 657 1024
 .tbm 1028096 1028096
-Metrics: LOCAL vs PUBLIC
-text virtual length 10952442 10952442
-Imported DLLs 21 21
-IAT symbols 329 329
-HIGHLOW 291922 291922
-TLS normalized fields checks
-StartAddressOfRawData True
-EndAddressOfRawData True
-AddressOfIndex True
-AddressOfCallBacks True
-SafeSEH count 3 3 normalized match True
-RTTI locator references matching 3247 / 3247
-RTTI main class name matches at referenced descriptors 3247 / 3247
-All listed method slots match by relative address in vtable 3247 / 3247
-RTTI slots matched 42780 / 42780
-Unique referenced methods matched 12522 / 12522
-Switch tables matching at every listed slot 2615 / 2615
-Listed switch entries matched 22252 / 22252
-Published CFG functions 47330
-These are metadata comparisons. No instruction equivalence or functional compatibility inferred.
-Full device inventory, case insensitive filename counts only, including mods, no header validation
-RPF 67 minimum 49 top folders {'TBoGT': 4, 'TLAD': 4, 'pc': 41, 'update': 18}
-IMG 299 minimum 260 top folders {'TBoGT': 69, 'TLAD': 48, 'common': 4, 'pc': 132, 'update': 46}
-WTD 239 minimum 192 top folders {'TBoGT': 53, 'TLAD': 26, 'pc': 127, 'update': 33}
-BIK 9 minimum 9 top folders {'TBoGT': 2, 'TLAD': 2, 'movies': 5}
-Missing loose GXT paths ['update/TLAD/common/text/american.gxt', 'update/TBoGT/common/text/american.gxt']
-has font packs [('MiSans.zip', False), ('MiSans_Latin.zip', False)]

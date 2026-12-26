@@ -1,12 +1,13 @@
 """Check Fold8 CE visual asset lookup on macOS and cross-reference override names."""
 import argparse
 import hashlib
-import json
+import os
 from pathlib import Path
 import re
 import subprocess
 import tempfile
 
+import ce_cfg
 from profiles_host import HARNESS, ROOT
 import rain_xml
 import phase_isolate
@@ -34,7 +35,7 @@ def compare_ff(root, rows):
 def cross_reference():
     """Report metadata matches without treating function names as ground truth."""
     source = (ROOT / "runtime/native_overrides/crt_overrides.c").read_text(encoding="utf-8")
-    vtables = json.loads((ROOT / "analysis/rtti_seeds.json").read_text(encoding="utf-8"))["vtables"]
+    vtables = ce_cfg.runtime_tables()
     pattern = r"gta4_dispatch_register_override\((0x[\da-fA-F]+)u,\s*(\w+)\);"
     for va, name in re.findall(pattern, source):
         for table in vtables:
@@ -158,6 +159,9 @@ if __name__ == "__main__":
         check_techniques(Path(tmp))
         if args.ce:
             real_trials(Path(tmp), exe, args.ce)
-    cross_reference()
+    if os.environ.get("GTA4_CE_CFG"):
+        cross_reference()
+    else:
+        print("Skipping RTTI cross-reference. Set GTA4_CE_CFG to the ce_cfg.py export directory.")
     if args.fusion is not None:
         compare_ff(args.fusion, rows)

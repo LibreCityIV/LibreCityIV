@@ -1,4 +1,4 @@
-"""Published metadata and synthetic events only. No PE libraries or game required."""
+"""Synthetic metadata and events only. No PE libraries or game required."""
 from pathlib import Path
 import tempfile
 import unittest
@@ -8,17 +8,17 @@ import visual_targets as visual
 
 
 class VisualTargetsTests(unittest.TestCase):
-    def test_published_candidates(self):
-        report = visual.targets()
+    def test_candidates_from_local_metadata(self):
+        tables = [dict(class_name=name, methods=["0x00001000", f"0x{0x1100+i:08X}"])
+                  for i, name in enumerate(visual.CLASSES)]
+        cfg = dict(image_base="0x00001000", functions={t["methods"][1]: {} for t in tables})
+        inputs = {"GTAIV_cfg.json": cfg, "rtti_seeds.json": dict(vtables=tables)}
+        with patch.object(visual.ce_cfg, "metadata", side_effect=inputs.__getitem__):
+            report = visual.targets()
         self.assertNotIn("rain", report)
-        self.assertEqual((report["tables"], report["slots"]), (3247, 31))
+        self.assertEqual((report["tables"], report["slots"]), (4, 8))
         rows = {(r["name"], r["slot"], r["rva"]) for r in report["candidates"]}
-        self.assertEqual(rows, {
-            ("CRenderPhaseRainUpdate", 7, "0x00977050"),
-            ("CSetLightingConstantsRain", 3, "0x00826B90"),
-            ("ptxGpuUpdateShader", 3, "0x00229220"),
-            ("ptxGpuRenderShader", 3, "0x00229BD0"),
-        })
+        self.assertEqual(rows, {(name, 1, f"0x{0x100+i:08X}") for i, name in enumerate(visual.CLASSES.values())})
         for row in report["candidates"]:
             self.assertEqual(int(row["va"], 16), 0x00400000 + int(row["rva"], 16))
 

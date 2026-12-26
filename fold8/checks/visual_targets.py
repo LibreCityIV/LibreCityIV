@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 import ce
+import ce_cfg
 
 CE_BASE = 0x00400000
 RAIN_RVA = 0x008260F0
@@ -96,8 +97,8 @@ def check_rain(path, cfg, base):
 
 
 def targets(base=CE_BASE, exe=None):
-    tables = json.loads((ce.ANALYSIS / "rtti_seeds.json").read_bytes())["vtables"]
-    cfg = json.loads((ce.ANALYSIS / "GTAIV_cfg.json").read_bytes())
+    tables = ce_cfg.metadata("rtti_seeds.json")["vtables"]
+    cfg = ce_cfg.metadata("GTAIV_cfg.json")
     report = candidates(tables, cfg, base)
     if exe is not None:
         report["rain"] = check_rain(exe, cfg, base)

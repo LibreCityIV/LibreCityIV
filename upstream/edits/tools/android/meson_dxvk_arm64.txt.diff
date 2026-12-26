@@ -1,9 +1,0 @@
-d5 1
-a5 1
-# using the Android NDK binaries placed on PATH by build_sdl2_dxvk.sh.
-d8 4
-a11 4
-c = 'aarch64-linux-android29-clang'
-cpp = 'aarch64-linux-android29-clang++'
-ar = 'llvm-ar'
-strip = 'llvm-strip'

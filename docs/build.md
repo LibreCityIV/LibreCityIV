@@ -9,8 +9,9 @@ Start in the root of a fresh clone. The reference setup used Python 3.10+, Apple
 ```sh
 set -eu
 umask 077
-python3 -B tools/base.py prepare
+python3 -B tools/check.py
 python3 -B fold8/checks/verify.py
+export JAVA_HOME="$(/usr/libexec/java_home -v 17)"
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
 export PATH="$ANDROID_HOME/cmake/3.22.1/bin:$PATH"
@@ -18,10 +19,11 @@ python3 -B fold8/checks/android.py
 WORK="$(mktemp -d)"
 bash fold8/checks/android_deps.sh "$WORK/android"
 DEPS="$WORK/android/deps"
+python3 -B fold8/checks/android.py --deps "$DEPS"
 python3 -B fold8/checks/apk.py --fixture --deps "$DEPS" --out "$WORK/app"
 ```
 
-The first build downloads [native inputs](../fold8/checks/android_sources.txt) and [Kotlin JARs](../fold8/checks/apk_jars.txt). Keep this shell open for the next steps. The expected artifact is `$WORK/app/fold8-fixture.apk`. Its dispatch table is empty. Do **not** install it. A useful report gives the first failed command, tool versions and the first sanitized error.
+Use a new build directory for this revision. Native library recipes and the trial verification report have changed. The first build downloads [native inputs](../fold8/checks/android_sources.txt) and [Kotlin JARs](../fold8/checks/apk_jars.txt). Keep this shell open for the next steps. The expected artifact is `$WORK/app/fold8-fixture.apk`. Its dispatch table is empty. Do **not** install it. A useful report gives the first failed command, tool versions and the first sanitized error.
 
 ## Check your own input
 
@@ -46,13 +48,14 @@ python3 -B fold8/checks/ce.py --loader "$PE"
 
 ## Private build
 
-The next stage uses a [pinned pcrecomp helper](https://github.com/sp00nznet/pcrecomp/tree/e3a44f078d57ca2b62117ee62b17a9532501186a). All generated sources and the archive contain material derived from your copy. Do not put them in a repository or release.
+Generate the control-flow graph and function tables from your own EXE. The diagnostics read them from `GTA4_CE_CFG`. The lifter uses a [pinned pcrecomp helper](https://github.com/sp00nznet/pcrecomp/tree/e3a44f078d57ca2b62117ee62b17a9532501186a). All generated sources and the archive contain material derived from your copy. Do not put them in a repository or release.
 
 ```sh
 python3 -m venv "$WORK/venv"
 PY="$WORK/venv/bin/python"
 "$PY" -m pip install pefile==2024.8.26 capstone==5.0.7
 "$PY" -B fold8/checks/ce_cfg.py "$PE" "$WORK/cfg"
+export GTA4_CE_CFG="$WORK/cfg"
 export DW8_PCRECOMP_DIR="$WORK/pcrecomp/tools/lift"
 mkdir -p "$DW8_PCRECOMP_DIR"
 curl -fsSL "https://raw.githubusercontent.com/sp00nznet/pcrecomp/e3a44f078d57ca2b62117ee62b17a9532501186a/tools/lift/lift32_cpu.py" \

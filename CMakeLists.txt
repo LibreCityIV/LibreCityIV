@@ -1,0 +1,18 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(LibreCityIV LANGUAGES C CXX)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+option(GTA4_MAC_VISUAL "Standalone ARM64 CE visual benchmark for macOS" OFF)
+if(ANDROID)
+    add_subdirectory(android/app/src/main/cpp)
+elseif(GTA4_MAC_VISUAL)
+    include(cmake/MacVisual.cmake)
+else()
+    find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
+    enable_testing()
+    add_test(NAME source_checks COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tools/check.py")
+endif()

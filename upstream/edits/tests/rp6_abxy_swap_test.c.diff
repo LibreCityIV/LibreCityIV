@@ -1,6 +1,0 @@
-d28 14
-d103 1
-a103 3
-    if (g_failures) return 1;
-    gta4_register_dinput8_shims();
-    if (gta4_dispatch_registration_failed()) return 1;
