@@ -108,7 +108,7 @@ def main():
         subprocess.run([java, "-Xmx1g", "-cp", cp, "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler",
                         "-no-stdlib", "-no-reflect", "-jvm-target", "17", "-classpath", stdlib,
                         "-d", classes, KOTLIN / "Fold8Ce.kt", KOTLIN / "FoldFrameRate.kt",
-                        HERE / "launch.kt"], check=True)
+                        KOTLIN / "FoldBattery.kt", HERE / "launch.kt"], check=True)
         inputs = [args.game_dir.resolve()] if args.game_dir else []
         subprocess.run([java, "-cp", f"{classes}{os.pathsep}{stdlib}",
                         "com.gta4recomp.LaunchKt", tmp, *inputs], check=True)

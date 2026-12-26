@@ -1,5 +1,6 @@
 #include "../../runtime/composition/session.h"
 #include "../../android/app/src/main/cpp/frame_times.h"
+#include "../../android/app/src/main/cpp/suspend_marker.h"
 #include "../../android/app/src/main/cpp/fold8_window.h"
 
 #include <atomic>
@@ -71,7 +72,26 @@ static void surfaceLoss() {
     assert(surface.wait(0) && surface.revoke(0ms, fail) == &b);
 }
 
+static void suspendMarker() {
+    int (*capture)(const char *, const void *, size_t) = [](const char *name, const void *buf, size_t n) {
+        assert(std::string(name) == "/files/fold-suspend.txt");
+        const std::string text(static_cast<const char *>(buf), n);
+        assert(text == "FOLD_SUSPEND_V1\nreason=low_battery_5pct\nmonotonic_ms=45\nsession=1\npresents=2\n");
+        return 0;
+    };
+    assert(WriteSuspendMarker("/files", 1, 5, 45, 2, capture));
+    assert(!WriteSuspendMarker("/files", 1, -1, 45, 2, [](const char *, const void *buf, size_t n) {
+        assert(std::string(static_cast<const char *>(buf), n).find("reason=background_30s\n") != std::string::npos);
+        return -1;
+    }));
+    assert(!WriteSuspendMarker("", 1, 5, 45, 2, capture));
+    assert(!WriteSuspendMarker("/files", 0, 5, 45, 2, capture));
+    assert(!WriteSuspendMarker("/files", 1, 6, 45, 2, capture));
+    assert(!WriteSuspendMarker(std::string(1024, 'x'), 1, 5, 45, 2, capture));
+}
+
 int main() {
+    suspendMarker();
     surfaceLoss();
     Session guest;
     auto never = [] { assert(false); };

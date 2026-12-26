@@ -72,6 +72,7 @@
 #define GTA4_JNI_LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "GTA4JNI", __VA_ARGS__)
 
 #include "frame_times.h"
+#include "suspend_marker.h"
 #include "fold8_window.h"
 #ifdef GTA4_IV_WEATHER
 #include "iv_weather.h"
@@ -993,55 +994,24 @@ Java_com_gta4recomp_MainActivity_nativePause(
     }
 }
 
-// 5. Suspend Guard (<= 5% low-battery or 30s background timeout): 4-step atomic save commit.
-JNIEXPORT jstring JNICALL
-Java_com_gta4recomp_MainActivity_nativeLowBatteryEmergencySave(
-    JNIEnv *env,
-    jobject /*thiz*/,
-    jstring jReason) {
-
-    const std::string reason = JStringToStd(env, jReason);
+// 5. Record a diagnostic on a background thread. Never touch a game slot.
+JNIEXPORT jboolean JNICALL
+Java_com_gta4recomp_MainActivity_nativeRecordSuspendMarker(
+    JNIEnv *env, jobject thiz, jlong session, jint batteryPct) {
 #ifdef GTA4_LINK_RUNTIME
-    char save_dir[1024] = "";
-    gta4_win32_get_save_dir(save_dir, sizeof(save_dir));
-    if (!save_dir[0]) {
-        std::string fallback_dir;
-        {
-            std::lock_guard<std::mutex> lk(g_state_mutex);
-            fallback_dir = g_internal_data_dir;
-        }
-        if (!fallback_dir.empty()) {
-            std::snprintf(save_dir, sizeof(save_dir), "%s/gta4_docs/Rockstar Games/GTA IV/savegames",
-                          fallback_dir.c_str());
-        }
+    if (session <= 0 || !OwnsActivity(env, thiz)) return JNI_FALSE;
+    std::string files;
+    {
+        std::lock_guard<std::mutex> lk(g_state_mutex);
+        files = g_internal_data_dir;
     }
-    if (!save_dir[0]) {
-        return env->NewStringUTF("ERR: save directory unavailable");
-    }
-    EnsureDir(save_dir);
-
-    char snapshot[512];
-    const uint64_t ts_ms = gta4_monotonic_ms();
-    const uint32_t frames = gta4_d3d9_get_frame_count();
-    const int ep = static_cast<int>(gta4_trilogy_get_episode());
-    const int n = std::snprintf(
-        snapshot, sizeof(snapshot),
-        "GTA4RP6_SUSPEND_GUARD_V1\nreason=%s\ntimestamp_ms=%llu\nepisode=%d\nframes=%u\nrunning=%d\n",
-        reason.empty() ? "suspend_guard" : reason.c_str(),
-        static_cast<unsigned long long>(ts_ms),
-        ep,
-        frames,
-        g_session.active() ? 1 : 0);
-
-    const std::string guard_path = JoinPath(save_dir, "SGTA4_EMERGENCY_GUARD.sav");
-    if (n > 0 && gta4_atomic_write_file(guard_path.c_str(), snapshot, static_cast<size_t>(n)) == 0) {
-        GTA4_JNI_LOGI("Suspend Guard atomic save committed (%s) -> %s", reason.c_str(), guard_path.c_str());
-        return env->NewStringUTF(("OK: Atomic emergency save committed (" + reason + ")").c_str());
-    }
-    GTA4_JNI_LOGE("Suspend Guard atomic save FAILED (%s)", guard_path.c_str());
-    return env->NewStringUTF("ERR: atomic write failed");
+    const auto presents = g_present_tick_counter.load(std::memory_order_relaxed);
+    if (g_session.current() != static_cast<uint64_t>(session) ||
+        (batteryPct < 0 && !g_app_paused.load())) return JNI_FALSE;
+    return WriteSuspendMarker(files, session, batteryPct, gta4_monotonic_ms(),
+                              presents, gta4_atomic_write_file) ? JNI_TRUE : JNI_FALSE;
 #else
-    return env->NewStringUTF(("OK: dry-run emergency save (" + reason + ")").c_str());
+    return JNI_FALSE;
 #endif
 }
 

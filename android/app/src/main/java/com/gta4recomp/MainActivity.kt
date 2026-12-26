@@ -143,7 +143,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
     private external fun nativePause(paused: Boolean)
     private external fun nativeResumeSurface(surface: Any?)
     private external fun nativeSurfaceDestroyed()
-    private external fun nativeLowBatteryEmergencySave(reason: String): String
+    private external fun nativeRecordSuspendMarker(session: Long, batteryPct: Int): Boolean
 
     private external fun nativeUpdateUiConfig(
         userSwap: Boolean,
@@ -203,7 +203,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
     private var stoppingInProgress = false
     private var observedSession = 0L
     private var launcherOverlayVisible = true
-    private var lowBatterySaveTriggered = false
+    private val batteryWarning = FoldBattery()
     private val heldDikKeys = mutableSetOf<Int>()
 
     private var activeSurface: Surface? = null
@@ -216,11 +216,23 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
     private var gyroSensor: Sensor? = null
 
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    private fun updateBatteryWarning() {
+        val warning = batteryWarning.message(observedSession, ::recordSuspendMarker)
+        lowBatteryBanner.text = warning
+        lowBatteryBanner.visibility = if (warning == null) View.GONE else View.VISIBLE
+    }
+
+    private fun recordSuspendMarker(session: Long, batteryPct: Int) {
+        Thread({
+            if (!nativeRecordSuspendMarker(session, batteryPct)) {
+                Log.w(Fold8Ce.TAG, "Suspend diagnostic unavailable")
+            }
+        }, "FoldSuspend").start()
+    }
+
     private val suspendGuardRunnable = Runnable {
-        if (gameRunning) {
-            val res = nativeLowBatteryEmergencySave("background_30s")
-            mainHandler.post { statusText.text = "Suspend Guard: $res" }
-        }
+        if (gameRunning && !resumed) recordSuspendMarker(observedSession, -1)
     }
 
     private val systemEventReceiver = object : BroadcastReceiver() {
@@ -233,27 +245,14 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
                 }
                 Intent.ACTION_BATTERY_CHANGED -> {
                     val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-                    val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
-                    val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
+                    val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+                    val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1)
                     val voltMv = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0)
                     val bm = getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
                     val curUa = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) ?: 0
                     nativeUpdateBatteryTelemetry(voltMv, curUa, plugged)
-                    val pct = (level * 100) / scale
-                    if (pct in 0..5 && plugged == 0) {
-                        lowBatteryBanner.visibility = View.VISIBLE
-                        lowBatteryBanner.text = "LOW BATTERY ($pct%): Emergency atomic save triggered!"
-                        if (gameRunning && !lowBatterySaveTriggered) {
-                            lowBatterySaveTriggered = true
-                            val res = nativeLowBatteryEmergencySave("low_battery_${pct}pct")
-                            statusText.text = "Battery Guard: $res"
-                        }
-                    } else {
-                        if (pct > 7 || plugged != 0) {
-                            lowBatterySaveTriggered = false
-                            lowBatteryBanner.visibility = View.GONE
-                        }
-                    }
+                    batteryWarning.update(level, scale, plugged)
+                    updateBatteryWarning()
                 }
             }
         }
@@ -1445,6 +1444,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
                 frameRate.reset(0)
                 observedSession = nativeSessionId()
                 gameRunning = true
+                updateBatteryWarning()
                 updateActionButtonsEnabled()
                 refreshConnectedPads()
                 registerGyroListenerIfNeeded()
@@ -1464,6 +1464,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
         if (id < 0L) return
         observedSession = id
         gameRunning = id != 0L
+        updateBatteryWarning()
         stoppingInProgress = gameRunning && nativeIsStopping()
         launcherOverlayVisible = !gameRunning || stoppingInProgress
         updateActionButtonsEnabled()
@@ -1485,6 +1486,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
             gameRunning = false
             stoppingInProgress = false
             observedSession = 0L
+            updateBatteryWarning()
             launcherOverlayVisible = true
             unregisterGyroListener()
             releaseHeldControls()
