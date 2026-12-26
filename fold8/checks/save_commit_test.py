@@ -42,9 +42,10 @@ class SaveCommitTests(unittest.TestCase):
         if backup is not None:
             self.backup.write_bytes(backup)
 
-    def run_child(self, data=None, fault="", expected=0, writer="guest"):
+    def run_child(self, data=None, fault="", expected=0, writer="guest", path=None):
         op = "recover" if data is None else writer
-        proc = subprocess.run([self.exe, op, self.slot.name, fault], input=data, capture_output=True,
+        proc = subprocess.run([self.exe, op, (path or self.slot).name, fault],
+                              input=data, capture_output=True,
                               cwd=self.slot.parent, env={"HOME": str(self.slot.parent)}, timeout=5)
         if fault.startswith(("before-", "after-")):
             self.assertEqual(proc.returncode, 80, proc.stderr)
@@ -61,6 +62,7 @@ class SaveCommitTests(unittest.TestCase):
         self.assertEqual(set(self.slot.parent.iterdir()), paths)
 
     def test_interrupted_publication(self):
+        retry = bytes(fixture(missions=3))
         for step, live in (("before-live", LIVE), ("after-live", NEW),
                            ("before-backup", NEW), ("after-backup", NEW),
                            ("before-rollback", NEW), ("after-rollback", LIVE)):
@@ -69,8 +71,8 @@ class SaveCommitTests(unittest.TestCase):
                 self.run_child(NEW, step)
                 self.run_child()
                 self.check_files(live, LIVE if step == "after-backup" else PRIOR)
-                self.run_child(NEW)
-                self.check_files(NEW, live)
+                self.run_child(retry)
+                self.check_files(retry, live)
 
     def test_interrupted_recovery(self):
         for step in ("before-live", "after-live"):
@@ -151,6 +153,15 @@ class SaveCommitTests(unittest.TestCase):
         self.seed(NEW[:-1], LIVE)
         self.run_child(NEW)
         self.check_files(NEW, LIVE)
+
+    def test_identical_retry_preserves_distinct_backup(self):
+        for data in (NEW[:10], b"?", NEW, fixture("TLAD - Test")):
+            with self.subTest(prefix=data[:40]):
+                self.seed(LIVE, None)
+                self.run_child(data)
+                self.check_files(data, LIVE)
+                self.run_child(data)
+                self.check_files(data, LIVE)
 
     def test_non_slot_can_be_empty(self):
         self.slot = self.slot.with_name("pc_settings.bin")
