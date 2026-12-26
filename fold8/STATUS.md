@@ -4,6 +4,18 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-post-road"></a>
+## 26 December 2026 · IV shader control on the road
+
+Two [control drives](evidence/lab-drive.csv) with the [rainy check APK](#lab-wet), normal daytime driving, Clip Capture off, stock PS12, absolute sleep and exit wake on. No readbacks or deep traces. Warm caches. Both exited cleanly and passed the preset, profile and reference checks. Audio underruns did not grow.
+
+| Run | PS12 | GPU Mcycles / display | GPU active ms / display | Busy MHz | Skin at 120 s / peak °C | p99 ms | >49.9 ms / intervals |
+|---|---|---:|---:|---:|---:|---:|---:|
+| postroad01 | stock | 8.816 | 25.47 | 346.1 | 41.1 / 42.5 | 37.50 | 30 / 5,099 |
+| postroad02 | stock | 8.828 | 25.54 | 345.7 | 41.2 / 42.6 | 33.33 | 2 / 5,100 |
+
+Over 100–750 m, 35 of 36 / 35 moving windows matched by position (10 m) and speed (3 m/s). Mcycles per display were 8.961 / 9.008. Six pairs spent ≥95% of busy time in the same 342 MHz bin, giving 8.720 / 8.692. GPU work differed by under 0.6% in each comparison. The gap count was unstable even at similar GPU load. The median time from requested presentation to display was 3.96 / 6.64 ms. This is a timing clue, with camera, traffic and exact readiness unverified. Use both comparison orders and keep the launch phase visible.
+
 <a id="host-m0"></a>
 ## 26 December 2026 · M0 host checks and reproducibility
 
@@ -124,6 +136,8 @@ On the 16 paths counted once, ordinary / ordered / precise executed 23,778 / 26,
 **Packed SSE masks.** Applied Runtime's `3f71ed5` alone to the same precise setup (`9053438`). All four CSVs matched byte for byte, including the path counts. The 13-function probe shrank from 23,420 to 10,656 bytes. In the complete 47,333-function package, text shrank by only 102,336 bytes (0.18%). For the 3,827 lifted functions sampled in [Drive 12](#drive12), summed symbol sizes fell from 9,495,184 to 9,474,424 bytes. The physics subset saved 360 bytes. The corresponding ordinary subset across all threads was 6,980,928 bytes. Retain the experiment on its branch. Code footprint alone provides little reason to add the new masks.
 
 **Stopped on Mac.** Moving rare vector NaN handling into [preserve_all](https://clang.llvm.org/docs/AttributeReference.html#preserve-all) helpers saved only 3,348 of 3,906,200 code bytes in the probe objects. Outlining scalar handling too saved 1.7% but raised stack accesses to 700 and added calls rejected by the existing stress check. Keep the original inlining. Revisit if instruction-cache misses show up on a hot path.
+
+**Deferred scalar NaN handling.** Runtime's separate Mac prototype reduced the 16 precise paths from 17,314 to 16,815 instructions. All 203 final states agreed. On 26 GJK inputs it introduced further changes in the order of adjacent guest writes relative to x86. The independent unpack change preserved write order but saved only 0.97% on `gjk_search`. Dropped both. Reconsider if ordering can be preserved on a larger fraction of measured work.
 
 <a id="lab-display-phase"></a>
 ## 26 December 2026 · what the two presenter clocks measure
