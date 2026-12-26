@@ -1,4 +1,5 @@
 """Replay monotonic Fold8 timing observations and failures without Vulkan."""
+import json
 import os
 from pathlib import Path
 import shutil
@@ -7,6 +8,7 @@ import sys
 import tempfile
 import unittest
 
+import deadline_audit as audit
 import phase_replay
 
 HERE = Path(__file__).resolve().parent
@@ -135,6 +137,71 @@ int main() {
             subprocess.run(["clang++", "-std=c++17", "-D__ANDROID__", "-x", "c++",
                             "-", "-o", exe], check=True, text=True, input=test)
             subprocess.run([exe], check=True, timeout=5)
+
+    def test_recorded_decisions(self):
+        # Feed the exact A3 clock samples, not the later queue timestamps.
+        data = json.loads((HERE/"frame_events_v1.json").read_text())
+        calls, expected = [], []
+        p, t = data["period_ns"], 2_000_000_000
+
+        def call(frame, now, domain, target, branch, report, period=p):
+            calls.append((frame, now, period, domain, *report))
+            expected.append((target, branch))
+
+        # Use a fresh reference from before the sampled submits in each domain.
+        # The replaced buffer cannot provide a new display timestamp.
+        reports = {1: (20, 955_000_000), 2: (20, 1_155_000_000)}
+        for q in data["events"]:
+            if q["kind"] == "queue":
+                self.assertEqual(q["clock_version"], audit.CLOCK_VERSION)
+                call(q["clock_frame"], q["sample_ns"], q["clock_domain"], q["target_ns"],
+                     q["branch"], reports[q["clock_domain"]])
+
+        # Each fresh domain seeds even when the frame ID goes backwards.
+        for lead, step in [(3, p), (2, p), (1, p+1_000_000), (0, p+2_000_000)]:
+            domain, base = 10-lead, t+21_000_000
+            call(4, t, domain, base, "seed", (3, t-p))
+            call(5, base+p-lead*1_000_000, domain, base+step, "regular" if lead == 3 else "late", (3, t-p))
+            t += 3*p
+        call(5, t, 10, 0, "repeat", (3, t-4*p))
+        call(4, t, 10, 0, "repeat", (3, t-4*p))
+        call(6, t, 10, 0, "reset_feedback", (0, 0))
+        report = (5, t-10_000_000)
+        call(7, t, 10, 0, "reset_input", report, period=p-1)
+        call(8, t, 10, t+21_000_000, "seed", report)
+        call(9, t+1, 10, t+1+p, "early_clamp", report)
+        call(10, t+1, 10, 0, "reset_lead", report)
+        call(11, t+p, 10, t+p+21_000_000, "seed", report)
+        call(13, t+p, 10, t+2*p, "seed_clamp", report)
+        with tempfile.TemporaryDirectory() as work:
+            exe = Path(work)/"decisions"
+            subprocess.run(["clang++", "-std=c++17", "-Wall", "-Wextra", "-Werror",
+                            "-I", TOOLS, "-x", "c++", "-", "-o", exe], check=True, text=True,
+                           input=r"""
+#include <cassert>
+#include <iostream>
+#include "fold8_clock.h"
+int main() {
+  FoldPresentClock c;
+  uint64_t f, t, p, d, r, s;
+  while (std::cin >> f >> t >> p >> d >> r >> s) {
+    auto result = c.deadline(f, t, p, d, r, s);
+    auto a = c.lastDecision;
+    assert(a.frameId == f && a.domainId == d && a.sampleNs == t && a.targetNs == result);
+    std::cout << +a.version << " " << unsigned(a.branch) << " " << result << "\n";
+  }
+  c.resetPhase();
+  assert(c.lastDecision.branch == FoldPresentClock::Branch::None && !c.lastDecision.targetNs);
+}
+""")
+            payload = "\n".join(" ".join(map(str, row)) for row in calls)
+            output = subprocess.check_output([exe], input=payload, text=True)
+        records = [tuple(map(int, line.split())) for line in output.splitlines()]
+        self.assertEqual({v for v, _, _ in records}, {audit.CLOCK_VERSION})
+        self.assertEqual({code for _, code, _ in records}, set(audit.BRANCHES))
+        self.assertEqual([(ns, audit.BRANCHES[code]) for _, code, ns in records], expected)
+        for (_, code, ns), (_, sample, *_) in zip(records, calls):
+            self.assertTrue(audit.valid_result(audit.BRANCHES[code], sample, ns))
 
     def test_deadlines(self):
         with tempfile.TemporaryDirectory() as work:

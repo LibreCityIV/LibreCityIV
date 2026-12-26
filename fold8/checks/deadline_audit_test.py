@@ -90,6 +90,47 @@ class DeadlineTest(unittest.TestCase):
         self.assertFalse(broken.stdout)
         self.assertNotIn(self.root.name, broken.stderr)
 
+    def test_decisions_cli_is_separate_from_historical_steps(self):
+        events = Path(__file__).with_name("frame_events_v1.json")
+        cmd = [sys.executable, "-B", audit.__file__, "--decisions", events]
+        result, = json.loads(subprocess.check_output(cmd))
+        self.assertEqual(result, dict(clock_version=2, through_queue_seq=5, missing_queue=1,
+                                      duplicate_queue=0, missing_decision=0, other_version=0,
+                                      invalid_decision=0, covered=4, zero_targets=0,
+                                      branch_counts=dict(seed=2, regular=1, early=1)))
+        # A regular step is ambiguous at exactly 2 ms of lead.
+        self.assertEqual(audit.step(P), "regular")
+        self.assertEqual([audit.step(P+i) for i in (1_000_000, 2_000_000)], ["other", "other"])
+        self.assertNotIn("branch_counts", audit.analyze(self.root))
+
+    def test_decision_coverage_and_zero_results(self):
+        row = dict(kind="queue", seq=1, clock_frame=3, clock_domain=1, clock_version=2,
+                   sample_ns=T, target_ns=T+2_000_000, branch=4)
+        rows = [row, row.copy(), dict(row, seq=2, branch="repeat", target_ns=0),
+                dict(row, seq=4, branch=9, target_ns=0), dict(row, seq=5, clock_version=3),
+                dict(row, seq=6, clock_domain=None), dict(kind="queue", seq=7),
+                dict(row, seq=8, branch="feedback"), dict(row, seq=9, target_ns=0),
+                dict(row, seq=10, branch=7), dict(row, seq=11, sample_ns=False)]
+        result = audit.decisions(dict(version=1, session=1, events=rows))
+        self.assertEqual(result, dict(clock_version=2, through_queue_seq=11, missing_queue=1,
+                                      duplicate_queue=1, missing_decision=2, other_version=1,
+                                      invalid_decision=4, covered=3, zero_targets=2,
+                                      branch_counts=dict(late=1, repeat=1, reset_feedback=1)))
+        for rows in ([], [dict(row, clock_version=1)], [dict(row, branch=None)],
+                     [dict(row, branch="regular", target_ns=1)], [dict(row, branch="regular")],
+                     [dict(row, branch="seed", target_ns=T+audit.P)]):
+            report = audit.decisions(dict(version=1, session=1, events=rows))
+            self.assertEqual((report["covered"], report["branch_counts"]), (0, {}))
+
+    def test_invalid_decision_stream_is_rejected(self):
+        row = dict(kind="queue", seq=2)
+        for events in ([row, dict(row, target_ns=0)], [row, dict(row, seq=1)],
+                       [dict(row, seq=0)], [dict(row, seq=True)], [{}]):
+            with self.assertRaises(ValueError):
+                audit.decisions(dict(version=1, session=1, events=events))
+        with self.assertRaises(ValueError):
+            audit.decisions(dict(version=2, session=1, events=[row]))
+
 
 if __name__ == "__main__":
     unittest.main()
