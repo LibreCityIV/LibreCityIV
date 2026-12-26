@@ -92,6 +92,25 @@ class NativeTest(unittest.TestCase):
         self.assertEqual(result["status"], "rejected")
         self.assertEqual(result["attempts"][3]["reason"], "applied_flags")
 
+    def test_same_apk_with_undeclared_wait_change(self):
+        path = example(self.folder, "none", "AA")
+        for root in (self.a, self.b):
+            log = root/"run.log"
+            lines = log.read_text().splitlines()
+            i = next(i for i, line in enumerate(lines) if "Enabling frame rate limiter" in line)
+            lines.insert(i+1, lines[i].split("Presenter:")[0]+"Fold8 presenter absolute sleep active")
+            log.write_text("\n".join(lines)+"\n")
+            edit(root)
+            result = audit(path)
+            if root == self.a:
+                self.assertEqual(result.get("reason"), "conditions", result)
+            else:
+                self.assertEqual(result["status"], "eligible", result)
+        with log.open("a") as out:
+            print("warn: Fold8 presenter sleep failed 22, reverting to DXVK", file=out)
+        edit(self.b)
+        self.assertEqual(audit(path)["status"], "rejected")
+
     def test_lab_comparison_checks_layer_against_build(self):
         path = example(self.folder, lab=True)
         self.assertEqual(audit(path)["status"], "eligible")

@@ -161,6 +161,15 @@ class IdentityTest(unittest.TestCase):
         with self.assertRaises(native.Missing):
             verify(original.replace("waits=2 timeouts=1", "waits=0 timeouts=0"))
 
+        message = log_line(clock.START+192, "GTA4JNI", native.WAKE)
+        stop = log_line(clock.START+192, "GTA4JNI", "WM_CLOSE requested")
+        wake = original.replace(stop, message+"\n"+stop)
+        self.assertEqual(verify(wake)[-1], (native.WAKE,))
+        for log in (wake.replace(message, message.replace("GTA4JNI", "GTA4Native")),
+                    wake.replace(message, message+"\n"+message), original+message):
+            with self.assertRaises(native.Rejected):
+                verify(log)
+
 
 if __name__ == "__main__":
     unittest.main()

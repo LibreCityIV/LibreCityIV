@@ -124,16 +124,19 @@ STEPS = (("GTA4Fold8", "Verified GTAIV.exe SHA-256="), ("GTA4JNI", "Game thread 
          ("GTA4JNI", "FoldStream enabled="), *launch_stop.STEPS[4:])
 DXVK = ("Build:", "Enabling frame rate limiter", "Present mode:", "Buffer size:")
 TELEM, RATE = "[FOLD8_TELEM]", "Fold8 display:"
+SLEEP, WAKE = "Fold8 presenter absolute sleep active", "FoldStop wake enabled"
 THREADTIME = re.compile(r"(\d\d-\d\d \d\d:\d\d:\d\d\.\d{3})\s+(\d+)\s+\d+\s+I\s+(\w+)\s*:\s*(.*)")
 CLOCK_PAD = 2_000_000  # 1 ms timestamp resolution and up to 1 ms trace offset spread.
 
 
 def launch(log, enabled, start, offset, zone):
     """Bind all consumed logcat evidence to one app process and one lifecycle."""
-    check(not re.search(r"Fatal signal|FATAL EXCEPTION|WM_(?:CLOSE|QUIT) timeout|Disabling frame rate limiter", log),
+    check(not re.search(r"Fatal signal|FATAL EXCEPTION|WM_(?:CLOSE|QUIT) timeout|Disabling frame rate limiter"
+                        r"|Fold8 presenter sleep failed", log),
           "launch_failure")
     ref = datetime.fromtimestamp(start, zone)
-    markers = tuple(text for _, text in STEPS) + DXVK + (TELEM, RATE)
+    markers = tuple(text for _, text in STEPS) + DXVK + (TELEM, RATE, SLEEP, WAKE)
+    switches = set()
     pid = previous = None
     steps, telemetry, rates, dxvk = [], [], [], set()
     for line in log.splitlines():
@@ -163,6 +166,15 @@ def launch(log, enabled, start, offset, zone):
             rate = re.fullmatch(r"Fold8 display: ([1-9]\d*) mHz", msg)
             check(tag == "GTA4JNI" and rate, "display_source")
             rates.append((ns, int(rate[1])))
+        elif SLEEP in msg:
+            check(tag == "GTA4Native" and re.fullmatch(r"info:\s+"+SLEEP, msg)
+                  and len(steps) == 3 and ns <= round(start*1e9)-offset+CLOCK_PAD
+                  and SLEEP not in switches, "presenter_activation")
+            switches.add(SLEEP)
+        elif WAKE in msg:
+            check(tag == "GTA4JNI" and msg == WAKE and len(steps) == 4
+                  and WAKE not in switches, "stop_activation")
+            switches.add(WAKE)
         elif any(key in msg for key in DXVK):
             # Native DXVK INFO lines reach logcat via the asynchronous stderr pipe.
             check(tag == "GTA4Native" and len(steps) == 3, "dxvk_source")
@@ -189,7 +201,7 @@ def launch(log, enabled, start, offset, zone):
     check(flag == int(enabled) and not failed and skipped <= timeouts <= waits
           and (enabled or not skipped), "stream_counters")
     need(waits, "no_loader_wait")
-    return pid, [ns for ns, _ in steps], telemetry, rates
+    return pid, [ns for ns, _ in steps], telemetry, rates, tuple(sorted(switches))
 
 
 def coverage(root, stamps, telemetry, drive_ns, stop_ns):
@@ -218,7 +230,7 @@ def coverage(root, stamps, telemetry, drive_ns, stop_ns):
 def runtime(root, data, enabled, display, start, offset, zone):
     """Require one continuous Present path and coverage of the entire recorded drive."""
     log = (root/"run.log").read_text(errors="replace")
-    pid, steps, telemetry, rates = launch(log, enabled, start, offset, zone)
+    pid, steps, telemetry, rates, switches = launch(log, enabled, start, offset, zone)
     profiles = list(root.glob("fold-profiler-*.csv"))
     need(profiles, "missing_profiler")
     check(len(profiles) == 1, "multiple_profiles")
@@ -258,4 +270,5 @@ def runtime(root, data, enabled, display, start, offset, zone):
     before = [hz for t, hz in rates if opened <= t < display[0][0]]
     during = [hz for t, hz in rates if display[0][0] <= t <= display[-1][0]]
     check(all(59_000 <= hz <= 61_000 for hz in before[-1:]+during), "display_refresh")
-    return steps[0], steps[-1], dict(meta, stream_wait=None, path=next(iter(info["paths"]))), initial or None
+    return steps[0], steps[-1], dict(meta, stream_wait=None, switches=switches,
+                                     path=next(iter(info["paths"]))), initial or None
