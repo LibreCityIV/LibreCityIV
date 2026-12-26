@@ -4,6 +4,15 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-heat"></a>
+## 26 December 2026 · second sustained IV attempt
+
+**Thermal stop, long02.** Same Fold8 and private [exit build](#lab-exit-default), stock PS12, Clip Capture off, [absolute sleep](#lab-sleep) on, no Samsung game classification. Collected FoldProfiler, display history, system counters and process memory totals without a scheduler trace. The car passed the [previous blockage](#lab-long) and covered 3,324 m in 566.2 s, approaching goal 10. The guard stopped the Lab app at 625.46 s from launch, 45.0 °C and status 3. Status first reached 1 at 121 s and 2 at 293 s. The copied slot was intact. After natural cooling, restored the Lab preset and verified protected data, settings and build 150.
+
+The 330 complete windows covered 560.97 s at 30.00 displayed FPS. Of 16,829 intervals, two exceeded 49.9 ms, none exceeded 66.5 ms, p99 was 33.33 ms and the maximum was 54.17 ms. No replacements or increase in audio error counters. RSS rose from 1,384 to 1,737 MiB, swap from 21 to 89 MiB. The first 204 s and last 153 s averaged 8.85 and 10.29 GPU Mcycles per display at 343 and 386 MHz. They covered different parts of town.
+
+This fails sustained acceptance even with smooth delivery. Neither drive finished a warm lap. The data cannot establish throttling under equal demand, energy use on USB, a memory leak or a thermal effect of sleep. Keep the route and safety limit. Test lower work per frame before repeating the long run.
+
 <a id="lab-exit-default"></a>
 ## 26 December 2026 · IV exit wake and its rollback
 
@@ -36,7 +45,11 @@ The combined tree passed 72 project tests, 735 of 738 Fold8 tests (three private
 
 **Reject the smaller blocks for now.** B moved two large requests just outside the comparison window at −11.51 and +10.99 s. The last cost 10.57 ms. Mapped allocation time on Render over the full launch rose from 22.27 to 26.89 ms. The two drives peaked at 1,418 and 1,377 MiB in the GPU process counter, with different scenes. Only 32/42 moving windows matched by position and speed. Both p99s were 33.33 ms. The 1 vs 6 long intervals cannot establish a regression. Both had zero increase in reported audio underruns, clean exits and verified profiles, settings and reference 150.
 
-**A stronger lead.** B's two longest gaps were 66.67 and 58.31 ms at #2,124 and #2,531. Between consecutive Queue events the command thread used 48.65 and 39.57 CPU ms, median 7.33. Of 21 samples there, 10 and 8 consecutive samples hit Bionic `__ioctl` across 42.30 and 27.98 ms. There were no such sequences longer than two samples in A or [Drive 12](#drive12). The two sequences coincided with command-thread GPU memory growth in 32 / 64 and 128 / 256 KiB steps. Neither Queue fell inside the same-numbered CPU Present. The driver stacks were incomplete and neither the ioctl operation nor a particular allocation was identified. Check driver allocation and reuse before changing DXVK pool sizes again.
+**A stronger lead.** B's two longest gaps were 66.67 and 58.31 ms at #2,124 and #2,531. Between consecutive Queue events the command thread used 48.65 and 39.57 CPU ms, median 7.33. Of 21 samples there, 10 and 8 consecutive samples hit Bionic `__ioctl` across 42.30 and 27.98 ms. There were no such sequences longer than two samples in A or [Drive 12](#drive12). Neither Queue fell inside the same-numbered CPU Present.
+
+**Allocation or waiting?** Matched the [release symbols](https://github.com/The412Banner/Banners-Turnip/releases/tag/v27.0.0-20261222) to the loaded Turnip build ID `536bbb0811563460dc6e15bdc0f1a51199265a38`. All 18 samples came through `kgsl_bo_init+0xe8`, at the call with request `0xc0300934` ([KGSL_GPUMEM_ALLOC_ID](https://gitlab.freedesktop.org/mesa/mesa/-/blob/f5b314d7e32c9c501700d54cb0204f39627680d0/src/freedreno/vulkan/tu_knl_kgsl.cc#L386)). Four samples elsewhere went through a timestamp wait. The spans between samples do not measure the duration of a single call.
+
+The command thread gained 32 then 64 KiB at #2,124. The queue thread released 32 then 16 KiB. At #2,531 the corresponding pairs were +128 / +256 and −128 / −64 KiB. This fits [Turnip command stream growth and retention of the last buffer](https://gitlab.freedesktop.org/mesa/mesa/-/blob/f5b314d7e32c9c501700d54cb0204f39627680d0/src/freedreno/vulkan/tu_cs.cc#L502-588). Unwinding ended at the allocation. The owner of that buffer and the dependency on these frames remain open. Test reuse of secondary command buffers separately from DXVK memory pool size.
 
 <a id="lab-booster"></a>
 ## 26 December 2026 · separating two game classifications on Fold8
@@ -100,6 +113,8 @@ Across 530.37 s of polling, including the stop, there were 15,911 intervals, 30 
 On Mac, fresh lifts from `d92d714` with the same NDK at -O2 reproduced **all four** [precise](evidence/ce-precise.csv), [stress](evidence/ce-precise-stress.csv), [decode](evidence/ce-precise-decode.csv) and [geometry](evidence/ce-precise-geometry.csv) CSVs byte for byte with [ce_precise.py](checks/ce_precise.py). Plain Unicorn disagreed with the masked Intel result model on 17/80 stress inputs. The ordinary build differed from that model on 21 special inputs and one separate decode case. Ordered SSE alone and precise matched on all 80 + 27 and agreed with each other. The 80 geometry cases passed. No failure in play has been attributed to these synthetic values.
 
 On the 16 paths counted once, ordinary / ordered / precise executed 23,778 / 26,354 / 17,314 ARM64 instructions. Precise cut state accesses from 9,774 to 1,944 while stack accesses rose from 230 to 454. In three otherwise matched Lab packages, the runtime library's text section measured 46,184,104 / 55,083,656 / 56,509,824 bytes. Test device CPU time, memory and missed frames before picking a compiler mode.
+
+**Packed SSE masks.** Applied Runtime's `3f71ed5` alone to the same precise setup (`9053438`). All four CSVs matched byte for byte, including the path counts. The 13-function probe shrank from 23,420 to 10,656 bytes. In the complete 47,333-function package, text shrank by only 102,336 bytes (0.18%). For the 3,827 lifted functions sampled in [Drive 12](#drive12), summed symbol sizes fell from 9,495,184 to 9,474,424 bytes. The physics subset saved 360 bytes. The corresponding ordinary subset across all threads was 6,980,928 bytes. Retain the experiment on its branch. Code footprint alone provides little reason to add the new masks.
 
 **Stopped on Mac.** Moving rare vector NaN handling into [preserve_all](https://clang.llvm.org/docs/AttributeReference.html#preserve-all) helpers saved only 3,348 of 3,906,200 code bytes in the probe objects. Outlining scalar handling too saved 1.7% but raised stack accesses to 700 and added calls rejected by the existing stress check. Keep the original inlining. Revisit if instruction-cache misses show up on a hot path.
 
