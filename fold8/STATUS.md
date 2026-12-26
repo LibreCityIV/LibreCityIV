@@ -127,6 +127,8 @@ Two clean Mac clones of `59aa821` independently rebuilt the Android dependencies
 
 The same [disposable backup obstruction](#lab-campaign) caused a failed overwrite. At 120 s the two-line red warning was visible beside the game's Russian saving message, without overlap. It stayed visible in the menu through confirmation of empty slot 2 at 163 s. At 171 s the alert was gone. After the clean exit, slot 1 still matched m14 byte for byte. The distinct slot 2 had one mission, 1,982,878 bytes and no leftover transaction files. Verified removal of the test directory and restoration of the template and settings. Peaks 39.3 and 38.9 °C, both status 0. No failed or skipped Presents. Audio counters stayed at startup values. This checks manual progress and retry. A fresh first-mission autosave still needs an end-to-end run.
 
+**Independent recheck of `59aa821`.** In the same 625 synthetic states, 305 started with at least one structurally complete IV generation outside the unpublished `.tmp`. After two recoveries 250 retained one in the primary, 51 only in `.bak` and four only in `.bak.tmp`. A full write before recovery or after both recoveries succeeded in 287/305 cases and refused 18 ambiguous states without losing the last complete generation. These are byte and structure checks. They do not prove automatic or in-game recovery of all 305. All 42 cleanup fault cases passed. A pre-existing eight-byte prefix in `.bak.tmp` with no pending marker can still be mistaken for an opaque previous generation and displace `.bak` while the primary remains complete. The corrected writer no longer creates that state in the reproduced failure.
+
 <a id="lab-cue"></a>
 ## 26 December 2026 · IV timing against the actual display
 
