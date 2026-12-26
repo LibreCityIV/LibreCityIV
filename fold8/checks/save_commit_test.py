@@ -79,9 +79,9 @@ class SaveCommitTests(unittest.TestCase):
 
     def test_failed_publication_then_retry(self):
         for writer in ("write", "guest"):
-            faults = ["full", "sync-first", "sync-second", "fail-live", "fail-backup"]
-            if writer == "write":
-                faults.append("short-write")
+            faults = ["full", "sync-first", "sync-second", "invalid-first", "invalid-second",
+                      "fail-live", "fail-backup"]
+            faults.append("short-write" if writer == "write" else "invalid-flush")
             for fault in faults:
                 with self.subTest(writer=writer, fault=fault):
                     self.seed()
@@ -91,13 +91,31 @@ class SaveCommitTests(unittest.TestCase):
                     self.check_files(NEW, LIVE)
 
     def test_failed_recovery_then_retry(self):
-        for fault in ("full", "sync-first", "fail-live"):
+        for fault in ("full", "sync-first", "invalid-first", "fail-live"):
             with self.subTest(fault=fault):
                 self.seed(b"", LIVE)
                 self.run_child(fault=fault, expected=-1)
                 self.check_files(b"", LIVE)
                 self.run_child(expected=1)
                 self.check_files(LIVE, LIVE)
+
+    def test_directory_sync_error_after_rename(self):
+        # A visible rename is not confirmation that the directory is durable.
+        for writer in ("write", "guest"):
+            with self.subTest(writer=writer):
+                self.seed()
+                self.run_child(NEW, "sync-dir", -1, writer)
+                self.check_files(NEW, LIVE)
+                self.run_child()
+                self.check_files(NEW, LIVE)
+                self.run_child(PRIOR, writer=writer)
+                self.check_files(PRIOR, NEW)
+        with self.subTest(op="recover"):
+            self.seed(None, LIVE)
+            self.run_child(fault="sync-dir", expected=-1)
+            self.check_files(LIVE, LIVE)
+            self.run_child()
+            self.check_files(LIVE, LIVE)
 
     def test_opaque_slots_survive_recovery_and_rotation(self):
         for data in (b"?", fixture("TLAD - Test"), fixture("TBoGT - Test")):

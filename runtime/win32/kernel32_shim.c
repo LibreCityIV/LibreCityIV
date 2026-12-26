@@ -1112,8 +1112,8 @@ int gta4_win32_resolve_path(const char *win_path, char *out_host, size_t cap, in
  * 4-Step Atomic Save Commit (.tmp -> fflush+fsync -> .bak -> rename) & Recovery
  * ============================================================================ */
 static int fsync_parent_dir(const char *path) {
-    char dir[1024];
-    snprintf(dir, sizeof(dir), "%s", path);
+    char dir[1060];
+    if (snprintf(dir, sizeof(dir), "%s", path) >= (int)sizeof(dir)) return -1;
     char *slash = strrchr(dir, '/');
     if (slash) {
         if (slash == dir) dir[1] = '\0';
@@ -1121,12 +1121,11 @@ static int fsync_parent_dir(const char *path) {
     } else {
         snprintf(dir, sizeof(dir), ".");
     }
-    int dfd = open(dir, O_RDONLY);
-    if (dfd >= 0) {
-        (void)fsync(dfd);
-        close(dfd);
-    }
-    return 0;
+    int dfd = open(dir, O_RDONLY | O_DIRECTORY);
+    if (dfd < 0) return -1;
+    int rc = fsync(dfd);
+    if (close(dfd)) return -1;
+    return rc;
 }
 
 static int copy_fd_exact(int src_fd, int dst_fd) {
@@ -1210,7 +1209,7 @@ static int stage_copy(const char *src_path, const char *tmp_dst) {
         return -1;
     }
     int rc = copy_fd_exact(sfd, dfd);
-    if (rc == 0 && fsync(dfd) != 0 && errno != EINVAL) rc = -1;
+    if (rc == 0 && fsync(dfd) != 0) rc = -1;
     if (close(dfd) != 0) rc = -1;
     close(sfd);
     if (rc != 0) {
@@ -1228,8 +1227,7 @@ static int copy_claimed_file(const char *src_path, const char *dst_path) {
         unlink(tmp_dst);
         return -1;
     }
-    (void)fsync_parent_dir(dst_path);
-    return 0;
+    return fsync_parent_dir(dst_path);
 }
 
 static int copy_file_atomic(const char *src_path, const char *dst_path) {
@@ -1267,8 +1265,8 @@ static int publish_save(const char *target_path, const char *tmp_path) {
         (void)rename(staged, target_path);
         return -1;
     }
-    (void)fsync_parent_dir(target_path);
-    return 0;
+    /* A failed directory sync leaves the renames visible but unconfirmed. */
+    return fsync_parent_dir(target_path);
 }
 
 static int write_claimed_file(const char *target_path, const void *data, size_t size) {
@@ -1303,7 +1301,7 @@ static int write_claimed_file(const char *target_path, const void *data, size_t 
         return -1;
     }
     int fd = fileno(fp);
-    if (fd >= 0 && fsync(fd) != 0 && errno != EINVAL) {
+    if (fd < 0 || fsync(fd) != 0) {
         fclose(fp);
         unlink(tmp_path);
         return -1;
@@ -1683,7 +1681,7 @@ static int file_finalize_before_close_locked(kobj_t *obj) {
         same_file = !fstat(fd, &opened) && !lstat(obj->u.file.save_tmp, &pending) &&
                     opened.st_dev == pending.st_dev && opened.st_ino == pending.st_ino;
         if (!same_file) ok = 0;
-        if (ok && fsync(fd) != 0 && errno != EINVAL) ok = 0;
+        if (ok && fsync(fd) != 0) ok = 0;
         if (close(fd) != 0) ok = 0;
         obj->u.file.fd = -1;
     }
@@ -5325,7 +5323,7 @@ static void k32_FlushFileBuffers(CPU *c) {
     }
     int rc = 0;
     if (!obj->u.file.is_mem_vfs && obj->u.file.fd >= 0) {
-        if (fsync(obj->u.file.fd) != 0 && errno != EINVAL) {
+        if (fsync(obj->u.file.fd) != 0 && (obj->u.file.is_atomic_save || errno != EINVAL)) {
             gta4_set_last_error(c, map_io_errno(errno, 1));
             __atomic_store_n(&obj->u.file.write_err, 1, __ATOMIC_RELEASE);
             rc = -1;

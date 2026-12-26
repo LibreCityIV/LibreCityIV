@@ -59,6 +59,11 @@ static int probe_fsync(int fd) {
         errno = EIO;
         return -1;
     }
+    if (S_ISREG(st.st_mode) &&
+        (hit(files == 1 ? "invalid-first" : "invalid-second") || hit("invalid-flush"))) {
+        errno = EINVAL;
+        return -1;
+    }
     return fsync(fd);
 }
 
@@ -95,6 +100,10 @@ static int guest_write(const char *slot, const unsigned char *data, size_t n) {
     int ok = call(k32_WriteFile, args, 5);
     if (ok) assert(rd32(160) == n);
     else assert(gta4_get_last_error(&cpu) == GTA4_ERROR_DISK_FULL && rd32(160) == n / 2);
+    if (!strcmp(fault, "invalid-flush")) {
+        assert(!call(k32_FlushFileBuffers, &handle, 1));
+        assert(gta4_get_last_error(&cpu) == GTA4_ERROR_WRITE_FAULT);
+    }
     int closed = call(k32_CloseHandle, &handle, 1);
     assert(ok || !closed);
     if (!closed) assert(gta4_get_last_error(&cpu) == GTA4_ERROR_WRITE_FAULT);
