@@ -4,6 +4,15 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-interval"></a>
+## 26 December 2026 · Interrupted before the target sector
+
+**Exclude `wide03` from sustained comparisons.** This used the [WaitAll B](#lab-wait-mask) APK `946f0b9b7b29` on Fold, High, Clip Capture off, PS12, sleep and reserve. The guard stopped Lab on a change in the user activity timestamp at 23:47:04 UTC. No display rotation or pause in the recorded segment. The last drive entry was at 553.000 s, goal 11, 5.95 m/s. The planned 96 s trace at goal 14 never started, so the [long06 wait](#lab-blocked) remains open.
+
+The 322 complete display windows covered 547.4 s, 16,422 intervals, 30.00 FPS, p99 33.33 ms, one gap above 49.9 ms (58.32 ms), zero replacements. Audio stayed at six over 304 reports. Live SKIN started at 30.0 °C, peak 41.5 °C, maximum status 1. This was an interrupted exit without F10. After the idle and reservation checks the isolated slot and preset were verified, temporary signals collected, the Lab preset restored, and the original settings and reference checked again at 23:48:23 UTC.
+
+**Separately on Mac.** [Geometry checks](checks/ce_geometry.py) now replay the relevant CE initializers before interpreting the collision paths. `a62315c` preserves the old 80 controls separately. Repeating on the existing ordered lift passed all 47 additional initialized cases including memory access order. No change to the running game. Together with [SetFormat](#lab-format), 72 project tests passed and the prepared Mac ran 744 of 747 tests with three unavailable private traces. All native checks passed.
+
 <a id="lab-format"></a>
 ## 26 December 2026 · Keep the existing format of secondary buffers
 
