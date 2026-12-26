@@ -61,7 +61,11 @@ The [Drive 10](#lab-off) scheduler trace ends normal work with a handoff from Ma
 
 Two launches with the [Drive 12 build and switches](#drive12), a fresh disposable profile with no slots and ordinary keyboard controls. No teleport or driving script. Verified the new game, skipped the remainder of the opening cinematic, drove Roman's car and tested the map. The first run ended after 659 s at the docks with slow sequential steering. In the second, combined steering and throttle reached Hove Beach. The car stuck under pipes. Exiting and re-entering still worked. Stopped after 510 s. Peak skin 42.9 and 42.8 °C, status 2. Audio underrun counters stayed at the first reported 6 and 4 respectively. No deadlocks or audio errors reported by the mixer. Both exited cleanly.
 
-**Open.** Neither attempt reached a save. Retry the mission and both cold loads. The first settings check rejected a one-byte change at offset 296. Clip Capture stayed off. Verified the change in Lab, then restored its exact test preset after cooldown. The second returned unchanged. Rechecked the copied profile, original files, settings and reference after both.
+Neither attempt reached a save. The first settings check rejected a one-byte change at offset 296. Clip Capture stayed off. Verified the change in Lab, then restored its exact test preset after cooldown. The second returned unchanged. Rechecked the copied profile, original files, settings and reference after both.
+
+**Third attempt.** Same build and switches, new empty profile. Cleared the ramp and reached the last streets before the apartment. At 665 s opened the full-screen map. At 681.5 s the guard stopped Lab at 45.0 °C and status 3. No save and no clean exit. After cooldown the reserved recovery restored the exact template, removed four trial signals or outputs and checked the preset, original files and reference.
+
+**A pause is still expensive.** The last 392 recorded Presents with the map open had medians of 4,239 draws and 109,150 constants per frame. A 429-frame street sample just before the transition had 4,159 and 103,480. The GPU reported 79–81% busy in the last seconds. This does not identify which draws survive, or establish that the map caused the thermal stop. Check whether the background is rendered behind opaque UI. Retry the mission and both cold loads.
 
 <a id="drive12"></a>
 ## 26 December 2026 · IV CPU samples on the road
@@ -94,6 +98,8 @@ The [Drive 11 and Park 1/2 traces](#lab-fences) in the same 170 s display window
 |---|---:|---:|---:|---:|---:|---:|
 | Presenter | 7.522 | 7.493 | 7.511 | 0.066 | 0.065 | 7.511 |
 | Lab, all threads | 52.37 | 56.07 | 53.79 | 49.42 | 49.03 | 54.28 |
+
+Cross-check with [Perfetto's CPU tables](https://perfetto.dev/docs/analysis/stdlib-docs). Using `cpu_cycles_per_thread_in_interval` over the same display intervals reproduced Lab CPU time to five decimal places. Frequency-weighted CPU estimates were 95.17 / 96.84 / 90.35 / 77.92 / 76.12 / 89.08 Mcycles per display. These estimates use scheduled time and reported frequencies. They do not measure retired instructions or energy.
 
 **Result.** Presenter CPU fell 99.1% and process CPU fell 8.1% and 9.7% in the two orders. The A/A process difference was 7.1%. Main and Render together took 1.41 and 1.23 ms more in B. All six averaged 30 FPS. Only A02 had gaps over 49.9 ms (5). In A/B/B/A, p99 was 37.50 / 33.33 / 33.33 / 33.33 ms. Peak skin rose across the series from 38.6 to 40.3 °C despite similar starting readings. No energy or cooling conclusion.
 
