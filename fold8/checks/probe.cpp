@@ -59,10 +59,19 @@ unsigned g_stat_const_flushes;
 int bank;
 uint32_t maxr;
 uint64_t known[4],pending[4];
+bool changed[256];
+uint32_t cursor;
 float old[256][4],guest[256][4],expected[256][4];
 void upload(int ps,uint32_t start,const float *p,uint32_t n) {
     assert(bank==ps && n && (start+n<=maxr));
-    for(unsigned i=start;i<start+n;++i) assert(known[i/64]&(1ull<<(i%64)));
+    // Independent scalar reference: exact order, span and skipped valid gaps.
+    while(cursor<maxr && !changed[cursor]) ++cursor;
+    assert(start==cursor && p==guest[start]);
+    for(unsigned i=start;i<maxr && i-cursor<12;++i) {
+        if(!(known[i/64]&(1ull<<(i%64)))) break;
+        if(changed[i]) cursor=i+1;
+    }
+    assert(start+n==cursor);
     memcpy(&old[start],p,16*n);
 }
 struct gta4_d3d9_backend_ops_t {decltype(&upload) set_shader_const_f; void (*sync_hud_ortho)(const float*);};
@@ -127,9 +136,13 @@ int main() {
         maxr=bank?224:256;
         for(unsigned pass=0;pass<10000;++pass) {
             memset(known,0,sizeof known); memset(pending,0,sizeof pending);
+            cursor=0;
             for(unsigned i=0;i<maxr;i++) {
                 bool update=pass==0 ? (i==63 || i==64 || i==maxr-1) : rng()%7==0;
                 bool valid=update || rng()%4;
+                if(pass==1) update=valid=true;
+                if(pass==2) {valid=true; update=i==60 || i==72 || i==85;}
+                changed[i]=update;
                 if(update) pending[i/64]|=1ull<<(i%64);
                 if(valid) known[i/64]|=1ull<<(i%64);
                 for(unsigned j=0;j<4;++j) {
@@ -138,6 +151,7 @@ int main() {
                 }
             }
             flush_dirty_float_bank(bank,guest,pending,known,maxr);
+            for(;cursor<maxr;++cursor) assert(!changed[cursor]);
             for(auto x:pending) assert(!x);
             assert(!memcmp(old,expected,16*maxr));
         }

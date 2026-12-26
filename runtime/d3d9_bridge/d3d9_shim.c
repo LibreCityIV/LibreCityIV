@@ -629,69 +629,46 @@ static void d3d9_reset_shader_const_cache(void) {
 }
 
 static void flush_dirty_float_bank(int is_ps, float regs[][4], uint64_t dirty[4], const uint64_t valid[4], uint32_t max_regs) {
-    uint64_t d0 = dirty[0], d1 = dirty[1], d2 = dirty[2], d3 = dirty[3];
-    dirty[0] = dirty[1] = dirty[2] = dirty[3] = 0ull;
-    uint32_t reg = 0u;
-    while (reg < max_regs) {
-        uint32_t w = reg >> 6;
-        uint32_t b = reg & 63u;
-        uint64_t dw = ((w == 0u) ? d0 : (w == 1u) ? d1 : (w == 2u) ? d2 : d3) & (~0ull << b);
-        while (!dw) {
-            w++;
-            if (w >= 4u || (w << 6) >= max_regs) return;
-            dw = (w == 0u) ? d0 : (w == 1u) ? d1 : (w == 2u) ? d2 : d3;
-        }
-        uint32_t start_reg = (w << 6) + (uint32_t)__builtin_ctzll(dw);
-        if (start_reg >= max_regs) return;
+    uint64_t pending[4];
+    memcpy(pending, dirty, sizeof(pending));
+    memset(dirty, 0, sizeof(pending));
+    /* Only VS (256) and PS (224) banks use these four words. */
+    pending[3] &= ~0ull >> (256u - max_regs);
 
-        uint32_t end_reg = start_reg + 1u;
-        uint32_t dirty_end = end_reg;
-        while (end_reg < max_regs) {
-            uint32_t cw = end_reg >> 6;
-            uint32_t cb = end_reg & 63u;
-            uint64_t cur_d = ((cw == 0u) ? d0 : (cw == 1u) ? d1 : (cw == 2u) ? d2 : d3) >> cb;
-            if (cur_d & 1ull) {
-                uint32_t run = (cur_d == ~0ull) ? (64u - cb) : (uint32_t)__builtin_ctzll(~cur_d);
-                if (end_reg + run > max_regs) run = max_regs - end_reg;
-                end_reg += run;
-                dirty_end = end_reg;
-            } else {
-                uint32_t max_gap = 12u - (end_reg - dirty_end);
-                if (max_gap == 0u) break;
-                uint32_t look = 0u;
-                int bridged = 0;
-                while (look < max_gap && (end_reg + look) < max_regs) {
-                    uint32_t lw = (end_reg + look) >> 6;
-                    uint32_t lb = (end_reg + look) & 63u;
-                    uint64_t lm = 1ull << lb;
-                    uint64_t ld = (lw == 0u) ? d0 : (lw == 1u) ? d1 : (lw == 2u) ? d2 : d3;
-                    if (ld & lm) {
-                        end_reg += look;
-                        dirty_end = end_reg + 1u;
-                        end_reg = dirty_end;
-                        bridged = 1;
-                        break;
-                    }
-                    if (!(valid[lw] & lm)) {
-                        break;
-                    }
-                    look++;
-                }
-                if (!bridged) break;
+    uint32_t w = 0;
+    while (w < 4u && !pending[w]) ++w;
+    while (w < 4u) {
+        uint32_t start_reg = 64u * w + (uint32_t)__builtin_ctzll(pending[w]);
+        uint32_t end;
+        for (;;) {
+            /* Adding the lowest set bit carries past the first run of ones. */
+            uint64_t d = pending[w];
+            uint64_t carry = d + (d & -d);
+            pending[w] &= carry;
+            end = 64u * w + (carry ? (uint32_t)__builtin_ctzll(carry) : 64u);
+            while (w < 4u && !pending[w]) ++w;
+            if (w == 4u) break;
+
+            /* As before, bridge at most eleven already valid registers. */
+            uint32_t next = 64u * w + (uint32_t)__builtin_ctzll(pending[w]);
+            uint32_t gap = next - end;
+            if (gap >= 12u) break;
+            if (!gap) continue;
+            uint32_t bit = end & 63u;
+            uint64_t known = valid[end >> 6] >> bit;
+            if ((end >> 6) != w) known |= valid[w] << (64u - bit);
+            uint64_t mask = (1ull << gap) - 1ull;
+            if ((known & mask) != mask) break;
+        }
+        uint32_t count = end - start_reg;
+        const gta4_d3d9_backend_ops_t *be = gta4_be_active_fast();
+        if (be) {
+            be->set_shader_const_f(is_ps, start_reg, &regs[start_reg][0], count);
+            if (!is_ps && start_reg < 4u && be->sync_hud_ortho) {
+                be->sync_hud_ortho(&regs[0][0]);
             }
         }
-        uint32_t count = dirty_end - start_reg;
-        if (count > 0u) {
-            const gta4_d3d9_backend_ops_t *be = gta4_be_active_fast();
-            if (be) {
-                be->set_shader_const_f(is_ps, start_reg, &regs[start_reg][0], count);
-                if (!is_ps && start_reg < 4u && be->sync_hud_ortho) {
-                    be->sync_hud_ortho(&regs[0][0]);
-                }
-            }
-            g_stat_const_flushes++;
-        }
-        reg = dirty_end;
+        g_stat_const_flushes++;
     }
 }
 
