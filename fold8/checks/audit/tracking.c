@@ -122,6 +122,35 @@ static uint32_t last_slot(uint32_t mapping) {
     return result[0] ? result[0] : result[1];
 }
 
+static uint32_t state(uint32_t address) {
+    uint32_t info = cpus->esp - 128;
+    uint32_t args[] = {address, info, 28};
+    assert(call(cpus, k32_VirtualQuery, args, 3) == 28);
+    return rd32(info + 16);
+}
+
+static void check_reservation(void) {
+    uint32_t reserve[] = {0, 4096, 0x2000, 4};
+    uint32_t base = call(cpus, k32_VirtualAlloc, reserve, 4);
+    assert(base && state(base) == 0x2000);
+    reserve[0] = base;
+    assert(!call(cpus, k32_VirtualAlloc, reserve, 4) && state(base) == 0x2000);
+    uint32_t commit[] = {base + 4095, 2, 0x1000, 4};
+    assert(!call(cpus, k32_VirtualAlloc, commit, 4) && state(base) == 0x2000);
+    commit[1] = 1;
+    assert(call(cpus, k32_VirtualAlloc, commit, 4) == base && state(base) == 0x1000);
+    uint32_t bad[] = {base, 1, 0x8000};
+    assert(!call(cpus, k32_VirtualFree, bad, 3) && state(base) == 0x1000);
+    bad[2] = 0;
+    assert(!call(cpus, k32_VirtualFree, bad, 3) && state(base) == 0x1000);
+    uint32_t decommit[] = {base, 4097, 0x4000};
+    assert(!call(cpus, k32_VirtualFree, decommit, 3) && state(base) == 0x1000);
+    decommit[1] = 4096;
+    assert(call(cpus, k32_VirtualFree, decommit, 3) && state(base) == 0x2000);
+    assert(call(cpus, k32_VirtualAlloc, commit, 4) == base && state(base) == 0x1000);
+    assert(release(base));
+}
+
 static void check_allocations(void) {
     uint32_t addresses[4096];
     for (int i = 0; i < 4095; ++i) {
@@ -139,6 +168,7 @@ static void check_allocations(void) {
         assert(!call(cpus, k32_VirtualAlloc, commit, 4));
         assert(release(addresses[4095]) && !release(addresses[4095]));
     }
+    check_reservation();
     fail_heap = fail_stream = 1;
     assert(!allocate(cpus, 4096) && !allocate(cpus, 65536));
     fail_heap = 0;

@@ -3764,7 +3764,9 @@ static void k32_VirtualAlloc(CPU *c) {
     uint32_t fl_type = GTA4_ARG(c, 2);
     uint32_t fl_prot = GTA4_ARG(c, 3);
 
-    if (dw_size == 0u) {
+    /* A fixed address can only commit pages inside an existing reservation.
+     * A second MEM_RESERVE must not change its state or protection. */
+    if (!dw_size || (lp_addr && (fl_type & 0x3000u) != 0x1000u)) {
         gta4_set_last_error(c, GTA4_ERROR_INVALID_PARAMETER);
         GTA4_RET_STDCALL(c, 4, 0u);
         return;
@@ -3846,9 +3848,8 @@ static void k32_VirtualFree(CPU *c) {
     uint32_t lp_addr   = GTA4_ARG(c, 0);
     uint32_t dw_size   = GTA4_ARG(c, 1);
     uint32_t free_type = GTA4_ARG(c, 2);
-    (void)dw_size;
-
-    if (!lp_addr) {
+    if (!lp_addr || (free_type != 0x4000u && free_type != 0x8000u) ||
+        (free_type == 0x8000u && dw_size)) {
         gta4_set_last_error(c, GTA4_ERROR_INVALID_PARAMETER);
         GTA4_RET_STDCALL(c, 3, 0u);
         return;
@@ -3861,12 +3862,13 @@ static void k32_VirtualFree(CPU *c) {
     pthread_mutex_lock(&g_valloc_lock);
     for (int i = 0; i < GTA4_MAX_VALLOCS; ++i) {
         if (g_vallocs[i].used && g_vallocs[i].base_va == lp_addr) {
+            if (dw_size > g_vallocs[i].req_size) break;
             found = 1;
-            if (free_type & 0x8000u) { /* MEM_RELEASE */
+            if (free_type == 0x8000u) { /* MEM_RELEASE */
                 raw_va    = g_vallocs[i].raw_va;
                 is_stream = g_vallocs[i].is_stream;
                 g_vallocs[i].used = 0;
-            } else if (free_type & 0x4000u) { /* MEM_DECOMMIT */
+            } else { /* MEM_DECOMMIT */
                 g_vallocs[i].committed = 0;
             }
             break;
