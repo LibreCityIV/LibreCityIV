@@ -263,7 +263,7 @@ def patch_fold8_clock(src: Path) -> None:
 
 
 def patch_android_skipped_present(src: Path) -> None:
-    """A synthetic SURFACE_LOST is not a failed call to vkQueuePresentKHR."""
+    """Drain graphics at teardown when no presentation was enqueued."""
     patch_file(src / "dxvk/dxvk_presenter.h", "m_androidDrainGraphics", [
         ("    uint32_t                    m_androidSurfaceGen = 0u;", """    uint32_t                    m_androidSurfaceGen = 0u;
     bool                        m_androidDrainGraphics = false;"""),
@@ -295,6 +295,17 @@ def patch_android_skipped_present(src: Path) -> None:
     if (drainGraphics)
       m_device->waitForIdle();"""),
     ])
+    # Upgrade existing Android trees too. If allocation fails, the blit can
+    # still own its semaphore without a present fence to wait on. Never wait
+    # here while the submission worker holds the device queue lock.
+    present = """      status = m_vkd->vkQueuePresentKHR(
+        m_device->queues().graphics.queueHandle, &info);
+      if (status == VK_SUBOPTIMAL_KHR)
+        status = VK_SUCCESS;"""
+    failed = """
+      else if (status == VK_ERROR_OUT_OF_HOST_MEMORY || status == VK_ERROR_OUT_OF_DEVICE_MEMORY)
+        m_androidDrainGraphics = true;"""
+    patch_file(src / "dxvk/dxvk_presenter.cpp", failed, [(present, present + failed)])
 
 
 def patch_android_acquire(src: Path) -> None:
