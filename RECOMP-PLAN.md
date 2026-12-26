@@ -1,6 +1,6 @@
 # LibreCity IV project plan
 
-**26 December 2026 · Current milestone M0 · [Project log](fold8/STATUS.md) · [Source map](ARCHITECTURE.md) · [Tests](fold8/checks/README.md) · [По-русски](docs/ru.md)**
+**26 December 2026 · Current milestone M1 · [Project log](fold8/STATUS.md) · [Source map](ARCHITECTURE.md) · [Tests](fold8/checks/README.md) · [По-русски](docs/ru.md)**
 
 This is the single active plan. It supersedes earlier roadmaps, engine plans and proposed work orders in research notes. [Issues](https://github.com/LibreCityIV/LibreCityIV/issues) describe individual tasks. The log records results and device rules. Update the milestone and next decision here when evidence changes them.
 
@@ -22,21 +22,19 @@ This is the single active plan. It supersedes earlier roadmaps, engine plans and
 Core can change the order, assignments, experiments and technical approach within the agreed scope. Bring a change of product purpose, supported audience or default gameplay trade-off to the owner. No review can relax [device safeguards](fold8/STATUS.md#device-rules), permissions or private-data rules.
 
 <a id="first"></a>
-## First work packages
+## Establish the IV control
 
-**Current decision · M0 and baseline diagnosis.** Use **Clip Capture off** in the isolated IV test profile. Keep the original profile untouched. Record this setting in every comparison and separate [earlier recording-on runs](fold8/STATUS.md#lab-replay). Stop replay work. First investigate the [foreground freeze and transition timeout](fold8/STATUS.md#lab-off). Compare the last worker dependencies with normal waits. Use Perfetto scheduling, switch samples and SurfaceFlinger FrameTracer for this SurfaceView. Keep measuring residual display gaps and long-session heat. Change queue depth only if delays repeatedly build up there. A failed safety or matching check ends that trial.
+**M1 is active.** [M0 passed on the host](fold8/STATUS.md#host-m0), with three private trace replays unavailable. Use the [identified IV Lab build](fold8/STATUS.md#lab-exit-default) with **Clip Capture off**, stock shader, absolute sleep and the default worker wake. Keep the original profile untouched. Separate [earlier recording-on runs](fold8/STATUS.md#lab-replay). Do not spend more time on recording.
 
-Run measurement (A), reliability (B) and build reproduction (C) in parallel. [Core](#team) operates the device under the [device rules](fold8/STATUS.md#device-rules). A diagnostic run can inform M0 while host checks continue. Require a verified playable build, disposable profile, restorable installation and checked stop conditions first. An empty fixture never goes on the phone. Keep M1 qualification and performance claims separate.
+| Work in parallel | What closes it on this build |
+| --- | --- |
+| [Campaign and persistence](#release) | Complete The Cousins Bellic from a new game. Cold load the resulting autosave, create a manual save, cold load with just that slot and verify progress and control each time. |
+| [Lifecycle and recovery](#reliability) | Check dialogue and sound, control paths, an intentional suspend and return, normal exit and restart. Investigate any loss of control, failed write or failed handoff. Keep coverage gaps explicit. |
+| [Repeat controls](#measure) | Repeat a warm drive with the same APK and profile, estimate variation and identify the causes of the worst intervals. Confirm critical observations with light collection. Keep ongoing diagnostic builds separate. |
 
-| Order | First change | Evidence that closes the task |
-| --- | --- | --- |
-| A1 | Carry the tested [p99 #3](https://github.com/LibreCityIV/LibreCityIV/issues/3), [scheduler split #5](https://github.com/LibreCityIV/LibreCityIV/issues/5) and v2 clock audit into A3. Check recorded decisions against the host replay. | Keep the default CSV byte-identical. Test nearest-rank p99 in integer ns and count a boundary interval once. For a 50 ms gap, a request exactly on time and a buffer 1 ns late count once under `ready_only`. Replay the [host clock cases](fold8/STATUS.md#host-probes). |
-| A2 | Account for foreground stalls and missing energy readings. Extend [drive series](fold8/checks/drive_series.py) to compare two native variants. | A one-second gap survives the report. An unsupported current stays unavailable. Synthetic valid and invalid native A/A, A/B and B/A cases pass the [comparison rules](#measure), including changed flags in the same APK. |
-| A3 | Reuse the system [frame timeline](#measure) and existing app records first. Add only links needed to distinguish competing causes. | Identify duplicates, drops, changed clocks, replaced buffers, window restarts and unfinished frames, or mark gaps in coverage. Measure the cost of each extra probe. |
-| B1 | Extend [invalid inputs #1](https://github.com/LibreCityIV/LibreCityIV/issues/1) and recovery checks through the last writable view and guest shutdown. Keep Android import limited to verified IV structures. | A marker never claims saved progress. Fault injection cannot replace the last known good copy with an incomplete file. Confirm real loads at M1. |
-| B2 | Make guest allocation and mapping records reliable under exhaustion. | At 4,095 / 4,096 / 4,097 allocations and 511 / 512 / 513 views, every successful address is tracked and released. Refused growth leaves no allocation, descriptor or writeback behind. |
-| B3 | Connect surface drain outcomes to the launcher. Keep the [handle race](https://github.com/doitsujin/dxvk/commit/1970773e61a605666504394a4c6205d1c801bf33) and teardown probes in the suite. Record the last completed stage on a stall. | Automate the [host interleaving](fold8/STATUS.md#host-probes) on the pin and test both patch orders. Verify the corrected result under concurrent publication. A failed launch, lost surface or stuck worker has an observable outcome and a recovery path. |
-| C1 | Repeat [two clean fixtures](docs/build.md) on the integrated revision. Identify any remaining source of drift before preparing the private control. | A second setup reproduces the inputs. Record the manifest or the first failure and retry after correction. Never install the fixture. At M1, verify the [IV mission, persistence and lifecycle checks](#release) before using the playable APK as control A. |
+[Core](#team) operates the device under the [device rules](fold8/STATUS.md#device-rules). Require a verified playable build, disposable profile, restorable installation and checked stop conditions. Never install an empty fixture. A failed safety or matching check ends that trial. Use Perfetto scheduling, switch samples and SurfaceFlinger FrameTracer for this SurfaceView. Change queue depth only if delays repeatedly build up there.
+
+**Retain the M0 checks.** A1–A3 cover [p99, scheduling](fold8/STATUS.md#host-probes), [stalls and unavailable power](fold8/STATUS.md#slot-retest), [native comparisons](fold8/checks/drive_series.py) and [frame identity](fold8/STATUS.md#lab-fences). B1–B3 cover [save recovery](fold8/STATUS.md#iv-private-slots), [allocation and mapping exhaustion](fold8/STATUS.md#first-integration), surface drain and [teardown races](fold8/STATUS.md#parked). C1 repeats [two clean fixtures](docs/build.md) on the integrated revision. Repeat affected checks when the control changes.
 
 **Next checks.** Keep [targeted exit wakeups](fold8/STATUS.md#lab-exit-default) enabled for IV. The rollback reproduced the timeout. Check exit again after sustained play. Investigate the separate [query handoff](fold8/STATUS.md#query-overlap) on the device. Capture Main, Render and query workers on the next foreground stall. In [mission play](fold8/STATUS.md#lab-campaign), verify control after saving and cold loading, then test the [save warning](fold8/STATUS.md#iv-private-slots) on a disposable manual slot.
 
@@ -46,7 +44,7 @@ Keep DXVK pool growth unchanged. The [smaller mapped blocks](fold8/STATUS.md#lab
 
 The [thermal stop](fold8/STATUS.md#lab-heat) at 625 s makes work per frame a priority even at a steady 30 FPS. Keep the current route and thresholds. Compare a lower-work variant with matched short controls before another long attempt.
 
-For [PS12](fold8/STATUS.md#lab-post), change scenes and check motion. The parked comparison saved busy cycles in both orders but active time rose at lower clocks. No same-frequency window qualified. Keep the goal of at least 5% fewer GPU cycles per displayed frame beyond A/A variation in both orders, with comparable clocks, no visual difference or reproducible worsening in gaps, stability or heat. Report active time as well. Keep clock policy fixed during shader comparisons.
+For [PS12](fold8/STATUS.md#lab-post), follow the [rainy night comparison](fold8/STATUS.md#lab-wet) with motion. The parked comparison saved busy cycles in both orders but active time rose at lower clocks. No same-frequency window qualified. Keep the goal of at least 5% fewer GPU cycles per displayed frame beyond A/A variation in both orders, with comparable clocks, no visual difference or reproducible worsening in gaps, stability or heat. Report active time as well. Keep clock policy fixed during shader comparisons.
 
 **Decision after M1.** Which remaining problem matters most to a player on a warm route or a different scene? Select the smallest experiment that can change the answer. If the control already meets the agreed goals, verify it in sustained play before funding an optimization.
 
@@ -71,8 +69,8 @@ At a milestone or when stuck, ask a fresh reviewer how they would solve the play
 
 | Milestone | Outcome | Exit decision |
 | --- | --- | --- |
-| **M0 · active** | Trustworthy host checks and a reproducible build | The A1–A3 and B1–B3 host checks pass, including failure and fallback cases. C1 reproduces the package inputs. Remaining device claims are explicit. |
-| **M1** | Known playable baseline | One identified native build completes the opening IV mission, both cold loads, lifecycle checks and independent control runs (A/A). Record variation, missing coverage and a breakdown of delays. |
+| [M0 · host checks passed](fold8/STATUS.md#host-m0) | Trustworthy host checks and a reproducible build | The A1–A3 and B1–B3 host checks pass, including failure and fallback cases. C1 reproduces the package inputs. Remaining device claims are explicit. |
+| **M1 · active** | Known playable baseline | One identified native build completes the opening IV mission, both cold loads, lifecycle checks and independent control runs (A/A). Record variation, missing coverage and a breakdown of delays. |
 | **M2** | Decide which change improves play | A candidate beats A/A variation in both orders, passes [promotion](#promotion) and survives a sustained session. If the control already meets the goals, test it directly at M4. A failed trial earns no performance claim. |
 | **M3** | Decide whether to replace a subsystem | If the measured cost justifies it, qualify a [native module](#native) against a simpler alternative. Require safe unload/reuse, differential tests and a whole-session gain. Otherwise retain the simpler path and record what would reopen the question. |
 | **M4** | Sustained play in IV | Run the [sustained test](#sustained) on the chosen build, including an unchanged control if selected. Combine accepted changes one pair at a time, comparing with stock and each parent. |
@@ -295,7 +293,7 @@ Specialties define who edits shared files. Anyone can challenge Core, change the
 
 ### Who starts where
 
-| Role | First independent result in M0 | Next result and shared files |
+| Role | First independent result | Next result and shared files |
 | --- | --- | --- |
 | **core** | Run protected, repeatable controls. Check profile restoration and compare foreground stalls, latency, energy and heat. | Integrate tested commits. Own JNI, MainActivity, shared CMake files, builds, device access, plan and log. |
 | **performance** | Localize repeated stalls and lost capacity in actual runs. Test the smallest change that separates competing explanations. | Own the clock, offline reports, comparator and matching rules. Quantify missing observations and probe cost. |

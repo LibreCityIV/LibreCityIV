@@ -4,6 +4,13 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="host-m0"></a>
+## 26 December 2026 · M0 host checks and reproducibility
+
+Two independent local clones of `d3bb1f4` used different directory names, empty build directories and separate signing keys. Both passed the portable checks, dependency setup, Android link and fixture assembly on the same Mac. [fixture_match.py](checks/fixture_match.py) matched inputs and all 12 payload members. SHA-256 of the sorted member map was `b1f47c90b82c9b2a5ca6baab4aa915349f538731b965d1c8997535f6f3cc40c7`. Signed APK hashes differed. Neither fixture went on the phone.
+
+The [host suite](#lab-exit-default), fault tests and fixture checks close M0 with three unavailable trace replays. The candidate M1 Lab APK uses `f0d1481`, which differs from this integration only in documentation and evidence. Use the same APK, Clip Capture off, absolute sleep and the default worker wake for campaign and repeat controls. A different diagnostic APK can inform the next experiment. It cannot qualify this build.
+
 <a id="lab-heat"></a>
 ## 26 December 2026 · second sustained IV attempt
 
@@ -163,6 +170,8 @@ Neither attempt reached a save. The first settings check rejected a one-byte cha
 
 **Third attempt.** Same build and switches, new empty profile. Cleared the ramp and reached the last streets before the apartment. At 665 s opened the full-screen map. At 681.5 s the guard stopped Lab at 45.0 °C and status 3. No save and no clean exit. After cooldown the reserved recovery restored the exact template, removed four trial signals or outputs and checked the preset, original files and reference.
 
+**Fourth attempt.** [Candidate M1 APK](#lab-exit-default), absolute sleep, Clip Capture off, empty Lab profile. Passed the ramp and reached Hove Beach. Exited with F10 at 660.6 s before saving. Peak 44.6 °C, status 2. Underruns stayed at six over 327 reports. All settings, template and reference checks passed. Of 548 s of driving, only 144 s had a key held. Median host delay between keys inside a sequence was 0.94 s. On the ramp the vehicle rolled back between observations. Shorten these gaps and exercise a deliberate suspend and resume separately from sustained testing.
+
 **A pause is still expensive.** The last 392 recorded Presents with the map open had medians of 4,239 draws and 109,150 constants per frame. A 429-frame street sample just before the transition had 4,159 and 103,480. The GPU reported 79–81% busy in the last seconds. This does not identify which draws survive, or establish that the map caused the thermal stop. Check whether the background is rendered behind opaque UI. Retry the mission and both cold loads.
 
 <a id="drive12"></a>
@@ -211,6 +220,13 @@ Cross-check with [Perfetto's CPU tables](https://perfetto.dev/docs/analysis/stdl
 The [integration](../runtime/win32/kernel32_shim.c) at `454d0a8` reserves numbered slot sidecars for the VFS, uses the existing publication path and preserves the complete generation across opaque retries. An unknown live format can remain in place with a complete IV in `.bak`. This preserves data without proving automatic loading. Independent checks retained a complete IV in 66/66 interruption and retry cases and refused 40/40 conflicting operations before the last mapping or writable view closed. All 36 [publication tests](checks/save_commit_test.py), 72 portable checks, 728/731 Mac checks and the extra native probes passed. The same three private inputs were unavailable.
 
 The examined CE save path opens the numbered slot with CREATE_ALWAYS, writes once and checks WriteFile. It ignores CloseHandle's result. Check delayed publication errors separately and validate a real autosave, manual save and both cold loads on a fresh isolated campaign. No observed loss of a player's save. No change to Android import criteria.
+
+<a id="lab-wet"></a>
+## 26 December 2026 · IV rainy night PS12 check
+
+Fold8 Lab `ae81958`, SHA-256 `429e341198d7d8e505ce3cd69de20bf293ee110205371a65722731fe6fac87a8`, GPU-post DXVK `8b32d6239eda1649d4c1fb54c8b5ffa2fba967ab8ee14876ed26bda19daff741`. Same [parked camera and check](#lab-post), Clip Capture off, exit wake on, stock wait. Verified weather 4 at 22:49. The stock and guarded outputs agreed at every pixel on frames 1,913, 2,009 and 2,097 (9,424,800 pixels). Peak 40.1 °C, status 1. Clean exit and verified restoration. This checks three post-process outputs, with no conclusion about later stages or performance.
+
+For the next moving comparison, use this APK, absolute sleep and the same route. Compare two controls and both orders with lightweight collection. Confirm actual shader hits. Check the [existing threshold](../RECOMP-PLAN.md#first) on comparable clocks and report full runs, position and speed matches, and the temperature at 120 s. Traffic and camera differences limit the claim.
 
 <a id="lab-post"></a>
 ## 26 December 2026 · IV post-processing in a parked car
