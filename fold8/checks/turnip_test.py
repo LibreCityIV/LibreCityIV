@@ -78,11 +78,13 @@ class TurnipPackaging(unittest.TestCase):
                 verify_dxvk(b"\0".join(m for m in MARKERS if m != missing))
         for variant, extra in (("trace", b"fold8_dxvk_marker"),
                                ("gpu-capture", b"FOLD8_PASS_STATS\0Fold8Shader"),
-                               ("gpu-post", b"FOLD8_PASS_STATS\0fold8_post_control")):
+                               ("gpu-post", b"FOLD8_PASS_STATS\0fold8_post_control\0fold8_post_init_v1")):
             binary = b"\0".join((*MARKERS, extra))
             verify_dxvk(binary, variant)
             with self.assertRaises(SystemExit):
                 verify_dxvk(binary)
+        with self.assertRaises(SystemExit):
+            verify_dxvk(b"\0".join((*MARKERS, b"FOLD8_PASS_STATS", b"fold8_post_control")), "gpu-post")
 
     def test_dependency_set_pins_contents_not_mtime(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -131,6 +133,19 @@ class TurnipPackaging(unittest.TestCase):
             (root / native_inputs.MANIFEST).write_bytes(build_record.encode(dict(data, variant="trace")))
             with self.assertRaisesRegex(ValueError, "record changed"):
                 native_inputs.checked(root, "trace")
+            pc.write_text("prefix=/other\nLibs: -lSDL2\n")
+            (root/native_inputs.DXVK).write_bytes(b"\0".join((*MARKERS, b"FOLD8_PASS_STATS",
+                                                            b"fold8_post_control", b"fold8_post_init_v1")))
+            post = build_record.seal(schema=native_inputs.SCHEMA, tools=tools, base=base,
+                                     builder="vk_draw_build", variant="gpu-post",
+                                     recipe=native_inputs.recipe("vk_draw_build", "gpu-post"),
+                                     inputs=native_inputs.inputs(root), sdl_pkgconfig=native_inputs.sdl_config(root))
+            receipt = root / native_inputs.MANIFEST
+            receipt.write_bytes(build_record.encode(post))
+            self.assertEqual(native_inputs.checked(root, "gpu-post"), post)
+            receipt.write_bytes(build_record.encode(dict(post, post="legacy")))
+            with self.assertRaisesRegex(ValueError, "fields"):
+                native_inputs.checked(root, "gpu-post")
 
     def test_changed_link_output_or_object_cannot_be_reused(self):
         with tempfile.TemporaryDirectory() as folder:

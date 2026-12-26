@@ -55,7 +55,7 @@ def recipe(builder, variant):
     elif variant.startswith("gpu-"):
         files += [HERE / x for x in ("gpu_pass_patch.py", "gpu_pass_counts.h")]
         extra = (("gpu_shader_patch.py", "gpu_shader.h") if variant == "gpu-capture"
-                 else ("gpu_shader_post.py", "gpu_shader_index.py", "gpu_shader.py"))
+                 else ("gpu_shader_post.py",))
         files += [HERE / x for x in extra]
     return {str(p.relative_to(ROOT)): sha(p) for p in files}
 
@@ -67,9 +67,9 @@ def verify_dxvk(binary, variant="game"):
                   b"gta4_android_acquire_window_v1", b"gta4_android_release_window_v1"):
         require(token in binary, f"Rebuild DXVK with the Fold8 Android patch. Missing {token!r}")
     flags = (b"fold8_dxvk_marker" in binary, b"FOLD8_PASS_STATS" in binary,
-             b"fold8_post_control" in binary, b"Fold8Shader" in binary)
+             b"fold8_post_control" in binary, b"fold8_post_init_v1" in binary, b"Fold8Shader" in binary)
     require(variant in VARIANTS and flags == (variant == "trace", variant.startswith("gpu-"),
-            variant == "gpu-post", variant == "gpu-capture"), f"Wrong DXVK variant: expected {variant}")
+            variant == "gpu-post", variant == "gpu-post", variant == "gpu-capture"), f"Wrong DXVK variant: expected {variant}")
 
 
 def read_manifest(deps):
@@ -102,8 +102,6 @@ def checked(deps, variant):
     fields = FIELDS.copy()
     if data.get("builder") == "vk_draw_build":
         fields.add("base")
-    if data.get("variant") == "gpu-post":
-        fields.add("post")
     record.validate(data, SCHEMA, fields)
     require(data.get("variant") == variant and data.get("tools")
             and data.get("recipe") == recipe(data.get("builder"), variant),
@@ -128,7 +126,6 @@ def main():
     cli.add_argument("out", type=Path)
     cli.add_argument("variant", choices=VARIANTS)
     cli.add_argument("--stage", type=Path, help="Reuse all dependencies except DXVK")
-    cli.add_argument("--post", type=Path, nargs=3, metavar=("FXC", "DXBC", "SPIRV"))
     args = cli.parse_args()
     require(not args.out.resolve().is_relative_to(ROOT), "Private build directory required")
     builder = "vk_draw_build" if args.stage else "android_deps"
@@ -147,11 +144,6 @@ def main():
     if args.stage:
         data["base"] = read_manifest(args.stage / "deps")
         check_base(args.stage / "deps", data["base"], versions)
-    require(bool(args.post) == (args.variant == "gpu-post"), "Missing or unexpected GPU post inputs")
-    if args.post:
-        fxc, dxbc, spv = args.post
-        data["post"] = {p.name: sha(p) for p in (fxc / "rage_postfx.fxc", dxbc / "dxbc_compiler",
-                        dxbc / "dxbc_disasm", spv / "spirv-val", spv / "spirv-dis")}
     stamp = args.out / ".fold8-building.json"
     if args.action == "begin":
         with stamp.open("xb") as f:

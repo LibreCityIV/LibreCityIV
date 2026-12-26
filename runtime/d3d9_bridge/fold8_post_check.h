@@ -4,6 +4,8 @@
 // Optional DXVK test interface. Only the diagnostic PS12 build exports it.
 // Never infer that a specialisation actually ran from the shader's name.
 extern "C" __attribute__((weak)) int fold8_post_control(int command);
+extern "C" __attribute__((weak)) void fold8_post_init_v1(int (*)(const void*, size_t, const uint8_t*));
+extern "C" int gta4_sha256_matches(const void*, size_t, const uint8_t*);
 
 namespace fold_batch {
 inline bool postCompare(IDirect3DDevice9* dev, D3DPRIMITIVETYPE type,
