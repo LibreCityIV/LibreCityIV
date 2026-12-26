@@ -301,12 +301,15 @@ Specialties define who edits shared files. Anyone can challenge Core, change the
 
 | Role | First independent result | Next result and shared files |
 | --- | --- | --- |
-| **core** | Complete and reload the first mission using ordinary controls. Test integrated changes on a heavy section and in sustained play. | Own JNI, MainActivity, drive trials, shared CMake files, builds, device access, plan and log. |
-| **performance** | Keep the CPU savings from sleeping while preserving the budget to finish each frame. Challenge the need for another clock. | Own frame timing including the DXVK limiter. Check response, late frames and overhead. |
-| **runtime** | Try the existing compiler modes on hot real paths before spending effort on individual guest routines. | Own Win32, allocation, streaming, native modules and the lifter. Verify behavior and measure total CPU cost. |
-| **graphics** | Compare PS12 with stock in an ordinary Lab build, without full shader diagnostics. Seek the next large source of redundant GPU work. | Own the rest of the DXVK patches, the D3D9 bridge and graphics probes. Check fidelity and actual GPU work. |
+| **core** | Combine proven changes and check the whole build in sustained play and a later mission. | Own integration, JNI, MainActivity, shared drive and CMake files, builds, device access, plan and log. |
+| **performance** | Locate what holds up Main, Render or presentation during the remaining pauses. | Own frame timing including the DXVK limiter. Check response, late frames and measurement overhead. |
+| **runtime** | Remove repeated work in hot game paths and the translation layer. | Own Win32, allocation, streaming, native modules and the lifter. Verify behavior and measure total CPU cost. |
+| **graphics** | Avoid costly command allocation during play. Look for redundant GPU work. | Own the rest of the DXVK patches, the D3D9 bridge and graphics probes. Check fidelity and actual GPU work. |
+| **benchmarks** | Reproduce one ordinary IV collision or action event and detect an intentional miss. | Own isolated scene logic and evidence that comparable action occurred. Hand timing and stall attribution to Performance. |
 
-With **three agents**, Core covers Performance. Split work around the [next decision](#first). Change assignments as soon as the evidence changes. If one task stalls, keep its risk visible and continue the independent work. Ask a reader to try to disprove an important result.
+**Core and four specialist chats** use separate worktrees. Core alone runs the phone. Start with two repeats of the same build. Check the event in game state, its timing, the camera and the amount of work. Keep misses and failures visible. Simplify a noisy scene before adding explosions, gunfire or combined action. Hold out a different scene from profiling and tuning. Keep ordinary driving and campaign checks independent.
+
+With four agents including Core, Core covers Benchmarks. With three, Core also covers Performance. Change assignments as evidence changes. When one task stalls, keep its risk visible and continue the independent work. Ask a reader to try to disprove an important result.
 
 **Shared frame data.** Reuse [SurfaceFlinger events](fold8/checks/sf_frames.py) and [existing app records](fold8/checks/present.py) on this device. Check the [clock and frame mapping](fold8/STATUS.md#lab-road-clock) before joining them. Keep the 50 ms boundary case, dropped frames and reused numbers after a surface restart in coverage. Add a new producer only for a demonstrated gap.
 
@@ -319,12 +322,12 @@ Start from a clean, committed revision. **For separate Codex chats with their ow
 
 ```sh
 python3 -B tools/check.py
-python3 -B tools/team.py start "$HOME/lc-m0a" --agents 4
-python3 -B tools/team.py start "$HOME/lc-m0a" --agents 4 --apply
+python3 -B tools/team.py start "$HOME/lc-m0a" --agents 5
+python3 -B tools/team.py start "$HOME/lc-m0a" --agents 5 --apply
 python3 -B tools/team.py status "$HOME/lc-m0a"
 ```
 
-The first `start` previews the layout. Only `--apply` creates local branches `team/lc-m0a/<role>`, worktrees and local metadata. With `--agents 3` the performance tree is omitted. This does not open chats, install anything, push or merge. Open one chat per role in the corresponding directory. A single coordinator can also assign those directories to workers explicitly. Confirm the working directory and branch before edits. Never edit another worker's checkout.
+The first `start` previews the layout. Only `--apply` creates local branches `team/lc-m0a/<role>`, worktrees and local metadata. The default remains four including Core. Use `--agents 5` for the additional benchmarks tree or `--agents 3` to omit both performance and benchmarks. This does not open chats, install anything, push or merge. Open one chat per role in the corresponding directory. A single coordinator can also assign those directories to workers explicitly. Confirm the working directory and branch before edits. Never edit another worker's checkout.
 
 In a helper-created round, `status` checks branch state and flags missing trees after an interrupted start. Verify ownership and revisions before reattaching a branch. Leave ambiguous work intact. An optional local `note` replaces the prior note and records the commit automatically. Keep private data out.
 
