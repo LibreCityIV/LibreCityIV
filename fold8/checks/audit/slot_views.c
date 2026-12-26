@@ -9,28 +9,35 @@ enum failure { NONE, SHORT, FULL, ZERO, IO, SYNC };
 static enum failure fault;
 static void (*after_pread)(void);
 static void (*after_dup)(void);
+static void (*before_pwrite)(void);
+static void (*during_write)(void);
+
+static void run_hook(void (**hook)(void)) {
+    void (*fn)(void) = *hook;
+    *hook = NULL;
+    if (fn) fn();
+}
 
 static int test_dup(int fd) {
     int result = dup(fd);
-    if (after_dup) {
-        void (*fn)(void) = after_dup;
-        after_dup = NULL;
-        fn();
-    }
+    run_hook(&after_dup);
     return result;
 }
 
 static ssize_t test_pread(int fd, void *buf, size_t n, off_t off) {
     ssize_t r = pread(fd, buf, n, off);
-    if (after_pread) {
-        void (*fn)(void) = after_pread;
-        after_pread = NULL;
-        fn();
-    }
+    run_hook(&after_pread);
     return r;
 }
 
+static ssize_t test_write(int fd, const void *buf, size_t n) {
+    ssize_t result = write(fd, buf, n);
+    run_hook(&during_write);
+    return result;
+}
+
 static ssize_t test_pwrite(int fd, const void *buf, size_t n, off_t off) {
+    run_hook(&before_pwrite);
     if (fault == SHORT) {
         assert(n == 2);
         fault = FULL;
@@ -53,6 +60,7 @@ static int test_fsync(int fd) {
 #define dup test_dup
 #define pread test_pread
 #define pwrite test_pwrite
+#define write test_write
 #define fsync test_fsync
 #include "../../../runtime/win32/kernel32_shim.c"
 
@@ -238,6 +246,77 @@ static void mapping_during_close(uint32_t name) {
     assert(version("SGTA400") == 'A' && version("SGTA400.bak") == '0');
 }
 
+static void expect_pair(const char *path, const char *pair) {
+    FILE *f = fopen(path, "rb");
+    assert(f && fgetc(f) == pair[0] && fgetc(f) == pair[1]);
+    assert(fgetc(f) == EOF && !ferror(f) && !fclose(f));
+}
+
+static uint32_t competing_view[] = {0, 2, 0, 0, 2};
+static void reject_overlap(void) {
+    assert(!call(k32_MapViewOfFile, competing_view, 5));
+    assert(gta4_get_last_error(&cpu) == GTA4_ERROR_SHARING_VIOLATION);
+}
+
+enum writers { SAME_MAPPING, OTHER_MAPPING, ADJACENT, DIRECT };
+static void conflicting_writers(uint32_t name, enum writers mode) {
+    assert(!gta4_atomic_write_file("SGTA400", "AA", 2));
+    uint32_t open_args[] = {name, 0xc0000000u, 0, 0, 3, 0, 0};
+    uint32_t file = call(k32_CreateFileA, open_args, 7);
+    uint32_t map_args[] = {file, 0, 4, 0, 0, 0};
+    uint32_t m = call(k32_CreateFileMappingA, map_args, 6);
+    uint32_t m2 = mode == OTHER_MAPPING ? call(k32_CreateFileMappingA, map_args, 6) : m;
+    assert(m && m2);
+    competing_view[0] = m2;
+    uint32_t first_args[] = {m, 2, 0, 0, mode == ADJACENT ? 1 : 2};
+    after_pread = reject_overlap;
+    uint32_t first = call(k32_MapViewOfFile, first_args, 5);
+    assert(first && !after_pread && rd8(first) == 'A');
+    reject_overlap();
+    uint32_t second = 0;
+    uint32_t write_args[] = {file, name + 8, 1, name + 12, 0};
+    if (mode == DIRECT) {
+        wr8(first + 1, 'C');
+        wr8(name + 8, 'B');
+        wr32(name + 12, UINT32_MAX);
+        assert(!call(k32_WriteFile, write_args, 5) && !rd32(name + 12));
+        assert(gta4_get_last_error(&cpu) == GTA4_ERROR_SHARING_VIOLATION);
+        assert(!call(k32_SetEndOfFile, &file, 1));
+        assert(gta4_get_last_error(&cpu) == GTA4_ERROR_SHARING_VIOLATION);
+        expect_pair("SGTA400.tmp", "AA");
+        assert(call(k32_UnmapViewOfFile, &first, 1));
+        during_write = reject_overlap;
+        assert(call(k32_WriteFile, write_args, 5) && rd32(name + 12) == 1 && !during_write);
+    } else {
+        wr8(first, 'B');
+        if (mode == ADJACENT) {
+            uint32_t adjacent[] = {m, 2, 0, 1, 1};
+            second = call(k32_MapViewOfFile, adjacent, 5);
+            assert(second && rd8(second) == 'A');
+            wr8(second, 'C');
+        } else {
+            before_pwrite = reject_overlap;
+            assert(call(k32_UnmapViewOfFile, &first, 1) && !before_pwrite);
+            second = call(k32_MapViewOfFile, competing_view, 5);
+            assert(second && rd8(second) == 'B');
+            wr8(second + 1, 'C');
+        }
+    }
+    assert(call(k32_CloseHandle, &file, 1));
+    assert(!call(k32_WriteFile, write_args, 5) && !rd32(name + 12));
+    assert(gta4_get_last_error(&cpu) == GTA4_ERROR_INVALID_HANDLE);
+    if (m2 != m) assert(call(k32_CloseHandle, &m2, 1));
+    assert(call(k32_CloseHandle, &m, 1));
+    if (mode == ADJACENT) assert(call(k32_UnmapViewOfFile, &first, 1));
+    if (second) {
+        expect_pair("SGTA400", "AA");
+        assert(g_save_claims && call(k32_UnmapViewOfFile, &second, 1));
+    }
+    assert(!g_save_claims);
+    expect_pair("SGTA400", "BC");
+    expect_pair("SGTA400.bak", "AA");
+}
+
 int main(void) {
     const char *tmp = getenv("TMPDIR");
     char dir[] = "fold8-views-XXXXXX", root[960];
@@ -263,6 +342,10 @@ int main(void) {
     read_during_close(name, NONE);
     read_during_close(name, SYNC);
     mapping_during_close(name);
+    conflicting_writers(name, SAME_MAPPING);
+    conflicting_writers(name, OTHER_MAPPING);
+    conflicting_writers(name, ADJACENT);
+    conflicting_writers(name, DIRECT);
     gta4_mem_shutdown();
     assert(!unlink("SGTA400") && !unlink("SGTA400.bak") && !chdir("..") && !rmdir(dir));
     printf("Premature publications: %d/2\n", early);
