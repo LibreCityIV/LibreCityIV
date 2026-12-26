@@ -42,11 +42,12 @@ class SaveCommitTests(unittest.TestCase):
         if backup is not None:
             self.backup.write_bytes(backup)
 
-    def run_child(self, data=None, fault="", expected=0, writer="guest", path=None):
+    def run_child(self, data=None, fault="", expected=0, writer="guest", path=None, episode="iv"):
         op = "recover" if data is None else writer
         proc = subprocess.run([self.exe, op, (path or self.slot).name, fault],
                               input=data, capture_output=True,
-                              cwd=self.slot.parent, env={"HOME": str(self.slot.parent)}, timeout=5)
+                              cwd=self.slot.parent, env={"HOME": str(self.slot.parent),
+                                                         "GTA4_EPISODE": episode}, timeout=5)
         if fault.startswith(("before-", "after-")):
             self.assertEqual(proc.returncode, 80, proc.stderr)
         else:
@@ -156,10 +157,30 @@ class SaveCommitTests(unittest.TestCase):
 
     def test_different_truncations_cannot_displace_live_and_backup(self):
         self.seed(LIVE, None)
-        for data in (NEW[:0x110], NEW[:0x118], NEW[:0x110] + b"!" + NEW[0x111:]):
+        stats = 0x110 + sum(9 + i for i in range(13)) + 5
+        for data in (NEW[:0x110], NEW[:0x118], NEW[:0x110] + b"!" + NEW[0x111:],
+                     NEW[:stats] + bytes(4) + NEW[stats+4:],
+                     NEW[:stats] + b"\xff" * 4 + NEW[stats+4:]):
             with self.subTest(size=len(data)):
                 self.run_child(data, expected=-1)
                 self.check_files(LIVE, None)
+
+    def test_short_ce_prefixes_leave_the_original_in_place(self):
+        for n in (16, 64, 200):
+            with self.subTest(size=n):
+                self.seed(LIVE, None)
+                self.run_child(NEW[:n], expected=-1)
+                self.run_child(NEW[:n+1], expected=-1)
+                self.run_child()
+                self.check_files(LIVE, None)
+
+    def test_short_prefix_in_episode_context_is_opaque(self):
+        for episode in ("tlad", "tbogt"):
+            with self.subTest(episode=episode):
+                self.seed(LIVE, None)
+                self.run_child(NEW[:16], episode=episode)
+                self.run_child(episode=episode)
+                self.check_files(NEW[:16], LIVE)
 
     def test_identical_retry_preserves_distinct_backup(self):
         for data in (NEW[:10], b"?", NEW, fixture("TLAD - Test")):
@@ -213,6 +234,31 @@ class SaveCommitTests(unittest.TestCase):
                 self.check_files(LIVE, LIVE)
                 self.run_child()
                 self.check_files(LIVE, LIVE)
+
+    def test_bad_live_and_existing_backup_do_not_discard_staged_iv(self):
+        previous = bytes(fixture(missions=5))
+        damaged = previous[:-1]
+        for backup in (fixture(missions=3), previous[:-3], PRIOR, b""):
+            for first in ("recover", "guest", "write"):
+                with self.subTest(backup=len(backup), first=first):
+                    self.seed(damaged, backup)
+                    self.slot.with_suffix(".bak.tmp").write_bytes(previous)
+                    if first == "recover":
+                        self.run_child(expected=1)
+                    else:
+                        self.run_child(damaged, expected=-1, writer=first)
+                    self.check_files(previous, backup)
+                    self.run_child()
+                    self.check_files(previous, backup)
+
+    def test_interrupted_restore_preserves_existing_backup(self):
+        for step in ("before-rollback", "after-rollback", "fail-rollback", "sync-dir"):
+            with self.subTest(step=step):
+                self.seed(NEW[:-1], PRIOR)
+                self.slot.with_suffix(".bak.tmp").write_bytes(LIVE)
+                self.run_child(fault=step, expected=-1)
+                self.run_child(expected=int(step in ("before-rollback", "fail-rollback")))
+                self.check_files(LIVE, PRIOR)
 
     def test_unfinished_backup_copy(self):
         self.seed(LIVE, None)

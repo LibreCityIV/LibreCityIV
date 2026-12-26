@@ -49,7 +49,8 @@ class SlotClassifierTests(unittest.TestCase):
             self.check(fixture(title), b"IV")
 
     def test_unknown(self):
-        for data in (b"?", fixture("TLAD - Test")[:-1], fixture("TBoGT - Test"),
+        for data in (b"?", fixture()[:15], fixture("TLAD - Test")[:30], fixture("TBoGT - Test")[:32],
+                     fixture("TLAD - Test")[:-1], fixture("TBoGT - Test"),
                      fixture(stats_size=0x1729)):
             self.check(data, b"unknown")
         for offset in (0, 12):
@@ -58,6 +59,8 @@ class SlotClassifierTests(unittest.TestCase):
             self.check(data, b"unknown")
 
     def test_invalid(self):
+        for n in (16, 17, 64, 65, 200, 201):
+            self.check(fixture()[:n], b"invalid")
         for data in (b"", fixture()[:0x110], fixture()[:0x118], fixture()[:-1],
                      fixture(""), fixture(missions=-1)):
             self.check(data, b"invalid")
