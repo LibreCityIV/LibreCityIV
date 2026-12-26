@@ -11,6 +11,7 @@
 #define _FILE_OFFSET_BITS 64
 
 #include "win32_common.h"
+#include "iv_slot.h"
 #include "../host/benchmark.h"
 #include "../core/dispatch.h"
 #include "../core/mem.h"
@@ -1242,6 +1243,41 @@ static int copy_file_atomic(const char *src_path, const char *dst_path) {
     return rc;
 }
 
+static int numbered_slot(const char *path, const char *suffix) {
+#ifdef GTA4_FOLD8_CE
+    const char *name = strrchr(path, '/');
+    name = name ? name + 1 : path;
+    return !strncasecmp(name, "SGTA4", 5) && isdigit((unsigned char)name[5]) &&
+           isdigit((unsigned char)name[6]) && !strcasecmp(name + 7, suffix);
+#else
+    (void)path;
+    (void)suffix;
+    return 0;
+#endif
+}
+
+/* Return -1 on I/O failure. Unknown formats are not evidence of corruption. */
+static int slot_file_status(const char *path) {
+    int fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+    if (fd < 0) return -1;
+    struct stat st;
+    int status = -1;
+    if (!fstat(fd, &st) && S_ISREG(st.st_mode)) {
+        if (!st.st_size) status = GTA4_SLOT_INVALID;
+        else if (st.st_size > (16 << 20) || gta4_trilogy_get_episode() != GTA4_EPISODE_IV)
+            status = GTA4_SLOT_UNKNOWN;
+        else {
+            size_t n = (size_t)st.st_size;
+            void *bytes = malloc(n);
+            if (bytes && pread(fd, bytes, n, 0) == (ssize_t)n)
+                status = gta4_classify_slot(bytes, n);
+            free(bytes);
+        }
+    }
+    close(fd);
+    return status;
+}
+
 /* Preserve the current backup until publication succeeds. A failed stage
  * leaves both known-good versions in place. The caller owns tmp_path. */
 static int publish_save(const char *target_path, const char *tmp_path) {
@@ -1252,6 +1288,15 @@ static int publish_save(const char *target_path, const char *tmp_path) {
     int exists = lstat(target_path, &st) == 0;
     if (exists ? !S_ISREG(st.st_mode) : errno != ENOENT) return -1;
     int rotate = exists && st.st_size > 0;
+    if (numbered_slot(target_path, "")) {
+        int next = slot_file_status(tmp_path);
+        if (next < 0 || next == GTA4_SLOT_INVALID) return -1;
+        if (rotate) {
+            int current = slot_file_status(target_path);
+            if (current < 0) return -1;
+            if (current == GTA4_SLOT_INVALID) rotate = 0;
+        }
+    }
     if (rotate) {
         if (lstat(bak, &st) == 0 ? !S_ISREG(st.st_mode) : errno != ENOENT) return -1;
         if (stage_copy(target_path, staged)) return -1;

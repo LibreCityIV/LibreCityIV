@@ -36,9 +36,11 @@ class SaveCommitTests(unittest.TestCase):
 
     def seed(self, live=LIVE, backup=PRIOR):
         self.slot.unlink(missing_ok=True)
+        self.backup.unlink(missing_ok=True)
         if live is not None:
             self.slot.write_bytes(live)
-        self.backup.write_bytes(backup)
+        if backup is not None:
+            self.backup.write_bytes(backup)
 
     def run_child(self, data=None, fault="", expected=0, writer="guest"):
         op = "recover" if data is None else writer
@@ -52,8 +54,11 @@ class SaveCommitTests(unittest.TestCase):
 
     def check_files(self, live, backup):
         self.assertEqual(self.slot.read_bytes(), live)
-        self.assertEqual(self.backup.read_bytes(), backup)
-        self.assertEqual(set(self.slot.parent.iterdir()), {self.slot, self.backup})
+        paths = {self.slot}
+        if backup is not None:
+            self.assertEqual(self.backup.read_bytes(), backup)
+            paths.add(self.backup)
+        self.assertEqual(set(self.slot.parent.iterdir()), paths)
 
     def test_interrupted_publication(self):
         for step, live in (("before-live", LIVE), ("after-live", NEW),
@@ -118,7 +123,8 @@ class SaveCommitTests(unittest.TestCase):
             self.check_files(LIVE, LIVE)
 
     def test_opaque_slots_survive_recovery_and_rotation(self):
-        for data in (b"?", fixture("TLAD - Test"), fixture("TBoGT - Test")):
+        for data in (b"?", fixture("TLAD - Test"), fixture("TBoGT - Test")[:-1],
+                     fixture(stats_size=0x1729)):
             with self.subTest(prefix=data[:40]):
                 self.seed()
                 self.run_child(data)
@@ -126,6 +132,30 @@ class SaveCommitTests(unittest.TestCase):
                 self.check_files(data, LIVE)
                 self.run_child(NEW)
                 self.check_files(NEW, data)
+
+    def test_incomplete_candidates_never_replace_a_slot(self):
+        for writer in ("write", "guest"):
+            for candidate in (b"", NEW[:-1], NEW[:-1] + b"!"):
+                with self.subTest(writer=writer, size=len(candidate)):
+                    backup = PRIOR if writer == "write" else None
+                    self.seed(LIVE, backup)
+                    for _ in range(2):
+                        self.run_child(candidate, expected=-1, writer=writer)
+                        self.check_files(LIVE, backup)
+                        self.run_child()
+                        self.check_files(LIVE, backup)
+                    self.run_child(NEW, writer=writer)
+                    self.check_files(NEW, LIVE)
+
+    def test_invalid_live_cannot_replace_backup(self):
+        self.seed(NEW[:-1], LIVE)
+        self.run_child(NEW)
+        self.check_files(NEW, LIVE)
+
+    def test_non_slot_can_be_empty(self):
+        self.slot = self.slot.with_name("pc_settings.bin")
+        self.run_child(b"")
+        self.assertEqual(self.slot.read_bytes(), b"")
 
 
 if __name__ == "__main__":
