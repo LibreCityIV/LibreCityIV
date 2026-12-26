@@ -17,12 +17,14 @@
 #include "sdl_rp6_input.h"
 #include "../vcomp/sched_rp6.h"
 
+#ifndef __ANDROID__
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
 #ifdef __APPLE__
 #include <SDL_metal.h>
 #include <objc/message.h>
 #include <objc/runtime.h>
+#endif
 #endif
 
 #include <ctype.h>
@@ -2019,7 +2021,8 @@ void gta4_sdl_get_keyboard_state(uint8_t out_dik[256]) {
 
 static void read_raw_pad_inputs(int pad_idx, int16_t *lx, int16_t *ly,
                                 int16_t *rx, int16_t *ry, int16_t *lt, int16_t *rt,
-                                uint32_t *pov, uint8_t btns[32], int *out_connected) {
+                                uint32_t *pov, uint8_t btns[32], int *out_connected,
+                                uint32_t *out_packet) {
     *lx = *ly = *rx = *ry = *lt = *rt = 0;
     *pov = 0xFFFFFFFFu;
     memset(btns, 0, 32);
@@ -2065,6 +2068,7 @@ static void read_raw_pad_inputs(int pad_idx, int16_t *lx, int16_t *ly,
 
     if (pad_idx >= 0 && pad_idx < GTA4_INPUT_MAX_PADS) {
         pthread_mutex_lock(&g_inj_lock);
+        if (out_packet) *out_packet = g_xinput_packet_seq[pad_idx];
         const gta4_inj_pad_t *ip = &g_inj_pads[pad_idx];
         if (ip->connected || ip->ever) {
             if (ip->connected) conn = 1;
@@ -2322,13 +2326,15 @@ void gta4_sdl_get_keyboard_state(uint8_t out_dik[256]) {
 
 static void read_raw_pad_inputs(int pad_idx, int16_t *lx, int16_t *ly,
                                 int16_t *rx, int16_t *ry, int16_t *lt, int16_t *rt,
-                                uint32_t *pov, uint8_t btns[32], int *out_connected) {
+                                uint32_t *pov, uint8_t btns[32], int *out_connected,
+                                uint32_t *out_packet) {
     *lx = *ly = *rx = *ry = *lt = *rt = 0;
     *pov = 0xFFFFFFFFu;
     memset(btns, 0, 32);
     int conn = 0;
     if (pad_idx >= 0 && pad_idx < GTA4_INPUT_MAX_PADS) {
         pthread_mutex_lock(&g_inj_lock);
+        if (out_packet) *out_packet = g_xinput_packet_seq[pad_idx];
         const gta4_inj_pad_t *ip = &g_inj_pads[pad_idx];
         if (ip->connected) {
             conn = 1;
@@ -2400,7 +2406,7 @@ void gta4_sdl_get_gamepad_state(int pad_idx, const int32_t axis_min[6], const in
     uint32_t pov;
     uint8_t btns[32];
     int conn = 0;
-    read_raw_pad_inputs(pad_idx, &lx, &ly, &rx, &ry, &lt, &rt, &pov, btns, &conn);
+    read_raw_pad_inputs(pad_idx, &lx, &ly, &rx, &ry, &lt, &rt, &pov, btns, &conn, NULL);
 
     int driving = gta4_input_get_aim_mode();
     int16_t lx_s = 0, ly_s = 0, rx_s = 0, ry_s = 0;
@@ -2434,7 +2440,8 @@ int gta4_sdl_get_xinput_state(int pad_idx, gta4_xinput_state_t *out_state) {
     uint32_t pov;
     uint8_t btns[32];
     int conn = 0;
-    read_raw_pad_inputs(pad_idx, &lx, &ly, &rx, &ry, &lt, &rt, &pov, btns, &conn);
+    uint32_t packet;
+    read_raw_pad_inputs(pad_idx, &lx, &ly, &rx, &ry, &lt, &rt, &pov, btns, &conn, &packet);
     if (!conn) return 0;
 
     int driving = gta4_input_get_aim_mode();
@@ -2473,7 +2480,7 @@ int gta4_sdl_get_xinput_state(int pad_idx, gta4_xinput_state_t *out_state) {
     uint8_t xlt = (lt <= 0) ? 0u : (uint8_t)((lt >= 32767) ? 255 : ((lt * 255) / 32767));
     uint8_t xrt = (rt <= 0) ? 0u : (uint8_t)((rt >= 32767) ? 255 : ((rt * 255) / 32767));
 
-    out_state->packet_number = g_xinput_packet_seq[pad_idx];
+    out_state->packet_number = packet;
     out_state->buttons       = xbtns;
     out_state->left_trigger  = xlt;
     out_state->right_trigger = xrt;

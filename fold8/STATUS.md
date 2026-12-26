@@ -4,6 +4,13 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="input-snapshot"></a>
+## 26 December 2026 · A consistent controller reading
+
+The Android event writer updated the axis and packet under the input mutex. The [XInput reader](../runtime/input/sdl_rp6_input.c) used that mutex for axes and then read the packet number after releasing it. [XInput](https://learn.microsoft.com/en-us/windows/win32/api/xinput/ns-xinput-xinput_state) lets callers skip processing when the number repeats. [Wine](https://github.com/wine-mirror/wine/blob/master/dlls/xinput1_3/main.c#L98-L116) keeps a state and its packet number together. Sample both under the existing lock. No extra lock or change to steering curves.
+
+Mac, CE Android code path, [one injected event](checks/xinput_packet.c) immediately after the reader unlocked. At `f8278c2` the caller observed packet 2 with full right and then packet 2 with full left. Making the number atomic alone left the error in 12/12 deterministic repetitions. Taking a single snapshot passed 12/12. With concurrent updates, ThreadSanitizer reported the original race 12/12 and the fix 0/12. A second build by Core reproduced the mismatched pair and the race 5/5 before and 0/5 after, with 125,000 reads per trial. Neither test measures the phone. Changes to different axes can still arrive through separate calls. Packet increments on repeated inputs and desktop controller behavior remain separate questions. No evidence that this race caused a failed mission.
+
 <a id="round-one"></a>
 ## 26 December 2026 · What to change after the first round
 

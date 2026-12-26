@@ -116,6 +116,9 @@ def check_fold_runtime(tmp):
     sample = subprocess.check_output([tmp / "loader"], text=True, timeout=30)
     require(len(list(csv.DictReader(sample.splitlines()))) == 120, "Missing loader samples")
     print("PASS: CE loader call sites, timeout and one-shot consumption")
+    call(["clang", "-std=c11", *flags, "-D__ANDROID__", "-fvisibility=hidden", "-Wl,-dead_strip",
+          "xinput_packet.c", "-o", tmp / "xinput"])
+    print(call([tmp / "xinput"]).strip())
     runtime = ROOT / "runtime"
     call(["clang", "-O1", "-std=gnu11", "-D_DARWIN_C_SOURCE", "-DGTA4_FOLD8_CE=1",
           "-Wl,-dead_strip", "-fvisibility=hidden", "-fsanitize=undefined",
