@@ -13,6 +13,8 @@ An independent sweep of 625 synthetic file states included 305 with a structural
 
 **`59aa821`.** All 42 save tests and 72 portable checks passed. Mac verification passed 740 of 743 plus the native probes, including shutdown. The same three private trace replays were unavailable. Ordinary isolated APK SHA-256 `8df58140742cba84108479a7e9f470d8d73feb9525f0bd63b740a2137b11990d`, runtime build ID `6ebf693103619c2e4f348f07c0fa402c271bcb4c`. Repeat the [manual save and failed overwrite](#lab-campaign) on a fresh copy.
 
+Two clean Mac clones of `59aa821` independently rebuilt the Android dependencies and empty fixtures. The 12 payload members matched, map SHA-256 `396b8a81821efc9056ad0a8463ce28784f4722e7c696eed3d76790caefab1cfe`. The two signed containers differed. Neither fixture was installed.
+
 <a id="lab-cue"></a>
 ## 26 December 2026 · IV timing against the actual display
 
@@ -34,6 +36,16 @@ Same Fold8, warm IV Lab setup as [mroad](#lab-m1-repeat), stock shader, Clip Cap
 **Changing only the request is insufficient.** Active in 12 of 14 periodic samples in cue03. The 10th percentile request lead was 3.84 ms. Acquire missed the next slot in all 31 long intervals, including three where the request was late too. The 145.53 ms outlier included 120.01 ms off CPU on Render before Present. In cue04 on v2, Acquire missed in 21 of 26, both signals arrived on time in five. There were no lost trace packets or replacement history rows. A 9 ms median request lead alone cannot prevent these misses. The second control alone changed by 25 long intervals. Compare the 33 matched moving windows of cue01/04, where the difference falls to two vs four long intervals, before treating the whole-drive difference as a gain.
 
 **Repeat grid.** All 14 periodic samples active. Median request lead differed from cue01 by 0.001 ms, median Queue to display by 0.29 ms. Only 15 intervals in each grid drive had the next frame queued before the previous display, vs 332 and 138 in v2. Acquire was late in all six long gaps, with one late request as well. Only 24 of 50 moving windows matched cue04. They had three vs one long interval. This is a more repeatable phase on this phone. A lower gap rate, energy savings and better input response are still unproven. Try the small Lab variant without the phase recorder. Use the same-process shader switch to separate shader cost from launch phase.
+
+**What changed on the critical path?** Rechecked the Performance analysis on all five launches. Join the numbered buffer to the end of the preceding D3D Present. In the first 58.3 s (before the large cue03 pause) the median time from that point to Acquire was 27.49–27.84 ms. The median time to the display varied much more.
+
+| Same first 58.3 s | cue01 grid | cue02 v2 | cue03 request only | cue04 v2 | cue05 grid |
+|---|---:|---:|---:|---:|---:|
+| Previous Present return to display, ms | 39.37 | 44.97 | 30.87 | 33.46 | 39.39 |
+| Acquire later than previous display + 33.33 ms | 10 | 11 | 101 | 125 | 21 |
+| Gaps over 49.9 ms | 1 | 0 | 30 | 26 | 3 |
+
+This explains why the third timestamp and a median request lead alone can mislead. The short headroom on cue04 reproduced the cluster with the original clock. Different traffic still matters. For the separate cue03 frame 3,492, Render slept 119.75 ms before Main woke it. Main slept 118.01 ms in four waits, twice woken by worker 2017. The buffer reached Queue 121.24 ms after the preceding display and Acquire 11.51 ms later. The trace lacks switch stacks. The object blocking Main remains unknown. Look for that stack on a recurrence.
 
 <a id="lab-m1-repeat"></a>
 ## 26 December 2026 · IV repeatability on the M1 build
