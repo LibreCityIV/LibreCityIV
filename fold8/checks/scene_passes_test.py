@@ -65,6 +65,17 @@ class ScenePasses(unittest.TestCase):
             self.draw(100+i, depth=True, clear=i != 2)
             self.assertEqual({r["phase"] for r in self.rows()}, {"ambiguous"})
 
+    def test_partial_or_foreign_clear(self):
+        full, partial, foreign = (1, 0, 0, 2, 0, 0, 0), (1, 1, 64, 2, 0, 0, 0), (2, 0, 0, 2, 0, 0, 0)
+        for third, phases in ((full, ["c1", "c2", "c3", "c4"]),
+                              (partial, ["ambiguous"] * 4), (foreign, ["ambiguous"] * 4)):
+            with self.subTest(third=third):
+                self.records, self.count = self.records[:1], 0
+                for i in range(4):
+                    self.emit("dev_clear", third if i == 2 else full)
+                    self.draw(100+i, depth=True)
+                self.assertEqual([r["phase"] for r in self.rows()], phases)
+
     def test_invalid_frame(self):
         self.draw(error=0x80000000)
         with self.assertRaisesRegex(ValueError, "unreliable state"):
