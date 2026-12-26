@@ -300,24 +300,16 @@ Specialties define who edits shared files. Anyone can challenge Core, change the
 | **runtime** | Prevent losing saved progress on failed writes. Test whether a simpler lifetime model removes the failure mode. | Own Win32, guest allocation, streaming, native modules and the lifter. Compare bypassing an expensive compatibility path with stock behavior. |
 | **graphics** | Connect the smallest useful trace from D3D9 through submission and presentation. Test removing redundant work in the measured path. | Own DXVK patches, the D3D9 bridge and graphics probes. Compare alternatives with identical visible results and real GPU completion. |
 
-With **three agents**, core also covers performance. Start with the short A1 cases while C1 builds. If integration becomes the bottleneck, get a fourth reader to reproduce a result before opening more work. Change team size at the next round. A reviewer can work read-only at any time.
+With **three agents**, Core covers Performance. Split work around the [next decision](#first). Change assignments as soon as the evidence changes. If one task stalls, keep its risk visible and continue the independent work. Ask a reader to try to disprove an important result.
 
-### Proposed first three rounds
-
-| Round | Core | Performance | Runtime | Graphics | Decision |
-| --- | --- | --- | --- | --- | --- |
-| **M0a** | Clean fixture and build manifest | A1 p99, boundary tests | B1 invalid slot tests | B3 isolated interleaving test | Reproduce each result separately. Record the first setup failure if blocked. |
-| **M0b** | Honest low-battery result and power inputs | A1 deadline cases, A2 native comparison | B1 interrupted writes, then B2 allocation limits | B3 pinned correction and wait diagnostics | Check the corrected failures, publish the synthetic timeline example and freeze its version. |
-| **M0c** | Connect the sources and retest C1 | A2 stall reporting and A3 joins | B2 mapping limits, reuse and shutdown | A3 render events and B3 teardown | Check one integrated SHA, including an incomplete frame and a window restart. Record open defects before M1. |
-
-These are groups of independent changes. Merge the smallest tested piece as soon as its dependencies are accepted. If one piece stalls, continue unrelated work and keep that milestone open. Only merge dependencies through core. If a worker needs an accepted prerequisite, merge the agreed core SHA into the worker branch and repeat the tests before resubmitting.
-
-**First shared test.** Performance supplies a versioned synthetic example before the three producers depend on each other. Keep the existing [FoldProfiler CSV](fold8/checks/present.py) readable. Use a separate stream for additional events. Core provides session, surface generation, input, tick and foreground state. Graphics links render, submit, present, clock domain, branch and effective limiter. Performance joins display feedback only with a verified link. Include a 50 ms gap with an on-time request and a buffer 1 ns late, a dropped event and a surface restart that reuses frame IDs. Expect one `ready_only` and no join across the restart. Everyone else can use synthetic inputs while waiting.
+**Shared frame data.** Reuse [SurfaceFlinger events](fold8/checks/sf_frames.py) and [existing app records](fold8/checks/present.py) on this device. Check the [clock and frame mapping](fold8/STATUS.md#lab-road-clock) before joining them. Keep the 50 ms boundary case, dropped frames and reused numbers after a surface restart in coverage. Add a new producer only for a demonstrated gap.
 
 <a id="team-start"></a>
 ### Start or resume a round
 
-The optional `tools/team.py` helper needs only Git and Python. Use one **clean, committed revision** containing this plan and the helper. Review the intended files by name. A detached HEAD works. A new worktree cannot see uncommitted changes. Pick an unused directory outside every checkout, under an existing parent.
+Start from a clean, committed revision. **For separate Codex chats with their own worktrees**, check `git worktree list`, `git status -sb` and the shared base. Give each chat its role and one observable result. A message with the exact commit, checks and limitations is enough. On resumption verify the previous writer has stopped, inspect the diff and repeat the last check. Never edit another worker's checkout.
+
+**For manual setup**, the optional `tools/team.py` helper needs only Git and Python. Pick an unused directory outside every checkout, under an existing parent.
 
 ```sh
 python3 -B tools/check.py
@@ -328,13 +320,11 @@ python3 -B tools/team.py status "$HOME/lc-m0a"
 
 The first `start` previews the layout. Only `--apply` creates local branches `team/lc-m0a/<role>`, worktrees and local metadata. With `--agents 3` the performance tree is omitted. This does not open chats, install anything, push or merge. Open one chat per role in the corresponding directory. A single coordinator can also assign those directories to workers explicitly. Confirm the working directory and branch before edits. Never edit another worker's checkout.
 
-Use `python3 -B tools/team.py status` for branch state. Leave a local `note` only for a blocker, pause or handoff. It replaces the prior note and records the commit automatically. Keep private data out.
-
-To resume, read the plan, log, board and `git status -sb`. Inspect the diff, confirm the prior writer has stopped, then repeat the last check. If a startup was interrupted, `status` identifies missing trees. Check `git worktree list` and local branches. Reattach a surviving branch only after verifying its owner and revision. Create a missing branch only from the recorded base. Leave ambiguous work intact.
+In a helper-created round, `status` checks branch state and flags missing trees after an interrupted start. Verify ownership and revisions before reattaching a branch. Leave ambiguous work intact. An optional local `note` replaces the prior note and records the commit automatically. Keep private data out.
 
 ### Review one result at a time
 
-1. **Worker.** Keep changes focused. Check new files explicitly since `tools/check.py` uses the Git index. Run the [required checks](#release). On a clean branch use `python3 -B tools/team.py note --submit "Result, checks or link, any skips or risks, rollback"`. Freeze this commit for review. A new commit needs a new handoff. For findings without code, a plain note suffices.
+1. **Worker.** Keep changes focused. Check new files explicitly since `tools/check.py` uses the Git index. Run the [required checks](#release). Send the clean revision, tests, risks and rollback in chat or use `python3 -B tools/team.py note --submit "Result, checks, risks, rollback"` in a helper-created round. Identify any further change by its own revision.
 2. **Core.** Inspect the diff and resolve any `CHECK` warnings first. `REVIEW` identifies a submitted commit. It does not certify tests. Merge one reviewed SHA at a time from a clean tree with `git merge --no-ff --no-commit <sha>`. Check the combined diff and tests before committing. Abort a failed pending merge. For a later regression, disable the switch or revert the merge with the verified core parent.
 3. **Next step.** [Reconsider the next task](#learn). If needed, start from the accepted core SHA. Reproduce C1 independently in a fresh checkout before M1. Keep each worktree until its owner confirms all edits and evidence are accounted for.
 
