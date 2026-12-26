@@ -4,6 +4,24 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-blocks"></a>
+## 26 December 2026 · IV PS12 with one display phase per drive
+
+[Same diagnostic IV build](#lab-cue) on Fold8, warm, absolute sleep, grid, stock route, Clip Capture off. Use the existing post-pass substitution only on its exact match. Change the shader inside one process to avoid restarting the display clock. Warm both paths first. Alternate stock A and centre B as ABBA four times, 10.2 s each. Omit the first 1.7 s of each block, including the switch. Check every retained display against numbered FrameTracer events and the actual switch boundaries. Sum KGSL busy counters and count only intervals within the retained segments. Use the same positions in time on the two all-stock drives to estimate variation from changing scenery. Keep mixed runs separate from the single-shader CSV.
+
+| Drive | Intervals A / B | Over 49.9 ms A / B | MHz A / B | Mcycles per display A / B | Change | Active ms per display A / B |
+|---|---:|---:|---:|---:|---:|---:|
+| cue01 stock throughout | 2,044 / 2,039 | 2 / 0 | 343 / 337 | 8.824 / 8.709 | −1.29% | 25.71 / 25.85 |
+| cue05 stock throughout | 2,039 / 2,041 | 4 / 0 | 349 / 349 | 9.003 / 8.982 | −0.23% | 25.77 / 25.72 |
+| cue06 switching | 2,042 / 2,045 | 1 / 0 | 348 / 318 | 8.902 / 8.126 | −8.72% | 25.61 / 25.54 |
+| cue07 switching | 2,039 / 2,041 | 3 / 0 | 346 / 318 | 8.839 / 8.114 | −8.20% | 25.54 / 25.53 |
+
+Both switching runs verified all boundaries, one substitution per B frame, none per A frame and zero trace loss. All eight groups of four blocks favoured B by 6.16–11.96% of the cycle estimate. Median request lead was within 0.002 ms across the retained arms. Median Queue to display increased 24.21 → 24.73 and 24.11 → 24.77 ms. Both reached thermal status 2. Live SKIN 36.0 → 42.3 and 36.0 → 42.2 °C peak. Both exited cleanly and restored the profile.
+
+The change largely went into lower frequencies. Active time decreased by 0.28% and 0.02%. Zero adjacent A/B windows at the same offset spent ≥95% of busy time in the same frequency bin. Fixed route order also favoured B for long gaps in **both all-stock drives**. The earlier gap penalty did not repeat here. No claim of better pacing, watts or sustained performance. Try a full drive without switches at the same phase before choosing a default.
+
+All four long intervals missed Acquire. Two also missed the request. In cue07 frame 2,140 the request step was 45.83 ms and the request was 10.42 ms late. Acquire was 6.60 ms late too. Check the transition into the grid when switching back from the existing clock. An occasional jump could delay a ready frame.
+
 <a id="lab-save-retry"></a>
 ## 26 December 2026 · IV writes interrupted twice
 
