@@ -9,11 +9,12 @@
 enum { INFO=0x401000, POOL=0x402000, PED=0x404000, MATRIX=0x406000,
        TAGS=0x407000, TABLE=0x408000, THREAD=0x409000, HANDLE=0x107, CAR=0x301 };
 enum run { GOOD, NO_THREAD, BLOCKED, DRIVER_LOST, MISSING, OCCUPIED, MISSION, TRAFFIC,
-           SUSTAINED, PARK, ROLL, NO_VIEW, BAD_SLOT, NO_TIME, NO_ROT, PARK_GAP };
+           SUSTAINED, PARK, RAINY, ROLL, NO_VIEW, BAD_SLOT, NO_TIME, NO_ROT, PARK_GAP };
 enum { CAM_POOL=0x40a000, CAM_TAG=0x40b000, CAM_BASE=0x40c000, CAM=0x105,
        VEH_POOL=0x40d000, VEH_TAG=0x40e000 };
 static enum run trial;
 static uint32_t frames, moves, tasks, hidden, cleared, entered, now_ms;
+static int forced, released;
 static float at[3], car[3], velocity;
 static CPU cpu, original;
 static const float home[] = {892.438f,-499.805f,19.429f};
@@ -129,15 +130,21 @@ mock:
         wr32(ret,trial==TRAFFIC && now_ms<50000);break;
     case FD_CLEAR_CHAR_TASKS: ++cleared;break;
     case FD_MARK_CAR_AS_NO_LONGER_NEEDED: assert(rd32(rd32(a))==CAR);break;
+    case FD_FORCE_TIME_OF_DAY:
+        assert(rd32(a)==(trial==RAINY ? 22 : 14) && rd32(a+4)==49);
+        forced|=1;break;
+    case FD_FORCE_WEATHER_NOW: assert(rd32(a)==(trial==RAINY ? 4 : 0));forced|=2;break;
+    case FD_RELEASE_TIME_OF_DAY: released|=1;break;
+    case FD_RELEASE_WEATHER: released|=2;break;
     case FD_GET_PLAYER_ID: case FD_GET_CURRENT_EPISODE: case FD_IS_PAUSE_MENU_ACTIVE:
     case FD_IS_CHAR_DEAD: case FD_IS_CHAR_IN_WATER: case FD_IS_WANTED_LEVEL_GREATER:
     case FD_IS_CHAR_WAITING_FOR_WORLD_COLLISION: case FD_REQUEST_MODEL:
-    case FD_FORCE_TIME_OF_DAY: case FD_FORCE_WEATHER_NOW: case FD_SET_RANDOM_SEED:
+    case FD_SET_RANDOM_SEED:
     case FD_REQUEST_COLLISION_AT_POSN: case FD_LOAD_SCENE: case FD_SET_CHAR_HEADING:
     case FD_SET_CAM_BEHIND_PED: case FD_SET_CAR_HEADING: case FD_SET_CAR_ON_GROUND_PROPERLY:
     case FD_IS_CAR_DEAD: case FD_IS_CAR_IN_WATER: case FD_IS_CAR_ON_FIRE:
     case FD_IS_CAR_WAITING_FOR_WORLD_COLLISION: case FD_IS_CAR_UPSIDEDOWN:
-    case FD_RELEASE_TIME_OF_DAY: case FD_RELEASE_WEATHER: case FD_MARK_MODEL_AS_NO_LONGER_NEEDED:
+    case FD_MARK_MODEL_AS_NO_LONGER_NEEDED:
         break;
     default: abort();
     }
@@ -152,6 +159,7 @@ static void exercise(enum run mode,const char *prefix) {
     unlink("fold-park.csv");unlink("fold-park.result");
     wr8(VEH_TAG+3,mode==BAD_SLOT ? 7 : CAR&255);
     frames=moves=tasks=cleared=entered=hidden=0;
+    forced=released=0;
     velocity=0;
     memcpy(at,home,sizeof(home));
     wr16(0x024daf08,trial!=NO_THREAD);
@@ -160,15 +168,18 @@ static void exercise(enum run mode,const char *prefix) {
     assert(!fold_trip.done && fd_state.dir<0);
     unlink("fold-drive");
     const char *path=park ? "fold-park" : "fold-drive";
-    if (mode==SUSTAINED || mode==PARK) {
+    if (mode==SUSTAINED || mode==PARK || mode==GOOD || mode==RAINY) {
         FILE *invalid=fopen(path,"w");
-        assert(invalid && fputs(park ? "21min" : "21min\n",invalid)>=0 && !fclose(invalid));
+        const char *bad=mode==SUSTAINED ? "21min\n" : mode==PARK ? "21min" :
+                        mode==GOOD ? "rainy" : "rainy\n";
+        assert(invalid && fputs(bad,invalid)>=0 && !fclose(invalid));
         int dir=open(".", O_RDONLY|O_DIRECTORY);
         assert(dir>=0 && !fold_drive_open(dir,6) && !access(path,F_OK));
         assert(!close(dir) && !unlink(path));
     }
     FILE *f=fopen(path,"w");
     if (mode==SUSTAINED) assert(f && fputs("21min",f)>=0);
+    if (mode==RAINY) assert(f && fputs("rainy",f)>=0);
     assert(f && !fclose(f));
     unsigned duration=mode==SUSTAINED ? 1260000 : 190000;
     for(now_ms=300;now_ms<duration+25000 && !fold_trip.done;now_ms+=50) {
@@ -195,11 +206,13 @@ static void exercise(enum run mode,const char *prefix) {
     assert(f && fgets(line,sizeof(line),f) && !fclose(f));
     if(strncmp(line,prefix,strlen(prefix))) fprintf(stderr,"unexpected %s",line);
     assert(!strncmp(line,prefix,strlen(prefix)) && !hidden);
+    assert(forced==released);
     if (park) {
         if (mode==NO_ROT) {assert(!moves && !tasks && !entered);return;}
         assert(!tasks && cleared==1 && moves==1 && access("fold-drive.csv",F_OK));
         if (mode==PARK_GAP) assert(now_ms>=190000);
-        if (mode!=PARK) return;
+        if (mode!=PARK && mode!=RAINY) return;
+        assert(forced==3);
         assert(!strcmp(line,"OK 769 3800\n"));
         f=fopen("fold-park.csv","r");
         assert(f && fgets(line,sizeof(line),f) && strstr(line,"other_vehicle_slots"));
@@ -283,12 +296,13 @@ int main(void) {
     exercise(MISSION,"FAIL world-changed");
     park_world();
     exercise(PARK,"OK ");
+    exercise(RAINY,"OK ");
     exercise(ROLL,"FAIL park-moved");
     exercise(NO_VIEW,"FAIL park-view");
     exercise(BAD_SLOT,"FAIL park-world");
     exercise(NO_TIME,"FAIL park-world");
     exercise(NO_ROT,"FAIL park-handler");
     exercise(PARK_GAP,"FAIL park-gap");
-    puts("PASS 9 drive and 7 parked scenarios, synthetic CE world, CPU/TIB and script restoration");
+    puts("PASS 9 drive and 8 parked scenarios, synthetic CE world, CPU/TIB and script restoration");
     return 0;
 }

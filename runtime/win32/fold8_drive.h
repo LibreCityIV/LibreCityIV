@@ -117,7 +117,7 @@ static struct fold_drive_state {
     int pass953, complete;
     uint32_t released_car;
 #endif
-    int dir, csv, hidden, model_requested, forced, tasked, signal, park, park_gap;
+    int dir, csv, hidden, model_requested, forced, tasked, signal, park, park_gap, rainy;
     enum fold_drive_stage stage;
     uint64_t next, deadline, start, assigned, stopped, last_signal, sample, streaming;
     uint32_t ped, id, car, model, thread_id, frame;
@@ -208,21 +208,22 @@ static int fold_drive_open(int dir, uint64_t now) {
     const char *marker = park ? "fold-park" : "fold-drive";
     if (fstatat(dir, marker, &st, AT_SYMLINK_NOFOLLOW) || !S_ISREG(st.st_mode) ||
         st.st_uid != getuid() || st.st_nlink != 1) return 0;
-    /* No extra polling in normal play. Only an exact, atomically staged
-     * fold-drive request can extend the existing route past 190 seconds. */
+    /* Each marker accepts one exact alternative to the empty request.
+     * The host stages these atomically, before the next game tick. */
     if (st.st_size) {
-        if (park || st.st_size != 5) return 0;
+        if (st.st_size != 5) return 0;
         int f = openat(dir, marker, O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC);
         if (f < 0) return 0;
         struct stat opened;
         char bytes[6];
         int ok = !fstat(f, &opened) && opened.st_dev == st.st_dev &&
                  opened.st_ino == st.st_ino && opened.st_nlink == 1 &&
-                 read(f, bytes, sizeof(bytes)) == 5 && !memcmp(bytes, "21min", 5);
+                 read(f, bytes, sizeof(bytes)) == 5 && !memcmp(bytes, park ? "rainy" : "21min", 5);
         if (close(f) || !ok) return 0;
     }
     if (unlinkat(dir, marker, 0)) return 0;
-    fd_state.duration_ms = st.st_size ? 1260000 : 190000;
+    fd_state.duration_ms = !park && st.st_size ? 1260000 : 190000;
+    fd_state.rainy = park && st.st_size;
     fd_state.park = park;
     fd_state.dir = dir;
     fd_state.deadline = now + 15000;
@@ -396,7 +397,8 @@ static void fold_drive_step(struct fold_drive_call *d, uint64_t now) {
         s->model=FD(GET_HASH_KEY,d->ctx+112);
         if (s->model!=0x39DA2754u) {fold_drive_fail("model");return;}
         FD(REQUEST_MODEL,s->model); s->model_requested=1;
-        FD(FORCE_TIME_OF_DAY,14,49); FD(FORCE_WEATHER_NOW,0); s->forced=1;
+        FD(FORCE_TIME_OF_DAY,s->rainy ? 22 : 14,49);
+        FD(FORCE_WEATHER_NOW,s->rainy ? 4 : 0); s->forced=1;
         FD(SET_RANDOM_SEED,128752);
         s->stage=FD_MODEL; s->deadline=now+8000; return;
     case FD_MODEL:
