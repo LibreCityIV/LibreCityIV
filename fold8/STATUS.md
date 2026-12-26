@@ -4,6 +4,48 @@
 
 **Next independent result wanted** · Run [the clean checkout checks](../CONTRIBUTING.md). For Android, start with the empty fixture, then reproduce the mission and both cold loads on one identified build.
 
+## 26 December 2026 · what repeats during a melee reaction
+
+The [optional CE x86 check](../tools/motion/README.md#ce-reaction) received
+15 commands over 12 calls with synthetic characters. One flinch may both
+start and update its target in the same tick. The update follows a neck
+matrix. Balance follows a different head matrix. Both used the world
+origin of the opponent when its skeleton was absent. Restoring it restored
+the target. Removing the target did not prevent a timed lean from ending.
+Starting at time zero repeated the start in a separate boundary test.
+Whether the latter is reached in the campaign is unknown.
+
+[Private comparison and limits](../docs/motion-reactions.ru.md) · 323 calls
+on original PC and the fresh precise translation under ARM64 emulation,
+1,329 messages, 4,887 parameters. Full state differed in 151 calls with
+the math override. Only 59 delivered directions differed, by less than
+0.0000035 degrees. A diagnostic relink to the existing translated original
+inverse square root matched all the calls and fields. No runtime change.
+The first link needed the project's actual CRT and math overrides and
+inline atomics. An extra stub conflicted with the existing sampler helper
+and was removed. The thread storage and final receiver were simulated.
+
+A separate x86 feedback series varied response bits, names, character
+flags and prior use. 720 cases gave 144 ground queries and eight starts
+of a roll down stairs. The feedback dispatcher accepted a synthetic
+character with the right task and did not report one with an empty task
+list. 288 calls including four channels. The same text can be a failure,
+a later end test or just an update. The world response was supplied.
+Identify the actual surface classification in a matched scene.
+
+Outside the checkout, unmodified Delirium Physics 0.9.3 ran two local joint
+profiles with synthetic collision shapes on Mac ARM64. At fixed physics
+time, following the moving target during a flinch changed hand position
+by a median peak of 95 mm in 32 pairs. Recreating the task had a much
+larger effect. The first controller mistook every balance notification
+for failure. With the upstream channel filter the 384 fixed-target
+comparisons were unchanged. SDK calls at 30 and 120 Hz matched the 60 Hz
+control at common times in 108 cases each. Four other rates diverged.
+Two test executables and the SDK library linked for Android ARM64 API 29,
+NDK 28. No APK, device, Core files, game data or user settings changed.
+Next compare one reaction as the attacker sidesteps on level ground
+and on a stair when optional tests are in scope.
+
 ## 26 December 2026 · removal of one part, its collision and its effect
 
 The [native path](../docs/motion-fragments.ru.md) now replaces the

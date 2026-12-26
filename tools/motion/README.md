@@ -130,6 +130,26 @@ do not parse mods, run a physics solver or measure device performance.
 The [separate study](../../docs/motion-counters.ru.md) also tested the
 26 original incoming windows using private local table inputs.
 
+<a id="ce-reaction"></a>
+## Optional CE melee reaction on Mac
+
+Use the same Python environment and local PC executable as above.
+
+```sh
+python3 -B fold8/checks/motion_reaction.py --pe "$IV_ROOT/GTAIV.exe"
+```
+
+[Two CE tasks](../../fold8/checks/motion_reaction.py) receive the same
+timeline with separate neck and head matrices, one missing skeleton,
+a restored pose, then a lost target. The test supplies storage for one
+thread and looks at the final arguments delivered to an inert receiver.
+The original dispatch, message builders and task state carry through
+12 steps. In the flinch case the optional lean is forced to 75 ms.
+A name can occur twice in the starting tick. The second delivery updates
+the target without another start. No impulse, hit decision or physical
+simulation is inferred here. The [separate comparison](../../docs/motion-reactions.ru.md)
+with the ARM64 translation and external SDK is outside this short check.
+
 <a id="ce-support"></a>
 ## Optional original CE support and melee height on Mac
 
