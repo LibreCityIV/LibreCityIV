@@ -32,12 +32,13 @@ def verify_save_path(tmp):
     # Compare the Kotlin picker path with JNI and run the real Win32 path resolver.
     importer = (KOTLIN / "MainActivity.kt").read_text()
     if ("File(filesDir.canonicalFile, Fold8Ce.PROFILE)" not in importer or
-            'val dst = File(saveDir, "SGTA400")' not in importer):
+            "nativeImportSlot(dir.absolutePath, bytes)" not in importer):
         raise SystemExit("Review the Android save path fixture against the updated importer")
     kotlin = (KOTLIN / "Fold8Ce.kt").read_text()
     profile = re.search(r'const val PROFILE = "([^"]+)"', kotlin)[1]
     cpp = (apk.MAIN / "cpp/jni_bridge.cpp").read_text()
     if (profile != "gta4_docs/Rockstar Games/GTA IV/Profiles/F0000001" or
+            'JoinPath(profile, "SGTA400")' not in cpp or
             f'JoinPath(docs_dir, "{profile.split("/", 1)[1]}")' not in cpp or
             "gta4_win32_set_save_override_dir(save_dir.c_str())" not in cpp):
         raise SystemExit("Review the updated app-specific save path")

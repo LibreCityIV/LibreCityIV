@@ -7,6 +7,8 @@ All commands run from the repository root. Start with `python3 -B tools/check.py
 | [Team worktrees](../../RECOMP-PLAN.md#team) and handoffs in temporary Git repositories | `python3 -B tools/team_test.py` |
 | Display gaps from overlapping SurfaceFlinger samples | `python3 -B fold8/checks/cadence_test.py` |
 | Save structure, titles and statistics | `python3 -B fold8/checks/iv_save_test.py` |
+| Interrupted slot publication, recovery and CE classification | `python3 -B fold8/checks/save_commit_test.py` and `python3 -B fold8/checks/iv_slot_test.py` |
+| Android import and export with synthetic streams, the JNI method and native writer | `python3 -B fold8/checks/audit/slots.py --cache "$WORK/app/kotlin"` after the [fixture build](../../docs/build.md) |
 | Draw counts and CPU time per block | `python3 -B fold8/checks/batch_perf_test.py` |
 | Totals in the published comparison | `python3 -B fold8/evidence/report.py` |
 | Rain rendering and footstep ripples | `python3 -B fold8/checks/rain_paths_test.py` and `python3 -B fold8/checks/iv_ripple_draw_test.py` |
@@ -18,5 +20,7 @@ All commands run from the repository root. Start with `python3 -B tools/check.py
 | Extra native probes and sanitizers on macOS | `python3 -B fold8/checks/verify.py --host` |
 
 The larger suite discovers `*_test.py` in this directory. Some checks need optional tools or libraries and may skip. Keep the final test and skip counts with the host version. A simulated failure in the test log is expected for recovery cases. Use the exit code and final summary to judge the suite.
+
+The Android importer targets `SGTA400` and accepts the known main IV CE structure up to 16 MiB. It leaves unsupported imports, including recognized episode titles, outside the profile. A successful transfer does not verify the game's checksum or a cold load. Export can copy other numbered slots without interpreting the campaign. The JVM test simulates Activity ownership and session state.
 
 Other scripts in this directory include device automation and experimental research tools. They are outside the quick checks. Review inputs and the [device rules](../STATUS.md) before running them. Never point them at your only copy of a profile.

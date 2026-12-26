@@ -20,7 +20,9 @@
 #include <fcntl.h>
 #include <fstream>
 #include <jni.h>
+#include <memory>
 #include <mutex>
+#include <new>
 #include <optional>
 #include <pthread.h>
 #include <sched.h>
@@ -37,6 +39,7 @@
 
 #ifdef GTA4_LINK_RUNTIME
 #include "guest_runtime.h"
+#include "iv_slot.h"
 #include "audio_backend.h"
 #include "fold8_host.h"
 #include "binkw32_shim.h"
@@ -98,6 +101,9 @@ extern "C" void gta4_fold_action(const char *op, uint32_t first, uint32_t second
 namespace {
 
 std::mutex g_state_mutex;
+// A recreated Activity can request a launch while its predecessor is still
+// finishing an import. Keep disk I/O off the UI thread and never wait here.
+std::mutex g_slot_launch_mutex;
 FoldWindow g_window;
 std::atomic<bool> g_app_paused{false};
 std::atomic<uint32_t> g_refresh_millihz{0};
@@ -1163,6 +1169,36 @@ static void PublishSession(const gta4::SessionResult &result) {
     GTA4_JNI_LOGI("Game thread teardown complete");
 }
 
+// The provider supplies bytes only. The profile belongs to this Activity.
+JNIEXPORT jstring JNICALL
+Java_com_gta4recomp_MainActivity_nativeImportSlot(
+    JNIEnv *env, jobject thiz, jstring jProfile, jbyteArray jBytes) {
+#if defined(GTA4_LINK_RUNTIME) && defined(GTA4_FOLD8_CE)
+    const jsize size = jBytes ? env->GetArrayLength(jBytes) : 0;
+    if (size <= 0 || size > 16 * 1024 * 1024)
+        return env->NewStringUTF("ERROR: Invalid slot size");
+    std::unique_ptr<jbyte[]> data(new (std::nothrow) jbyte[size]);
+    if (!data) return env->NewStringUTF("ERROR: Insufficient memory to import");
+    env->GetByteArrayRegion(jBytes, 0, size, data.get());
+    if (env->ExceptionCheck()) return nullptr;
+    if (gta4_classify_slot(data.get(), size) != GTA4_SLOT_IV_STRUCTURED)
+        return env->NewStringUTF("ERROR: Expected a complete main IV CE slot. Profile unchanged.");
+    const auto profile = JStringToStd(env, jProfile);
+    if (env->ExceptionCheck()) return nullptr;
+    const auto path = JoinPath(profile, "SGTA400");
+    if (profile.empty() || path.size() >= 1024)
+        return env->NewStringUTF("ERROR: Invalid profile directory");
+    std::unique_lock<std::mutex> guard(g_slot_launch_mutex, std::try_to_lock);
+    if (!guard.owns_lock() || !OwnsActivity(env, thiz) || g_session.active())
+        return env->NewStringUTF("ERROR: Import cancelled. Stop the game and retry.");
+    if (gta4_atomic_write_file(path.c_str(), data.get(), size))
+        return env->NewStringUTF("ERROR: Import unconfirmed. Check SGTA400 before retrying.");
+    return env->NewStringUTF("Imported SGTA400. Load it in-game to verify progress.");
+#else
+    return env->NewStringUTF("ERROR: Import requires the CE runtime");
+#endif
+}
+
 // 7. Launch native ARM64 recompiled GTA IV / TLAD / TBoGT game thread.
 JNIEXPORT jboolean JNICALL
 Java_com_gta4recomp_MainActivity_nativeStartGame(
@@ -1173,6 +1209,11 @@ Java_com_gta4recomp_MainActivity_nativeStartGame(
     jint jEpisode,
     jbyteArray jVerifiedExe) {
 
+    std::unique_lock<std::mutex> guard(g_slot_launch_mutex, std::try_to_lock);
+    if (!guard.owns_lock()) {
+        SetStatus("A save import is in progress. Try launching again.");
+        return JNI_FALSE;
+    }
     if (!OwnsActivity(env, thiz) || g_session.active()) return JNI_FALSE;
 
     std::vector<uint8_t> verified;

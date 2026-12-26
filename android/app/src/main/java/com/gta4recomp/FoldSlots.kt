@@ -2,7 +2,10 @@ package com.gta4recomp
 
 import java.io.DataInputStream
 import java.io.File
+import java.io.InputStream
 import java.io.OutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 
@@ -11,6 +14,27 @@ internal object FoldSlots {
     private val name = Regex("SGTA4[0-9]{2}", RegexOption.IGNORE_CASE)
 
     data class Export(val name: String, val size: Long, val modified: Long)
+
+    // Read exactly the declared length and look for trailing data. The
+    // native classifier checks the whole structure before touching the slot.
+    fun readCandidate(input: InputStream): ByteArray {
+        fun fill(dst: ByteArray, start: Int) {
+            var pos = start
+            while (pos < dst.size) {
+                val count = input.read(dst, pos, dst.size - pos)
+                check(count in 1..(dst.size - pos)) { "Incomplete slot" }
+                pos += count
+            }
+        }
+        val header = ByteArray(16)
+        fill(header, 0)
+        val size = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN).getInt(4)
+        check(size in 0x110..LIMIT) { "Invalid slot size or file larger than 16 MiB" }
+        val bytes = header.copyOf(size)
+        fill(bytes, header.size)
+        check(input.read() == -1) { "Unexpected data after slot" }
+        return bytes
+    }
 
     private fun describe(file: File): Export? {
         if (!name.matches(file.name) || !Files.isRegularFile(file.toPath(), NOFOLLOW_LINKS)) return null

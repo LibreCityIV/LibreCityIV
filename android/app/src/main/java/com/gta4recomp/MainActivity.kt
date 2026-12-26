@@ -57,7 +57,6 @@ import android.widget.TextView
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import java.io.File
-import java.io.FileOutputStream
 import kotlin.math.abs
 
 class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDeviceListener, SensorEventListener {
@@ -75,7 +74,6 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
         private const val PREFS_NAME = "gta4_recomp_rp6_prefs"
         private const val REQ_IMPORT_SAVE = 2003
         private const val REQ_EXPORT_SAVE = 2004
-        private const val MAX_SAVE_BYTES = 16L * 1024L * 1024L
         private const val SUSPEND_GUARD_DELAY_MS = 30_000L
 
         private val EPISODE_TITLES = arrayOf("GTA IV", "TLAD", "TBoGT")
@@ -143,6 +141,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
     private external fun nativeResumeSurface(surface: Any?)
     private external fun nativeSurfaceDestroyed()
     private external fun nativeRecordSuspendMarker(session: Long, batteryPct: Int): Boolean
+    private external fun nativeImportSlot(profile: String, data: ByteArray): String
 
     private external fun nativeUpdateUiConfig(
         userSwap: Boolean,
@@ -195,6 +194,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
     private lateinit var surfaceView: SurfaceView
 
     private var verifyingExe = false
+    private var transferringSlot = false
     private var waitingForSurface = false
     private var resumed = false
     private var selectedEpisode = 0
@@ -1157,7 +1157,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(6), 0, dp(8))
         }
-        importSaveButton = makeButton("Import PC Save") { launchImportSavePicker() }
+        importSaveButton = makeButton("Import IV to SGTA400") { launchImportSavePicker() }
         exportSaveButton = makeButton("Export Save") { launchExportSavePicker() }
         saveRow.addView(importSaveButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
         saveRow.addView(exportSaveButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -1368,7 +1368,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
     }
 
     private fun onLaunchClicked() {
-        if (verifyingExe || isFinishing || isDestroyed || nativeSessionId() < 0L) return
+        if (verifyingExe || transferringSlot || isFinishing || isDestroyed || nativeSessionId() < 0L) return
         if (stoppingInProgress || (!gameRunning && nativeIsGameRunning())) {
             statusText.text = "Please wait: previous session is stopping..."
             return
@@ -1427,7 +1427,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
         releaseHeldControls()
         setGameFullscreenMode(true)
         surfaceView.post {
-            if (!resumed || isFinishing || isDestroyed || nativeSessionId() != 0L ||
+            if (!resumed || transferringSlot || isFinishing || isDestroyed || nativeSessionId() != 0L ||
                 activeSurface?.isValid != true) {
                 launcherOverlayVisible = true
                 setGameFullscreenMode(false)
@@ -1514,11 +1514,11 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
     }
 
     private fun updateActionButtonsEnabled() {
-        val idle = !verifyingExe && !gameRunning && !stoppingInProgress
+        val idle = !verifyingExe && !transferringSlot && !gameRunning && !stoppingInProgress
         refreshEngineChecks()
         importSaveButton.isEnabled = idle
         exportSaveButton.isEnabled = idle
-        launchButton.isEnabled = !verifyingExe && !stoppingInProgress
+        launchButton.isEnabled = !verifyingExe && !transferringSlot && !stoppingInProgress
         stopButton.isEnabled = !stoppingInProgress
     }
 
@@ -1559,12 +1559,28 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
         val selected = if (requestCode == REQ_EXPORT_SAVE) pendingExport.also { pendingExport = null } else null
         if (resultCode != RESULT_OK || data == null) return
         val uri = data.data ?: return
-        if (gameRunning || stoppingInProgress || verifyingExe) return
-        when (requestCode) {
-            REQ_IMPORT_SAVE -> statusText.text = importSaveFromUri(uri)
-            REQ_EXPORT_SAVE -> statusText.text = if (selected == null) "Select the slot again."
-                else exportSaveToUri(uri, selected)
+        if (requestCode != REQ_IMPORT_SAVE && requestCode != REQ_EXPORT_SAVE) return
+        if (gameRunning || stoppingInProgress || verifyingExe || transferringSlot || nativeSessionId() != 0L) {
+            statusText.text = "Slot transfer cancelled. Stop the game and retry."
+            return
         }
+        if (requestCode == REQ_EXPORT_SAVE && selected == null) {
+            statusText.text = "Select the slot again."
+            return
+        }
+        transferringSlot = true
+        updateActionButtonsEnabled()
+        statusText.text = if (selected == null) "Checking IV slot…" else "Exporting ${selected.name}…"
+        Thread({
+            val result = if (selected == null) importSaveFromUri(uri) else exportSaveToUri(uri, selected)
+            mainHandler.post {
+                transferringSlot = false
+                if (!isFinishing && !isDestroyed && nativeSessionId() == 0L) {
+                    statusText.text = result
+                    updateActionButtonsEnabled()
+                }
+            }
+        }, "FoldSlot").start()
     }
 
     private fun getInternalSaveDir(): File =
@@ -1572,31 +1588,11 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
 
     private fun importSaveFromUri(uri: Uri): String {
         return try {
-            val saveDir = getInternalSaveDir().apply { mkdirs() }
-            val dst = File(saveDir, "SGTA400")
-            val tmp = File(saveDir, "SGTA400.import.tmp")
-            var total = 0L
-            contentResolver.openInputStream(uri)?.use { input ->
-                FileOutputStream(tmp).use { output ->
-                    val buf = ByteArray(16384)
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n <= 0) break
-                        total += n
-                        if (total > MAX_SAVE_BYTES) throw IllegalStateException("File exceeds 16 MiB limit")
-                        output.write(buf, 0, n)
-                    }
-                    output.fd.sync()
-                }
-            } ?: return "ERROR: Cannot open selected save"
-            if (dst.exists() && dst.length() > 0L) {
-                dst.copyTo(File(saveDir, "SGTA400.bak"), overwrite = true)
-            }
-            if (!tmp.renameTo(dst)) {
-                tmp.copyTo(dst, overwrite = true)
-                tmp.delete()
-            }
-            "Imported SGTA400 ($total bytes; 4-step atomic commit + .bak)"
+            val bytes = contentResolver.openInputStream(uri)?.use(FoldSlots::readCandidate)
+                ?: return "ERROR: Cannot open selected save"
+            val dir = getInternalSaveDir()
+            check(dir.canonicalFile == dir.absoluteFile) { "Redirected profile" }
+            nativeImportSlot(dir.absolutePath, bytes)
         } catch (e: Exception) {
             "ERROR importing save: ${e.message}"
         }
