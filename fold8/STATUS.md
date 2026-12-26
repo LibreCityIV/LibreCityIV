@@ -28,6 +28,8 @@ Runtime found two ways for Main to request the pedestrian navigation lock while 
 
 **secroad04.** Perfetto reported no data loss. Joined stacks for 146,431 of 148,082 sleeps on Main and 6,420 of 6,517 on 2017. Found 42 sleeps totalling 421.11 ms on the search path. No matching Main wait through either expected call site. Only one Main sleep ended in a direct wake from 2017. It lasted 1.482 ms, of which 1.399 ms overlapped the worker sleeping in the search. Main was actually in `L_016EAFF0 → L_015B3E30 → L_015B3E60 → L_00D93FA0 → EnterCriticalSection`. This was the only matched Main critical section wait overlapping those 42 sleeps. The long Main waits seen in earlier sessions did not recur here.
 
+**First lock, loading a section.** Runtime found that this caller takes two locks. The sole matching stack frame inside `L_015B3E60` in the trace has relative PC `0x1359714` in build ID `a0159310810a17b3d4595046249f218318b742c0`. It matches the first call to `L_00D93FA0`. The second is at `0x1359750`. This places the wait on the same section at guest address `0x02048FA4` that protects the worker's search. Loading already requests a search interruption before entering. The worker checks it on the next iteration and can requeue the job. Several full sleeps inside one wait would need another explanation. Ordinary unloading lacks this request. Leave the protected search and sleep unchanged. If longer load waits recur here, try waking only a sleeping search with an existing interruption request.
+
 <a id="lab-adpf"></a>
 ## 26 December 2026 · IV and Android performance hints
 
