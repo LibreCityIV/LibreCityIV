@@ -4,6 +4,17 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-display-phase"></a>
+## 26 December 2026 · what the two presenter clocks measure
+
+Private diagnostic `c761708` added sparse Vulkan timing records to [the stock wait](#lab-sleep). APK SHA-256 `bae1f9465caafa0c7288adc7a3bfa1a005405331dd013de89bfda25806ea2dc5`, DXVK `a364652b5918ba917a5a5f500630bbbc2267e272b208420f5c9ff2ded0c865d8`. Same offline Fold8, 60 Hz, IV, Clip Capture off, stock PS12, exit wake on. Unmodified reference and original profile checked after three clean exits.
+
+* **Startup.** In phstart01 Perfetto rejected the text config. All 20 local Vulkan stage times still matched the raw SurfaceFlinger history exactly. Fixed the whitespace and repeated. In phstart02 the 20 sampled stage times matched the history to the nanosecond and FrameTracer within 1 ns, accounting for the two clock snapshots. Vulkan IDs 21–38, 512 and 1,024 were exactly 20 ahead of the numbered SurfaceView frames. The first targeted frame was ID 24.
+* **Gameplay.** In phpark01 all ten reports inside the measured window matched both sources exactly, with the same ID offset. All ten requested times matched the first history field. The requested timestamp was about 0.56 ms past the preceding nominal refresh on these samples. Request to display was 16.097–16.107 ms. Queue to display was 35.23–39.63 ms. Over the whole 170 s, 5,101 consecutive displays, 30 Hz, max gap 41.67 ms, status 0 and peak 38.3 °C. These are probe runs.
+* **Which frame waits.** [DXVK D3D9](https://github.com/doitsujin/dxvk/blob/19ed75f/src/d3d9/d3d9_swapchain.cpp#L1141-L1153) waits for an older ID. On the ten parked samples the presenter wait for N finished 83.23–83.25 ms after N was visible. The CPU Present call for **N+3** returned 37–103 µs after that wait. In phstart02 the same two ranges for the twelve samples from SurfaceView frame 9 onward were 99.90 ms and 29–178 µs. Do not count this offset as player latency.
+
+This agrees with [Android's local timing report](https://android.googlesource.com/platform/frameworks/native/+/refs/heads/android17-release/vulkan/libvulkan/swapchain.cpp#3281) on this device. The host translation still returned zero. Test one phase shared by submit and wake using recent actual display times. Keep the existing fallback for stale reports, unknown domains or different presentation modes. Do not force a global clock conversion.
+
 <a id="lab-road-clock"></a>
 ## 26 December 2026 · repeated drive with the stock presenter wait
 
