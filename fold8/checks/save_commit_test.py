@@ -1,4 +1,5 @@
 """Restart the real CE save writer and recovery code on private synthetic slots."""
+from itertools import product
 from pathlib import Path
 import shutil
 import subprocess
@@ -176,6 +177,7 @@ class SaveCommitTests(unittest.TestCase):
                 self.seed()
                 self.run_child(NEW, fault, writer="notice")
                 self.slot.with_name("ProfileSettings").unlink()
+                self.slot.with_name("SGTA401").unlink()
                 self.check_files(NEW, LIVE)
 
     def test_interrupted_recovery(self):
@@ -355,20 +357,69 @@ class SaveCommitTests(unittest.TestCase):
                     self.check_files(previous, backup)
 
     def test_interrupted_restore_preserves_existing_backup(self):
-        for step in ("before-rollback", "after-rollback", "fail-rollback", "sync-dir"):
-            with self.subTest(step=step):
+        steps = ("before-rollback", "after-rollback", "fail-rollback", "sync-dir")
+        for step, pending in product(steps, (False, True)):
+            with self.subTest(step=step, pending=pending):
                 self.seed(NEW[:-1], PRIOR)
                 self.slot.with_suffix(".bak.tmp").write_bytes(LIVE)
+                if pending:
+                    self.slot.with_suffix(".tmp").touch()
                 self.run_child(fault=step, expected=-1)
                 self.run_child(expected=int(step in ("before-rollback", "fail-rollback")))
                 self.check_files(LIVE, PRIOR)
 
     def test_unfinished_backup_copy(self):
-        self.seed(LIVE, None)
-        self.slot.with_suffix(".tmp").write_bytes(NEW)
-        self.slot.with_suffix(".bak.tmp").write_bytes(LIVE[:10])
+        for staged, pending in ((LIVE[:10], NEW), (b"", None), (NEW[:-1], None)):
+            self.seed(LIVE, None)
+            if pending is not None:
+                self.slot.with_suffix(".tmp").write_bytes(pending)
+            self.slot.with_suffix(".bak.tmp").write_bytes(staged)
+            self.run_child()
+            self.check_files(LIVE, None)
+            self.run_child(NEW)
+            self.check_files(NEW, LIVE)
+
+    def test_pending_file_does_not_discard_the_only_complete_backup(self):
+        for damaged in (None, b"", NEW[:-1], PRIOR):
+            with self.subTest(live=None if damaged is None else len(damaged)):
+                self.seed(damaged, None)
+                self.slot.with_suffix(".tmp").touch()
+                self.slot.with_suffix(".bak.tmp").write_bytes(LIVE)
+                self.run_child(fault="before-backup")
+                self.run_child(expected=int(damaged != PRIOR))
+                self.run_child()
+                self.check_files(PRIOR if damaged == PRIOR else LIVE, LIVE)
+
+    def test_interrupted_retry_with_unfinished_sidecars(self):
+        self.seed(NEW[:-1], PRIOR)
+        self.slot.with_suffix(".tmp").write_bytes(NEW[:8])
+        self.slot.with_suffix(".bak.tmp").write_bytes(LIVE)
+        self.run_child(NEW[:8], "after-live")
         self.run_child()
-        self.check_files(LIVE, None)
+        self.run_child(NEW[:9], expected=-1)
+        self.check_files(NEW[:8], LIVE)
+
+    def test_interrupted_iv_replacement_keeps_previous_opaque_slot(self):
+        self.seed(PRIOR, LIVE)
+        self.run_child(NEW, "after-live")
+        self.run_child(NEW, "before-live")
+        self.run_child()
+        self.check_files(NEW, PRIOR)
+
+    def test_uncertain_pending_files_stay_intact(self):
+        pending = self.slot.with_suffix(".tmp")
+        staged = self.slot.with_suffix(".bak.tmp")
+        for live, backup, previous in ((b"", None, PRIOR), (NEW[:8], PRIOR, LIVE)):
+            self.seed(live, backup)
+            pending.touch()
+            staged.write_bytes(previous)
+            self.run_child(expected=-1)
+            self.run_child(NEW[:9], expected=-1, writer="write")
+            self.assertEqual(staged.read_bytes(), previous)
+            self.assertEqual(pending.read_bytes(), b"")
+            self.assertEqual(self.slot.read_bytes(), live)
+            if backup is not None:
+                self.assertEqual(self.backup.read_bytes(), backup)
 
     def test_writer_before_first_recovery(self):
         for writer in ("write", "guest"):

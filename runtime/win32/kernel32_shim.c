@@ -1328,38 +1328,47 @@ static int retain_slot_backup(const char *target, const char *pending, save_poli
     struct stat st;
     if (lstat(staged, &st)) return errno == ENOENT ? 0 : -1;
     if (!S_ISREG(st.st_mode)) return -1;
-    /* A pending live rename means the backup copy may be partial. Remove
-     * that copy first so a second interruption cannot change the diagnosis. */
-    if (!lstat(pending, &st)) return unlink(staged);
-    if (errno != ENOENT) return -1;
+    if (!st.st_size) return unlink(staged);
+    /* A stale .tmp is not proof that .bak.tmp is an unfinished copy.
+     * It might be the only complete IV generation after another stop. */
+    int has_pending = !lstat(pending, &st);
+    if (has_pending ? !S_ISREG(st.st_mode) : errno != ENOENT) return -1;
+    int previous = slot_file_status(staged, NULL, policy);
+    if (previous < 0) return -1;
+    int current = GTA4_SLOT_INVALID;
+    if (!lstat(target, &st)) {
+        current = slot_file_status(target, NULL, policy);
+        if (current < 0) return -1;
+    } else if (errno != ENOENT || previous != GTA4_SLOT_IV_STRUCTURED) return -1;
+    if (has_pending && previous != GTA4_SLOT_IV_STRUCTURED) {
+        /* Never discard a possible opaque original with no usable source. */
+        if (previous == GTA4_SLOT_UNKNOWN && current == GTA4_SLOT_INVALID &&
+            slot_file_status(bak, NULL, policy) != GTA4_SLOT_IV_STRUCTURED) return -1;
+        return unlink(staged);
+    }
+    if (current == GTA4_SLOT_IV_STRUCTURED && (has_pending || previous == GTA4_SLOT_INVALID))
+        return unlink(staged);
     if (!lstat(bak, &st)) {
         if (!S_ISREG(st.st_mode)) return -1;
-        int current = slot_file_status(target, NULL, policy);
-        if (current < 0) return -1;
-        if (current == GTA4_SLOT_IV_STRUCTURED) return 0;
-        /* Restore the most recent complete IV generation directly. The
-         * older .bak may itself be unrelated, empty or damaged. */
-        int previous = slot_file_status(staged, NULL, policy);
-        if (previous < 0) return -1;
-        if (previous != GTA4_SLOT_IV_STRUCTURED) return 0;
-        if (current == GTA4_SLOT_UNKNOWN) {
-            /* The live rename succeeded but the new format is opaque.
-             * Complete the backup rename without touching the live bytes. */
-            if (rename(staged, bak)) return -1;
-            return fsync_parent_dir(bak);
+        if (previous == GTA4_SLOT_IV_STRUCTURED && current == GTA4_SLOT_INVALID) {
+            if (rename(staged, target) || fsync_parent_dir(target)) return -1;
+            return 1;
         }
-        if (rename(staged, target) || fsync_parent_dir(target)) return -1;
-        return 1;
-    }
-    if (errno != ENOENT || lstat(target, &st) || !S_ISREG(st.st_mode)) return -1;
-    int status = slot_file_status(staged, NULL, policy);
-    if (status < 0 || status == GTA4_SLOT_INVALID || rename(staged, bak)) return -1;
+        /* Complete the rotation in either direction between IV and opaque
+         * data. A second pending file makes a usable backup ambiguous. */
+        int mixed = (current == GTA4_SLOT_UNKNOWN && previous == GTA4_SLOT_IV_STRUCTURED) ||
+                    (current == GTA4_SLOT_IV_STRUCTURED && previous == GTA4_SLOT_UNKNOWN);
+        if (!mixed) return 0;
+        if (has_pending && slot_file_status(bak, NULL, policy) != GTA4_SLOT_INVALID) return -1;
+    } else if (errno != ENOENT || previous == GTA4_SLOT_INVALID) return -1;
+    if (rename(staged, bak)) return -1;
     return fsync_parent_dir(bak);
 }
 
 /* Preserve the current backup until publication succeeds. A failed stage
  * leaves both known-good versions in place. The caller owns tmp_path. */
-static int publish_save(const char *target_path, const char *tmp_path, save_policy_t policy) {
+static int publish_save(const char *target_path, const char *tmp_path, save_policy_t policy,
+                        int *structured_iv) {
     char bak[1060], staged[1072];
     if (snprintf(bak, sizeof(bak), "%s.bak", target_path) >= (int)sizeof(bak)) return -1;
     snprintf(staged, sizeof(staged), "%s.tmp", bak);
@@ -1378,6 +1387,7 @@ static int publish_save(const char *target_path, const char *tmp_path, save_poli
         if (pending.fd >= 0) close(pending.fd);
         if (current < 0 || next < 0 || next == GTA4_SLOT_INVALID || same < 0) return -1;
         if (policy == SAVE_IMPORT_IV && next != GTA4_SLOT_IV_STRUCTURED) return -1;
+        if (structured_iv) *structured_iv = next == GTA4_SLOT_IV_STRUCTURED;
         if (current == GTA4_SLOT_INVALID || same) rotate = 0;
         if (rotate && current == GTA4_SLOT_UNKNOWN && next == GTA4_SLOT_UNKNOWN) {
             /* Two unrecognized files (including prefixes shorter than the
@@ -1475,7 +1485,7 @@ static int write_claimed_file(const char *target_path, const void *data, size_t 
         return -1;
     }
 
-    if (publish_save(target_path, tmp_path, policy)) {
+    if (publish_save(target_path, tmp_path, policy, NULL)) {
         unlink(tmp_path);
         return -1;
     }
@@ -1519,11 +1529,12 @@ static int recover_claimed_file(const char *target_path) {
     snprintf(bak_tmp_path, sizeof(bak_tmp_path), "%s.bak.tmp", target_path);
 
     int retained = retain_slot_backup(target_path, tmp_path, SAVE_CURRENT_EPISODE);
-    if (retained) return retained;
+    if (retained < 0) return -1;
     struct stat st_tmp;
     if (stat(tmp_path, &st_tmp) == 0) {
         unlink(tmp_path);
     }
+    if (retained) return 1;
     if (stat(bak_tmp_path, &st_tmp) == 0) {
         unlink(bak_tmp_path);
     }
@@ -1631,6 +1642,7 @@ typedef struct kobj {
             size_t   mem_pos;
             int      mem_need_free;
             int      is_atomic_save;
+            int      replaces_save;
             int      is_benchmark_txt;
             int      write_err;
             uint32_t save_views, save_writes; /* guarded by g_mapview_lock */
@@ -1891,11 +1903,15 @@ static int file_finalize_before_close_locked(kobj_t *obj) {
         if (close(fd) != 0) ok = 0;
         obj->u.file.fd = -1;
     }
+    int structured_iv = 0;
     if (ok) ok = publish_save(obj->u.file.save_target, obj->u.file.save_tmp,
-                              SAVE_CURRENT_EPISODE) == 0;
+                              SAVE_CURRENT_EPISODE, &structured_iv) == 0;
     if (!ok && same_file) unlink(obj->u.file.save_tmp);
 #ifdef GTA4_FOLD8_CE
-    if (numbered_slot(obj->u.file.save_target, "") && gta4_trilogy_get_episode() == GTA4_EPISODE_IV)
+    /* CE saves with CREATE_ALWAYS. A handle seeded from an existing file
+     * can still look complete after no write or a one-byte update. */
+    if ((!ok || (obj->u.file.replaces_save && structured_iv)) &&
+        numbered_slot(obj->u.file.save_target, "") && gta4_trilogy_get_episode() == GTA4_EPISODE_IV)
         __atomic_store_n(&g_iv_save_unconfirmed, !ok, __ATOMIC_RELEASE);
     save_release(&obj->u.file.claim);
 #endif
@@ -5408,9 +5424,11 @@ static int open_pending_save(const char *target, const char *pending, int flags)
     if (!exists && (errno != ENOENT || !(flags & O_CREAT))) return -1;
     if (exists && (flags & O_EXCL)) { errno = EEXIST; return -1; }
     if (exists && !S_ISREG(st.st_mode)) { errno = EINVAL; return -1; }
-    if (retain_slot_backup(target, pending, SAVE_CURRENT_EPISODE) < 0) return -1;
+    int restored = retain_slot_backup(target, pending, SAVE_CURRENT_EPISODE);
+    if (restored < 0) return -1;
+    if (restored && (flags & O_EXCL)) { errno = EEXIST; return -1; }
     int fd = open_save_temp(pending, flags & O_ACCMODE);
-    if (fd < 0 || !exists || (flags & O_TRUNC)) return fd;
+    if (fd < 0 || (!exists && !restored) || (flags & O_TRUNC)) return fd;
     int src = open(target, O_RDONLY | O_NOFOLLOW);
     int ok = src >= 0 && !copy_fd_exact(src, fd) && lseek(fd, 0, SEEK_SET) == 0;
     if (src >= 0) close(src);
@@ -5515,6 +5533,7 @@ static uint32_t open_win32_file(CPU *c, const char *win_path, uint32_t access,
 #endif
         }
         obj->u.file.is_atomic_save = fd >= 0;
+        obj->u.file.replaces_save = (flags & (O_TRUNC | O_EXCL)) != 0;
     } else {
         fd = open(host_path, flags, 0644);
     }
@@ -6154,7 +6173,7 @@ static int copy_guest_file(const char *src, const char *dst) {
     char tmp[1060];
     if (snprintf(tmp, sizeof(tmp), "%s.tmp", dst) >= (int)sizeof(tmp)) return -1;
     if (retain_slot_backup(dst, tmp, SAVE_CURRENT_EPISODE) < 0 || stage_copy(src, tmp)) return -1;
-    int rc = publish_save(dst, tmp, SAVE_CURRENT_EPISODE);
+    int rc = publish_save(dst, tmp, SAVE_CURRENT_EPISODE, NULL);
     if (rc) unlink(tmp);
     return rc;
 }

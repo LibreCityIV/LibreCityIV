@@ -189,6 +189,19 @@ int main(int argc, char **argv) {
         fault = "";
         assert(guest_write("ProfileSettings", bytes, n) == 0);
         assert(gta4_win32_iv_save_unconfirmed());
+        /* OPEN_EXISTING starts with a complete copy of the old save. Closing
+         * it unchanged, or writing just its first byte, is not a retry. */
+        guest_paths(argv[2]);
+        wr8(2048, bytes[0]);
+        for (int len = -1; len <= 1; ++len) {
+            uint32_t h = call(k32_CreateFileA, (uint32_t[]){256, 0xc0000000u, 0, 0, 3, 0, 0}, 7);
+            assert(h && h != UINT32_MAX);
+            if (len >= 0)
+                assert(call(k32_WriteFile, (uint32_t[]){h, 2048, (uint32_t)len, 160, 0}, 5));
+            assert(call(k32_CloseHandle, &h, 1) && gta4_win32_iv_save_unconfirmed());
+        }
+        unsigned char zeros[0x110] = {0};
+        assert(!guest_write("SGTA401", zeros, sizeof(zeros)) && gta4_win32_iv_save_unconfirmed());
         rc = guest_write(argv[2], bytes, n);
         assert(!rc && !gta4_win32_iv_save_unconfirmed());
     } else if (!strcmp(argv[1], "write") || !strcmp(argv[1], "guest")) {
