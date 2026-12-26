@@ -7,6 +7,28 @@
 
 enum failure { NONE, SHORT, FULL, ZERO, IO, SYNC };
 static enum failure fault;
+static void (*after_pread)(void);
+static void (*after_dup)(void);
+
+static int test_dup(int fd) {
+    int result = dup(fd);
+    if (after_dup) {
+        void (*fn)(void) = after_dup;
+        after_dup = NULL;
+        fn();
+    }
+    return result;
+}
+
+static ssize_t test_pread(int fd, void *buf, size_t n, off_t off) {
+    ssize_t r = pread(fd, buf, n, off);
+    if (after_pread) {
+        void (*fn)(void) = after_pread;
+        after_pread = NULL;
+        fn();
+    }
+    return r;
+}
 
 static ssize_t test_pwrite(int fd, const void *buf, size_t n, off_t off) {
     if (fault == SHORT) {
@@ -28,6 +50,8 @@ static int test_fsync(int fd) {
     return -1;
 }
 
+#define dup test_dup
+#define pread test_pread
 #define pwrite test_pwrite
 #define fsync test_fsync
 #include "../../../runtime/win32/kernel32_shim.c"
@@ -158,6 +182,62 @@ static void read_only_mapping(uint32_t name) {
     assert(call(k32_UnmapViewOfFile, &view, 1));
 }
 
+static uint32_t closing;
+static void close_during_io(void) {
+    assert(call(k32_CloseHandle, &closing, 1));
+    assert(g_save_claims);
+}
+
+static void read_during_close(uint32_t name, enum failure cause) {
+    assert(!gta4_atomic_write_file("SGTA400", "0", 1));
+    assert(!gta4_atomic_write_file("SGTA400", "A", 1));
+    uint32_t open_args[] = {name, 0xc0000000u, 0, 0, 3, 0, 0};
+    uint32_t file = call(k32_CreateFileA, open_args, 7);
+    uint32_t map_args[] = {file, 0, 4, 0, 0, 0};
+    closing = call(k32_CreateFileMappingA, map_args, 6);
+    uint32_t args[] = {closing, 2, 0, 0, 1};
+    uint32_t view = call(k32_MapViewOfFile, args, 5);
+    assert(view && rd8(view) == 'A');
+    wr8(view, 'B');
+    assert(call(k32_UnmapViewOfFile, &view, 1));
+    assert(call(k32_CloseHandle, &file, 1));
+
+    // CloseHandle drops the mapping handle between pread and the temporary
+    // FILE_MAP_READ reference's release. That release now commits the save.
+    args[1] = 4;
+    after_pread = close_during_io;
+    fault = cause;
+    view = call(k32_MapViewOfFile, args, 5);
+    fault = NONE;
+    assert(!after_pread && !g_save_claims);
+    assert(access("SGTA400.tmp", F_OK) != 0 && errno == ENOENT);
+    if (cause == SYNC) {
+        assert(version("SGTA400") == 'A' && version("SGTA400.bak") == '0');
+        assert(!view && gta4_get_last_error(&cpu) == GTA4_ERROR_WRITE_FAULT);
+    } else {
+        assert(view && rd8(view) == 'B' && call(k32_UnmapViewOfFile, &view, 1));
+        assert(version("SGTA400") == 'B' && version("SGTA400.bak") == 'A');
+    }
+    for (int i = 0; i < GTA4_MAX_MAP_VIEWS; ++i) assert(!g_mapviews[i].used);
+}
+
+static void mapping_during_close(uint32_t name) {
+    assert(!gta4_atomic_write_file("SGTA400", "0", 1));
+    assert(!gta4_atomic_write_file("SGTA400", "A", 1));
+    uint32_t open_args[] = {name, 0xc0000000u, 0, 0, 3, 0, 0};
+    closing = call(k32_CreateFileA, open_args, 7);
+    uint32_t write_args[] = {closing, name, 1, 0, 0};
+    assert(call(k32_WriteFile, write_args, 5));
+    uint32_t map_args[] = {closing, 0, 2, 0, 0, 0};
+    after_dup = close_during_io;
+    fault = SYNC;
+    assert(!call(k32_CreateFileMappingA, map_args, 6));
+    assert(gta4_get_last_error(&cpu) == GTA4_ERROR_WRITE_FAULT);
+    fault = NONE;
+    assert(!after_dup && !g_save_claims);
+    assert(version("SGTA400") == 'A' && version("SGTA400.bak") == '0');
+}
+
 int main(void) {
     const char *tmp = getenv("TMPDIR");
     char dir[] = "fold8-views-XXXXXX", root[960];
@@ -180,6 +260,9 @@ int main(void) {
         failed_writeback(name, SYNC, last);
     }
     read_only_mapping(name);
+    read_during_close(name, NONE);
+    read_during_close(name, SYNC);
+    mapping_during_close(name);
     gta4_mem_shutdown();
     assert(!unlink("SGTA400") && !unlink("SGTA400.bak") && !chdir("..") && !rmdir(dir));
     printf("Premature publications: %d/2\n", early);

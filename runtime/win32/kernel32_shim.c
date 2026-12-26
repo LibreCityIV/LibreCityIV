@@ -4087,7 +4087,12 @@ static void k32_CreateFileMappingA(CPU *c) {
             if (protect & (0x04u | 0x40u)) save_file = fobj;
             else read_only_save = 1;
         }
-        if (!save_file) htbl_release(fobj);
+        if (!save_file && !htbl_release(fobj)) {
+            if (dup_fd >= 0) close(dup_fd);
+            gta4_set_last_error(c, GTA4_ERROR_WRITE_FAULT);
+            GTA4_RET_STDCALL(c, 6, 0u);
+            return;
+        }
         if (dup_fd < 0) {
             gta4_set_last_error(c, GTA4_ERROR_NOT_ENOUGH_MEMORY);
             GTA4_RET_STDCALL(c, 6, 0u);
@@ -4199,6 +4204,16 @@ static void k32_MapViewOfFile(CPU *c) {
         memcpy(dst, mobj->u.mapping.anon_buf + off, copy_n);
     }
     int pin = writable && mobj->u.mapping.save_file;
+    /* A concurrent CloseHandle can leave even a reader responsible for
+     * publishing the pending save. Check that release before exposing dst. */
+    if (!pin) {
+        int ok = htbl_release(mobj);
+        mobj = NULL;
+        if (!ok) {
+            error = GTA4_ERROR_WRITE_FAULT;
+            goto fail_view;
+        }
+    }
     pthread_mutex_lock(&g_mapview_lock);
     int slot = -1;
     for (int i = 0; i < GTA4_MAX_MAP_VIEWS; ++i) {
@@ -4217,8 +4232,6 @@ static void k32_MapViewOfFile(CPU *c) {
     }
     pthread_mutex_unlock(&g_mapview_lock);
     if (slot < 0) goto fail_view;
-    if (!pin) htbl_release(mobj);
-
     gta4_set_last_error(c, GTA4_ERROR_SUCCESS);
     GTA4_RET_STDCALL(c, 5, view_va);
     return;
