@@ -4,6 +4,37 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-primary"></a>
+## 26 December 2026 · Slow Turnip allocations between displayed frames
+
+**Reproduce the turn.** Start a 190 s drive on the approach to goal 5 (1,374.75 / 486.875 / 25.5). Rotate the same targets, retain the slot, car and camera. Keep these diagnostic drives out of the ordinary route series. Same [Lab settings as long04](#lab-21), Low textures, Clip Capture off, absolute sleep, reserve and centre PS12. Added FrameTracer, GPU process memory and CPU stacks at 251 Hz. Count time on the command thread (`dxvk-cs`) from the Queue of the previous displayed frame to the Queue of the next displayed frame. Include commands for any buffers replaced in between. Require the number of skipped IDs to equal the independently observed replacements.
+
+**six01.** Local `d4e209378`, APK SHA-256 `8b6455195f5e74a6dfa030266e1fb7cac269a1c9d484a643527dbc73a11796ee`. 1,553.5 m, 3/5,099 gaps above 49.9 ms, 1 replacement. Live SKIN 36.3 to 41.9 °C. At 67.5 s of measurement (72.5 s of driving), the gap before 3,763 was 104.00 ms. Between those two queues the command thread used 91.00 ms of CPU (median 6.59), including 76.60 of the 76.66 ms from Present to Queue. GPU memory rose by 32 KiB at +26.72 ms. **21 consecutive samples** across +28.14 to +108.68 ms in `__ioctl` through [Turnip's allocation path](#lab-pool), `kgsl_bo_init+0xe8`, relative PC `0x4f7694`. Then +128 and +64 KiB at +110.26 and +110.76 ms. The queue thread released 64, 16 and 32 KiB 6.35–6.50 ms after Queue. The order fits [command stream growth](#lab-secondary). Sampling cannot time a specific allocation or tie a free to a particular handle.
+
+**Change one decision.** Lab `ffb7e5548` with `1ae3a6d`, APK SHA-256 `9113b4b801ec9d970d259c1c7106234ddd0fe23e280af86bdb3226e3820a059f`, DXVK `9ebf1bcacadfbd5158fb34c4dd46e27f91a1d65406f57a1e6fb8da7e53959155`. A keeps the usual secondary command buffers. B (`fold-primary`) records directly for single-layer, single-sample depth clears with R32F, RGBA16F or four colour slots. Verified all three choices in both B runs. Keep other passes untouched. Each row represents 170 s. Positive process GPU memory deltas attributed to the command thread measure additions before frees. Sampling of ioctls is biased towards the slowest calls.
+
+| Order | m | Intervals | >49.9 ms | Max ms | Replaced | CS increases / MiB | CS mean / max CPU ms | Queue to display p50 ms | Live start / peak °C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| six02 A | 1,182 | 5,098 | 3 | 108.16 | 2 | 841 / 77.65 | 6.73 / 75.66 | 27.93 | 36.6 / 42.2 |
+| six03 B | 1,347 | 5,100 | 4 | 50.00 | 0 | 571 / 52.66 | 6.98 / 26.13 | 26.84 | 36.8 / 42.1 |
+| six04 B | 1,564 | 5,100 | 2 | 66.62 | 0 | 587 / 41.91 | 6.74 / 17.09 | 27.63 | 35.2 / 41.9 |
+| six05 A | 1,549 | 5,099 | 4 | 91.55 | 1 | 1,086 / 86.51 | 6.81 / 74.28 | 27.45 | 36.6 / 42.1 |
+
+**six02.** All three long intervals included groups of 16, 6 and 11 samples at that same Turnip allocation call. Each ended in +256 KiB followed 7.4–9.2 ms later by −128 KiB. Frames 4,980 and 6,612 were replaced. Counting only the last Queue interval for visible frames 4,981 and 6,613 would miss the costly work. At 5,060 there were no other memory changes from 1 ms before the previous Queue until 105 ms after this one.
+
+**six04.** The 66.62 ms gap at frame 2,964 involved a different wait. Of 49.77 ms before Present, Render spent 39.20 asleep until Main woke it. Main was asleep at the start of the interval and waited another 25.67 ms for worker 2017. Two worker sleeps overlapped the wait for 9.22 and 10.05 ms. Worker CPU samples at −4.23, +11.71 and +23.66 ms fell in the [pedestrian search](#lab-navigation), `L_0174D6A0`. Need switch stacks to identify what Main waited for on this occasion. Keep the lock intact.
+
+**six05.** Restoring A brought back a 91.55 ms gap (3,406) with 17 allocation samples and a single increase of 256 KiB. At 3,433 a gap of 66.62 ms coincided with nine samples during a sequence from 16 to 256 KiB. No command thread interval above 25 ms coincided with a long display gap on B. In six03 one reached 26.13 ms with no missed display.
+
+**Moving sections.** Match windows in order within 10 m, 3 m/s, 10° and the same target. Align allocation and CPU totals from Queue to Queue, including replacements. A → B in each comparison.
+
+| Pair and overlap | Intervals | >49.9 ms | Positive MiB | Increases ≥128 KiB | ioctl samples | CS mean / maximum ms | GPU Mcycles per display |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| six02 / six03 · 65 of 73 / 72 | 3,313 → 3,311 | 2 → 2 | 70.52 → 39.38 | 257 → 147 | 116 → 62 | 6.88 / 75.66 → 6.89 / 20.11 | 8.31 → 8.37 |
+| six05 / six04 · 77 of 90 / 89 | 3,924 → 3,926 | 4 → 2 | 72.21 → 33.83 | 258 → 121 | 128 → 63 | 6.83 / 74.28 → 6.67 / 16.46 | 8.55 → 8.51 |
+
+**Decision.** B cut new bytes by 44% and 53% on matched stretches. The worst command thread intervals shrank in both orders. Mean cost, all long frames and GPU work did not consistently improve. Traffic and starting temperature varied. Verify B on the usual route with lighter probes, high textures and a sustained test. No change to production behavior. All five launches had clean exits, unchanged slots and verified restoration. All ABBA runs had zero reported trace loss, median request lead 6.25 ms, and no increase of the audio counter during the drive.
+
 <a id="lab-visual"></a>
 ## 26 December 2026 · M1 visual check against reference 150
 
