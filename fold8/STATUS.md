@@ -4,6 +4,15 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="iv-private-slots"></a>
+## 26 December 2026 · protecting the last complete IV save
+
+**Mac, synthetic CE files.** Guest copy, move and delete could bypass the pending writer. Runtime's first fix (`84ac122`) still allowed guest changes to private temporary names. An independent replay found a new loss. Starting with two complete IV files, copying one byte then two bytes over the live slot left only two and one byte. Both prefixes are too short to identify a format. A stop after replacing the live slot could also leave the sole complete copy in `.bak.tmp` and discard it during recovery.
+
+The [integration](../runtime/win32/kernel32_shim.c) at `454d0a8` reserves numbered slot sidecars for the VFS, uses the existing publication path and preserves the complete generation across opaque retries. An unknown live format can remain in place with a complete IV in `.bak`. This preserves data without proving automatic loading. Independent checks retained a complete IV in 66/66 interruption and retry cases and refused 40/40 conflicting operations before the last mapping or writable view closed. All 36 [publication tests](checks/save_commit_test.py), 72 portable checks, 728/731 Mac checks and the extra native probes passed. The same three private inputs were unavailable.
+
+The examined CE save path opens the numbered slot with CREATE_ALWAYS, writes once and checks WriteFile. It ignores CloseHandle's result. Check delayed publication errors separately and validate a real autosave, manual save and both cold loads on a fresh isolated campaign. No observed loss of a player's save. No change to Android import criteria.
+
 <a id="lab-post"></a>
 ## 26 December 2026 · IV post-processing in a parked car
 
@@ -13,6 +22,8 @@ The [offline Lab](#lab-control) used the same copied slot, Clip Capture off, [ta
 * **Readback.** On `1a2cca2`, APK SHA-256 `ce6cdf41c70b8e746ed18011e38553af34b2ec221a521fa948782f2f344c96da`, frames 1,865, 1,953 and 2,033 matched on all channels of 3,141,600 A8R8G8B8 pixels each. The check compares both draws from the same inputs immediately after PS12. Other scenes and later passes remain open. Both attempts closed with protected files unchanged.
 
 Run the [parked protocol](#parked) in the second APK without deep traces or readback. A keeps the original module. B enables guarded selection. Compare the first two A runs, then A–B–B–A and reverse if useful. Pair the same 1.7 s windows with at least 95% of active time in the same frequency bin. Check whole runs separately and keep the [decision rule](../RECOMP-PLAN.md#first).
+
+**Mac countercheck.** The 27 instructions following CMP are identical. The first use of the temporary alpha lane overwrites it, and output alpha comes from the same immediate constant. In the standalone [dxbc-spirv](https://github.com/doitsujin/dxbc-spirv) output, specialize only the identified condition to false for +1. After SPIRV-Tools optimization both modules retain three ordinary samples and three NoContraction decorations. Matching resource names to binding numbers and permitting independent ordered float equality tests to move, the two instruction and operand graphs match (621 nodes, 1,519 edges). Three equality tests moved between basic blocks. Changing a binding, predicate or precision decoration broke the match. This checks dependencies with dynamic exposure and other constants. It cannot certify the linked driver code or final image on every frame.
 
 <a id="lab-join"></a>
 ## 26 December 2026 · CE queue retirement during a street transition
