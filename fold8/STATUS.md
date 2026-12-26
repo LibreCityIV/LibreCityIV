@@ -18,6 +18,8 @@ While checking the [long interval](#lab-continuous), we found a separate race. P
 
 **Next private Lab candidate.** Built the ordinary IV variant of `0d9bc27` with the same game archive as [the save retest](#lab-save-retry). APK SHA-256 `63b3ee045efbc39f55ce99bf1b517e19ee97ea94ffc58f34fda0590f0f0093d1`, runtime build ID `8789b1aba50e872176a53b0c50cba08d35d7eef2`. Checked the offline package, signing identity, AArch64 link, 26 JNI methods and 13 hooks. The only changed file among 13 unsigned payload members was `libgta4recomp.so`. Built after handback and kept private. The [campaign tests](#lab-campaign), saved-game tests and drives concern earlier builds.
 
+**Clean integration check.** A separate checkout of `8592370` passed the same 72 portable checks, 740/743 and native probes. It differs from `0d9bc27` only in the plan and this log. Built the same updated `present_runtime.c` test against the bridge sources from clean checkouts of `59aa821` and `8592370` with Apple Clang, `-O1` and ThreadSanitizer. Alternated the order over 12 fresh processes per build. The frame counter race was reported in 12/12 on the earlier code and 0/12 after the fix. This exercises a concurrent read on the host. It does not measure the frequency of that overlap in play.
+
 <a id="lab-continuous"></a>
 ## 26 December 2026 · IV with the centre path throughout the drive
 
