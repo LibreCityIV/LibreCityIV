@@ -51,7 +51,7 @@ def history(path):
     return times, duplicates, int(lines[0])
 
 
-def analyze(root, *, periods=False, winlator=False, intervals=None):
+def analyze(root, *, periods=False, winlator=False, intervals=None, p99=False):
     run = root.name or root.resolve().name
     if not re.fullmatch(r"[A-Za-z0-9][\w.-]*", run):
         raise ValueError("invalid run name")
@@ -103,6 +103,8 @@ def analyze(root, *, periods=False, winlator=False, intervals=None):
             # endpoints so a transition doesn't relabel a whole window.
             rows[-1].update(begin_period_ns=previous_period, end_period_ns=period)
             previous_period = period
+        if p99:
+            rows[-1]["p99_ms"] = fixed(gaps[(99*len(gaps)-1)//100], 6)
         previous = current
     if not rows:
         raise ValueError("need init and at least one measured window")
@@ -148,6 +150,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--periods", action="store_true",
                         help="include SurfaceFlinger refresh periods at both window boundaries")
+    parser.add_argument("--p99", action="store_true",
+                        help="append the nearest-rank p99 display interval in ms for each window")
     parser.add_argument("--winlator", action="store_true",
                         help="require the direct X++ layer of an isolated Winlator run")
     parser.add_argument("runs", type=Path, nargs="+")
@@ -156,7 +160,7 @@ def main():
     seen = set()
     for root in args.runs:
         try:
-            block = analyze(root, periods=args.periods, winlator=args.winlator)
+            block = analyze(root, periods=args.periods, winlator=args.winlator, p99=args.p99)
         except OSError as exc:
             parser.error(f"cannot read sample files ({exc.strerror})")
         except ValueError as exc:
@@ -166,6 +170,8 @@ def main():
         seen.add(block[0]["run"])
         rows.extend(block)
     extra = ["begin_period_ns", "end_period_ns"] if args.periods else []
+    if args.p99:
+        extra.append("p99_ms")
     writer = csv.DictWriter(sys.stdout, fieldnames=FIELDS + extra, lineterminator="\n")
     writer.writeheader()
     writer.writerows(rows)
