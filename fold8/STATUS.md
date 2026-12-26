@@ -28,6 +28,8 @@ For each of the 22 gaps, we used the preceding display + 33.333 ms as a referenc
 
 **Light collection.** mlite01 used the same APK and profile without FoldProfiler or a system trace. It had 92/5,099 gaps over 49.9 ms, 0 over 66.5 ms, p99 50 ms, maximum 54.17 ms and no replacements at 29.997 FPS. Of the 92, 42 were followed by a gap under 20 ms. None had a request interval over 40 ms. Request to display had a median of 1.33 ms, consistent with [earlier short leads](#lab-road-phases). The car covered 817 m. GPU work was 9.019 Mcycles per display at 351 MHz. The live sensor went from 35.3 to 42.1 °C, status 0 to 2. This rules out a need for deep tracing to see irregular delivery. The different phase and distance preclude an overhead estimate. Across all three launches the initial audio counters stayed flat. Each F10 completed, followed by verified restoration.
 
+**Two sources of frequent wakeups stay unchanged.** Runtime measured about 667 DMA ticks per second and 0.284–0.291 ms of CPU per 30 Hz period in mroad02/03. A 3 ms cadence could delay guest notifications for an estimated saving near 0.10 ms. The W32_2016 dispatcher used about 0.28 ms per period in short timer wakeups. The 1 ms timeout returns to CE queue maintenance, expiry and completion checks. A preliminary wait consumed the needed auto-reset signal in all 32 synthetic trials. Revisit only with evidence of a larger cost or a way to preserve those checks.
+
 <a id="iv-profile-id"></a>
 ## 26 December 2026 · directory work during an IV profile read
 
@@ -158,6 +160,8 @@ Between 100 and 750 m, matching position within 10 m and speed within 3 m/s gave
 
 The CPU checkbox first appeared active again after saving the reversal. A fresh list and exact Lab panel confirmed both limits off before any new run. Restored Samsung category and Android standard on Lab. All five drives ended cleanly, with unchanged underrun counters within each run. Profile, settings and reference 150 passed verification.
 
+**A separate Android option is unavailable.** On this Fold8, [PowerManager.isSustainedPerformanceModeSupported()](https://developer.android.com/reference/android/os/PowerManager#isSustainedPerformanceModeSupported()) returned `false` in the [M1 Lab](#lab-campaign) process during m06. The [window request](https://source.android.com/docs/core/power/performance) was left off. This query does not test ADPF or Samsung Game Booster+.
+
 <a id="lab-no-timing"></a>
 ## 26 December 2026 · driving with and without Vulkan present timing
 
@@ -250,6 +254,10 @@ Neither attempt reached a save. The first settings check rejected a one-byte cha
 **Fifth attempt and lifecycle.** Same M1 candidate as the fourth. Three deliberate returns to the launcher from the opening drive, then back to the same Lab process. One game thread start. No capture or inputs while suspended. At the ramp, above the ramp and near the apartment, the app retired its surface in 6.256 / 6.467 / 6.339 ms. After pauses of 101.78 / 131.79 / 101.86 s, the first new CPU Present began 134 / 139 / 130 ms after the profiler resume events. These are CPU timings. They exclude the delay to a visible image. Verified the scene, steering and throttle after returning. No physical folding or screen lock.
 
 The third return showed a police encounter, then the game restarted the mission at the docks. The second drive ended inside a warehouse. No completed mission or new slot. F10 closed cleanly. The template, preset and original data matched. Peak 44.0 °C, status 2. All 36,409 CPU Present records were complete with no failures, skips or thread changes. The mixer reported seven underruns throughout 606 reports, no deadlocks or errors. Dialogue subtitles were visible. No listening test. Exclude these interrupted sessions from endurance comparisons.
+
+**Input trial m06.** The same M1 APK ran with a local, offline [Android instrumentation](https://developer.android.com/reference/android/app/Instrumentation) test targeting only Lab. It sent timed combinations to the game's keyboard handler and inspected the game surface through [PixelCopy](https://developer.android.com/reference/android/view/PixelCopy). The test used a new, empty copy of the Lab profile. This tests the game's response to keyboard events, excluding physical input delivery. Confirmed a fresh start, the drive with Roman and dialogue subtitles. An unexpected Android activity timestamp at 165.46 s triggered the guard. The instrumentation process ended during the forced Lab stop. No slot had been saved. Peak 38.1 °C, status 0. After the device was idle again, restored and verified the Lab template, preset and original data. Exclude from exit and endurance results.
+
+**m07.** Same instrumentation. After the car tipped onto its side the game returned to the docks. The second drive reached Delaware Avenue. A planned trip to the launcher produced `nativePause(1)`, followed by an aborted handoff and a recent-activity check failure. No confirmed resume, F10 or slot. The last periodic sample was 42.9 °C at status 2. A separate check read 43.0 °C. After cooling, verified the restored Lab profile, original files and settings. Leave instrumentation out of lifecycle acceptance.
 
 **A pause is still expensive.** The last 392 recorded Presents with the map open had medians of 4,239 draws and 109,150 constants per frame. A 429-frame street sample just before the transition had 4,159 and 103,480. The GPU reported 79–81% busy in the last seconds. This does not identify which draws survive, or establish that the map caused the thermal stop. Check whether the background is rendered behind opaque UI. Retry the mission and both cold loads.
 
