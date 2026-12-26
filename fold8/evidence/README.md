@@ -1,29 +1,21 @@
 # Android ARM64 test results
 
-**GTA IV Complete Edition 1.2.0.59 · Android ARM64.** These offline tests used one Galaxy Z Fold8. Other devices need their own [compatibility reports](../../CONTRIBUTING.md). Each short APK ID is the start of a SHA-256 hash. The current checkout has not been through the entire sequence.
-
-[Current milestone](../../RECOMP-PLAN.md#first) · [Experiment log](../STATUS.md) · [Motion & Physics on Mac](motion.md) · [Earlier mission](#mission)
+[Current milestone](../../RECOMP-PLAN.md#first) · [Experiment log](../STATUS.md) · [Motion & Physics on Mac](motion.md)
 
 <a id="lab"></a>
-## 26 December 2026 · first mission and a 21-minute drive
+## 26 December 2026 · 30 FPS with a 150 ms hitch
 
-### M1 · can we keep our progress?
+One of four drives lasted the full 21 minutes. Over 8.27 km, [long04](../STATUS.md#lab-21) averaged **29.999 new frames per second**. At 30 FPS the next frame is due in 33.33 ms. The 99th percentile (p99) was 33.33 ms, yet the longest wait was **149.68 ms**, about four and a half frame intervals. The surface temperature reached **44.8 °C**, just 0.2 °C below the stop threshold.
 
-**Yes, through the opening mission on one identified build.** [IV Lab `0d9bc27`](../STATUS.md#lab-r2), APK `63b3ee045efb`, ran the original campaign offline with Clip Capture off. The [earlier Lab attempts](../STATUS.md#lab-campaign) had ended without a fresh mission autosave.
+**Image quality.** The completed drive used Low textures and 2× filtering. At a [Hove Beach intersection](../STATUS.md#lab-visual), switching only textures to High brought back the grain of the asphalt, wear on road markings, brickwork and lettering. A [short drive on High](../STATUS.md#lab-high) averaged 30.00 FPS with one long gap in 5,098 intervals. Only 29 moving windows matched by position, speed, heading and goal out of 42 on Low and 52 on High. The cost of High over a full session is still open.
 
-| [Launch](../STATUS.md#lab-first-save) | Starting saves | What the player could do |
-| --- | --- | --- |
-| m15 | None | After a failed first drive and a mission restart, bring Roman home, see the apartment and $25, move again and create a fresh autosave. |
-| m16 | New autosave alone | Load the apartment, save at the bed and regain control. The original autosave stayed byte-identical. |
-| m17 | New manual slot alone | Load the apartment, walk outside, suspend for about a minute, resume in the same process and walk back in. |
+**GPU work.** In [two separate shader tests](../STATUS.md#lab-blocks), the GPU used about 8% fewer estimated cycles per displayed frame. It ran at lower clock speeds for nearly the same amount of time. Energy savings remain unverified.
 
-The first run used a test program to deliver keyboard and joystick events through the Android handlers. The game logged a clean stop. Android reported a crash in the test program on exit. Both cold loads ran without it and exited cleanly. The campaign test did not cover a physical controller, folding, all touch controls, listening to the output or later missions.
+**Test setup.** GTA IV Complete Edition 1.2.0.59, offline on one Galaxy Z Fold8. The completed run used [IV Lab `449e9bd`](../STATUS.md#lab-combination), APK `072ad5ddeab8`, with experimental frame timing and PS12 shader changes enabled together. Other devices need their own [compatibility reports](../../CONTRIBUTING.md). APK IDs are SHA-256 prefixes. The current checkout has not been through the entire sequence.
 
-In a [separate recovery test](../STATUS.md#lab-save-retry) on `59aa821`, blocking an overwrite left the original slot intact. A warning stayed visible until a successful save to another slot. A [rollback on exit](../STATUS.md#lab-exit-default) reproduced a timeout. The earlier [foreground freeze](../STATUS.md#lab-off) is a different unresolved failure.
+### Four attempts on the same route
 
-### M2 · how long can we sustain 30 FPS?
-
-[IV Lab `449e9bd`](../STATUS.md#lab-combination), APK `072ad5ddeab8`, completed **8.27 km in 21 minutes**. The first three attempts used other builds. All four used Clip Capture off. Display times cover the measured windows. Thermal stop times run from launch.
+All four used Clip Capture off. Display time covers the measured windows. Thermal stop times run from launch. Starting temperatures, traffic, builds and timing varied, so the longer run cannot establish a cooling benefit.
 
 | Attempt and source | Display time | Gaps over 49.9 ms / intervals | Longest gap | Outcome |
 | --- | ---: | ---: | ---: | --- |
@@ -32,11 +24,9 @@ In a [separate recovery test](../STATUS.md#lab-save-retry) on `59aa821`, blockin
 | [long03](../STATUS.md#lab-continuous) · `ce5ac5780` | 821.10 s | 18 / 24,633 | 133.07 ms | 45 °C, thermal status 3 at 889.72 s |
 | [long04](../STATUS.md#lab-21) · `449e9bd` | 1,240.99 s | 33 / 37,229 | 149.68 ms | Completed. Peak 44.8 °C, status 2. |
 
-**long04** averaged 29.999 displayed FPS, with p99 33.33 ms, five intervals above 66.5 ms and one replaced buffer. The DMA underrun counter rose from 1 to 15. Audible impact and energy use are unknown. The [Mac playback fix](../STATUS.md#lab-dma) addresses a separate reproducible defect. One completed drive is short of the [two independent sessions proposed for M4](../../RECOMP-PLAN.md#sustained).
+Five gaps in long04 exceeded 66.5 ms. Android replaced one buffer. The audio DMA underrun counter rose from 1 to 15. Audible impact and energy use are unknown. The [Mac playback fix](../STATUS.md#lab-dma) addresses a separate defect. The [proposed sustained test](../../RECOMP-PLAN.md#sustained) calls for two independent sessions at the chosen quality.
 
-The completed drive used **Low textures**, 2× filtering and two Lab switches for timing and PS12. Starting temperatures, traffic, builds and timing varied. These attempts cannot isolate a cooling benefit. A [separate visual check](../STATUS.md#lab-visual) found that switching only textures to High restored nearby road grain, worn markings and lettering. A [short drive on High](../STATUS.md#lab-high) averaged 30.00 FPS with one long gap in 5,098 intervals. Only 29 of 42 and 52 moving windows matched across the two drives with heading and goal constraints. High is the next test profile. Its sustained cost is open.
-
-### Which optimizations helped?
+### CPU and GPU trade-offs
 
 * [PS12 shader](../STATUS.md#lab-blocks) · Alternating variants within two drives reduced estimated GPU cycles per displayed frame by 8.20% and 8.72%. Clocks fell and GPU active time barely changed. Earlier [separate launches](../STATUS.md#lab-post-road) had more long gaps with the change.
 * [DXVK waiting](../STATUS.md#lab-road-sleep) · Sleeping to the deadline reduced process CPU time per display interval by 2.59% and 8.50% in two comparisons. Long gaps increased in both orders and the matched route coverage fell short.
@@ -75,15 +65,10 @@ Read [lab-drive.csv](lab-drive.csv) with the [build and limitations](../STATUS.m
 
 </details>
 
-<a id="mission"></a>
-## 22 December 2026 · earlier builds
-
-### The first mission and two cold starts
-
-The player drove Roman home in *The Cousins Bellic* with an Xbox controller and heard dialogue and radio. After a full restart the game loaded the new autosave. The player saved at the bed, quit again and loaded with only the manual save present. Returning from the home screen also worked. The [31 checkpoints](iv-mission.csv) cover the main campaign without mods on build `765d91f1`. Touch controls, folding, later missions and both episodes remain outside this test.
+## 22 December 2026 · earlier comparisons
 
 <a id="reference"></a>
-### Why frame pacing matters
+### Frame pacing against Reference 150
 
 Reference 150 ran the Windows build under translation on the same phone. Both runs had a 30 FPS cap. The native ARM64 build (`c041da70`) averaged 29.56 FPS and Reference 150 averaged 29.99. Android recorded more long gaps between displayed frames on the native build.
 
@@ -105,3 +90,10 @@ On build `2fa9ac06`, FoldBatch combined shadow draws. [All 12 shadow maps](engin
 Which stage costs the most per draw saved? [Extend the batch report using synthetic data](https://github.com/LibreCityIV/LibreCityIV/issues/4).
 
 A separate [control run](integrated-runs.json) without profile-guided optimization (`ba54bf67`, entry `control`) stopped showing new frames in windows 36–42. The last telemetry frame was 4,413 and shutdown timed out. The cause remains unknown.
+
+<a id="mission"></a>
+## Regression notes
+
+* **22 December · `765d91f1`.** [31 checkpoints](iv-mission.csv) covered the opening mission with an Xbox controller, dialogue and radio, both cold loads and a return from the home screen. No mods, touch, folding, later missions or episodes in this test.
+* **26 December · [M1 control](../STATUS.md#lab-r2).** [m15–m17](../STATUS.md#lab-first-save) on `0d9bc27` (APK `63b3ee045efb`, Clip Capture off) covered the opening mission, separate cold loads of the new autosave and manual slot, and suspend/resume. [Earlier attempts](../STATUS.md#lab-campaign) ended without a new autosave. The input test program crashed on exit after the game stopped cleanly. Both reloads ran without it. Physical controller, full touch coverage, folding, audible playback and later missions remain unverified on this build.
+* **Recovery and exits.** On [`59aa821`](../STATUS.md#lab-save-retry), a failed overwrite preserved the original slot and a warning remained until a successful retry in another slot. An [exit rollback](../STATUS.md#lab-exit-default) reproduced a timeout. The [foreground freeze](../STATUS.md#lab-off) remains unexplained.

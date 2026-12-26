@@ -2,42 +2,49 @@
 
 # GTA IV on Android ARM64
 
-LibreCity IV is an experimental native port of Grand Theft Auto IV for **Android phones and tablets**. Our goal is to play the original campaign offline, keep your progress and sustain 30 FPS without losing the weight of the cars or the rhythm of the streets.
+LibreCity IV is an experimental native port of Grand Theft Auto IV for Android phones and tablets. It [recompiles the PC game’s x86 code for ARM64](ARCHITECTURE.md) and translates Direct3D 9 to Vulkan through DXVK.
 
-[Explore the results](https://librecityiv.github.io/LibreCityIV/) · [По-русски](docs/ru.md) · [Roadmap](RECOMP-PLAN.md#first) · [Build guide](docs/build.md) · [Contribute](CONTRIBUTING.md)
+**No public APK.** The current build requires your own PC Complete Edition 1.2.0.59 and uses Turnip for Adreno A8xx. [Device and driver requirements](docs/build.md#android-target)
 
-**No public APK yet.** You need your own PC Complete Edition 1.2.0.59. The [current build](docs/build.md#android-target) uses Turnip for Adreno A8xx. The results below cover one test device. Other GPUs and drivers still need testing.
+[По-русски](docs/ru.md) · [Interactive results](https://librecityiv.github.io/LibreCityIV/) · [Roadmap](RECOMP-PLAN.md#first) · [Build guide](docs/build.md) · [Contribute](CONTRIBUTING.md)
 
-## Can you pick up where you left off?
+## What the FPS counter misses
 
-[![Three launches on one build. Roman reached home. With only the autosave, the apartment appeared after 62 seconds. With only the manual save, it appeared after 69 seconds.](site/saves.svg)](fold8/STATUS.md#lab-first-save)
+[![One drive averaged 29.999 FPS. The median display interval was 33.33 ms and the longest was 149.68 ms.](site/pacing.svg)](fold8/STATUS.md#lab-21)
 
-We kept the apartment and $25 across both restarts. After returning from the home screen we could still walk. A test program supplied input for the first mission. [What we tested and what remains open](fold8/evidence/README.md#lab)
+On a 21-minute drive through Liberty City, the longest pause lasted **4.5 times the usual frame interval**. Only 33 of 37,229 intervals exceeded 49.9 ms, so even the 99th percentile stayed at 33.33 ms.
 
-## How long can the game hold 30 FPS?
+The build used Low textures and experimental frame timing and shader settings. Surface temperature peaked at 44.8 °C. Two earlier builds hit the 45 °C stop limit. [Compare all four drives on the same device](https://librecityiv.github.io/LibreCityIV/#drives)
 
-[![Measured display time. The car got stuck at 8 min 50 s. Two heat stops left 9 min 21 s and 13 min 41 s of measurements. The complete drive recorded 20 min 41 s.](site/drives.svg)](fold8/evidence/README.md#lab)
+<details>
+<summary>Measured time and stop reasons for each build</summary>
 
-**One full drive covered 8.27 km in 21 minutes.** The average was 29.999 FPS. Of 37,229 display intervals, 33 exceeded 49.9 ms. The longest lasted 149.68 ms. Surface temperature reached 44.8 °C and audio underruns increased. [Full record](fold8/STATUS.md#lab-21)
+![The car got stuck after 8 min 50 s of measurements. Two heat stops left 9 min 21 s and 13 min 41 s of measurements. The full drive recorded 20 min 41 s.](site/drives.svg)
 
-**Now testing · M2.** That drive used Low textures and two experimental settings. [High restored nearby road detail](fold8/STATUS.md#lab-visual) and held 30 FPS on [one short drive](fold8/STATUS.md#lab-high). Next we need repeat runs on High with audio and input checks.
+[Builds, conditions and measurements](fold8/evidence/README.md#lab)
 
-## Inside the port
+</details>
 
-- [Engine](ARCHITECTURE.md) · Static recompilation targets ARM64. DXVK translates Direct3D 9 to Vulkan.
-- [Motion & Physics](fold8/evidence/motion.md) · Separate Mac experiments explore missed inputs, foot placement and breakable objects. The campaign keeps the original gameplay.
-- [Weather](fold8/mods/README.md) · Wind gusts and footstep ripples remain optional and off by default.
+## What changes on High textures?
 
-## Get involved
+At [Hove Beach](fold8/STATUS.md#lab-visual), switching from Low to High brought back the grain of the asphalt, worn paint and lettering. Filtering stayed at 2×. Both settings averaged 30 FPS in [separate 170-second runs](fold8/STATUS.md#lab-high). The full route on High is still untested.
 
-[Report a device test](https://github.com/LibreCityIV/LibreCityIV/issues/new?template=result.yml) with the model, GPU, Android version and active Vulkan driver. Include the first failure if startup stops.
+## 3 texture samples instead of 25
 
-Without the game, you can reproduce the short-drive tables and test save handling. Run this from the repository root with Git and Python 3.10+ on macOS or Linux.
+When the game selects the centre pixel, an experimental [post-processing shader](fold8/STATUS.md#lab-post) skips 22 redundant samples. The pass matched the original pixel for pixel in three daylight frames and [three rainy night frames](fold8/STATUS.md#lab-wet) with the car parked.
+
+In [two drives](fold8/STATUS.md#lab-blocks), estimated GPU cycles per displayed frame fell 8.2–8.7%. The GPU ran at a lower clock for almost the same time. Battery savings remain unmeasured. The change is off by default.
+
+[Motion & Physics](fold8/evidence/motion.md) covers a separate set of Mac experiments on missed inputs, foot placement and how the engine chooses which part of an object a punch hits.
+
+## Reproduce a measurement
+
+With Git and Python 3.10+ on macOS or Linux, compare short drives from the published data. No game files or device required.
 
 ```sh
-python3 -B tools/check.py
+python3 -B fold8/evidence/report.py --lab
 ```
 
-[Choose a first test](CONTRIBUTING.md) · [Developer log](fold8/STATUS.md) · [Credits and permissions](notices/README.md)
+[Run all source checks](CONTRIBUTING.md) · [Report a device test](https://github.com/LibreCityIV/LibreCityIV/issues/new?template=result.yml) · [Test log](fold8/STATUS.md) · [Credits and permissions](notices/README.md)
 
 Inspired by [haha2345/gta4-recomp](https://github.com/haha2345/gta4-recomp). Unofficial and independent of Rockstar Games and Take-Two.

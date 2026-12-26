@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LibreCity IV · GTA IV on Android ARM64</title>
-<meta name="description" content="An experimental native port of Grand Theft Auto IV for Android ARM64 phones and tablets. Explore the first mission, saved games, four long drives and input research.">
+<meta name="description" content="An experimental native port of Grand Theft Auto IV for Android ARM64 phones and tablets. Frame pacing, texture quality, GPU measurements and driver compatibility.">
 <link rel="canonical" href="https://librecityiv.github.io/LibreCityIV/">
 <meta property="og:url" content="https://librecityiv.github.io/LibreCityIV/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="LibreCity IV · GTA IV on Android ARM64">
-<meta property="og:description" content="Can you reload a mission? How long can the game hold 30 FPS? Follow the tests behind a native Android port.">
+<meta property="og:description" content="What a 30 FPS average hides, how texture quality changes the street and what the GPU does with a cheaper shader.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="city.css">
 </head>
@@ -29,8 +29,8 @@
    <div class="intro">
     <p class="label">Experimental port &nbsp; / &nbsp; ARM64</p>
     <h1>GTA IV<br>on <em>Android</em></h1>
-    <p>We’re bringing the original campaign to phones and tablets. The goal is to play offline, keep your saves and hold 30 FPS.</p>
-    <div class="actions"><a class="primary" href="#campaign">Explore the tests &nbsp;↓</a>
+    <p>A native port for phones and tablets. PC game code runs on ARM64 after static recompilation. DXVK translates Direct3D 9 to Vulkan.</p>
+    <div class="actions"><a class="primary" href="#pacing">Frame times &nbsp;↓</a>
     <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/docs/build.md">Build guide ↗</a></div>
    </div>
    <img class="art" src="harbor.svg" alt="" width="1100" height="600">
@@ -38,29 +38,25 @@
  </section>
  <div class="notice"><div class="wrap"><b>No public APK yet.</b> You need your own PC Complete Edition 1.2.0.59. The test build uses Turnip for Adreno A8xx. <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/docs/build.md#android-target">Compatibility ↗</a></div></div>
 
- <section class="wrap chapter" id="campaign">
-  <div class="label"><span>M1</span> Campaign &nbsp; / &nbsp; Verified on one build</div>
-  <h2>Can you pick up where you left off?</h2>
-  <p>We started from scratch and drove Roman home. Then we restarted twice, with just one save available each time.</p>
-  <div class="stops">
-   <img src="saves.svg" width="800" height="203" alt="First launch, drove Roman home. With only the autosave, the apartment appeared after 62 seconds. With only the manual save, it appeared after 69 seconds.">
-   <ol class="small-stops" aria-label="Three launches on one build">
-    <li><b>New game</b>We drove Roman home.</li>
-    <li><b>Autosave only</b>The apartment appeared after 62 s.</li>
-    <li><b>Manual save only</b>Back in the apartment after 69 s.</li>
-   </ol>
+ <section class="wrap chapter" id="pacing">
+  <div class="label">Frame pacing &nbsp; / &nbsp; 8.27 km &nbsp; / &nbsp; 21 min</div>
+  <h2>What the FPS counter misses</h2>
+  <div class="comparison">
+   <img src="pacing.svg" width="800" height="245" alt="Average 29.999 FPS. Median gap 33.33 ms. Longest gap 149.68 ms.">
+   <div>
+    <p>At 30 FPS, you expect a new frame every 33 ms. The longest wait on this drive was <b>4.5 times as long</b>.</p>
+    <p>Only 33 of 37,229 intervals exceeded 49.9 ms. Even the 99th percentile stayed at 33.33 ms.</p>
+   </div>
   </div>
-  <div class="outcome"><b>Both times, the apartment and $25 were still there.</b> We could walk after returning from the home screen.</div>
-  <details><summary>Test setup and limits</summary>
-   <p>The campaign and driving tests here used one Galaxy Z Fold8. Other Android devices need their own checks. A test program supplied input for the opening mission. It crashed on exit after the game closed cleanly. Both restarts ran without it. Physical controls, audible playback and later missions still need testing.</p>
-   <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/STATUS.md#lab-first-save">Open the campaign log ↗</a>
+  <details><summary>What happened during the longest pauses?</summary>
+   <p>Near two of the hitches, the render thread took 140 and 127 ms to reach Present, but spent only 23 and 15 ms on the CPU. We still need a scheduler trace to tell what it was waiting for. <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/STATUS.md#lab-21">Frame records ↗</a></p>
   </details>
  </section>
 
  <section class="wrap chapter" id="drives">
-  <div class="label"><span>M2</span> Sustained play &nbsp; / &nbsp; In progress</div>
-  <h2>Four drives. One finish.</h2>
-  <p>The route takes 21 minutes. Choose a drive to see why it ended and the longest gap between frames.</p>
+  <div class="label">Temperature &nbsp; / &nbsp; Display timing</div>
+  <h2>Two builds hit the 45 °C limit</h2>
+  <p>Select a drive to compare the longest gap between frames. Each run used a different build on the same device.</p>
   <div class="drives">
    <fieldset>
     <legend>Time covered by display measurements</legend>
@@ -69,7 +65,7 @@
     <label><input type="radio" name="drive" value="long02" aria-controls="long02"><span>02</span><span>Heat limit</span><span class="meter" style="--seconds:560.97" aria-hidden="true"></span><b>09:21</b></label>
     <label><input type="radio" name="drive" value="long03" aria-controls="long03"><span>03</span><span>Heat limit</span><span class="meter" style="--seconds:821.10" aria-hidden="true"></span><b>13:41</b></label>
     <label><input type="radio" name="drive" value="long04" aria-controls="long04" checked><span>04</span><span>Finished</span><span class="meter" style="--seconds:1240.99" aria-hidden="true"></span><b>20:41</b></label>
-    <small>Four different builds on one device. The measured windows exclude startup. Traffic and starting temperatures varied.</small>
+    <small>The timer excludes startup. Traffic and starting temperatures varied, so the drives can’t isolate the effect of any one change.</small>
    </fieldset>
    <div class="readout" aria-live="polite">
     <article id="long01">
@@ -102,23 +98,47 @@
     </article>
    </div>
   </div>
-  <h3 class="sub">Drive 04 &nbsp; / &nbsp; At the finish line</h3>
+  <details><summary>Device, settings and audio</summary>
+   <p>These drives used one Galaxy Z Fold8 with Clip Capture off. Drive 04 used Low textures, 2× filtering and experimental timing and shader settings. Surface temperature peaked at 44.8 °C. The audio underrun counter rose from 1 to 15. The audible impact is unknown. <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/evidence/README.md#lab">Builds and conditions ↗</a></p>
+  </details>
+ </section>
+
+ <section class="wrap chapter graphics" id="graphics">
+  <div class="label">Graphics &nbsp; / &nbsp; Hove Beach</div>
+  <h2>Road detail on Low and High</h2>
+  <p>Switching just the texture quality to High brought back <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/STATUS.md#lab-visual">asphalt grain, worn paint and lettering</a>. Filtering stayed at 2×.</p>
+  <table>
+   <caption>Two short drives, 170 seconds each</caption>
+   <thead><tr><th>Textures</th><th>Avg FPS</th><th>GPU active per frame</th><th>Gaps over 49.9 ms</th></tr></thead>
+   <tbody><tr><th>Low</th><td>30.00</td><td>25.32 ms</td><td>1 / 5,100</td></tr>
+   <tr><th>High</th><td>30.00</td><td>25.33 ms</td><td>1 / 5,098</td></tr></tbody>
+  </table>
+  <p>Paths and speeds <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/STATUS.md#lab-high">only partly matched</a>. We still need a 21-minute run on High to measure heat and frame pacing.</p>
+ </section>
+
+ <section class="wrap chapter" id="gpu">
+  <div class="label">GPU &nbsp; / &nbsp; Post-processing</div>
+  <h2>3 texture samples instead of 25</h2>
+  <p>When one of IV’s shaders selects the centre pixel, an experimental version skips the other calculations. In <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/STATUS.md#lab-blocks">two drives with alternating shader versions</a>, estimated GPU cycles per displayed frame fell 8.2–8.7%.</p>
   <dl>
-   <div><dt>Distance</dt><dd>8.27 <small>km</small></dd></div>
-   <div><dt>Average display rate</dt><dd>29.999 <small>FPS</small></dd></div>
-   <div><dt>Peak surface temperature</dt><dd>44.8 <small>°C</small></dd></div>
-   <div><dt>Audio underrun counter</dt><dd>1 <small>→</small> 15</dd></div>
+   <div><dt>Drive A · GPU clock</dt><dd>348 → 318 <small>MHz</small></dd></div>
+   <div><dt>GPU active per frame</dt><dd>25.61 → 25.54 <small>ms</small></dd></div>
+   <div><dt>Drive B · GPU clock</dt><dd>346 → 318 <small>MHz</small></dd></div>
+   <div><dt>GPU active per frame</dt><dd>25.54 → 25.53 <small>ms</small></dd></div>
   </dl>
-  <p>Drive 04 used Low textures and two experimental settings. We don’t know whether the audio underruns were audible. <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/STATUS.md#lab-visual">High textures brought back the grain of the asphalt</a> and held 30 FPS on <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/STATUS.md#lab-high">one short drive</a>. Next we’ll repeat the full route on High and check sound and input response.</p>
+  <p>The GPU ran at a lower clock for almost the same time. Energy savings are still unmeasured.</p>
+  <details><summary>Does the shader change the image?</summary>
+   <p>Every pixel at the output of this pass matched on three <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/STATUS.md#lab-post">daylight frames</a> and three <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/STATUS.md#lab-wet">rainy night frames</a>. The car was parked. Other scenes and the final composed image still need checking. The experiment is off by default.</p>
+  </details>
  </section>
 
  <section class="wrap chapter" id="motion">
   <div class="label"><span>Lab</span> Motion &amp; physics &nbsp; / &nbsp; Mac</div>
-  <h2>Can a button press go unnoticed?</h2>
+  <h2>What happens to a 16 ms tap?</h2>
   <div class="research">
    <div>
-    <p>We simulated a 16 ms button press at 100 different start times. Reading the controller at fixed intervals sometimes missed the whole press.</p>
-    <p>Queuing the press and release preserved both events in this test. We still need to trace real gameplay on Android.</p>
+    <p>A controller polled 30 times per second reports its state every 33 ms. A short press can begin and end between two samples.</p>
+    <p>We shifted a simulated tap across 100 start times. At 30 Hz, 52 taps went undetected. An event queue caught every press and release. The live Android input path still needs checking.</p>
     <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/evidence/motion.md">Explore movement, impacts and recovery ↗</a>
    </div>
    <figure>
@@ -133,14 +153,14 @@
 
  <section class="wrap chapter help">
   <div class="label">Contribute</div>
-  <h2>Test the port on another device</h2>
-  <p>Already running a private build? Report your device model, GPU, Android version and active Vulkan driver. The first error is useful even if the game never starts.</p>
+  <h2>Device compatibility</h2>
+  <p>Android version and CPU architecture alone can’t predict whether a device will render the game. If you have a build, include your model, GPU, Android version and active Vulkan driver in any report.</p>
   <div class="actions"><a class="primary" href="https://github.com/LibreCityIV/LibreCityIV/issues/new?template=result.yml">Report a test ↗</a><a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/CONTRIBUTING.md">Choose a task ↗</a></div>
   <details><summary>Run checks without a game or device</summary>
-   <p>With Git and Python 3.10+ on macOS or Linux, reproduce short-drive comparisons and test save handling.</p>
+   <p>Compare short drives from the published data on macOS or Linux with Git and Python 3.10+.</p>
    <pre><code>git clone https://github.com/LibreCityIV/LibreCityIV.git
 cd LibreCityIV
-python3 -B tools/check.py</code></pre>
+python3 -B fold8/evidence/report.py --lab</code></pre>
   </details>
  </section>
 </main>

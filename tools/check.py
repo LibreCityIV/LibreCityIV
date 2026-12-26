@@ -52,10 +52,16 @@ def check_site_charts(tracked):
         expected.append((run, seconds, f"{minute:02}:{second:02}"))
     if [(run, float(duration), time) for run, duration, time in timers] != expected:
         sys.exit("Interactive drive times disagree with fold8/evidence/README.md")
+    log = (ROOT / "fold8/STATUS.md").read_text(encoding="utf-8")
+    section = log.split('<a id="lab-21"></a>')[-1].split('<a id=', 1)[0]
+    sample = re.search(r"^\| [\d,.]+ s \| ([\d.]+) \| [\d,]+ \| ([\d.]+) / [^|]+\| [^|]+\| ([\d.]+) \|", section, re.M)
+    if not sample:
+        sys.exit("Missing long04 display intervals in the project log")
+    fps, median, worst = sample.groups()
     for suffix in ("", "-ru"):
-        drives, saves = f"site/drives{suffix}.svg", f"site/saves{suffix}.svg"
-        if drives not in images or saves not in images:
-            sys.exit(f"Missing tracked chart: {drives} or {saves}")
+        drives, pacing = f"site/drives{suffix}.svg", f"site/pacing{suffix}.svg"
+        if drives not in images or pacing not in images:
+            sys.exit(f"Missing tracked chart: {drives} or {pacing}")
         groups = images[drives].findall(".//{*}g[@data-run]")
         if [g.get("data-run") for g in groups] != [run for run, _ in rows]:
             sys.exit(f"Drive labels disagree with the evidence in {drives}")
@@ -64,9 +70,12 @@ def check_site_charts(tracked):
             if (time not in group.itertext()
                     or widths != ["450", f"{seconds * 450 / 1260:.2f}"]):
                 sys.exit(f"Wrong measured time or bar width for {run} in {drives}")
-        labels = " ".join(node.text or "" for node in images[saves].findall(".//{*}text"))
-        if re.findall(r"\b(\d+)\s+[sс]\b", labels) != ["62", "69"]:
-            sys.exit(f"Check cold load times against m16 and m17 in {saves}")
+        bars = [float(node.get("width")) for node in images[pacing].findall(".//{*}g/{*}rect")]
+        labels = " ".join(node.text or "" for node in images[pacing].findall(".//{*}text")).replace(",", ".")
+        # A millisecond spans three units on the interval chart.
+        if (bars != [round(float(value) * 3, 2) for value in (median, worst)]
+                or any(value not in labels for value in (median, worst, fps))):
+            sys.exit(f"Check the interval chart against long04 in {pacing}")
 
 
 def check_tree():

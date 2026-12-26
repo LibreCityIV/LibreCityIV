@@ -18,7 +18,7 @@ a:hover,summary:hover {color:white}
 :focus-visible {outline:3px solid var(--mint);outline-offset:5px}
 img {display:block;height:auto}
 em {font-style:normal;color:var(--gold)}
-h1,h2,h3,b,dd,legend,figcaption {color:var(--paper)}
+h1,h2,h3,b,dd,legend,figcaption,caption {color:var(--paper)}
 h1,h2 {font-family:"Helvetica Neue",Arial,sans-serif;margin:0;font-weight:800;letter-spacing:-.05em;line-height:1.04;text-wrap:balance}
 h1 {font-size:clamp(72px,7vw,98px);line-height:.96;letter-spacing:-.065em}
 h2 {font-size:clamp(35px,4vw,55px)}
@@ -46,13 +46,16 @@ nav a:hover,.actions a:not(.primary):hover {color:var(--gold)}
 .notice {border-block:1px solid var(--rule);background:var(--panel);color:var(--light);padding:16px 0;font-size:15px}
 .notice a {margin-left:7px;white-space:nowrap}
 .chapter {padding-block:clamp(44px,5vw,72px);border-bottom:1px solid var(--rule)}
-.label span {display:inline-block;background:var(--gold);color:var(--ink);padding:2px 9px;border-radius:3px;margin-right:10px;font-size:15px;letter-spacing:0}
-#campaign .label {color:var(--mint)}
-#campaign .label span {background:var(--mint)}
-.stops {background:var(--panel);margin:29px 0 20px;border-radius:15px;padding:10px}
-.stops img {margin:auto;width:min(100%,865px)}
-.small-stops {display:none}
-.outcome {margin:18px 0 5px}
+#pacing .label {color:var(--mint)}
+.comparison {display:grid;grid-template-columns:1.55fr 1fr;gap:4%;align-items:center;margin:26px 0}
+.comparison p:first-child {margin:0}
+.comparison img {width:100%}
+.graphics table {width:100%;margin:24px 0;border-collapse:collapse;font:17px/1.4 var(--mono);font-variant-numeric:tabular-nums}
+caption {text-align:left;font:600 17px/1.5 system-ui,sans-serif;padding-bottom:10px}
+th,td {padding:12px 8px;text-align:right;border-bottom:1px solid var(--rule)}
+th:first-child {text-align:left}
+thead th {font:500 15px/1.4 system-ui,sans-serif;color:var(--muted)}
+tbody tr:last-child {color:var(--mint);background:var(--panel)}
 summary {cursor:pointer;font-size:16px;width:fit-content}
 details {margin-top:13px}
 details p {margin:10px 0;font-size:16px}
@@ -90,14 +93,11 @@ fieldset small {display:block;margin-top:12px}
 .readout b {font-weight:550;font-size:16px;color:var(--muted)}
 .readout p {font-size:16px;margin:16px 0}
 .readout a,.research a {font-size:16px}
-h3.sub {margin:44px 0 15px}
-dl {display:grid;grid-template-columns:repeat(4,1fr);margin:0 0 21px;gap:20px}
-dl div {display:flex;flex-direction:column-reverse;justify-content:flex-end;border-top:1px solid var(--rule);padding-top:15px}
+dl {display:grid;grid-template-columns:repeat(4,1fr);margin:30px 0 21px;gap:20px}
+dl div {display:flex;flex-direction:column;justify-content:space-between;border-top:1px solid var(--rule);padding-top:15px}
 dt {color:var(--muted);font-size:14px;margin-top:5px}
-dd {margin:0;font-size:clamp(32px,3vw,45px);letter-spacing:-.047em}
-#drives > p:last-child {font-size:16px;max-width:93ch}
+dd {margin:0;font-size:clamp(22px,2.1vw,31px);letter-spacing:-.04em;margin-top:8px}
 #motion .label {color:#b7c8fa}
-#motion span {background:#b7c8fa}
 .research {grid-template-columns:1fr 1.16fr;align-items:center}
 .research p {margin:0 0 18px}
 .dots {display:grid;align-items:center;gap:14px;grid-template-columns:64px 1fr 27px;margin:17px 0;font:15px var(--mono)}
@@ -122,13 +122,14 @@ footer {padding:26px 0 42px;color:var(--muted);font-size:14px;gap:12px 25px;flex
   .actions {gap:18px}
   .art {right:-16%;width:99%}
   .hero::after {background:linear-gradient(0deg,var(--ink),transparent 13%),linear-gradient(90deg,var(--ink) 0%,transparent 67%)}
-  .research {grid-template-columns:1fr 1fr}
+  .research,.comparison {grid-template-columns:1fr 1fr}
+  dl {grid-template-columns:1fr 1fr}
 }
 @media(max-width:770px) {
   body {font-size:16px}
-  .drives,.research {grid-template-columns:1fr}
+  .drives,.research,.comparison {grid-template-columns:1fr}
+  .comparison {gap:18px}
   .drives {margin-top:25px}
-  dl {grid-template-columns:1fr 1fr}
   nav a:first-child,nav a:nth-child(2) {display:none}
   .intro {width:auto;padding:39px 0 0}
   h1 {font-size:clamp(56px,12vw,80px)}
@@ -147,16 +148,11 @@ footer {padding:26px 0 42px;color:var(--muted);font-size:14px;gap:12px 25px;flex
   nav,.actions {gap:15px;font-size:14px}
   .source {border:0;padding:0}
   .label {font-size:12px;letter-spacing:.05em}
-  .label span {font-size:13px;margin-right:5px}
-  .stops {padding:24px}
-  .stops img {display:none}
-  .small-stops {display:block;padding:0;margin:0;list-style:none;counter-reset:stop}
-  .small-stops li {position:relative;padding-left:52px;font-size:15px;counter-increment:stop}
-  .small-stops li+li {margin-top:20px}
-  .small-stops li::before {position:absolute;content:counter(stop,decimal-leading-zero);inset:4px auto auto 0;border-radius:50%;
-    width:34px;height:34px;display:grid;place-items:center;color:var(--mint);background:var(--panel);border:2px solid;z-index:1;font:15px var(--mono)}
-  .small-stops li:not(:last-child)::after {content:"";position:absolute;left:18px;top:15px;bottom:-32px;width:2px;background:var(--mint)}
-  .small-stops b {display:block;font-size:18px}
+  .graphics table {font-size:14px}
+  th,td {padding:8px 3px}
+  thead th {font-size:13px}
+  dd {font-size:clamp(16px,4.7vw,23px)}
+  dl {gap:16px 8px}
   fieldset {--prefix:10px;--suffix:10px}
   fieldset label {grid-template-columns:27px 33px auto 62px;row-gap:9px;padding-block:12px;font-size:16px}
   fieldset input {width:17px;height:17px}
@@ -177,5 +173,7 @@ footer {padding:26px 0 42px;color:var(--muted);font-size:14px;gap:12px 25px;flex
   nav {gap:10px}
   h1 {font-size:50px}
   h2 {font-size:31px}
-  dd {font-size:26px}
+  dd {font-size:15px}
+  .graphics table {font-size:12px}
+  thead th {font-size:11px}
 }

@@ -11,7 +11,7 @@
   "targets": [
     "Android"
   ],
-  "approach": "Static recompilation of GTA IV PC Complete Edition for Android ARM64 phones and tablets. DXVK translates Direct3D 9 to Vulkan. Our first goal is to play the original campaign offline with reliable saves and sustained 30 FPS.",
+  "approach": "Static recompilation of GTA IV PC Complete Edition from x86 to ARM64 for Android phones and tablets. DXVK translates Direct3D 9 to Vulkan.",
   "links": [
     {
       "label": "Project plan",
@@ -35,11 +35,11 @@
     }
   ],
   "help": [
-    "Reproduce save recovery tests",
+    "Test a GPU and driver combination",
     "Trace Android display gaps",
     "Compare repeat drives on one build",
     "Check Android package reproducibility"
   ],
-  "notes": "On one test device, one build passed the first mission and two cold loads. Another completed a 21-minute drive with Low textures. GPU and driver support need testing on each device. Requires your own PC game. No public APK.",
+  "notes": "A 21-minute drive averaged 29.999 FPS with a 149.68 ms worst display interval. Tested on one device with Low textures. The current build uses Turnip for Adreno A8xx. Requires your own PC game. No public APK.",
   "toolchain": "Pcrecomp"
 }
