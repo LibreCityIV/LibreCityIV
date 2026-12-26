@@ -43,6 +43,7 @@ def sources(fixture=False):
              HERE.parent / "evidence/layout.txt", ROOT / "cmake/Runtime.cmake",
              ROOT / "tools/android/apply_dxvk_android_patch.py",
              ROOT / "tools/android/fold8_clock.h", ROOT / "tools/android/fold8_rotation.py",
+             ROOT / "tools/android/fold8_frame_event.h", ROOT / "tools/android/fold8_frame_dxvk.h",
              ROOT / "tools/android/stage_adrenotools.py", ROOT / "tools/android/fold8-adrenotools.patch"]
     if fixture:
         files.append(HERE / "android/table.c")

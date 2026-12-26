@@ -439,6 +439,117 @@ def patch_android_window(src: Path) -> None:
     ])
 
 
+def patch_frame_events(src: Path) -> None:
+    """Pass one scoped ticket through the existing WSI copies on Android."""
+    folder = src / "dxvk"
+    for name in ("fold8_frame_event.h", "fold8_frame_dxvk.h"):
+        data = Path(__file__).with_name(name).read_bytes()
+        dest = folder / name
+        if not dest.is_file() or dest.read_bytes() != data:
+            dest.write_bytes(data)
+
+    def insert(filename, edits):
+        # A partial previous patch must not silently turn into a producer
+        # without the matching acquire, submit or raw-result observation.
+        path = folder / filename
+        raw = path.read_bytes()
+        text = raw.decode().replace("\r\n", "\n")
+        patched = any(extra in text for _, extra in edits)
+        for anchor, extra in edits:
+            if text.count(anchor) != 1:
+                raise RuntimeError(f"Expected DXVK 19ed75f frame context in {path}: {anchor}")
+            if patched:
+                if text.count(extra) != 1 or anchor + extra not in text:
+                    raise RuntimeError(f"Incomplete or duplicate Fold8 frame event in {path}")
+            else:
+                text = text.replace(anchor, anchor + extra)
+        data = text.replace("\n", "\r\n" if b"\r\n" in raw else "\n").encode()
+        if data != raw:
+            path.write_bytes(data)
+
+    insert("dxvk_presenter.h", [
+        ('#include "../vulkan/vulkan_loader.h"', """
+#if defined(__ANDROID__)
+#include "fold8_frame_dxvk.h"
+#endif"""),
+        ("    VkBool32 fenceSignaled = VK_FALSE;", """
+#if defined(FOLD8_FRAME_DXVK_H)
+    uint64_t foldTicket = 0;
+#endif"""),
+        ("    FoldPresentClock                        m_foldClock;", """
+    Fold8FrameEvents<FrameQueueSize>         m_foldFrames;"""),
+    ])
+    insert("dxvk_presenter.cpp", [
+        ("    return sym;\n  }", """
+
+  Fold8FrameHookV1 fold8FrameHook() {
+    static const auto hook = []() -> Fold8FrameHookV1 {
+      auto fn = reinterpret_cast<Fold8FrameHookV1>(gta4PresenterSym("gta4_android_frame_v1"));
+      const auto hello = fold8Event(FOLD8_FRAME_HELLO);
+      return fn && fn(&hello) == 1 ? fn : nullptr;
+    }();
+    return hook;
+  }"""),
+        ("    // Import actual swap chain images", """
+#if defined(__ANDROID__)
+    m_foldFrames.created(m_androidSurfaceGen);
+#endif"""),
+        ("    // Return relevant Vulkan objects for the acquired image", """
+#if defined(FOLD8_FRAME_DXVK_H)
+    // Also overwrite on a pre-acquire hit or a rejected capture.
+    m_semaphores.at(m_frameIndex).foldTicket = m_foldFrames.capture(use.generation);
+#endif"""),
+        ("    VkPresentTimingInfoEXT timingInfo = { VK_STRUCTURE_TYPE_PRESENT_TIMING_INFO_EXT };", """
+#if defined(__ANDROID__)
+    const uint64_t foldTicket = currSync.foldTicket;
+    EventV1 foldQueue;
+#endif"""),
+        ("      frameTargetTime = computeFrameTargetTime(frameId);", """
+#if defined(__ANDROID__)
+      if (foldTicket) {
+        foldQueue = fold8Event(FOLD8_FRAME_QUEUE, foldTicket);
+        foldQueue.interval_ns = m_timingMode.frameIntervalNs;
+      }
+#endif"""),
+        ("                m_timingMode.timeDomainId, last.frameId, last.presentTimeLocal);", """
+              if (foldTicket)
+                m_foldFrames.decision(foldQueue, m_foldClock.lastDecision);"""),
+        ("""            timingInfo.flags |= VK_PRESENT_TIMING_INFO_PRESENT_AT_NEAREST_REFRESH_CYCLE_BIT_EXT;
+        }
+      }""", """
+#if defined(__ANDROID__)
+      if (foldTicket)
+        m_foldFrames.prepare(foldQueue, m_hasPresentId ? frameId : 0, timingInfo);
+#endif"""),
+        ("    if (presentWindow.window && presentWindow.generation == m_androidSurfaceGen) {", """
+#if defined(FOLD8_FRAME_DXVK_H)
+      if (foldTicket)
+        m_foldFrames.hook(&foldQueue);
+#endif"""),
+        ("""      status = m_vkd->vkQueuePresentKHR(
+        m_device->queues().graphics.queueHandle, &info);""", """
+#if defined(FOLD8_FRAME_DXVK_H)
+      if (foldTicket)
+        m_foldFrames.exit(foldQueue, status);
+#endif"""),
+        ("""      Logger::warn(str::format("Presenter: Failed to query past present timings: ", status));
+      return commitTimingFeedback(feedback, true);
+    }""", """
+#if defined(__ANDROID__)
+    m_foldFrames.feedback(timingProperties, stageTimes);
+#endif"""),
+    ])
+    insert("dxvk_cmdlist.cpp", [
+        ("      // Finally, submit all graphics commands of the current submission", """
+#if defined(__ANDROID__)
+      if (isLast && m_wsiSemaphores.present && m_wsiSemaphores.foldTicket) {
+        const auto e = fold8Event(FOLD8_FRAME_SUBMIT, m_wsiSemaphores.foldTicket);
+        fold8FrameHook()(&e);
+      }
+#endif"""),
+    ])
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print(f"Usage: {sys.argv[0]} <path-to-dxvk-src>", file=sys.stderr)
@@ -1340,6 +1451,7 @@ def main() -> int:
     patch_android_skipped_present(dxvk_root / "src")
     patch_android_acquire(dxvk_root / "src")
     patch_android_window(dxvk_root / "src")
+    patch_frame_events(dxvk_root / "src")
     import fold8_rotation
     fold8_rotation.apply(dxvk_root)
     return 0
