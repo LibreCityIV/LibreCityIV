@@ -232,8 +232,14 @@ def presses():
                 yield query, (valid, words(1000 - previous if valid else 0))
 
 
+def event_channel(sequence):
+    return {A: words(ANIM_PLAYER), A + 0x40: words(B, 1), B + 12: floats(1), B + 32: words(C, 1),
+            C: words(D), D: words(128, 31, E, 1), E: words(F), F + 4: words(G),
+            G: words(RAW_INT, 0, H, 31), H: words(0, *sequence, *([0] * (30 - len(sequence))))}
+
+
 def events():
-    """Compare native queries on invented markers. They have no claimed gameplay meaning."""
+    """Compare native queries on a synthetic 31-sample channel."""
     x, y = 0x100, 0x200
     # Name, consecutive samples, lower and upper phases, update, inclusive,
     # (count, first sample index) for X and for either X or Y.
@@ -252,10 +258,7 @@ def events():
         ("backwards", [x, y], .11, .10, 0, 0, (0, 0), (0, 0)),
     ]
     for name, sequence, start, end, update, inclusive, one, either in pairs:
-        mem = {A: words(ANIM_PLAYER), A + 0x40: words(B, 1), B + 12: floats(1), B + 32: words(C, 1),
-               C: words(D), D: words(128, 31, E, 1), E: words(F), F + 4: words(G),
-               G: words(RAW_INT, 0, H, 31), H: words(0, *sequence, *([0] * (30 - len(sequence)))),
-               I: floats(-3)}
+        mem = {**event_channel(sequence), I: floats(-3)}
         span = list(struct.unpack("<II", floats(start, end)))
         label = "events/" + name
         yield sample(ADVANCE, label + "/update", A, span, mem, [(A + 0x74, 4)]), [words(update)]
@@ -266,6 +269,18 @@ def events():
             phase = first / 30 if first else -3
             yield sample(FIRST, prefix + "/first", A, [mask, I, *span], mem, [(I, 4)]), (
                 bool(first), floats(phase))
+
+    # A full clip tick replaces the previous mask. Calling ADVANCE alone
+    # would accumulate into it. Include a paused tick and a merged pair.
+    for (start, dt, expected), weight in product(
+            [(0, 1/30, 0x200), (1/30, 1/30, 0x400), (2/30, 1/30, 0),
+             (.028, .05, 0x600), (.03, 0, 0), (0, 1/60, 0)], (0., 1.)):
+        mem = event_channel([0x200, 0x400])
+        mem.update({A: words(ANIM_PLAYER, 1, 3), A + 0x40: words(B, 0x10001), I: words(PED),
+                    BASE + 0xD735BC: floats(dt), A + 0x30: floats(-1),
+                    A + 0x4C: floats(start, 0, 1, weight, 0, 0), A + 0x74: words(0x8000)})
+        label = f"clip_tick/{start}/{dt}/{weight}"
+        yield sample(0x863D80, label, A, [I], mem, [(A + 0x74, 4)]), [words(expected)]
 
 
 # Compare the first argument with four named handlers registered in CE.
@@ -411,6 +426,7 @@ L_014F4D00 L_014F4E30 L_00E57C10 L_01309A40 L_0130AFE0 L_01215580
 L_012ED5C0 L_013808C0
 L_012800C0 L_012800F0 L_01280230 L_0172F170 L_0172F230 L_0172F350 L_013D9D40
 L_014A26E0 L_0140CEA0 L_0127FE70
+L_015F2D40 L_013CB4A0 L_01790EBA L_015F3910 L_015F34A0 L_015F2BC0 L_015F2C80 L_00E29D20
 """.split()
 
 

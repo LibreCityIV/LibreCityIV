@@ -124,13 +124,16 @@ The second run checks the translation record, compiles the selected
 units in a temporary directory, then compares results, live stack, general
 and SIMD registers, arena and write ranges against x86. Unsupported
 dispatches trap. The suite has 75 command, 307 position, 108 angular sector,
-120 player selection, 95 timing, 120 button history, 72 event, 100
+120 player selection, 95 timing, 120 button history, 72 event queries, 12 clip ticks, 100
 footstep and 129 [camera cases](../../docs/motion-camera.ru.md). These last
 cases cover mode selection, a held stick and the shared field of view
 update. The [offline timing comparison](framing.hpp) runs separately in
 `action_check.cpp`. It never writes to the game. The [input checks](../../docs/motion-input.ru.md#edge)
 exercise the game's 200 ms test and the time it assigns to a press across
-the end of the history buffer. The
+the end of the history buffer. A [full clip tick](../../docs/motion-knockdown.ru.md#marker)
+replaces a stale event mask, including at a pause or zero weight. The
+recipient task and the historical FusionFix options are separate local
+experiments outside this command. The
 [selector checks](../../docs/motion-recoil.ru.md#timing) compare the first
 instance of a resolved clip with the strongest instance on a layer.
 The [boundary probes](../../docs/motion-guard.ru.md#repeat)
@@ -326,6 +329,16 @@ No IMG reader, script host, asset export or installation is involved.
   across the no-result boundary. Categories overlap. The original source
   IDs are held fixed, even if a mod changes how they can be reached.
   Check the structural report for new sources and changes to entry rules.
+  For each selected counter with a forced reaction, ask the upstream
+  selector for the [recipient's action](../../docs/motion-knockdown.ru.md#mods).
+  Use the facing unarmed pedestrian, the source result, no clip phase and
+  the same initial health. `paired_responses` counts nonempty recipient
+  results. `changed_paired_choices`, `changed_paired_moves` and
+  `changed_paired_clips` compare rules, results and clip registrations.
+  `lost_pairs` and `gained_pairs` count changes across the no-result
+  boundary. `changed_paired_damage` compares the decoded `SelfDamage`
+  only where **both** recipients have a result. It excludes health and
+  profile scaling. A non-finite decoded amount stops comparison.
   No test here reads a real controller, retimes a clip or simulates a task.
 * In the six stops, compare each nonzero source mask after frame zero with
   the sequence returned by the library player. `inclusive` is an intentionally

@@ -1,7 +1,7 @@
 //! Optional data-only probes for the pinned Delirium reader. CE has a
 //! second choice when a fight is already running. A mod can preserve every
 //! counter slot but change the response chosen on either side of a turn.
-use super::{Check, Data, HashMap, HashSet, ResultDef, find, melee};
+use super::{Check, Data, HashMap, HashSet, ResultDef, actiontable::Action, find, melee};
 use delirium_data::controls::{self, Controls, RageInput};
 use melee::{Ask, Fighter, Opponent, Special, Target};
 
@@ -57,6 +57,12 @@ impl From<melee::Reaction<'_>> for Choice {
     }
 }
 
+impl From<Option<&Action>> for Choice {
+    fn from(a: Option<&Action>) -> Self {
+        Self { rule: a.map(|r| r.name), result: a.map(|r| r.move_).filter(|&id| id != 0), ..Self::default() }
+    }
+}
+
 fn person<'a>(data: &Data, player: bool, role: &[u8], health: f32, loaded: &'a dyn Fn(i32) -> bool) -> Ask<'a> {
     Ask {
         fighter: Fighter { player, health, attack: 1., defend: 0.6, martial: 50., weapon: None },
@@ -103,8 +109,7 @@ fn follow(data: &Data, id: u32, ask: &Ask, time: f32) -> Choice {
         .filter_map(|&(_, name, _)| melee::hud_action(&data.table, name))
         .filter(|a| melee::action_test(a, &data.table, ask))
         .collect();
-    let action = melee::pick(actions, || 41);
-    Choice { rule: action.map(|a| a.name), result: action.map(|a| a.move_).filter(|&id| id != 0), ..Choice::default() }
+    melee::pick(actions, || 41).into()
 }
 
 // Compare the native continuation candidates using the upstream mapper,
@@ -143,7 +148,7 @@ fn press(button: u32, age: u32) -> Controls {
     pad
 }
 
-fn reply(data: &Data, id: u32, pad: &Controls, hp: f32, point: [f32; 3]) -> Choice {
+fn reply(data: &Data, id: u32, pad: &Controls, hp: f32, point: [f32; 3]) -> (Choice, Choice) {
     let target = Ask { pos: point, ..person(data, false, b"unarmed_ped", hp, &|_| true) };
     let opponent = Opponent { task: None, lies: delirium_data::kv!(1 int), crouched: false, ask: &target };
     let aim = Target {
@@ -159,10 +164,34 @@ fn reply(data: &Data, id: u32, pad: &Controls, hp: f32, point: [f32; 3]) -> Choi
         controls: Some(pad),
         ..person(data, true, b"unarmed_player", 200., &|_| true)
     };
-    follow(data, id, &actor, 0.65)
+    let first = follow(data, id, &actor, 0.65);
+    let Some(source) = row(data, first).filter(|r| r.force_immediate_reaction) else {
+        return (first, Choice::default());
+    };
+    // Turn the two facing roles around. The point now describes the
+    // player relative to the recipient. No clip has advanced yet.
+    let other = [point[0], point[1], -point[2]];
+    (first, response(data, source.name, b"unarmed_ped", hp, other, Request::Forced))
 }
 
-fn replies(base: &Data, update: &Data) -> Check<Delta> {
+#[derive(Default)]
+struct Counters {
+    player: Delta,
+    recipient: Delta,
+    changed_damage: usize,
+}
+
+impl Counters {
+    fn record(&mut self, base: &Data, update: &Data, (a, left): (Choice, Choice), (b, right): (Choice, Choice)) {
+        self.player.compare(base, update, a, b);
+        self.recipient.compare(base, update, left, right);
+        if let (Some(x), Some(y)) = (row(base, left), row(update, right)) {
+            self.changed_damage += usize::from(x.self_damage != y.self_damage);
+        }
+    }
+}
+
+fn replies(base: &Data, update: &Data) -> Check<Counters> {
     // Face-button bindings for the pinned default controller layout.
     // The logical actions are named by plugin-sdk's InputType enum.
     let mut buttons = vec![0];
@@ -183,7 +212,7 @@ fn replies(base: &Data, update: &Data) -> Check<Delta> {
     if ids.is_empty() {
         return Err("no unarmed dodge results in base".into());
     }
-    let mut d = Delta::default();
+    let mut d = Counters::default();
     for button in buttons {
         for age in [0, 167, 168] {
             let pad = press(button, age);
@@ -191,10 +220,7 @@ fn replies(base: &Data, update: &Data) -> Check<Delta> {
                 for hp in [169., 170.] {
                     for point in [[0., 1.1, 0.], [0., 1.4, 0.], [0., 1.1, 0.16]] {
                         let query = |data| reply(data, id, &pad, hp, point);
-                        let a = query(base);
-                        let b = query(update);
-                        let changed = row(base, a).map(|r| base.clip(r)) != row(update, b).map(|r| update.clip(r));
-                        d.record(a, b, changed);
+                        d.record(base, update, query(base), query(update));
                     }
                 }
             }
@@ -203,12 +229,20 @@ fn replies(base: &Data, update: &Data) -> Check<Delta> {
     Ok(d)
 }
 
-fn choose(data: &Data, id: u32, blocking: bool, role: &[u8], x: f32, health: f32, pool: bool) -> Choice {
+enum Request {
+    Contact { blocking: bool, pool: bool },
+    Forced,
+}
+
+fn response(data: &Data, id: u32, role: &[u8], health: f32, point: [f32; 3], request: Request) -> Choice {
+    let (task, blocking, pool) = match request {
+        Request::Contact { blocking, pool } => (None, blocking, pool),
+        Request::Forced => (Some((id, None)), false, true),
+    };
     let hit_group = group(data, b"hits_pool");
     let loaded = |i| pool || i != hit_group;
     let player = person(data, true, b"unarmed_player", 200., &loaded);
-    let opponent = Opponent { task: None, lies: delirium_data::kv!(1 int), crouched: false, ask: &player };
-    let point = [x, 0.95, 0.];
+    let opponent = Opponent { task, lies: delirium_data::kv!(1 int), crouched: false, ask: &player };
     let target = Target {
         entity_type: delirium_data::kv!(0 int),
         point: &|_, _| Some(point),
@@ -216,6 +250,12 @@ fn choose(data: &Data, id: u32, blocking: bool, role: &[u8], x: f32, health: f32
         special: Special { point, forward: [0., -1., 0.], ..Default::default() },
     };
     let query = Ask { target: Some(target), blocking, opponent_res: id, ..person(data, false, role, health, &loaded) };
+    if matches!(request, Request::Forced) {
+        // Delirium's Pick::Forced. The ordinary hit dispatcher requires
+        // an idle response and can return a different reaction entirely.
+        let kind = Some(delirium_data::map::hash_bytes(b"HitReaction", 0));
+        return melee::choose(&data.table, &Ask { kind, ..query }, || 41).into();
+    }
     // Same post-hit health, combat active, no retreat, admission allowed
     // and a fixed first draw in both files. No runtime damage calculation.
     melee::hit_reaction(&data.table, &query, true, [true, false], || 41).into()
@@ -235,6 +275,11 @@ struct Delta {
 }
 
 impl Delta {
+    fn compare(&mut self, base: &Data, update: &Data, a: Choice, b: Choice) {
+        let changed = row(base, a).map(|r| base.clip(r)) != row(update, b).map(|r| update.clip(r));
+        self.record(a, b, changed);
+    }
+
     fn record(&mut self, a: Choice, b: Choice, clip_changed: bool) {
         self.probes += 1;
         self.present += usize::from(b.result.is_some());
@@ -261,7 +306,7 @@ pub(super) fn compare(base: &Data, update: &Data) -> Check<()> {
     if left.is_empty() {
         return Err("no unarmed player strikes in base".into());
     }
-    let counter = replies(base, update)?;
+    let Counters { player: counter, recipient, changed_damage } = replies(base, update)?;
     let mut diff = Delta::default();
     let mut blocked = 0;
     let mut switches = 0;
@@ -280,13 +325,13 @@ pub(super) fn compare(base: &Data, update: &Data) -> Check<()> {
         }
         for role in [b"unarmed_ped" as &[u8], b"unarmed_gang"] {
             for blocking in [false, true] {
-                let read = |data: &Data, x, hp, pool| choose(data, id, blocking, role, x, hp, pool);
+                let read = |data: &Data, x, hp, pool| {
+                    response(data, id, role, hp, [x, 0.95, 0.], Request::Contact { blocking, pool })
+                };
                 let mut sample = |x, hp, pool| {
                     let b = read(update, x, hp, pool);
                     if left.contains(&id) {
-                        let a = read(base, x, hp, pool);
-                        let changed = row(base, a).map(|r| base.clip(r)) != row(update, b).map(|r| update.clip(r));
-                        diff.record(a, b, changed);
+                        diff.compare(base, update, read(base, x, hp, pool), b);
                     }
                     b
                 };
@@ -307,7 +352,8 @@ pub(super) fn compare(base: &Data, update: &Data) -> Check<()> {
          changed_block_flags={} changed_physical={} changed_clips={} lost_moves={} \
          after_miss={} after_contact={} changed_after_miss={} changed_after_contact={} \
          reply_probes={} replies={} changed_reply_choices={} changed_reply_moves={} changed_reply_clips={} \
-         lost_replies={} gained_replies={}",
+         lost_replies={} gained_replies={} paired_responses={} changed_paired_choices={} \
+         changed_paired_moves={} changed_paired_clips={} changed_paired_damage={} lost_pairs={} gained_pairs={}",
         right.len(),
         left.difference(&right).count(),
         right.difference(&left).count(),
@@ -332,6 +378,13 @@ pub(super) fn compare(base: &Data, update: &Data) -> Check<()> {
         counter.clips,
         counter.missing,
         counter.added,
+        recipient.present,
+        recipient.rules,
+        recipient.results,
+        recipient.clips,
+        changed_damage,
+        recipient.missing,
+        recipient.added,
     );
     Ok(())
 }
@@ -339,7 +392,24 @@ pub(super) fn compare(base: &Data, update: &Data) -> Check<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::actiontable::{Action, ActionTable};
+    use crate::actiontable::ActionTable;
+
+    #[test]
+    fn a_matching_counter_can_hide_a_changed_or_missing_recipient() {
+        let base = crate::tests::example();
+        let pair = (
+            Choice { result: Some(7), ..Default::default() },
+            Choice { result: Some(8), ..Default::default() },
+        );
+        let mut other = base.clone();
+        other.table.results[1].self_damage = 5.;
+        let mut d = Counters::default();
+        d.record(&base, &other, pair, pair);
+        assert_eq!((d.recipient.results, d.recipient.clips, d.changed_damage), (0, 0, 1));
+        d.record(&base, &other, pair, (pair.0, Choice::default()));
+        assert_eq!((d.player.present, d.player.results, d.player.clips), (2, 0, 0));
+        assert_eq!((d.recipient.present, d.recipient.missing, d.changed_damage), (1, 1, 1));
+    }
 
     #[test]
     fn missing_response_can_keep_a_physical_request() {

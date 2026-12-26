@@ -91,6 +91,9 @@ impl Data {
             }
         }
         for r in &t.results {
+            if !r.self_damage.is_finite() {
+                return Err("non-finite self damage".into());
+            }
             if self.groups.get(r.anim_group as usize).and_then(|g| g.anims.get(r.anim as usize)).is_none() {
                 return Err("unresolved clip registration".into());
             }
@@ -424,7 +427,7 @@ mod tests {
     use super::*;
     use actiontable::Action;
 
-    fn example() -> Data {
+    pub(super) fn example() -> Data {
         let group = MeleeGroup {
             name: b"counters_player".to_vec(),
             dictionary: b"example".to_vec(),
@@ -443,6 +446,16 @@ mod tests {
             completed: true,
         };
         Data { groups: vec![group], table }
+    }
+
+    #[test]
+    fn reject_nonfinite_damage_before_comparing_counters() {
+        let mut data = example();
+        data.validate().unwrap();
+        for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            data.table.results[1].self_damage = value;
+            assert_eq!(data.validate().unwrap_err(), "non-finite self damage");
+        }
     }
 
     #[test]

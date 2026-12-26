@@ -4,6 +4,37 @@
 
 **Next independent result wanted** · Run [the clean checkout checks](../CONTRIBUTING.md). For Android, start with the empty fixture, then reproduce the mission and both cold loads on one identified build.
 
+## 26 December 2026 · what the second fighter does after a dodge
+
+Mac [counter study](../docs/motion-knockdown.ru.md), private PC CE
+inputs, synthetic actors. The normal hit dispatcher agreed with 144 of
+208 immediate assignments. Delirium's forced request agreed with all
+208. All 60 selected unarmed replies queued a second movement. In
+1,560 replays across 26 profile settings, 20 of the 520 stronger ones
+left health above zero. No claim about posture. The upstream damage
+routine matched 1,404 controlled applications. Correcting a placeholder
+in the body state also preserved the previous 8,960 guard and 5,824
+body region outcomes.
+
+A repeated marker applied damage only once. Skipping the task update
+could lose the marker in the next clip tick. No such scheduling loss
+established in game. The optional [data comparison](../tools/motion/README.md#reference)
+now catches recipient-only changes to clip, damage or selection. No
+such changes in the SDK5/6 overlays. Checked 17 temporary variants.
+Original x86 matched emulated ARM64 on 1,138 calls, including 12
+full clip ticks. The paired task and following physics are separate
+experiments outside those calls.
+
+The historical SDK6 FusionFix test needed its matching translation.
+All 11 tests passed with it. In 864 comparisons, two enabled fixes
+shared one decision without bypassing admission or duplicating a start.
+No physics world, replay of the actual fall, or current APK involved.
+Core's XInput check failed on f8278c2 as expected and passed on 3fb4a9e.
+All 1,800 sequential inputs and camera controls retained their results.
+No Core or device writes. Host suite completed, 661 tests with three
+missing trace cases. Next distinguish IV's own distance adjustment
+from an actual gap between the two bodies before correcting reach.
+
 ## 26 December 2026 · keep the opponent in view
 
 Mac-only [unarmed camera study](../docs/motion-camera.ru.md). With
