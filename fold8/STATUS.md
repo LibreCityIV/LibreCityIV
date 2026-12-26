@@ -4,6 +4,22 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-control"></a>
+## 26 December 2026 · M1 control on the Fold8
+
+**One signed [0d9bc27 Lab APK](#lab-r2)** completed the [opening mission, isolated cold loads and suspend/resume](#lab-first-save) and two independent warm drives. Same offline phone, unfolded, brightness 1, USB attached, 60 Hz layer, 30 FPS limiter, stock shader, absolute sleep, worker wake, Clip Capture off. Both drives used the same copied control slot and settings. Fresh processes, 190 s route, 100 consecutive 1.7 s windows each. FoldProfiler, Perfetto scheduler and SurfaceFlinger FrameTracer. No reported trace loss. Every fence timestamp matched a display sample within the measured clock offsets. No buffer replacements. Each process exited cleanly. Template, settings, original trial and reference 150 checks passed.
+
+| [Control](evidence/lab-drive.csv) | Live SKIN at launch / end of sample / peak °C | Intervals above 49.9 ms | Queue to display p50, ms | CPU ms / Mcycles per display | GPU Mcycles / active ms per display |
+| --- | --- | --- | --- | --- | --- |
+| r2road03 | 35.4 / 40.9 / 41.0 | 1 / 5,100 | 31.01 | 74.36 / 108.50 | 8.827 / 25.61 |
+| r2road04 | 34.9 / 41.3 / 41.6 | 1 / 5,100 | 31.46 | 75.66 / 109.23 | 8.991 / 25.85 |
+
+Each measured 30.00 displayed FPS, p99 33.33 ms and maximum 50.00 ms. At frame 5689 in r2road03 the buffer and request were 14.72 and 2.49 ms early relative to the preceding display plus 33.33 ms. Latch was 4.41 ms late. At frame 5180 in r2road04 the buffer was 7.80 ms early, request 0.51 ms late and latch 8.76 ms late. Neither observation establishes why the latch missed. No Render off-CPU span exceeded one refresh. The audio counter stayed at 6 and 7 respectively. Peak thermal status 1. The idle rumble thread slept near 50 ms **3,392 times in each run**. Removing all its scheduled CPU time could save only 0.0085 ms per display here. Defer that change unless wake costs matter separately.
+
+**Variation.** The car covered 939.5 and 724.4 m. The planned 100–750 m comparison rejected the shorter trajectory. Exploratory 100–600 m comparison at 10 m and 3 m/s tolerances matched 25 of 38 and 33 moving windows. CPU time per display was 74.38 and 75.13 ms there, no long gaps. Full-run CPU time differed by 1.8%, estimated CPU cycles by 0.7% and GPU cycles by 1.9%. This pair does not bound variation across startup phases, traffic, weather or hot sessions. USB power leaves energy unknown.
+
+**M2.** Keep both controls. For new comparisons use the same warm sample, a 100–600 m moving section and whole runs. Keep 10 m and 3 m/s thresholds. Report unmatched runs separately. Check actual start temperatures and display phase. Try the ordinary Lab combination on the road and at sustained load, then isolate shader and pacing effects. Look for at least 5% fewer GPU cycles for the exact shader and at least 4 ms less median Queue to display for pacing, in both orders. Reject a deterioration past the [sustained limits](../RECOMP-PLAN.md#sustained) or a reproducible loss of response, stability, sound or visual fidelity. The latter still need independent checks. No change to defaults.
+
 <a id="lab-first-save"></a>
 ## 26 December 2026 · First IV mission from an empty slot list
 

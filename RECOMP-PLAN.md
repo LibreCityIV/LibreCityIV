@@ -1,6 +1,6 @@
 # LibreCity IV project plan
 
-**26 December 2026 · Current milestone M1 · [Project log](fold8/STATUS.md) · [Source map](ARCHITECTURE.md) · [Tests](fold8/checks/README.md) · [По-русски](docs/ru.md)**
+**26 December 2026 · Current milestone M2 · [Project log](fold8/STATUS.md) · [Source map](ARCHITECTURE.md) · [Tests](fold8/checks/README.md) · [По-русски](docs/ru.md)**
 
 This is the single active plan. It supersedes earlier roadmaps, engine plans and proposed work orders in research notes. [Issues](https://github.com/LibreCityIV/LibreCityIV/issues) describe individual tasks. The log records results and device rules. Update the milestone and next decision here when evidence changes them.
 
@@ -22,9 +22,9 @@ This is the single active plan. It supersedes earlier roadmaps, engine plans and
 Core can change the order, assignments, experiments and technical approach within the agreed scope. Bring a change of product purpose, supported audience or default gameplay trade-off to the owner. No review can relax [device safeguards](fold8/STATUS.md#device-rules), permissions or private-data rules.
 
 <a id="first"></a>
-## Establish the IV control
+## Choose what improves sustained play
 
-**M1 is active.** [M0 passed on the host](fold8/STATUS.md#host-m0), with three private trace replays unavailable. [The opening mission, both cold loads and a return from suspension passed on one build](fold8/STATUS.md#lab-first-save). Repeat its warm controls. In parallel find a configuration that can sustain 30 FPS for 20 minutes without a thermal stop. Test sustained play early enough to change direction.
+**M2 is active.** [The M1 control](fold8/STATUS.md#lab-control) passed the opening mission, both cold loads, suspension and two warm drives. Each had one 50 ms interval in 5,100. Traffic changed distance travelled by 215 m. Test the best combination early on a demanding stretch and for 20 minutes, then separate the effects of pacing and shader work. Keep the control in contention. A stable short drive leaves sustained heat, response, sound quality and later missions open.
 
 **Round two.** Start at [IV Lab `0d9bc27`](fold8/STATUS.md#present-counter) in the `869c2bd` tree. Use **Clip Capture off**, stock shader, absolute sleep and the default worker wake. Keep [`59aa821`](fold8/STATUS.md#lab-save-retry) as the previous save control. Keep the original profile untouched. Separate [earlier recording-on runs](fold8/STATUS.md#lab-replay). Do not spend more time on recording.
 
@@ -32,7 +32,7 @@ Core can change the order, assignments, experiments and technical approach withi
 | --- | --- |
 | [Campaign and persistence](#release) | Keep the fresh autosave and manual load chain reproducible. Check a later checkpoint and mission activity as an independent test of the next integrated build. |
 | [Lifecycle and recovery](#reliability) | Check dialogue and sound, control paths, an intentional suspend and return, normal exit and restart. Investigate any loss of control, failed write or failed handoff. Keep coverage gaps explicit. |
-| [Repeat controls](#measure) | Repeat a warm drive with the same APK and profile, estimate variation and identify the causes of the worst intervals. Confirm critical observations with light collection. Keep ongoing diagnostic builds separate. |
+| [Same-build comparisons](#measure) | Use [the M1 spread and tolerances](fold8/STATUS.md#lab-control). Compare both orders, 170 s of each 190 s drive and matched 100–600 m segments. Record excluded distances and unmatched windows. Confirm with light collection and a scene outside route tuning. |
 
 [Core](#team) operates the device under the [device rules](fold8/STATUS.md#device-rules). Require a verified playable build, disposable profile, restorable installation and checked stop conditions. Never install an empty fixture. A failed safety or matching check ends that trial. Use Perfetto scheduling, switch samples and SurfaceFlinger FrameTracer for this SurfaceView. Change queue depth only if delays repeatedly build up there.
 
@@ -76,8 +76,8 @@ At a milestone or when stuck, ask a fresh reviewer how they would solve the play
 | Milestone | Outcome | Exit decision |
 | --- | --- | --- |
 | [M0 · host checks passed](fold8/STATUS.md#host-m0) | Trustworthy host checks and a reproducible build | The A1–A3 and B1–B3 host checks pass, including failure and fallback cases. C1 reproduces the package inputs. Remaining device claims are explicit. |
-| **M1 · active** | Known playable baseline | One identified native build completes the opening IV mission, both cold loads, lifecycle checks and independent control runs (A/A). Record variation, missing coverage and a breakdown of delays. |
-| **M2** | Decide which change improves play | A candidate beats A/A variation in both orders, passes [promotion](#promotion) and survives a sustained session. If the control already meets the goals, test it directly at M4. A failed trial earns no performance claim. |
+| [M1 · control established](fold8/STATUS.md#lab-control) | Known playable baseline | One identified native build completes the opening IV mission, both cold loads, lifecycle checks and independent control runs (A/A). Record variation, missing coverage and a breakdown of delays. |
+| **M2 · active** | Decide which change improves play | A candidate beats A/A variation in both orders, passes [promotion](#promotion) and survives a sustained session. If the control already meets the goals, test it directly at M4. A failed trial earns no performance claim. |
 | **M3** | Decide whether to replace a subsystem | If the measured cost justifies it, qualify a [native module](#native) against a simpler alternative. Require safe unload/reuse, differential tests and a whole-session gain. Otherwise retain the simpler path and record what would reopen the question. |
 | **M4** | Sustained play in IV | Run the [sustained test](#sustained) on the chosen build, including an unchanged control if selected. Combine accepted changes one pair at a time, comparing with stock and each parent. |
 | **M5** | Reproducible campaign and distribution decision | Record [coverage](#release), remaining defects, recovery procedure and what may be shared. Qualify each device independently. |

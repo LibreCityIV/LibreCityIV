@@ -11,7 +11,7 @@ LibreCity IV is an experimental native Android port of Grand Theft Auto IV (GTA 
 
 ## Engine
 
-We use [static recompilation](ARCHITECTURE.md) to run the PC Complete Edition on ARM64, with DXVK translating Direct3D 9 to Vulkan. Our first performance target is a steady 30 FPS on a warm Fold8. The [current milestone](RECOMP-PLAN.md#first) covers save recovery, reproducible builds and reliable measurement of display gaps and energy use. An [early Fold8 build](fold8/evidence/README.md) completed the first mission and reloaded both save types after restarts.
+We use [static recompilation](ARCHITECTURE.md) to run the PC Complete Edition on ARM64, with DXVK translating Direct3D 9 to Vulkan. The [Fold8 control build](fold8/STATUS.md#lab-control) completed the first mission, reloaded both save types after restarts and resumed after suspension. The [current milestone](RECOMP-PLAN.md#first) tests which changes help sustain 30 FPS on a warm Fold8 while preserving quality and responsiveness.
 
 **No public ARM64 APK.** Playing requires your own compatible PC copy. [Older releases](https://github.com/LibreCityIV/LibreCityIV/releases) are for Winlator.
 
