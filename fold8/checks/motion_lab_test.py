@@ -70,6 +70,9 @@ class FootPlant(unittest.TestCase):
     def test_sparring_and_stop(self):
         self.assertIn("10000 sweeps and six exchanges", run_cpp(self.work, "action_check"))
 
+    def test_detachment_and_collision(self):
+        self.assertIn("10201 inputs", run_cpp(self.work, "board_check"))
+
     @unittest.skipUnless(shutil.which("node"), "optional viewer needs Node")
     def test_playback(self):
         track = run_cpp(self.work, "record")

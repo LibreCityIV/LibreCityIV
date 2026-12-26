@@ -120,3 +120,27 @@ c++ -O2 -std=c++17 tools/motion/record.cpp -o "$TMPDIR/record"
 ```
 
 The Python test uses a fresh temporary directory for all executables.
+
+## Detachable sign
+
+[A fixed plinth and one slab](board.hpp) are a deliberately bounded
+planar rigid-body experiment. The same oriented slab is used for
+the picture and segment tests. The input is a prescribed external
+impulse. There is no coupled driver, out-of-plane motion or fracture mesh.
+Rigid, torsion spring and breakable modes accept the same input. A
+glancing hit contributes only its normal component. A strong enough
+moment releases the slab with its existing velocity plus the linear and
+angular impulse. The trial parameters describe this prop alone.
+
+After release the 480 Hz solver uses gravity, oriented box separation,
+a floor contact manifold and 12 passes of accumulated normal and friction
+impulses. See [Erin Catto on iterative solvers](https://box2d.org/posts/2024/02/solver2d/).
+Small impacts have no restitution. Only the first hard ground contact
+after release has a sound cue. Rest requires two supporting points that
+bracket the center. This matters when the slab bridges the foot and floor.
+Collision continues in the resting pose. A removed instance cannot respond.
+The [controls](board_check.cpp) include mirrored hits, a recycled object,
+a local crossing, a longer ray that can still hit displaced debris, and
+an energy and sleep sweep. The stress sweep varies one impact on a fresh
+sign. The discrete solver has no guarantee for arbitrary repeated forcing,
+large impulses, or other geometry.

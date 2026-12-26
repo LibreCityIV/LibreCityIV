@@ -4,6 +4,28 @@
 
 **Next independent result wanted** · Run [the clean checkout checks](../CONTRIBUTING.md). For Android, start with the empty fixture, then reproduce the mission and both cold loads on one identified build.
 
+## 26 December 2026 · offline sign impact
+
+On `011c992` plus [the sign](../tools/motion/board.hpp), at a prescribed
+16 N s the rigid and spring controls peaked at 0 and 9.14°. The breakable
+slab cleared the upper segment 25 ticks after impact at 120 Hz, landed
+after 42, slept after 79 and stayed solid 1.2383 m away. Reversing the
+impact mirrored this. The lower local test kept its base from both sides.
+An initial long-ray assertion failed while the moving slab legitimately
+occluded the base. Keep the local test during flight and compare both long
+directions before and after. Weak and grazing cases peaked at 2.29° and 0.37°.
+
+A floor-only sleep rule kept nine of the first 502 loose slabs active on
+two supports. After using the support interval, all 4,674 detachments
+from 10,201 inputs slept within 5 s, including 76 tilted and one upright.
+67 slept after the short playback window. One long segment hit the upright
+slab away from the original position. All old local openings were clear.
+Largest single-step energy increase 0.002967 J (discrete solver). Mac ASan
+and UBSan passed, ARM64 NDK object compiled only. 10 lab tests including
+120 four-loop schedules passed. Prior full offline run at `011c992` passed
+656 tests with four skips. Next, view the panel from the side and a moving
+camera and check that its contact, reflection and sound follow it.
+
 ## 26 December 2026 · synthetic exchange and stop
 
 On `6d72608` plus [the two-person fixture](../tools/motion/spar.hpp),

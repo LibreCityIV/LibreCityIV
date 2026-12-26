@@ -2,6 +2,7 @@
 // No external data or wall clock. Output goes to stdout only.
 #include "spar.hpp"
 #include "step.hpp"
+#include "board.hpp"
 #include <cstdio>
 #include <vector>
 
@@ -75,15 +76,39 @@ void fight(Drill d, bool detail) {
     }
     write_events(cues);
 }
+
+void sign(board::Trial trial) {
+    using namespace board;
+    begin("board",unsigned(trial));
+    Sign object(mode(trial),1);
+    Track cues;
+    for (unsigned tick=0;tick<=duration;tick++) {
+        const auto cue=frame(object,trial,tick);
+        const auto slab=object.pose();
+        const bool open=object.query({-3,0,.85},{3,0,.85})==Part::empty;
+        std::printf("%s[%.6f,%.6f,%.6f,%d,%d]",tick?",":"",slab.center.x,slab.center.z,
+                    slab.angle,int(object.status()),int(open));
+        if (cue==Event::knock || cue==Event::fracture)
+            cues.push_back({tick,cue==Event::fracture ? "break" : "wood",input(trial).site});
+        if (cue==Event::landing) cues.push_back({tick,"land",object.landing()});
+    }
+    write_events(cues);
+}
 }
 
 int main() {
     std::printf("{\"hz\":%u,\"release\":%.0f,\"first\":%u,\"reply\":%u,\"guard\":%u,\"cut\":%u",
                 hz,control_release*hz,first,reply,intercept,cut);
+    std::printf(",\"strike\":%u,\"panel\":[",board::strike);
+    point(board::half);
+    std::printf("],\"base\":[");
+    point(board::base_half);
+    std::putchar(']');
     for (unsigned i=0;i<6;++i) {
         steps(i,i%2,i<4,i>=2 && i<4?.05:.02);
         fight(Drill(i),false);
         fight(Drill(i),true);
+        sign(board::Trial(i));
     }
     std::puts("}");
     return std::ferror(stdout) ? 1 : 0;
