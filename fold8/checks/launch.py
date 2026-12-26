@@ -12,12 +12,23 @@ import apk
 HERE = Path(__file__).resolve().parent
 KOTLIN = apk.MAIN / "java/com/gta4recomp"
 PROFILE_PROBE = r'''
-#include "runtime/win32/win32_common.h"
-#include <stdio.h>
+#define GTA4_FOLD8_CE 1
+#define __ANDROID__ 1
+#include "runtime/win32/offline_trilogy_shim.c"
+#include <unistd.h>
 int main(int argc, char **argv) {
     char dir[1300], id[16], guest[256], host[1500];
     if (argc != 2) return 1;
     gta4_win32_set_docs_dir("gta4_docs");
+    /* A sign-in query must not recreate the app directory. Explicit creation still must. */
+    gta4_win32_set_save_override_dir("private");
+    if (rmdir("private") || rgsc_get_active_profile_id64(id) != 0xF0000001u ||
+        strcmp(id, "F0000001") || !access("private", F_OK)) return 4;
+    if (!gta4_win32_get_profile_save_dir(dir, sizeof(dir), id, sizeof(id), 1) ||
+        access("private", F_OK)) return 5;
+    gta4_win32_set_save_override_dir(NULL);
+    if (setenv("GTA4_SAVE_DIR", "env", 1) || rgsc_get_active_profile_id64(id) != 0xF0000001u ||
+        access("env", F_OK)) return 6;
     gta4_win32_set_save_override_dir(argv[1]);
     if (!gta4_win32_get_profile_save_dir(dir, sizeof(dir), id, sizeof(id), 1)) return 2;
     snprintf(guest, sizeof(guest), "C:\\Users\\Player\\Documents\\Rockstar Games\\GTA IV\\Profiles\\%s\\SGTA400", id);

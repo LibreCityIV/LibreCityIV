@@ -4,6 +4,15 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="iv-profile-id"></a>
+## 26 December 2026 · directory work during an IV profile read
+
+Of 21,793 Main CPU samples during [Drive 12](#drive12), 90 reached `mkdirat`. All 90 came through the profile directory resolver while reading the active ID. The Android launch code already checks the private directory before starting IV. [The ID lookup](../runtime/win32/offline_trilogy_shim.c) now requests the existing read path when Android CE has a directory set by the app. No ID cache. Explicit creation, desktop and environment-only paths retain their behaviour.
+
+On the Mac, 1,000 calls using a synthetic ten-component path went from 10,000 attempts to create a directory to zero. The same test kept 10,000 on desktop and ten on each explicit creation or environment lookup. [The profile check](checks/launch.py) verifies the ID and recovery. Independently moving the test folder out of the way, then issuing a guest write recreated it. Both synthetic slots matched their expected bytes in their respective folders. No recovery of previously deleted files is implied.
+
+This removes a repeated operation with a small sampled CPU share. Confirm on a new APK. The [M1 control](#host-m0) still uses the previous code.
+
 <a id="lab-road-phases"></a>
 ## 26 December 2026 · timing across launches
 
