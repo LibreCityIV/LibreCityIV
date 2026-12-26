@@ -1,5 +1,10 @@
 # Motion and physics lab
 
+Before any new solver, tool or experiment, apply the [reuse review](../../docs/immersion-plan.ru.md#reuse)
+and check the [decisions on the existing fixtures](../../docs/motion-reuse.ru.md#keep).
+Start with native IV behavior, working implementations and one observation
+that would distinguish them. Limit new work to the remaining gap.
+
 Isolated experiments on original stand-ins. They are outside the Android and Mac
 game targets. Do not copy game inputs, translated code or recordings into Git.
 

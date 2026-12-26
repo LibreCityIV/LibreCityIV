@@ -4,6 +4,107 @@
 
 **Next independent result wanted** · Run [the clean checkout checks](../CONTRIBUTING.md). For Android, start with the empty fixture, then reproduce the mission and both cold loads on one identified build.
 
+## 26 December 2026 · stop events and four IK goals
+
+Read three loose player dictionaries in the inspected
+[FusionFix checkout](https://github.com/ThirteenAG/GTAIV.EFLC.FusionFix/tree/cad0970e2c82712d86c849974b62d078331ddd88/data/update/GTAIV.EFLC.FusionFix)
+with unmodified Delirium data readers, on Mac only. The first attempt
+failed on the default byte order. Using the upstream PC mode resolved
+it. 53 / 52 / 52 entries for IV / TLAD / TBoGT. All have the six stop
+names. Decoded tracks and events coincide for IV left run and sprint
+and TLAD left and right sprint. IV right run and sprint have the same
+event schedule but seven differing rotation channels. No inference of
+physical side, event meaning, blend or controls from names alone.
+
+One forward pass at rate one. At 24, 30, 40, 60, 90, 120 Hz and an
+irregular sequence, the upstream player returned the reference 36 / 38 /
+38 event bits after frame zero. Counting every current frame instead
+gave 18 to 144 for IV. Inclusive interval queries double counted at
+shared endpoints (47 at 30 Hz). TBoGT has two initial bits to consider
+separately. This concerns mod data, not a loaded CE clip or the PC IMG.
+
+On four synthetic contact targets and the published
+[lux-ik 0.1.1](https://crates.io/crates/lux-ik/0.1.1) the isolated arm
+in cm reduced a 10.868 mm offset to 7.828 mm in eight iterations and
+0.066 mm in 200. Eight iterations using both fists and both ankles as
+goals instead gave 21.176 mm and moved another target 11.435 mm.
+Metre inputs gave 10.628 mm and 0.759 mm. The probe used marker chains,
+identity initial rotations and no anatomical constraints. This version
+and setup do not justify a full-body correction. Next, check late and
+repeated events at action transitions, and identify which of IV's
+signals actually confirms a block, miss or successful contact.
+
+## 26 December 2026 · independent motion controls
+
+Mac M1 Pro, optional external checkouts outside this tree. Compared the
+existing synthetic inputs with generators and solvers from the projects
+below. No external data sets, game meshes, runtime dependency or device
+timing. Built the three small probes as Android arm64-v8a API 28
+executables with NDK 28.2, and the Jolt library for the same target.
+Only the macOS binaries ran.
+
+* [ozz 0.17](https://github.com/guillaumeblanc/ozz-animation/tree/744eb9d99f606eda849acb0b1204f7a3dc20bca1)
+  solved the 20 mm ankle target within 0.00011 mm, max knee difference
+  0.070 mm. Both builds selected scalar math. Tests of the bare solve
+  exclude the 30 mm cap. No reason for a second runtime two-bone solver.
+* [Motion Matching](https://github.com/orangeduck/Motion-Matching/tree/57b7250e0d34a4e456a34d47e24c2f05fdcc711e)
+  on the 20 mm foot slide with 0.26 m/s support motion released the
+  world lock, peaked at 29.753 mm and ended at 20 mm. Support-local
+  input peaked at 1.677 mm and ended at zero. At 50 mm both released.
+  Synthetic nearest-pose queries matched a direct scan. At 65,536
+  poses the 27 features and bounds alone used 7,992 KiB. Median search
+  time varied from 36 to 91 µs on grouped data and 860 to 903 µs on
+  shuffled independent features across two runs. Keep the six IV slots
+  and check surface identity before changing foot IK.
+* [Jolt](https://github.com/jrouwe/JoltPhysics/tree/cdd8a157201ff4268b6d7158fcc42004a1b81b3b)
+  passed 11 upstream ragdoll tests plus a free-root case with its
+  12-body sample. The stronger motor preset held the initial pose in
+  6/6 unforced trials for 3 s. Head height fell below 0.60 m after
+  12 or 24 N s at the torso in 12/12 trials (30, 60 and 120 Hz, one
+  or two collision steps). Same rounded trajectories on nine repeats.
+  A pose drive does not supply recovery steps. Check IV's own balance
+  feedback before changing impulses.
+* [Box2D 3.2](https://github.com/erincatto/box2d/tree/178495ba35695aefe9c321e569d2277f06db3b90)
+  from detachment at 120 Hz and four substeps, same slab and plinth.
+  Upper segment empty at 208 ms, first ground hit at 358 ms, four
+  thresholded hits, rest at 1.2494 m for positive 16 N s. A strike
+  8 cm higher re-occluded the segment for 113 sampled frames in total.
+  Neither a detached flag nor the first clear ray establishes permanent
+  clearance. Prefer querying IV fragment collision to another solver.
+
+## 26 December 2026 · IV before new motion code
+
+Research branch at `1ad5393`. Rechecked the private CE 1.2.0.59 input and
+regenerated its pinned metadata separately. The older local metadata did
+not match. 3,247 vtable records include 18 distinct NmRsCBU classes plus
+the CBU task base, 15 simple NM task names including the base, two IK
+managers, melee tasks, motion tree blend, capture, extrapolate and fragment
+types. 71 selected public IV SDK native IDs have matching registrations
+and distinct handlers. The three melee flag getters read bits. No observed
+mapping to hit, guard or dodge. The six stop slots also passed
+[motion_source](checks/motion_source.py). None proves activation.
+
+The ACTIONTABLE binding is in default.dat. A CSV cross-check and upstream
+[Delirium](https://github.com/PVCPC/delirium-physics/tree/23aea85bc761c11b6d3798725ef42364e31ffeb4/crates/delirium-data)
+on the owner's PC files agree on 1,186 actions and 334 results.
+All results resolve to registrations. Of 1,133 moves with a result,
+none is unresolved. The other 53 have none. Of 27 unarmed player results,
+14 carry strike, momentum and sound data. 37 counter results share 29
+registered names and have 56 action branches but none of those three
+fields. A hand contact cannot be the arbiter of the whole exchange.
+
+With fixed random source, health 200, two NPC sets, two guard states, 14
+incoming strikes, five phases, four distances and four angles, 4,480
+synthetic calls to the external hit reaction selector gave 21 results.
+Ignoring the hit pool changed 3,000 choices including 1,760 missing
+results. Removing the target still returned a result all 4,480 times.
+Changing just the host task predicate changed ragdoll requests from
+4,480 to zero with the gate on. At health 100 the second case also gave
+4,480. These are diagnostics of the other host, not IV outcomes. Next,
+preserve the IV result and test whether the same registered dodge has
+different follow-up windows. SDK5 and SDK6 loose updates have neither
+ACTIONTABLE nor MELEEANIMS replacements. No device or APK changes.
+
 ## 26 December 2026 · offline sign impact
 
 On `011c992` plus [the sign](../tools/motion/board.hpp), at a prescribed
