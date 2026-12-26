@@ -2,7 +2,8 @@ package com.gta4recomp
 
 internal fun playerWarning(battery: String?, saveUnconfirmed: Boolean, playing: Boolean): String? {
     if (!saveUnconfirmed) return battery
-    val message = if (playing) "Save not confirmed. Try another slot before quitting."
+    // Keep the in-game alert clear of IV's top-left save notification.
+    val message = if (playing) "Save not confirmed.\nTry another slot."
                   else "Last save not confirmed. Check your progress when you load."
     return if (battery == null) message else "$message\n$battery"
 }
