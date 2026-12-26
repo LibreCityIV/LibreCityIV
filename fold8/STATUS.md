@@ -4,6 +4,23 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-secondary"></a>
+## 26 December 2026 · which commands grow Turnip buffers?
+
+The [Vulkan sample](https://docs.vulkan.org/samples/latest/samples/performance/command_buffer_usage/README.html) recommends reuse. [DXVK](https://github.com/doitsujin/dxvk/blob/19ed75f/src/dxvk/dxvk_cmdlist.cpp#L181-L221) already recycles the pool and takes secondary buffers by ordinal. [Turnip](https://gitlab.freedesktop.org/mesa/mesa/-/blob/f5b314d7e32c9c501700d54cb0204f39627680d0/src/freedreno/vulkan/tu_cs.cc#L502-588) grows each command stream and retains its last buffer. Changing workloads could thus cause growth at many ordinals. Check whether the [observed KGSL stalls](#lab-pool) even occur inside secondary recording.
+
+Isolated Lab `b6cfe4e`, APK SHA-256 `2124e96e5a92fdf52448331b7dc126a9cebad4a3a8302812dc0b75b489a0ae34`, packaged DXVK `d83940bd13b09dfa6665aedef02c46fdb59783cad9b33eb340b94514ef318216`. Same IV drive, stock shader, Clip Capture off, absolute sleep, original clock, no ADPF. Perfetto scheduler, FrameTracer, GPU process memory and CPU samples at 251 Hz. Time only the secondary recording scope and log spans ≥16 ms. Check runs of ≥3 consecutive ioctl samples on `dxvk-cs` against those spans. A uses the original order. B reuses from the front for passes with depth plus a float or multiple colour targets and from the back for other passes. Keep pass order and the handle count unchanged.
+
+**A, secroad01.** Buffer 2205 was displayed after 54.17 ms. Command recording for the seventh pass (fourth scene pass, existing handle) spanned +28.75 to +57.67 ms from the previous Queue. Inside it, GPU memory increased by 64 KiB at +30.12 ms and 128 KiB at +56.93 ms. All seven consecutive ioctl samples across 23.97 ms resolve to the [same Turnip allocation call](#lab-pool), build ID and relative PC `0x4f7694`. Queue followed at +59.22 ms. The queue thread released 64 and 32 KiB at +63.11 and +63.15 ms. This places a costly allocation inside secondary recording. It does not identify a particular Vulkan allocation or establish pressure on system memory.
+
+Only two spans reached 16 ms inside the 170 s window. Of 76 long gaps, Acquire missed the nominal slot 70 times. Median elapsed time from the previous backend return to Acquire was 27.44 ms with only 30.57 ms available. The [compact clock drives](#lab-road-sleep) typically had about 39.5 ms available. Compare memory changes independently of frame phase.
+
+**B, secroad02.** With the same pool and reuse by pass type, the number of positive process GPU memory deltas attributed to `dxvk-cs` fell from 838 to 642. Their sum fell from 51.35 to 36.67 MiB. These are additions before frees. Total process GPU memory at the start and end was 1,399 to 1,428 MiB on A and 1,382 to 1,403 MiB on B. In 37 moving windows matched by position and speed, A had 501 increases totalling 29.54 MiB and B had 455 totalling 21.13 MiB. Coverage was only 37/57 on the longer moving sample.
+
+The long ioctl sequence did not recur on B. The highest command-thread CPU time between Queue events fell from 33.83 to 24.11 ms. Its mean CPU time per display went from 7.56 to 7.66 ms. Four secondary recordings still reached 16 ms. Median time to Acquire on B was 27.52 ms with 45.50 ms available. Median Queue to display rose from 18.58 to 29.90 ms. This extra margin alone could hide misses. Do not attribute [76 vs zero long intervals](evidence/lab-drive.csv) to the reuse policy.
+
+Live SKIN rose from 37.4 and 36.9 °C to 43.4 °C on both. Both exited cleanly without a change in slots, original settings or the audio underrun counter. Mac checks on this candidate passed 72 portable and 735/738 plus native probes with the usual three unavailable traces. Repeat in reverse order. Look for fewer bytes of growth and fewer command-thread stalls at a common display phase.
+
 <a id="lab-road-sleep"></a>
 ## 26 December 2026 · IV CPU waiting during a drive
 
