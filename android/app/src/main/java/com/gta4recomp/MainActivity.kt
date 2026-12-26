@@ -57,7 +57,6 @@ import android.widget.TextView
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileOutputStream
 import kotlin.math.abs
 
@@ -190,6 +189,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
 
     private lateinit var importSaveButton: Button
     private lateinit var exportSaveButton: Button
+    private var pendingExport: FoldSlots.Export? = null
     private lateinit var launchButton: Button
     private lateinit var stopButton: Button
     private lateinit var surfaceView: SurfaceView
@@ -1536,11 +1536,14 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
 
     @Suppress("DEPRECATION")
     private fun launchExportSavePicker() {
-        val saveDir = getInternalSaveDir()
-        val latest = saveDir.listFiles { f -> f.isFile && f.name.startsWith("SGTA4") && !f.name.endsWith(".bak") }
-            ?.maxByOrNull { it.lastModified() }
+        val latest = try {
+            FoldSlots.latest(getInternalSaveDir())
+        } catch (_: java.io.IOException) {
+            null
+        }
+        pendingExport = latest
         if (latest == null) {
-            statusText.text = "No SGTA4* save found yet to export"
+            statusText.text = "No readable SGTA4NN slot found to export"
             return
         }
         startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
@@ -1553,17 +1556,19 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        val selected = if (requestCode == REQ_EXPORT_SAVE) pendingExport.also { pendingExport = null } else null
         if (resultCode != RESULT_OK || data == null) return
         val uri = data.data ?: return
         if (gameRunning || stoppingInProgress || verifyingExe) return
         when (requestCode) {
             REQ_IMPORT_SAVE -> statusText.text = importSaveFromUri(uri)
-            REQ_EXPORT_SAVE -> statusText.text = exportSaveToUri(uri)
+            REQ_EXPORT_SAVE -> statusText.text = if (selected == null) "Select the slot again."
+                else exportSaveToUri(uri, selected)
         }
     }
 
     private fun getInternalSaveDir(): File =
-        File(filesDir, Fold8Ce.PROFILE)
+        File(filesDir.canonicalFile, Fold8Ce.PROFILE)
 
     private fun importSaveFromUri(uri: Uri): String {
         return try {
@@ -1597,17 +1602,10 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
         }
     }
 
-    private fun exportSaveToUri(uri: Uri): String {
+    private fun exportSaveToUri(uri: Uri, selected: FoldSlots.Export): String {
         return try {
-            val saveDir = getInternalSaveDir()
-            val src = saveDir.listFiles { f -> f.isFile && f.name.startsWith("SGTA4") && !f.name.endsWith(".bak") }
-                ?.maxByOrNull { it.lastModified() }
-                ?: return "No SGTA4* save found in ${saveDir.absolutePath}"
-            contentResolver.openOutputStream(uri)?.use { output ->
-                FileInputStream(src).use { it.copyTo(output) }
-                output.flush()
-            } ?: return "ERROR: Cannot open destination URI"
-            "Exported ${src.name} (${src.length()} bytes)"
+            FoldSlots.export(getInternalSaveDir(), selected) { contentResolver.openOutputStream(uri) }
+            "Exported ${selected.name} (${selected.size} bytes)"
         } catch (e: Exception) {
             "ERROR exporting save: ${e.message}"
         }

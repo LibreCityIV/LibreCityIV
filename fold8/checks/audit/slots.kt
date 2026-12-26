@@ -1,5 +1,8 @@
 // slots.py appends the Android picker and transfer methods before compilation.
+package com.gta4recomp
+
 import java.io.*
+import java.nio.file.Files
 
 class Uri(val input: InputStream = ByteArrayInputStream(byteArrayOf()),
           val output: ByteArrayOutputStream = ByteArrayOutputStream())
@@ -23,6 +26,7 @@ class Intent(val action: String) {
 }
 private object statusText { var text = "" }
 private var suggested: String? = null
+private var pendingExport: FoldSlots.Export? = null
 private fun startActivityForResult(intent: Intent, request: Int) {
     check(intent.action == Intent.ACTION_CREATE_DOCUMENT && request == REQ_EXPORT_SAVE)
     suggested = intent.title
@@ -30,7 +34,7 @@ private fun startActivityForResult(intent: Intent, request: Int) {
 
 fun main(args: Array<String>) {
     fun setup(name: String): File {
-        profile = File(args.single(), name)
+        profile = File(args.single(), name).canonicalFile
         check(profile.mkdir())
         File(profile, "SGTA400.bak").writeText("previous")
         return File(profile, "SGTA400").apply {
@@ -42,7 +46,7 @@ fun main(args: Array<String>) {
         suggested = null
         launchExportSavePicker()
         val target = Uri()
-        val status = exportSaveToUri(target)
+        val status = exportSaveToUri(target, checkNotNull(pendingExport))
         val matches = target.output.toByteArray().contentEquals(expected)
         println("$status suggested=$suggested matches=$matches")
         return suggested == "SGTA400" && matches
@@ -84,7 +88,7 @@ fun main(args: Array<String>) {
     if (!export(original)) failures.add("export after interruption")
     // Leftovers from an earlier process must be ignored even after the
     // importer starts cleaning up its own failed writes.
-    for (suffix in listOf("import.tmp", "bak.tmp")) {
+    for (suffix in listOf("import.tmp", "bak.tmp", "bak", "tmp")) {
         setup(suffix)
         File(profile, "SGTA400.$suffix").apply {
             writeText("partial")
@@ -92,6 +96,26 @@ fun main(args: Array<String>) {
         }
         if (!export(original)) failures.add("stale .$suffix")
     }
+    val selected = setup("export")
+    for (name in listOf("SGTA4_EMERGENCY_GUARD.sav", "SGTA4xx", "SGTA4000", "SGTA4", "SGTA400.old")) {
+        File(profile, name).writeText("not a slot")
+    }
+    File(profile, "SGTA401").createNewFile()
+    File(profile, "SGTA402").mkdir()
+    Files.createSymbolicLink(File(profile, "SGTA403").toPath(), selected.toPath())
+    RandomAccessFile(File(profile, "SGTA404"), "rw").use { it.setLength(FoldSlots.LIMIT + 1L) }
+    check(export(original))
+    val ticket = checkNotNull(pendingExport)
+    File(profile, "SGTA411").writeText("newer")
+    val out = Uri()
+    check(exportSaveToUri(out, ticket).startsWith("Exported SGTA400 "))
+    check(out.output.toByteArray().contentEquals(original))
+    check(FoldSlots.latest(profile)?.name == "SGTA411")
+    check(selected.delete())
+    Files.createSymbolicLink(selected.toPath(), File(profile, "SGTA411").toPath())
+    var opened = false
+    check(runCatching { FoldSlots.export(profile, ticket) { opened = true; out.output } }.isFailure)
+    check(!opened)
     if (failures.isNotEmpty()) {
         println("FAIL: ${failures.joinToString()}")
         kotlin.system.exitProcess(1)

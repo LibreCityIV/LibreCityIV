@@ -31,7 +31,7 @@ int main(int argc, char **argv) {
 def verify_save_path(tmp):
     # Compare the Kotlin picker path with JNI and run the real Win32 path resolver.
     importer = (KOTLIN / "MainActivity.kt").read_text()
-    if ("File(filesDir, Fold8Ce.PROFILE)" not in importer or
+    if ("File(filesDir.canonicalFile, Fold8Ce.PROFILE)" not in importer or
             'val dst = File(saveDir, "SGTA400")' not in importer):
         raise SystemExit("Review the Android save path fixture against the updated importer")
     kotlin = (KOTLIN / "Fold8Ce.kt").read_text()

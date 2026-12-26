@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import apk
 from iv_save_test import fixture
 
@@ -45,8 +46,9 @@ def main():
         classes = tmp / "classes"
         subprocess.run([java, "-cp", cp, "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler",
                         "-no-stdlib", "-no-reflect", "-jvm-target", "17", "-classpath", stdlib,
-                        "-d", classes, source], check=True)
-        return subprocess.run([java, "-cp", f"{classes}{os.pathsep}{stdlib}", "SlotsKt", tmp]).returncode
+                        "-d", classes, source, apk.MAIN / "java/com/gta4recomp/FoldSlots.kt"], check=True)
+        return subprocess.run([java, "-cp", f"{classes}{os.pathsep}{stdlib}",
+                               "com.gta4recomp.SlotsKt", tmp]).returncode
 
 
 if __name__ == "__main__":
