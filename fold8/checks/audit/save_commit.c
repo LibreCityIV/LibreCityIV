@@ -1,0 +1,120 @@
+// One CE operation per process. Interpose only the shim's calls, never libc's.
+#define _GNU_SOURCE
+#define _FILE_OFFSET_BITS 64
+#include <errno.h>
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+static const char *fault;
+static int injected;
+
+static int hit(const char *point) {
+    if (strcmp(fault, point)) return 0;
+    injected = 1;
+    return 1;
+}
+
+static int probe_rename(const char *src, const char *dst) {
+    const char *step = strstr(dst, ".bak") ? "backup" :
+                       strstr(src, ".bak.tmp") ? "rollback" : "live";
+    char point[32];
+    snprintf(point, sizeof(point), "before-%s", step);
+    if (hit(point)) _exit(80);
+    snprintf(point, sizeof(point), "fail-%s", step);
+    if (hit(point) || (!strcmp(step, "backup") && strstr(fault, "-rollback"))) {
+        errno = EIO;
+        return -1;
+    }
+    int rc = rename(src, dst);
+    snprintf(point, sizeof(point), "after-%s", step);
+    if (!rc && hit(point)) _exit(80);
+    return rc;
+}
+
+static size_t probe_fwrite(const void *p, size_t size, size_t n, FILE *file) {
+    if (!hit("short-write")) return fwrite(p, size, n, file);
+    size_t written = fwrite(p, size, n / 2, file);
+    errno = EIO;
+    return written;
+}
+
+static ssize_t probe_write(int fd, const void *p, size_t n) {
+    if (injected && !strcmp(fault, "full")) {
+        errno = ENOSPC;
+        return -1;
+    }
+    return write(fd, p, hit("full") ? n / 2 : n);
+}
+
+static int probe_fsync(int fd) {
+    static int files;
+    struct stat st;
+    if (fstat(fd, &st)) return -1;
+    const char *point = S_ISDIR(st.st_mode) ? "sync-dir" :
+                        ++files == 1 ? "sync-first" : "sync-second";
+    if (hit(point)) {
+        errno = EIO;
+        return -1;
+    }
+    return fsync(fd);
+}
+
+#define rename probe_rename
+#define fwrite probe_fwrite
+#define write probe_write
+#define fsync probe_fsync
+#include "../../../runtime/win32/kernel32_shim.c"
+
+static CPU cpu;
+
+static uint32_t call(void (*fn)(CPU *), const uint32_t *args, size_t count) {
+    cpu.esp = 128;
+    while (count) push32(&cpu, args[--count]);
+    push32(&cpu, 0);
+    fn(&cpu);
+    assert(cpu.esp == 128);
+    return cpu.eax;
+}
+
+static int guest_write(const char *slot, const unsigned char *data, size_t n) {
+    // Only the guest stack, slot name, byte count and data need addresses.
+    static unsigned char arena[2048 + 65536];
+    g_gta4_mem_base = arena;
+    gta4_win32_set_writable_base_dir(".");
+    gta4_win32_set_game_dir(".");
+    assert(strlen(slot) < 1024);
+    strcpy((char *)GTA4_PTR(256), slot);
+    memcpy(GTA4_PTR(2048), data, n);
+    uint32_t create[] = {256, 0x40000000u, 0, 0, 2, 0, 0}; // CREATE_ALWAYS
+    uint32_t handle = call(k32_CreateFileA, create, 7);
+    assert(handle && handle != UINT32_MAX);
+    uint32_t args[] = {handle, 2048, (uint32_t)n, 160, 0};
+    int ok = call(k32_WriteFile, args, 5);
+    if (ok) assert(rd32(160) == n);
+    else assert(gta4_get_last_error(&cpu) == GTA4_ERROR_DISK_FULL && rd32(160) == n / 2);
+    int closed = call(k32_CloseHandle, &handle, 1);
+    assert(ok || !closed);
+    if (!closed) assert(gta4_get_last_error(&cpu) == GTA4_ERROR_WRITE_FAULT);
+    return closed ? 0 : -1;
+}
+
+int main(int argc, char **argv) {
+    if (argc != 4) return 2;
+    fault = argv[3];
+    int rc;
+    if (!strcmp(argv[1], "recover")) {
+        rc = gta4_atomic_recover_file(argv[2]);
+    } else if (!strcmp(argv[1], "write") || !strcmp(argv[1], "guest")) {
+        unsigned char bytes[65536];
+        size_t n = fread(bytes, 1, sizeof(bytes), stdin);
+        if (!feof(stdin) || ferror(stdin)) return 2;
+        rc = !strcmp(argv[1], "guest") ? guest_write(argv[2], bytes, n)
+                                        : gta4_atomic_write_file(argv[2], bytes, n);
+    } else return 2;
+    if (g_save_claims || (*fault && !injected)) return 3;
+    printf("%d\n", rc);
+    return 0;
+}
