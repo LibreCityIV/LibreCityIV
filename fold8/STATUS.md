@@ -4,6 +4,24 @@
 
 **Next independent result wanted** · Run [the clean checkout checks](../CONTRIBUTING.md). For Android, start with the empty fixture, then reproduce the mission and both cold loads on one identified build.
 
+## 26 December 2026 · glove surface versus skeleton
+
+Separated the two changes in [the exchange](../tools/motion/spar.hpp)
+and raised the defender's free arm in the non-dodge stance to show the
+chest. The attacker's first wind-up stays identical. C++ coverage now
+isolates the additional reach from the whole-body response. All 135
+playback schedules preserved their cues through four loops.
+
+[Surface control and method](../docs/motion-reuse.ru.md#surface) on
+procedural stand-ins using Three r180 and three-mesh-bvh 0.10.1 outside
+the checkout. Nominal marker alignment closed a 10 mm sleeve gap but
+changed the last outward contact from +11 to +22 mm at the jacket.
+Varying forearm width and depth by ±10% changed even the sign of the
+residual. No hit on the first dodge from either view. In one camera the
+silhouettes overlap. The familiar gameplay view needs its own evaluation.
+Use response without reach for the body example. Do not prescribe an IK
+offset from bones alone. No CE models, game timing or device changes.
+
 ## 26 December 2026 · following an action instead of counting names
 
 After `6749696`, [roster](../tools/motion/roster.py) checks the ACTIONTABLE

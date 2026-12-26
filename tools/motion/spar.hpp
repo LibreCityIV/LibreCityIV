@@ -5,6 +5,9 @@ namespace motion {
 // Original offline choreography. All events and action timings are inputs.
 // The action observations below stand in for decisions made by a game.
 enum class Drill { body, guard, dodge, counter, distance, cancel };
+// Marker alignment is a separate hypothesis. The marked point is not
+// necessarily where a sleeve or jacket ends.
+enum class Take { base, reaction, align };
 constexpr unsigned first=108, reply=180, intercept=100, cut=92, finish=324;
 constexpr double torso_radius=.136, guard_radius=.056;
 constexpr Action outgoing{1,2,1}, incoming{2,1,1};
@@ -68,6 +71,10 @@ struct Effort {
             const double extension=i ? .271 : .184;
             Vec target=collar+Vec{extension+.009*breath,.218*s,.052+(i?.02:.047)+.008*breath};
             Vec pole={-.21,s*.35,-1};
+            if (i==1 && which==1 && !avoids) {
+                target=collar+Vec{.16,.309,.139+.008*breath};
+                pole={-.47,.86,-.73};
+            }
             if (i==1 && defends) {
                 target=mix(target,base+Vec{.398-.053*guard,.064+.035*guard,1.497-.046*guard},parry);
                 pole=mix(pole,{.27,.065,-1},parry);
@@ -118,15 +125,16 @@ struct PairPose {
 };
 class Exchange {
     Drill drill;
-    bool enhanced;
+    Take take;
     Response a{outgoing.owner}, b{incoming.owner};
 public:
-    Exchange(Drill d, bool detail) : drill(d), enhanced(detail) {
+    Exchange(Drill d, Take variant) : drill(d), take(variant) {
         a.begin(outgoing,0);
         if (d==Drill::counter) b.begin(incoming,0);
     }
 
     PairPose sample(unsigned tick) {
+        const bool enhanced=take!=Take::base;
         const bool block=drill==Drill::guard, dodge=drill==Drill::dodge || drill==Drill::counter;
         const bool counter=drill==Drill::counter, cancel=drill==Drill::cancel && tick>=cut;
         const double t=tick/double(hz), t0=(block?intercept:first)/double(hz), t1=reply/double(hz);
@@ -153,7 +161,7 @@ public:
                    ((dodge || drill==Drill::distance)?Verdict::miss:Verdict::hit));
         }
         if (counter && tick==reply) report(b,incoming,1,Verdict::hit);
-        if (enhanced) {
+        if (take==Take::align) {
             p.persons[0].arms[0]=a.pose(p.persons[0].arms[0],t-t0);
             p.persons[1].arms[1]=b.pose(p.persons[1].arms[1],t-t1);
         }

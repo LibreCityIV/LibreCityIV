@@ -137,24 +137,39 @@ static void sweeps() {
 
 static void scenarios() {
     for (auto scene:{Drill::body,Drill::guard,Drill::dodge,Drill::counter,Drill::distance,Drill::cancel}) {
-        Exchange base(scene,false), detail(scene,true), common(Drill::body,true);
+        Exchange base(scene,Take::base), detail(scene,Take::align), common(Drill::body,Take::align);
+        Exchange response(scene,Take::reaction);
         PairPose prev{}, start{};
         int count=0;
         double gap=1, guard=1, before=0, after=0, fastest=0;
         for (unsigned t=0;t<=finish;t++) {
-            const auto a=base.sample(t), b=detail.sample(t), ref=common.sample(t);
+            const auto a=base.sample(t), b=detail.sample(t), ref=common.sample(t), c=response.sample(t);
             if (!t) start=b;
-            assert(a.cue==b.cue);
+            assert(a.cue==b.cue && b.cue==c.cue);
+            check(b.site,c.site,0);
             if (t<cut || (scene!=Drill::cancel && t<intercept))
                 check(b.persons[0].arms[0].fist,ref.persons[0].arms[0].fist,0);
             for (int i:{0,1}) {
                 anatomy(a.persons[i]);
                 anatomy(b.persons[i]);
+                anatomy(c.persons[i]);
+                check(b.persons[i].hips,c.persons[i].hips,0);
+                check(b.persons[i].collar,c.persons[i].collar,0);
+                check(b.persons[i].head,c.persons[i].head,0);
                 for (int j:{0,1}) {
                     const auto& self=b.persons[i];
                     const auto& other=b.persons[1-i];
                     check(self.legs[j].ball,start.persons[i].legs[j].ball,0);
                     const Arm& arm=self.arms[j];
+                    const auto& plain=c.persons[i].arms[j];
+                    check(arm.shoulder,plain.shoulder,0);
+                    unsigned event=i==1 ? reply : (scene==Drill::guard ? intercept : first);
+                    const bool contacted=i==1 ? scene==Drill::counter :
+                        (scene==Drill::body || scene==Drill::guard);
+                    if (!contacted || i!=j || t<event || t>=event+hz/10) {
+                        check(arm.fist,plain.fist,0);
+                        check(arm.elbow,plain.elbow,0);
+                    } else assert(length(arm.fist-plain.fist)<=.022);
                     assert(length(arm.fist-other.head)>.17);
                     if (t) {
                         auto from=prev.persons[i].arms[j];
@@ -185,6 +200,7 @@ static void scenarios() {
                 const int i=scene==Drill::counter;
                 before=length(a.persons[i].arms[i].fist-a.site)-glove;
                 after=length(b.persons[i].arms[i].fist-b.site)-glove;
+                check(a.persons[i].arms[i].fist,c.persons[i].arms[i].fist,0);
                 assert(before>.009 && before<.016 && std::abs(after)<1e-10);
             }
             prev=b;

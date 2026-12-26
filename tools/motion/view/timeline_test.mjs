@@ -25,6 +25,12 @@ for (const [name, clip] of Object.entries(clips)) {
   }
   assert.deepEqual(crossed(events, duration, 4, 3), [])
   assert.deepEqual(crossed(events, duration, 0, duration+1), [])
+  if (name.startsWith('reaction')) {
+    const aligned=clips['fight'+(Number(name.slice(8))*2+1)]
+    assert.deepEqual(events, aligned.events)
+    assert.equal(frames.length, aligned.frames.length)
+    assert.notDeepEqual(frames, aligned.frames)
+  }
   if (name.startsWith('fight') && Number(name.slice(5)) % 2) {
     const orig = clips['fight'+(Number(name.slice(5))-1)]
     assert.deepEqual(events.map(e => [e.tick,e.type]), orig.events.map(e => [e.tick,e.type]))

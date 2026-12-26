@@ -55,9 +55,10 @@ void steps(unsigned id, bool correction, bool rain, double slip) {
     }
     write_events(cues);
 }
-void fight(Drill d, bool detail) {
-    begin("fight",unsigned(d)*2+detail);
-    Exchange scene(d,detail);
+void fight(Drill d, Take take) {
+    if (take==Take::reaction) begin("reaction",unsigned(d));
+    else begin("fight",unsigned(d)*2+(take==Take::align));
+    Exchange scene(d,take);
     Track cues;
     for (unsigned tick=0;tick<=finish;tick++) {
         const auto frame=scene.sample(tick);
@@ -106,8 +107,10 @@ int main() {
     std::putchar(']');
     for (unsigned i=0;i<6;++i) {
         steps(i,i%2,i<4,i>=2 && i<4?.05:.02);
-        fight(Drill(i),false);
-        fight(Drill(i),true);
+        fight(Drill(i),Take::base);
+        fight(Drill(i),Take::align);
+        if (i==unsigned(Drill::body) || i==unsigned(Drill::guard) || i==unsigned(Drill::counter))
+            fight(Drill(i),Take::reaction);
         sign(board::Trial(i));
     }
     std::puts("}");

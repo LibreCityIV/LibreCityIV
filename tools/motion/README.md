@@ -155,6 +155,13 @@ with standing feet and a lifted trailing heel. Body mass transfer is
 suggested by coordinated motion. There is no physical simulation of a
 human, a gameplay hit test or a model of injury.
 
+The paired fight takes are the baseline and a reaction plus alignment
+of the fist with a contact **marker**. For scenes with a contact the
+recorder also writes a `reaction` take with the same response and no hand
+correction. The tests keep cues and the rest of the pose invariant between
+these last two takes. See the [surface comparison](../../docs/motion-reuse.ru.md#surface)
+for why closing the marker gap can make contact with clothing worse.
+
 [Response](exchange.hpp) accepts at most one terminal observation per action.
 A miss consumes the action silently. A new task, missed simulation tick,
 lost target or dynamic takeover cancels it. Only a confirmed hit or block
