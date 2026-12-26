@@ -4,6 +4,16 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="first-integration"></a>
+## 26 December 2026 · first M0 integration on Mac ARM64
+
+- **Player progress.** The old JNI call wrote a 94-byte text marker for a synthetic 4% warning and claimed an emergency save. At `6b2ae08` the warning asks the player to save in-game. The background diagnostic uses `fold-suspend.txt` outside the profile. The JVM launcher tests, native session probe with ASan and UBSan, and empty JNI package passed. No existing marker was removed.
+- **Blocking failure.** The [JVM slot audit](checks/audit/slots.py) reproduced six failures before the import fix. Empty and one-byte-short inputs replaced the slot. An interrupted read left three bytes which the exporter then selected. It also chose stale import and backup temporary files. Repeating a truncated import lost both complete generations. Independently, a simulated process exit after the first native rename left the only complete 6,995-byte synthetic slot in `.bak.tmp`. Recovery removed it. Can both paths retain the previous generation through repeated interruption, recovery and another failed attempt?
+- **Timing and graphics.** The opt-in [p99](checks/cadence_test.py) and [scheduler breakdown](checks/deadline_runqueue_test.py) passed at `807962c`, including a single `ready_only` with a 1 ns miss. The [DXVK probe](checks/dxvk_handle_test.py) on `19ed75f` reproduced handles 1/0/2 and then 1/1/2 with `038d0a8`. Both patch orders matched. This does not establish a cause for any earlier stall.
+- **Build.** A fresh local clone of `747321d` passed the 66 portable checks. Initial setup lacked Meson, pkg-config and glslangValidator. Retried with Meson 1.13.1, pkgconf 3.0.11, glslang 16.7.0 and the [reference SDK](../docs/build.md). Rebuilt 15 hash-checked archives, checked seven Kotlin JARs and linked 30 runtime objects, 24 JNI methods and 13 hooks. The arm64-v8a test-only APK used an empty dispatch table, SDK 29/34, ThinLTO and no PGO. Its local SHA-256 was `3f1885500caf3665f90c712d6741824b890af131254e659b1e15b27dbec7c485`. The signing key affects this value. A second clone at `fe3bc7b` passed the Mac host probes and 643 of 646 discovered tests. Two private a5 traces and one rate1 test were unavailable.
+
+No private game build, installation or device run in this series. The [synthetic events](checks/frame_events_v1.json) still need a working recorder and a verified link to display feedback.
+
 <a id="decision-review"></a>
 ## 26 December 2026 · what would change our next experiment?
 

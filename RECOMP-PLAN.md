@@ -24,7 +24,7 @@ Core can change the order, assignments, experiments and technical approach withi
 <a id="first"></a>
 ## First work packages
 
-**Current decision · M0.** Can we distinguish a long display gap, an old buffer presented on time and a foreground freeze? [The historical and synthetic cases](fold8/STATUS.md#decision-review) separate them. Test A1–A3 against all three before choosing a queue change. If our collector cannot distinguish them, repair observation first. A safety failure takes priority.
+**Current decision · M0.** [The slot audit](fold8/STATUS.md#first-integration) lost a complete generation on interruption and exported temporary data. Resolve B1 before any private trial. In parallel, test whether A1–A3 distinguish a long display gap, an old buffer presented on time and a foreground freeze. [The historical and synthetic cases](fold8/STATUS.md#decision-review) separate them. Repair observation before choosing a queue change.
 
 Start measurement (A), reliability (B) and build reproduction (C) in parallel. See [assignments for three or four agents](#team). Close the host checks in M0 before using the private build on a phone. Each row describes work still to do.
 
@@ -38,7 +38,7 @@ Start measurement (A), reliability (B) and build reproduction (C) in parallel. S
 | B3 | Isolate the [DXVK handle race](https://github.com/doitsujin/dxvk/commit/1970773e61a605666504394a4c6205d1c801bf33). Test window teardown and record the last completed stage on a stall. | Automate the [host interleaving](fold8/STATUS.md#host-probes) on the pin and test both patch orders. Verify the corrected result under concurrent publication. A failed launch, lost surface or stuck worker has an observable outcome and a recovery path. |
 | C1 | Repeat [clean setup and empty fixture](docs/build.md) independently. Identify the private stock build, its effective settings and dependencies. | A second setup reproduces the inputs. Record the manifest or the first failure and retry after correction. Never install the fixture. At M1, verify the [IV mission, persistence and lifecycle checks](#release) before using the playable APK as control A. |
 
-**First small change.** Start A1 with the [cadence tests](fold8/checks/cadence_test.py) alone, including one sample, a single outlier in 100 intervals, overlap and `--periods`. Then extend the [runqueue tests](fold8/checks/deadline_runqueue_test.py). Keep historical exports intact. Each issue can close independently of the wider work package.
+**Next checks.** Reuse the [synthetic timeline](fold8/checks/frame_events_v1.json) and [expected classifications](fold8/checks/frame_events_v1.expected.json) before wiring the producers. Keep the existing exports intact. For B1, repeat the same damaged import twice and restart recovery twice. Check the bytes of both live and backup files. Select only complete slot names for export.
 
 **Decision after M1.** Which remaining problem matters most to a player on a warm route or a different scene? Select the smallest experiment that can change the answer. If the control already meets the agreed goals, verify it in sustained play before funding an optimization.
 
@@ -124,7 +124,7 @@ A default performance change needs repeatable improvement in both orders, indepe
 <a id="reliability"></a>
 ## Reliability before speed
 
-**Saves.** [The low-battery action](android/app/src/main/cpp/jni_bridge.cpp) writes a diagnostic marker. Correct both the launcher and native result. Only report an actual confirmed slot write. [The IV reader](fold8/checks/iv_save.py) checks structure for one campaign. Preserve unknown formats and episodes. Add malformed, oversized, partial and nonempty corrupt fixtures.
+**Saves.** [The low-battery action](android/app/src/main/cpp/suspend_marker.h) writes a diagnostic outside the profile. Only report an actual confirmed slot write. [The IV reader](fold8/checks/iv_save.py) checks structure for one campaign. Preserve unknown formats and episodes. Exercise malformed, oversized, partial and nonempty corrupt fixtures.
 
 In [publication and recovery](runtime/win32/kernel32_shim.c) protect the last known good generation, serialize writers and report failures of file and directory synchronization. Interrupt before and after each rename, during recovery, on full storage and with outstanding mappings. After restart the new or previous valid slot must be loadable. Test corruption and power-loss cases with synthetic data or copied slots only.
 
