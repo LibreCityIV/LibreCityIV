@@ -3090,6 +3090,14 @@ void gta4_win32_shutdown(void) {
     }
 
     pthread_mutex_lock(&g_valloc_lock);
+    if (!remaining) {
+        for (int i = 0; i < GTA4_MAX_VALLOCS; ++i) {
+            valloc_entry_t *entry = &g_vallocs[i];
+            if (!entry->used || !entry->raw_va) continue;
+            if (entry->is_stream) (void)gta4_stream_free(entry->raw_va);
+            else (void)gta4_heap_free(entry->raw_va);
+        }
+    }
     memset(g_vallocs, 0, sizeof(g_vallocs));
     pthread_mutex_unlock(&g_valloc_lock);
 
@@ -3758,14 +3766,21 @@ static void k32_VirtualAlloc(CPU *c) {
         return;
     }
 
-    uint32_t page_sz = (dw_size + 4095u) & ~4095u;
+    uint64_t span = (uint64_t)dw_size + (lp_addr & 4095u);
+    uint64_t rounded = (span + 4095u) & ~4095ull;
+    if (rounded > UINT32_MAX - 4096u) {
+        gta4_set_last_error(c, GTA4_ERROR_NOT_ENOUGH_MEMORY);
+        GTA4_RET_STDCALL(c, 4, 0u);
+        return;
+    }
+    uint32_t page_sz = (uint32_t)rounded;
+    pthread_mutex_lock(&g_valloc_lock);
     if (lp_addr != 0u) {
         uint32_t aligned_in = lp_addr & ~4095u;
-        pthread_mutex_lock(&g_valloc_lock);
         for (int i = 0; i < GTA4_MAX_VALLOCS; ++i) {
             if (g_vallocs[i].used &&
                 aligned_in >= g_vallocs[i].base_va &&
-                aligned_in < g_vallocs[i].base_va + g_vallocs[i].req_size) {
+                aligned_in + rounded <= (uint64_t)g_vallocs[i].base_va + g_vallocs[i].req_size) {
                 g_vallocs[i].committed = 1;
                 g_vallocs[i].protect   = fl_prot;
                 pthread_mutex_unlock(&g_valloc_lock);
@@ -3775,12 +3790,26 @@ static void k32_VirtualAlloc(CPU *c) {
             }
         }
         pthread_mutex_unlock(&g_valloc_lock);
+        gta4_set_last_error(c, GTA4_ERROR_INVALID_PARAMETER);
+        GTA4_RET_STDCALL(c, 4, 0u);
+        return;
+    }
 
-        if (aligned_in >= GTA4_HEAP_BASE && aligned_in + page_sz <= GTA4_STREAM_POOL_END) {
-            gta4_set_last_error(c, GTA4_ERROR_SUCCESS);
-            GTA4_RET_STDCALL(c, 4, aligned_in);
-            return;
+    /* Reserve the record without holding the table lock during allocation.
+     * A zero-length record cannot satisfy a commit, query or release. */
+    valloc_entry_t *entry = NULL;
+    for (int i = 0; i < GTA4_MAX_VALLOCS; ++i) {
+        if (!g_vallocs[i].used) {
+            entry = &g_vallocs[i];
+            *entry = (valloc_entry_t){.used = 1};
+            break;
         }
+    }
+    pthread_mutex_unlock(&g_valloc_lock);
+    if (!entry) {
+        gta4_set_last_error(c, GTA4_ERROR_NOT_ENOUGH_MEMORY);
+        GTA4_RET_STDCALL(c, 4, 0u);
+        return;
     }
 
     /* Route >= 64 KiB streaming buffers to isolated 768 MiB pool (0xC0000000..0xEFFFFFFF) */
@@ -3796,30 +3825,16 @@ static void k32_VirtualAlloc(CPU *c) {
         raw_va = gta4_heap_alloc(page_sz + 4096u, 1);
     }
 
-    if (!raw_va) {
-        gta4_set_last_error(c, GTA4_ERROR_NOT_ENOUGH_MEMORY);
-        GTA4_RET_STDCALL(c, 4, 0u);
-        return;
-    }
-
     uint32_t aligned_va = (raw_va + 4095u) & ~4095u;
     pthread_mutex_lock(&g_valloc_lock);
-    int slot = -1;
-    for (int i = 0; i < GTA4_MAX_VALLOCS; ++i) {
-        if (!g_vallocs[i].used) { slot = i; break; }
-    }
-    if (slot >= 0) {
-        g_vallocs[slot].used      = 1;
-        g_vallocs[slot].base_va   = aligned_va;
-        g_vallocs[slot].raw_va    = raw_va;
-        g_vallocs[slot].req_size  = page_sz;
-        g_vallocs[slot].protect   = fl_prot;
-        g_vallocs[slot].is_stream = use_stream;
-        g_vallocs[slot].committed = (fl_type & 0x1000u) ? 1 : 0; /* MEM_COMMIT */
-    }
+    *entry = (valloc_entry_t){
+        .used = raw_va != 0, .base_va = aligned_va, .raw_va = raw_va,
+        .req_size = page_sz, .protect = fl_prot, .is_stream = use_stream,
+        .committed = (fl_type & 0x1000u) != 0
+    };
     pthread_mutex_unlock(&g_valloc_lock);
 
-    gta4_set_last_error(c, GTA4_ERROR_SUCCESS);
+    gta4_set_last_error(c, raw_va ? GTA4_ERROR_SUCCESS : GTA4_ERROR_NOT_ENOUGH_MEMORY);
     GTA4_RET_STDCALL(c, 4, aligned_va);
 }
 
@@ -3855,18 +3870,10 @@ static void k32_VirtualFree(CPU *c) {
     }
     pthread_mutex_unlock(&g_valloc_lock);
 
-    if (found && raw_va != 0u) {
-        if (is_stream) (void)gta4_stream_free(raw_va);
-        else           (void)gta4_heap_free(raw_va);
-    } else if (!found && (free_type & 0x8000u)) {
-        if (lp_addr >= GTA4_STREAM_POOL_BASE && lp_addr < GTA4_STREAM_POOL_END) {
-            (void)gta4_stream_free(lp_addr);
-        } else if (lp_addr >= GTA4_HEAP_BASE && lp_addr < GTA4_HEAP_END) {
-            (void)gta4_heap_free(lp_addr);
-        }
-    }
-    gta4_set_last_error(c, GTA4_ERROR_SUCCESS);
-    GTA4_RET_STDCALL(c, 3, 1u);
+    int ok = found;
+    if (raw_va) ok = is_stream ? gta4_stream_free(raw_va) : gta4_heap_free(raw_va);
+    gta4_set_last_error(c, ok ? GTA4_ERROR_SUCCESS : GTA4_ERROR_INVALID_PARAMETER);
+    GTA4_RET_STDCALL(c, 3, (uint32_t)ok);
 }
 
 static void k32_VirtualQuery(CPU *c) {

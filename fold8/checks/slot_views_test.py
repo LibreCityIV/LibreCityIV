@@ -30,6 +30,9 @@ class SlotViewsTests(unittest.TestCase):
     def test_publication_waits_for_writable_references(self):
         self.assertIn("Premature publications: 0/2", run_probe("slot_views.c"))
 
+    def test_tracking_limits(self):
+        self.assertIn("VirtualAlloc 4095/4096/4097", run_probe("tracking.c"))
+
 
 if __name__ == "__main__":
     unittest.main()
