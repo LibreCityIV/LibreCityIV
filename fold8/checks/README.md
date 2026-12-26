@@ -28,6 +28,8 @@ For an archived run, pass `--p99` to `cadence.py` for nearest-rank display p99 a
 
 The third column of SurfaceFlinger `--latency` can equal Queue while the GPU is still working. To verify it, collect `android.surfaceflinger.frame` with Perfetto. Run the two [queries](sf_frames.sql) in Trace Processor for the exact BLAST layer, exporting CSV with headers as `sf-quality` and `sf-frames.csv` beside the profile and layer histories. Run `python3 -B fold8/checks/sf_frames.py RUN --history`. Only complete, exactly matched display and acquire observations produce `acquire_split`. Other reports keep the historical field as a proxy.
 
+On a private `gpu-post` Lab build, `fold-gpu-trace` containing `use` enables the PS12 candidate. For image checks only, set `fold-gpu` to `post` and request each sample with an empty `fold-measure`. This leaves shadow batching off. Check the forced original, the active candidate and [all pixels](gpu_post_check.py) on the requested frames. The original `check` mode still requires four matching shadow passes per frame. Omit both measurement markers during timing.
+
 The Android importer targets `SGTA400` and accepts the known main IV CE structure up to 16 MiB. It leaves unsupported imports, including recognized episode titles, outside the profile. A successful transfer does not verify the game's checksum or a cold load. Export can copy other numbered slots without interpreting the campaign. The JVM test simulates Activity ownership and session state.
 
 Other scripts in this directory include device automation and experimental research tools. They are outside the quick checks. Review inputs and the [device rules](../STATUS.md) before running them. Never point them at your only copy of a profile.

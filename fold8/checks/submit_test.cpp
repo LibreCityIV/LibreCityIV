@@ -162,6 +162,25 @@ static void off() {
     assert(!unlink("fold-gpu"));
 }
 
+static void post_only() {
+    Submitter s;
+    marker("fold-gpu", "post");
+    s.start(".");
+    marker("fold-measure");
+    s.present(8, 0, 0, false);
+    assert(!s.postCheckFrame && !s.active);
+    for (UINT n : {16u, 24u}) {
+        s.present(n, 0, 0);
+        assert(!s.active && s.postCheckFrame == n + 1);
+        s.present(n + 1, 0, 0);
+        assert(!s.postCheckFrame);
+        if (n == 16) marker("fold-measure");
+    }
+    s.close();
+    assert(unlink("fold-measure") && errno == ENOENT);
+    assert(!unlink("fold-gpu"));
+}
+
 static void barriers() {
     Pass p;
     p.begin();
@@ -629,6 +648,7 @@ int main(int argc, char **argv) {
         return 0;
     }
     off();
+    post_only();
     validation();
     barriers();
     partial_bindings();

@@ -97,6 +97,10 @@ class Submitter {
     uint32_t timedPass = 0;
     bool attached = false;
     std::string request;
+    std::atomic<bool> postOnly{false};
+    bool requested(uint32_t n) const {
+        return n % 8 == 0 && !unlink(request.c_str());
+    }
     FILE *log = nullptr;
     IDirect3DDevice9 *device = nullptr;
     IDirect3DDevice9 *owner = nullptr;
@@ -236,9 +240,14 @@ public:
         if (value == "check") mode = Mode::Check;
         else if (value == "abba") mode = Mode::Abba;
         else if (value == "on") mode = Mode::On;
-        else return;
+        else if (value != "post") return;
         if (recorder.active || !access((std::string(root) + "/fold-watch").c_str(), F_OK)) return;
         request = std::string(root) + "/fold-measure";
+        // A post-processing readback needs no shadow passes or batch tracking.
+        if (value == "post") {
+            postOnly = true;
+            return;
+        }
         if (mode != Mode::On) {
             const auto pathOut = std::string(root) + (mode == Mode::Check ? "/fold-shadow-" : "/fold-perf-") +
                                  std::to_string(fold_trace::now()) + ".csv";
@@ -286,6 +295,7 @@ public:
     }
     void close() {
         std::lock_guard lock(gate);
+        postOnly = false;
         postCheckFrame.store(0, std::memory_order_release);
         // Keep Dispatch taking the gate through the last deferred draw.
         end(false);
@@ -557,8 +567,13 @@ public:
         return hr;
     }
     void present(uint32_t n, uint32_t hr, uint32_t count, bool called = true) {
-        if (!active) return;
+        if (!active && !postOnly) return;
         std::lock_guard lock(gate);
+        if (postOnly) {
+            postCheckFrame.store(n && called && !hr && requested(n) ? n + 1 : 0,
+                                 std::memory_order_release);
+            return;
+        }
         if (!active) return;
         end(false);
         if (timings) {
@@ -620,8 +635,8 @@ public:
         }
         frame = n + 1;
         pass = focused = merged = errors = 0;
-        if (!measuring && !broken && mode != Mode::On && elapsed < total &&
-            n % 8 == 0 && !unlink(request.c_str())) measuring = true;
+        if (!measuring && !broken && mode != Mode::On && elapsed < total && requested(n))
+            measuring = true;
         if (mode == Mode::Check) postCheckFrame.store(measuring ? frame : 0, std::memory_order_release);
         if (phases) phaseActive.store(measuring, std::memory_order_release);
         const unsigned step = elapsed / block % 4;
