@@ -33,6 +33,10 @@ An independent sweep of 625 synthetic file states included 305 with a structural
 
 Two clean Mac clones of `59aa821` independently rebuilt the Android dependencies and empty fixtures. The 12 payload members matched, map SHA-256 `396b8a81821efc9056ad0a8463ce28784f4722e7c696eed3d76790caefab1cfe`. The two signed containers differed. Neither fixture was installed.
 
+**Fold8 retest on `59aa821`.** Ordinary Lab, IV, Clip Capture off, stock shader, absolute sleep and the default worker wake. No instrumentation package. Two cold processes. In m14, loaded a copy of the pre-existing one-mission autosave alone. Walked to the bed and saved in empty slot 1. Verified the new manual file and the unchanged original copy. In warning02, loaded only that manual file. The apartment and $25 appeared after 64 s. The menu showed The Cousins Bellic only in slot 1.
+
+The same [disposable backup obstruction](#lab-campaign) caused a failed overwrite. At 120 s the two-line red warning was visible beside the game's Russian saving message, without overlap. It stayed visible in the menu through confirmation of empty slot 2 at 163 s. At 171 s the alert was gone. After the clean exit, slot 1 still matched m14 byte for byte. The distinct slot 2 had one mission, 1,982,878 bytes and no leftover transaction files. Verified removal of the test directory and restoration of the template and settings. Peaks 39.3 and 38.9 °C, both status 0. No failed or skipped Presents. Audio counters stayed at startup values. This checks manual progress and retry. A fresh first-mission autosave still needs an end-to-end run.
+
 <a id="lab-cue"></a>
 ## 26 December 2026 · IV timing against the actual display
 
