@@ -4,7 +4,7 @@ use delirium_data::{
     actiontable::{self, ActionTable, ResultDef},
     anim,
     animblend::Player,
-    kv,
+    kv, melee,
     meleeanims::{self, MeleeGroup},
     resource,
 };
@@ -31,9 +31,7 @@ fn load(registry: &Path, actions: &Path) -> Check<Data> {
     let table = actiontable::read(
         &bytes(actions)?,
         |name| find(&groups, |g| g.name.eq_ignore_ascii_case(name)),
-        |i, name| {
-            groups.get(i as usize).map_or(-1, |g| find(&g.anims, |a| a.name.eq_ignore_ascii_case(name)))
-        },
+        |i, name| groups.get(i as usize).map_or(-1, |g| find(&g.anims, |a| a.name.eq_ignore_ascii_case(name))),
     );
     let data = Data { groups, table };
     data.validate()?;
@@ -48,6 +46,15 @@ fn valid_names<'a>(names: impl Iterator<Item = &'a [u8]>) -> bool {
 impl Data {
     fn counter(&self, r: &ResultDef) -> bool {
         self.groups[r.anim_group as usize].name.eq_ignore_ascii_case(b"counters_player")
+    }
+
+    fn clip(&self, r: &ResultDef) -> (&[u8], &[u8], &meleeanims::Anim) {
+        let g = &self.groups[r.anim_group as usize];
+        (&g.name, &g.dictionary, &g.anims[r.anim as usize])
+    }
+
+    fn dodge(&self, r: &ResultDef) -> bool {
+        self.counter(r) && self.clip(r).2.name.to_ascii_lowercase().starts_with(b"dodge")
     }
 
     fn validate(&self) -> Check<()> {
@@ -106,15 +113,23 @@ impl Data {
         let unique: HashSet<_> = counters.clone().map(|r| r.anim).collect();
         let branches = |r: &ResultDef| r.branches.iter().filter(|b| b.0).count();
         println!(
-            "actions={} results={} branches={} counter_results={} counter_clips={} counter_branches={}",
+            "actions={} results={} branches={} counter_results={} counter_clips={} counter_branches={} \
+            dodge_results={} dodge_stops={} dodge_inputs={}",
             t.actions.len(),
             t.results.len(),
             t.results.iter().map(branches).sum::<usize>(),
             counters.clone().count(),
             unique.len(),
-            counters.map(branches).sum::<usize>()
+            counters.map(branches).sum::<usize>(),
+            t.results.iter().filter(|r| self.dodge(r)).count(),
+            t.results.iter().filter(|r| self.dodge(r) && stops_other(r)).count(),
+            t.actions.iter().filter(|a| t.results.iter().any(|r| r.name == a.move_ && self.dodge(r))).count()
         );
     }
+}
+
+fn stops_other(r: &ResultDef) -> bool {
+    melee::special_result(r.special_result).stop_opponent_homing
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -124,16 +139,48 @@ struct Delta {
     changed_window: usize,
     changed_rule: usize,
     counter_slots_affected: usize,
+    changed_dodge_inputs: usize,
+    lost_dodge_stop: usize,
+    dodge_clips_changed: usize,
+    changed_reply_test: usize,
+    changed_reply_result: usize,
 }
 
 // A directed comparison. Running it in both directions distinguishes new
 // and lost slots. Slot order may matter, so do not sort by clip or time.
 fn diff(old: &Data, new: &Data) -> Delta {
+    compare_paths(old, new, stops_other)
+}
+
+fn compare_paths(old: &Data, new: &Data, stop: impl Fn(&ResultDef) -> bool) -> Delta {
     let mut delta = Delta::default();
     let results: HashMap<_, _> = new.table.results.iter().map(|r| (r.name, r)).collect();
+    let original: HashMap<_, _> = old.table.results.iter().map(|r| (r.name, r)).collect();
     let before: HashMap<_, _> = old.table.actions.iter().map(|a| (a.name, a)).collect();
     let after: HashMap<_, _> = new.table.actions.iter().map(|a| (a.name, a)).collect();
+    let changed = |key| match (original.get(&key), results.get(&key)) {
+        (Some(a), Some(b)) => a != b || old.clip(a) != new.clip(b),
+        (None, None) => false,
+        _ => true,
+    };
+    for a in &old.table.actions {
+        if original.get(&a.move_).is_some_and(|r| old.dodge(r))
+            && (after.get(&a.name) != Some(&a) || changed(a.opponent_res))
+        {
+            delta.changed_dodge_inputs += 1;
+        }
+    }
     for r in &old.table.results {
+        let dodge = old.dodge(r);
+        if dodge {
+            let next = results.get(&r.name);
+            if stop(r) && !next.is_some_and(|row| stop(row)) {
+                delta.lost_dodge_stop += 1;
+            }
+            if !next.is_some_and(|row| old.clip(r) == new.clip(row)) {
+                delta.dodge_clips_changed += 1;
+            }
+        }
         for (i, &(active, target, time)) in r.branches.iter().enumerate() {
             if !active {
                 continue;
@@ -142,6 +189,19 @@ fn diff(old: &Data, new: &Data) -> Delta {
                 None | Some((false, _, _)) => delta.removed += 1,
                 Some((true, key, _)) if key != target => delta.changed_target += 1,
                 Some((true, _, window)) => {
+                    // Same slot and action. Its tests or output may still have changed.
+                    // Follow one hop only. Never run candidate rules or recurse into mods.
+                    if dodge {
+                        let a = before[&target];
+                        let b = after[&target];
+                        let tests = [
+                            (a.opponents_action_to_test, b.opponents_action_to_test),
+                            (a.additional_action_test, b.additional_action_test),
+                        ];
+                        delta.changed_reply_test +=
+                            usize::from(tests.iter().any(|(x, y)| before.get(x) != after.get(y)));
+                        delta.changed_reply_result += usize::from(a.move_ != b.move_ || changed(a.move_));
+                    }
                     let rule = before.get(&target) != after.get(&target);
                     if time == window && !rule {
                         continue;
@@ -161,7 +221,8 @@ fn compare(old: &Data, new: &Data) {
     let inverse = diff(new, old);
     println!(
         "groups_changed={} actions_changed={} results_changed={} removed_slots={} added_slots={} \
-        retargeted_slots={} retimed_slots={} slots_with_changed_action={} old_counter_slots_affected={}",
+        retargeted_slots={} retimed_slots={} slots_with_changed_action={} old_counter_slots_affected={} \
+        changed_dodge_inputs={} lost_dodge_stop={} dodge_clips_changed={} changed_reply_test={} changed_reply_result={}",
         old.groups != new.groups,
         old.table.actions != new.table.actions,
         old.table.results != new.table.results,
@@ -170,7 +231,12 @@ fn compare(old: &Data, new: &Data) {
         d.changed_target,
         d.changed_window,
         d.changed_rule,
-        d.counter_slots_affected
+        d.counter_slots_affected,
+        d.changed_dodge_inputs,
+        d.lost_dodge_stop,
+        d.dodge_clips_changed,
+        d.changed_reply_test,
+        d.changed_reply_result
     );
 }
 
@@ -225,12 +291,7 @@ fn stops(path: &Path) -> Check<()> {
         }
         println!(
             "hz={hz} source={} player={} inclusive={} held={} different={} after_interval_read={}",
-            sample.reference,
-            sample.advanced,
-            sample.inclusive,
-            sample.held,
-            sample.different,
-            sample.remaining
+            sample.reference, sample.advanced, sample.inclusive, sample.held, sample.different, sample.remaining
         );
     }
     let mut stress = Sample::default();
@@ -366,14 +427,42 @@ mod tests {
         let mut r = ResultDef { name: 7, ..Default::default() };
         r.branches[1] = (true, 2, [0.1, 0.3]);
         let table = ActionTable {
-            actions: vec![
-                Action { name: 2, move_: 7, ..Default::default() },
-                Action { name: 3, ..Default::default() },
-            ],
+            actions: vec![Action { name: 2, move_: 7, ..Default::default() }, Action { name: 3, ..Default::default() }],
             results: vec![r, ResultDef { name: 8, ..Default::default() }],
             completed: true,
         };
         Data { groups: vec![group], table }
+    }
+
+    #[test]
+    fn check_the_dodge_even_if_its_branches_match() {
+        let mut a = example();
+        a.groups[0].anims[0].name = b"Dodge_Left".to_vec();
+        // The upstream decoder needs PC tuning values. Use a made-up tag in this
+        // game-free test. The private overlay check exercises the actual decoder.
+        let stop = |row: &ResultDef| row.special_result == 37;
+        a.table.results[0].special_result = 37;
+        a.table.actions[0].move_ = 8;
+        a.table.actions[0].opponents_action_to_test = 3;
+        a.table.actions.push(Action { name: 4, move_: 7, ..Default::default() });
+        a.validate().unwrap();
+        assert_eq!(compare_paths(&a, &a, stop), Delta::default());
+        let mut b = a.clone();
+        b.table.results[0].special_result = 0;
+        assert_eq!(compare_paths(&a, &b, stop), Delta { lost_dodge_stop: 1, ..Delta::default() });
+        assert_eq!(compare_paths(&b, &a, stop).lost_dodge_stop, 0);
+        a.table.results[0].special_result = 0;
+        let mut b = a.clone();
+        b.table.actions[2].height_range[1] = 0.1;
+        b.table.actions[1].priority += 1;
+        b.table.results[1].blend_in += 0.1;
+        let d = diff(&a, &b);
+        assert_eq!((d.changed_dodge_inputs, d.changed_reply_test, d.changed_reply_result), (1, 1, 1));
+        assert_eq!(d.counter_slots_affected, 0);
+        let mut b = a.clone();
+        b.groups[0].dictionary = b"other".to_vec();
+        assert_eq!(diff(&a, &b).dodge_clips_changed, 2);
+        assert_eq!(diff(&a, &b).changed_reply_result, 1);
     }
 
     #[test]

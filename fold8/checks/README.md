@@ -10,6 +10,7 @@ All commands run from the repository root. Start with `python3 -B tools/check.py
 | Totals in the published comparison | `python3 -B fold8/evidence/report.py` |
 | Rain rendering and footstep ripples | `python3 -B fold8/checks/rain_paths_test.py` and `python3 -B fold8/checks/iv_ripple_draw_test.py` |
 | Do the leg lock and unarmed response preserve lengths, contact and timing? | `python3 -B fold8/checks/motion_lab_test.py` (C++17). [Controls and labelled input](../../tools/motion/README.md) |
+| Do translated CE melee, event and footstep predicates match x86? | Optional [private PC controls](../../tools/motion/README.md#ce-melee) using `motion_ce.py`, a verified local executable and an isolated translation |
 | Foot roll, shoulder clearance and a sloped curb | `python3 -B fold8/checks/contact_probes_test.py` (Clang for the two C probes). [Measurements](../../docs/motion-and-atmosphere.ru.md#probes) |
 | Can we distinguish a rotated prop from rounding or a missing definition? | `python3 -B fold8/checks/fragment_survey_test.py` (synthetic). [Optional read-only comparison of loose IV maps](../../docs/mods-and-destruction.ru.md#repeat) |
 | CE files and archive validation | `python3 -B fold8/checks/assets_test.py` and `python3 -B fold8/checks/ce_test.py` |

@@ -4,6 +4,136 @@
 
 **Next independent result wanted** · Run [the clean checkout checks](../CONTRIBUTING.md). For Android, start with the empty fixture, then reproduce the mission and both cold loads on one identified build.
 
+## 26 December 2026 · heel, toe and a wet support
+
+The extra 134 incoming time windows also matched a fresh local precise
+translation. [The step study](../docs/motion-reuse.ru.md#foot-native)
+replayed 18,179 intervals in original CE x86 with synthetic channels
+holding the three external dictionaries' event samples. The pinned
+Delirium reader gave exactly the same masks. For all 82 clip / bit pairs
+the original count and first-phase queries agreed with the channel.
+An initial long process was killed (137). Repeated with bounded batches
+of Unicorn instances, peak RSS stayed at 808 MiB. No archive or asset
+was written to this tree.
+
+With an active synthetic animation player, four mask bits mapped to the
+same first arguments as CE's named left/right heel/toe callbacks. The
+second argument differed. A zero activity field initially produced no
+requests. The actual callbacks require the character as their second
+argument. The first fixture used the audio context there and failed an
+identity check. The corrected probe took the native early exit before
+mixing. In eight of 126 passes heel and toe shared a tick (12 pairs).
+No count or flattened order changes for these four commands. Avoid
+creating a new player or treating the aggregate mask as physical contact.
+
+The existing wet-step check using this branch's local CE translation
+passed 10 controls. With a masked wet slope, 60 added pairs and 18
+boundary controls went from the project wrapper to the CE vertex writer
+on Mac. A 33 ms pair made one six-vertex wave. At 67 ms, 9 cm made one
+and 11 cm two. At 110 ms a repeated spot made two. No live physics
+or GPU. Next compare actual support callbacks with these command pairs
+before considering any change to the wave filter.
+
+The expanded [optional comparison](../tools/motion/README.md#ce-melee) matched
+649 cases on x86 and emulated Android ARM64, including 72 event queries
+and 100 step requests. The first audit rejected four read-only table
+addresses in the fixtures. Replaced the tables with synthetic dispatch
+slots in the test arena, then repeated all 649 cases. The unmodified
+audit and `verify.py --host` passed on Mac (658 tests, three private
+trace checks skipped). No FPS or handset inference from emulation.
+
+## 26 December 2026 · first replay with this branch's compiler
+
+Generated a private `precise` lift from the pinned PC CE and fresh CFG.
+The optional [replay](../tools/motion/README.md#ce-melee) matched all
+477 synthetic calls in x86 and emulated Android ARM64 on Mac. A first
+combined build caught a helper exercised by one group but excluded by
+another. Two unused symbols then collided after chunk repartitioning.
+The test requires the live helper and wraps the unused calls at link time.
+No change to the compiler or game build.
+
+The [reader comparison](../docs/motion-counters.ru.md#mods) now looks
+one level deeper than the direct slots. SDK5 / SDK6 loose files preserved
+all 63 inputs and all 11 stop commands. Local single-field controls found
+one lost command, one changed input window or height, one re-bound clip,
+ten slots sharing a changed condition and three referencing a changed
+response. First expected one affected slot for a direct action. Independent
+enumeration showed three. A synthetic test also tried to resolve a tag
+without PC tuning data. It now supplies an invented tag. The private
+control exercises the real upstream decoder. All three library tests pass.
+Next check whether the CE event reader preserves order in a long step.
+
+## 26 December 2026 · which animation supplies the counter window
+
+For the incoming action in CE, one eligible player at weight 0.01 was
+sufficient. With two such players on the same channel, the larger weight
+determined whose clock counted. At a tie the first in the test list won.
+The time predicate accepted a step going past the lower endpoint, rejected
+one ending exactly there from below and excluded the upper endpoint.
+Changing the explicit animation step with the global step held fixed was
+enough to switch the result. At the sentinel for inherited stepping the
+global step mattered. This is not a measured display-rate dependency.
+
+95 synthetic controls plus 134 additional calls using all 26 loose
+unarmed incoming windows matched x86 and emulated ARM64. For the 15
+nonzero starts, sampling 20 ms before opening passed at a supplied
+1/30 s step and failed at 1/60 s. No hit, controller latency or live
+trajectory was measured. Preserve the stock clock and blend weights.
+
+These initial command, position and timing comparisons used existing
+local precise-pairs chunks. Their producing tool revision differs from this
+checkout. Replay the portable subset with a fresh branch translation
+before drawing conclusions about this compiler.
+
+## 26 December 2026 · CE reads the opponent's animation point
+
+Replayed the original, version-checked PC functions in Unicorn on Mac
+and compared their existing NDK 28 / O2 translations. The 75 special
+command controls matched, including self versus opponent, already used,
+no target, no task and a different entity type. Missing the opponent
+still consumed the command. No inference about impact from consumption.
+
+All 307 position cases matched across x86 and emulated ARM64, including
+the arena, live stack, registers and SIMD state. Changing the opponent's
+synthetic PedRoot point from 0.14 m to 0.16 m switched eligibility at the
+0.15 m limit even with equal entity heights. The owner's bone did not.
+The first skeleton fixture lacked a valid tag mapping and read a zero
+sentinel instead. Required the actual point in the measured result.
+With no skeleton, the test used the entity transform. Twenty of 48
+nominal boundaries at different world origins rounded out of range.
+All 48 one millimetre inside and 48 outside behaved consistently.
+
+Next check which animation clock governs the opening of the window.
+The probes use synthetic arguments and local translations in isolation.
+No renderer, live task, hardware timing, game input or APK change.
+
+## 26 December 2026 · what starts a counter or a balance response
+
+Host only. In the clean PC table 63 actions lead to 11 dodge results.
+All 11 ask to stop the other fighter's homing. Four incoming moves in
+the firearm set route to the one dodge with no direct reply. The 26
+unarmed cases use five results, three visible dodges and nine distinct
+reply actions. Counting clips or reacting to a generic flag loses this
+distinction.
+
+With the pinned [Delirium Physics selector](https://github.com/PVCPC/delirium-physics/blob/23aea85bc761c11b6d3798725ef42364e31ffeb4/crates/delirium-data/src/melee.rs#L568)
+and synthetic controller samples, all 63 selected the expected row.
+Removing the opponent task, changing its action, withholding the press
+or losing the counter group or hit pool rejected every case. At 1.10 m
+and +0.16 m the 26 unarmed entries still passed but all 78 linked slots
+failed their relative position test. At 1.40 m and zero height, changing
+opponent health 170 to 169 removed the last possible replies for the
+15 eligible entries. No live time progression, trajectories or strikes.
+
+The external NM message generator with its default task parameters
+started balance and flinch once each in 128 combinations. Rebuilding the
+task per update sent 30 / 60 / 120 stop-all requests per second instead
+of one. The two PC rigs had the same 21 masses and 121 unordered contact
+pairs, but different positions for all 20 joints. Comparing ordered pairs
+had incorrectly suggested different filters. No NM solver ran. Keep the
+owner and distinguish updates from starts. Check CE semantics separately
+before treating any of these results as play behaviour.
+
 ## 26 December 2026 · glove surface versus skeleton
 
 Separated the two changes in [the exchange](../tools/motion/spar.hpp)
