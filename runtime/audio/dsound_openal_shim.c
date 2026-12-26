@@ -908,9 +908,13 @@ static void dma_prime_silence_locked(ds_buffer_t *b, uint32_t num_slices) {
 }
 
 /* ---- Circular DMA Pull Engine (1.5 ms Gold-core thread) ---- */
-static void dma_pull_one_slice_locked(ds_buffer_t *b, int allow_underrun_count) {
-    if (!b->al_source || !b->guest_buf_va || b->dma_slice_bytes == 0u || b->buf_bytes == 0u) return;
-    if (b->al_q_count >= GTA4_DS_STREAM_QUEUE_BUFS - 1u) return;
+static int dma_pull_one_slice_locked(ds_buffer_t *b, int allow_underrun_count) {
+    if (!b->al_source || !b->guest_buf_va || !b->dma_slice_count ||
+        !b->dma_slice_bytes || !b->buf_bytes) return 0;
+    if (b->al_q_count >= GTA4_DS_STREAM_QUEUE_BUFS - 1u) return 0;
+    uint32_t slot = b->al_q_tail;
+    ALuint albuf = b->al_queue_bufs[slot];
+    if (!albuf) return 0;
 
     uint32_t slice_idx = (b->dma_pull_pos / b->dma_slice_bytes) % b->dma_slice_count;
     uint32_t src_bytes = b->dma_slice_bytes;
@@ -918,7 +922,7 @@ static void dma_pull_one_slice_locked(ds_buffer_t *b, int allow_underrun_count) 
         src_bytes = b->buf_bytes - b->dma_pull_pos;
     }
     uint32_t frames = src_bytes / (b->src_block_align ? b->src_block_align : 1u);
-    if (frames == 0u) return;
+    if (frames == 0u) return 0;
 
     int16_t local_s16[4096 * 2];
     int16_t *pcm = local_s16;
@@ -944,7 +948,7 @@ static void dma_pull_one_slice_locked(ds_buffer_t *b, int allow_underrun_count) 
         b->dma_last_frame[0] = pcm[(frames - 1u) * b->channels + 0u];
         b->dma_last_frame[1] = (b->channels > 1u) ? pcm[(frames - 1u) * b->channels + 1u] : b->dma_last_frame[0];
     } else {
-        /* Smooth decay to silence without advancing pull_pos or notify credits */
+        /* A submitted fade advances the cursor and notifications like any other slice. */
         if (allow_underrun_count) {
             g_dma_underruns++;
             b->dma_need_fadein = 1;
@@ -969,9 +973,6 @@ static void dma_pull_one_slice_locked(ds_buffer_t *b, int allow_underrun_count) 
     }
     g_dma_rms_samples += total_samples;
 
-    uint32_t slot = b->al_q_tail;
-    ALuint albuf = b->al_queue_bufs[slot];
-    if (!albuf) return;
     ALsizei al_bytes = (ALsizei)(total_samples * sizeof(int16_t));
     alBufferData(albuf, b->al_format, pcm, al_bytes, (ALsizei)b->sample_rate);
     alSourceQueueBuffers(b->al_source, 1, &albuf);
@@ -1000,6 +1001,7 @@ static void dma_pull_one_slice_locked(ds_buffer_t *b, int allow_underrun_count) 
             }
         }
     }
+    return 1;
 }
 
 typedef struct {
@@ -1115,7 +1117,7 @@ static void *dma_thread_main(void *arg) {
 
                 while (b->dma_clock_bytes >= (double)(b->dma_last_pull_bytes + b->dma_slice_bytes) &&
                        b->al_q_count < GTA4_DS_STREAM_QUEUE_BUFS - 1u) {
-                    dma_pull_one_slice_locked(b, 1);
+                    if (!dma_pull_one_slice_locked(b, 1)) break;
                 }
 
                 if (b->al_source && b->al_q_count > 0u) {
@@ -2151,6 +2153,9 @@ static void dsbuf_Play(CPU *c) {
         if (b->is_dma_ring) {
             switch_to_streaming_locked(b);
             alSourcei(b->al_source, AL_LOOPING, AL_FALSE);
+            /* Repeated DirectSound Play updates flags. OpenAL Play would rewind. */
+            ALint state = AL_INITIAL;
+            if (b->al_q_count) alGetSourcei(b->al_source, AL_SOURCE_STATE, &state);
             if (b->al_q_count == 0u) {
                 b->dma_pull_pos = 0u;
                 b->play_cursor = 0u;
@@ -2163,10 +2168,10 @@ static void dsbuf_Play(CPU *c) {
                 b->dma_last_frame[1] = 0;
                 b->dma_notify_credits = (b->dma_ring_count >= 5u) ? 5u : ((b->dma_ring_count > 0u) ? 1u : 0u);
                 dma_prime_silence_locked(b, 8u);
-            } else {
+            } else if (state != AL_PLAYING) {
                 b->dma_last_tick_ns = dma_now_ns();
             }
-            if (b->al_q_count > 0u) {
+            if (b->al_q_count > 0u && state != AL_PLAYING) {
                 alSourcePlay(b->al_source);
                 record_al_err_locked();
             }
@@ -2221,6 +2226,7 @@ static void dsbuf_SetCurrentPosition(CPU *c) {
     ds_buffer_t *b = buf_from_obj_locked(self, NULL);
     if (b && b->buf_bytes > 0u) {
         pos %= b->buf_bytes;
+        if (b->src_block_align) pos -= pos % b->src_block_align;
         b->play_cursor = pos;
         b->prev_notify_cursor = pos;
         if (b->is_dma_ring) {

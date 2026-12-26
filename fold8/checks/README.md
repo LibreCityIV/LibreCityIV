@@ -24,6 +24,15 @@ All commands run from the repository root. Start with `python3 -B tools/check.py
 
 The larger suite discovers `*_test.py` in this directory. Some checks need optional tools or libraries and may skip. Keep the final test and skip counts with the host version. A simulated failure in the test log is expected for recovery cases. Use the exit code and final summary to judge the suite.
 
+To check [DirectSound playback](dma_play.c) on macOS, point `OPENAL` to an installed OpenAL Soft 1.24.3 prefix with a shared library. The loopback check runs without a sound device or game inputs.
+
+```sh
+clang -std=c17 -O2 -DGTA4_FOLD8_CE -fsanitize=address,undefined -fno-sanitize-recover=all \
+  -fvisibility=hidden -Wl,-dead_strip -I"$OPENAL/include" -L"$OPENAL/lib" \
+  -Wl,-rpath,"$OPENAL/lib" fold8/checks/dma_play.c -lopenal -o "$TMPDIR/dma_play"
+ALSOFT_DRIVERS=null "$TMPDIR/dma_play"
+```
+
 For an archived run, pass `--p99` to `cadence.py` for nearest-rank display p99 and `--deadlines` to `deadline_runqueue.py` to separate late requests from late buffers. The latter requires a scheduler trace and trace_processor_shell. These are opt-in columns. The preceding display plus one game period is a proxy for the deadline.
 
 The third column of SurfaceFlinger `--latency` can equal Queue while the GPU is still working. To verify it, collect `android.surfaceflinger.frame` with Perfetto. Run the two [queries](sf_frames.sql) in Trace Processor for the exact BLAST layer, exporting CSV with headers as `sf-quality` and `sf-frames.csv` beside the profile and layer histories. Run `python3 -B fold8/checks/sf_frames.py RUN --history`. Only complete, exactly matched display and acquire observations produce `acquire_split`. Other reports keep the historical field as a proxy. The history check compares the two SurfaceFlinger streams independently. `without_present_match` lists exact displays whose Queue is missing or outside the matching CPU Present. Do not assign their latency to a CPU frame using the nearest timestamp.

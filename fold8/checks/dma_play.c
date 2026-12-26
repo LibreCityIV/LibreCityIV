@@ -1,0 +1,89 @@
+/* Use OpenAL Soft's synchronous loopback. No game inputs or physical audio device. */
+#ifdef NDEBUG
+#error "This check needs assertions"
+#endif
+#define AL_ALEXT_PROTOTYPES
+#include "../../runtime/audio/dsound_openal_shim.c"
+#include <assert.h>
+#include <sys/mman.h>
+
+uint8_t *g_gta4_mem_base;
+int gta4_sched_pin_role(gta4_thread_role_t role) { (void)role; return 0; }
+
+static ALint offset(ALuint src) {
+    ALint x = -1;
+    alGetSourcei(src, AL_SAMPLE_OFFSET, &x);
+    assert(alGetError() == AL_NO_ERROR);
+    return x;
+}
+
+int main(void) {
+    const uint32_t obj = GTA4_COM_ARENA_BASE, sp = 0x12000;
+    g_gta4_mem_base = mmap(NULL, obj + 16384, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    assert(g_gta4_mem_base != MAP_FAILED);
+    const ALCint attrs[] = {ALC_FORMAT_CHANNELS_SOFT, ALC_STEREO_SOFT,
+        ALC_FORMAT_TYPE_SOFT, ALC_FLOAT_SOFT, ALC_FREQUENCY, 48000, 0};
+    g_al_device = alcLoopbackOpenDeviceSOFT(NULL);
+    assert(g_al_device);
+    g_al_ctx = alcCreateContext(g_al_device, attrs);
+    assert(g_al_ctx && alcMakeContextCurrent(g_al_ctx));
+
+    ds_buffer_t *b = &g_ds_sec[0];
+    b->used = b->gen = b->is_dma_ring = b->is_streaming = 1;
+    b->channels = b->src_channels = 2;
+    b->src_block_align = 4;
+    b->sample_rate = 48000;
+    b->al_format = AL_FORMAT_STEREO16;
+    b->guest_buf_va = 0x10000;
+    b->dma_slice_count = 7;
+    b->dma_slice_bytes = 1024;
+    b->buf_bytes = 7168;
+    alGenSources(1, &b->al_source);
+    alGenBuffers(GTA4_DS_STREAM_QUEUE_BUFS, b->al_queue_bufs);
+    g_dma_started = 1; /* Step synchronously. */
+    wr32(obj + 8, DS_OBJ_BUF << 16);
+    wr32(obj + 12, b->gen);
+    wr32(sp + 4, obj);
+    wr32(sp + 16, DSBPLAY_LOOPING);
+    CPU c = {.esp = sp};
+    dsbuf_Play(&c);
+    float samples[384 * 2];
+    alcRenderSamplesSOFT(g_al_device, samples, 384);
+    ALint before = offset(b->al_source);
+    uint64_t tick = b->dma_last_tick_ns;
+    assert(b->looping);
+    wr32(sp + 16, 0);
+    c.esp = sp;
+    dsbuf_Play(&c);
+    ALint after = offset(b->al_source);
+    int preserved = b->dma_last_tick_ns == tick && !b->looping;
+    c.esp = sp;
+    dsbuf_Stop(&c);
+    c.esp = sp;
+    dsbuf_Play(&c);
+    ALint resumed = offset(b->al_source);
+    c.esp = sp;
+    wr32(sp + 8, b->buf_bytes - 1);
+    dsbuf_SetCurrentPosition(&c);
+    uint32_t pos = b->dma_pull_pos;
+    dma_pull_one_slice_locked(b, 1);
+    printf("Play=%d->%d resume=%d seek=%u pulled=%llu\n", before, after, resumed, pos,
+           (unsigned long long)b->dma_last_pull_bytes);
+    int ok = before == 384 && after == before && resumed == before && preserved && pos == 7164 &&
+             b->dma_last_pull_bytes == 4 && b->dma_pull_pos == 0 && !g_dma_al_err;
+    /* A missing queue slot must stop the tick before consuming fresh audio. */
+    ALuint slot = b->al_queue_bufs[b->al_q_tail];
+    b->al_queue_bufs[b->al_q_tail] = 0;
+    b->dma_slice_fresh[0] = 1;
+    dma_pull_one_slice_locked(b, 1);
+    ok = ok && b->dma_slice_fresh[0] && b->dma_last_pull_bytes == 4;
+    b->al_queue_bufs[b->al_q_tail] = slot;
+    alDeleteSources(1, &b->al_source);
+    alDeleteBuffers(GTA4_DS_STREAM_QUEUE_BUFS, b->al_queue_bufs);
+    assert(alGetError() == AL_NO_ERROR);
+    alcMakeContextCurrent(NULL);
+    alcDestroyContext(g_al_ctx);
+    alcCloseDevice(g_al_device);
+    munmap(g_gta4_mem_base, obj + 16384);
+    return ok ? 0 : 1;
+}

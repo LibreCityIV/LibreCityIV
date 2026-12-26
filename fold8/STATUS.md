@@ -4,6 +4,15 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-dma"></a>
+## 26 December 2026 · Preserve a playing DMA buffer and guarantee progress
+
+**Host reproducer.** In [the DirectSound shim](../runtime/audio/dsound_openal_shim.c) another Play could rewind an active OpenAL source. [DirectSound](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/mt708933%28v%3Dvs.85%29) allows updating the flags without a restart. Another call, SetCurrentPosition at byte 7,167 of a 7,168 byte stereo buffer, left less than one frame. A due pull could keep the audio lock indefinitely without consuming bytes. Align to the preceding complete sample frame as in [Wine](https://github.com/wine-mirror/wine/blob/master/dlls/dsound/buffer.c#L491-L513) and leave the pull loop if there is no progress.
+
+The [synthetic test](checks/dma_play.c) uses OpenAL Soft 1.24.3 loopback. Three repeat pairs with ASan and UBSan gave a Play offset of 384 → 0 before, 384 → 384 after. Pause via Stop followed by Play also kept 384. Seek landed at 7,164 and the final four bytes were consumed. A missing queue slot preserved the fresh data. 72 portable checks, 742 of 745 tests and the native suite passed. Three optional traces were absent. This test needs a separate [OpenAL Soft build](checks/README.md).
+
+**Do not generalize to [long04](#lab-21).** The counter alone cannot tell which audio deadline was missed. A synthetic delayed retry reduced silence under short delays but delivered stale data during longer stalls. Checking the stopped state ahead of submissions could lose a fresh buffer in a different mixer interleaving. Dropped both. Check scheduler gaps on the mixer, DMA and guest audio workers before changing queue depth or priority.
+
 <a id="lab-21"></a>
 ## 26 December 2026 · First complete 21-minute IV drive on the combined build
 
