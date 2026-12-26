@@ -4,6 +4,22 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-profile-use"></a>
+## 26 December 2026 · A real drive makes the next one cheaper on the CPU
+
+**A–B–B–A.** The signed [control](#lab-alignment) and [profile-guided](#lab-training) build `d0e8f4990a096465e97cd1bc41754c54956bb2f99580c68ddfc5344709ba36b6` differ only in the game library. Both use `5cc0d0f`, the same ordered lift, O2 guest, native runtime ThinLTO and aligned DXVK. No counters in the timed builds. Same IV Lab slot, High, sleep, reserve, PS12, clips off, 190 s, unfolded Fold8 offline, USB power. The first control predates training and other experiments. Warm sections of 170 s, process CPU summed across threads per displayed interval. Clocks from Perfetto. Estimated cycles include scheduling and frequency variation.
+
+| Run | m | CPU ms / Mcycles | Main / Render ms | CPU ms ≥2 GHz | Q→display p50 ms | >49.9 ms / intervals | Live SKIN start / peak °C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| align01 A | 971 | 66.78 / 95.60 | 15.59 / 13.49 | 2.95 | 26.32 | 1 / 5,100 | 36.8 / 41.4 |
+| use01 B | 939 | 62.34 / 89.65 | 13.72 / 12.80 | 6.87 | 27.52 | 2 / 5,101 | 34.7 / 40.3 |
+| use02 B | 1,134 | 62.37 / 90.47 | 13.93 / 12.65 | 8.08 | 27.66 | 0 / 5,100 | 34.4 / 40.1 |
+| align02 A | 925 | 65.44 / 92.86 | 15.41 / 13.44 | 4.69 | 26.85 | 0 / 5,100 | 35.5 / 40.6 |
+
+**Signal and limits.** B cut CPU time by 6.64% and 4.69% against 2.01% between controls. Estimated cycles fell 6.23% and 2.57% against 2.88% A/A. Nine and 16 moving window pairs on the first 100–600 m matched within 10 m, 3 m/s and 5% on mean process and active GPU clocks. There, CPU cycles fell 9.19% and 3.30%, against 3.21% between the 11 matched control pairs. Adding Main and Render clock tolerances of 5% and placement within 10 percentage points on cores 6–7 left just six and nine pairs. Cycles fell 8.56% and 3.36%. Four A/A pairs differed by 4.94%. The second result is marginal. Both B runs spent longer at high frequency even though the CPU did less total work.
+
+All four held 30.00 FPS, p99 33.33 ms without replacements. No new mixer misses during measurement. Exit, settings, slot and protected files checked, no orientation change or pause. B queued earlier relative to display. This alone cannot tell us button-to-screen latency. The tested route was also the training route. Keep PGO as a candidate. Try another scene with a different workload, then compare the strongest combination under sustained load before changing any default. No energy or cooling claim.
+
 <a id="lab-training"></a>
 ## 26 December 2026 · Let one real drive guide the compiler
 
