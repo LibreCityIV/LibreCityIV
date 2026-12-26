@@ -4,6 +4,28 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-ordered"></a>
+## 26 December 2026 · Register promotion and guest access order on the Fold8
+
+**Experiment.** Compare [High](#lab-high) on `449e9bd` (A) with Runtime's `0ac9c79` (B) in A–B–B–A order. Same copied slot, Clip Capture off, private IV Lab, ordinary route, sleep, reserve, exact centre PS12, warm cache, O2, no PGO or ThinLTO. [CE lift](checks/lift.py) with `--promote-registers=precise-ordered` localizes guest state and orders guest memory operands in the generated C. It also retains loads when dropping a result, and stores stack data before publishing ESP. It does not implement full x86 memory ordering or reconstruct every register at a fault. Compare with the [ten-function attempt](#lab-ten).
+
+**Build.** 22,545 promoted among 47,333 guest functions. 32,791 of 47,400 C function bodies including wrappers differed. The archive grew from 73,767,128 to 86,710,080 bytes. Of 13 APK payloads only libgta4recomp.so changed. B SHA-256 `ae33efd550b188bac73473a01a06a87ac8f863e1776009d22cdad142b3601a31`, native ID `1167f412357f5cf9607381cbd7538b23f990ade4`. Rebuilding with the option omitted reproduced all 258 generated files and 257 ARM64 objects byte for byte. Only the recipe-bound table member name changed in the archive. The [differential checks](checks/ce_precise.py) passed 16 kernels, 80 geometry cases, 80 stress cases and 27 decodes. They cover a small part of the game.
+
+**Fold8.** Each launch drove 190 s. Use a contiguous 170 s sample of new displays. CPU time is the sum of running time for all Lab threads. Estimated Mcycles integrate Perfetto scheduler time at each reported CPU frequency. Both costs are per displayed interval. Each run held 30.00 FPS at p99 33.33 ms.
+
+| Run | Route m | >49.9 ms / count | Max ms | Queue to display p50 ms | CPU ms / Mcycles | GPU Mcycles | Live start / peak °C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A · quality01 | 826 | 1 / 5,098 | 50.00 | 27.29 | 73.55 / 106.73 | 8.403 | 36.2 / 40.8 |
+| B · ordered01 | 727 | 0 / 5,101 | 37.50 | 26.68 | 65.81 / 96.05 | 8.396 | 36.0 / 40.7 |
+| B · ordered02 | 1,126 | 0 / 5,101 | 41.67 | 27.28 | 66.57 / 96.31 | 8.182 | 35.5 / 40.4 |
+| A · quality02 | 939 | 0 / 5,100 | 41.67 | 27.46 | 72.81 / 109.16 | 8.427 | 32.4 / 39.8 |
+
+B used 10.5% and 8.6% less CPU time, 10.0% and 11.8% fewer estimated cycles than its paired control. The two A estimates differed by 2.3%. On moving sections between 100 and 600 m, 22 and 19 pairs of windows matched within 10 m and 3 m/s. Restricting mean app CPU and active GPU clocks to within 5% left 15 and 10 pairs. Estimated CPU Mcycles A → B were 106.78 → 94.78 and 108.93 → 99.13. No long intervals on these subsets. Windows share a run, so only two comparisons.
+
+**Limits.** Workers 2004–06 together used 22.2% and 19.5% fewer estimated cycles, 2009 used 25.9% and 32.8% fewer. Main and Render switched places on CPU6–7 in the first pair. Main cycles rose 0.5% there and fell 10.6% in the other pair. Process time at ≥2 GHz moved in opposite directions, 4.40 → 5.48 and 11.90 → 6.71 ms per displayed interval. Starting SKIN differed by 3.1 °C in the reverse pair. The phone was on USB, traffic differed and the audio underrun counter stayed flat in each sample. No claim about energy, heat, stalls or response. No rotations, unexpected pauses or protected file changes.
+
+**Next.** Keep the mode opt-in. Repeat at sustained load with [the input](#lab-pad) and [DMA](#lab-dma) fixes together in `9054e94`. Same DXVK, profile and markers. Compare default generation A (`23f2f7e4e67c51423302bd5c2eaad22e4eccaf32d919e7f7b3dbfa9078d02d55`) with ordered B (`dc9a06edfc3b56b3393ed3c0ea2047dfb70836421869f0e6a74b39e064436d68`). Only the game library changed. 72 portable checks, 743 of 746 host tests and native probes passed. Two A5 captures and one rate trace unavailable. Look for at least 5% less CPU time per display with no regression in cadence, audio, input, saves or stability. Keep separate results for unmatched starts and routes. Exercise the campaign before any default change.
+
 <a id="lab-high"></a>
 ## 26 December 2026 · First drive with High textures on the ordinary route
 
