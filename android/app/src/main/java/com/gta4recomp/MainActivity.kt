@@ -851,11 +851,14 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
                     val cpu7 = cols.getOrNull(3) ?: "0"
                     val mem = cols.getOrNull(4) ?: "0"
                     val prime = cols.getOrNull(5) ?: "0.0"
+                    val pending = cols.getOrNull(7)?.toLongOrNull() ?: 0L
+                    val timing = if (pending >= 500) "Present gap ${pending}ms"
+                                 else "$fps Present/s | ${p99}ms P99"
                     val mode = microHudSpinner.selectedItemPosition
                     microHudView.text = if (mode >= 2) {
-                        "$fps FPS | ${p99}ms P99 | ${watt}W | CPU7 ${cpu7}MHz (${prime}%) | ${mem} MiB"
+                        "$timing | ${watt}W | CPU7 ${cpu7}MHz (${prime}%) | ${mem} MiB"
                     } else {
-                        "$fps FPS | ${p99}ms P99 | ${watt}W"
+                        "$timing | ${watt}W"
                     }
                 }
                 mainHandler.postDelayed(this, 500L)

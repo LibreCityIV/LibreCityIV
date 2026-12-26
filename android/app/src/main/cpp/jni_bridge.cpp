@@ -131,7 +131,6 @@ std::mutex g_jni_cb_mutex;
 jobject g_activity_ref = nullptr;
 jmethodID g_mid_on_rumble = nullptr;
 
-std::atomic<int64_t> g_last_frame_end_ns{0};
 std::atomic<int64_t> g_last_hot_recreate_us{0};
 std::atomic<int32_t> g_main_thread_tid{0};
 std::atomic<bool> g_main_thread_promoted{false};
@@ -146,13 +145,22 @@ std::atomic<int32_t> g_bm_current_ua{0};
 std::atomic<int32_t> g_bm_plugged{0};
 
 FrameTimes g_frame_times;
+thread_local uint64_t g_present_segment = 0;
 gta4::Session g_session;
 
+int64_t MonotonicNowNs() {
+    struct timespec ts{};
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return static_cast<int64_t>(ts.tv_sec) * 1000000000LL + static_cast<int64_t>(ts.tv_nsec);
+}
+
 void StopSurfaceWaits() {
+    g_frame_times.setActive(false, MonotonicNowNs());
     g_window.stop(true);
 }
 
 void RevokeWindow() {
+    g_frame_times.setActive(false, MonotonicNowNs());
     auto *old = static_cast<ANativeWindow *>(g_window.revoke(
         std::chrono::milliseconds(1500), [](uint32_t pending) {
             GTA4_JNI_LOGE("Surface retirement timed out: %u active users", pending);
@@ -169,12 +177,6 @@ void RevokeWindow() {
     gta4_dxvk_notify_surface_changed(g_window.generation());
 #endif
     ANativeWindow_release(old);
-}
-
-int64_t MonotonicNowNs() {
-    struct timespec ts{};
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return static_cast<int64_t>(ts.tv_sec) * 1000000000LL + static_cast<int64_t>(ts.tv_nsec);
 }
 
 void ApplyNativeWindowFrameRate(ANativeWindow *win) {
@@ -639,9 +641,7 @@ void StartTelemetryThread() {
                 continue;
             }
             const uint32_t frame_num = g_present_tick_counter.load(std::memory_order_relaxed);
-            float fps = 0.0f;
-            float p99_ms = 0.0f;
-            g_frame_times.read(&fps, &p99_ms);
+            const auto stats = g_frame_times.read(MonotonicNowNs());
             const BoardPowerReading pwr = ReadBoardPowerDetailed();
             const int cpu7_mhz = ReadCpu7FreqMhz();
             int kgsl_mhz = 0;
@@ -656,9 +656,13 @@ void StartTelemetryThread() {
 
             GTA4_JNI_LOGI(
                 "[FOLD8_TELEM] frame=%u fps=%.2f p99_ms=%.2f watts=%.3f usb_w=%.3f batt_w=%.3f "
-                "cpu7_mhz=%d kgsl_mhz=%d kgsl_busy=%d",
-                frame_num, fps, p99_ms, pwr.board_w, pwr.usb_w, pwr.batt_w,
-                cpu7_mhz, kgsl_mhz, kgsl_busy);
+                "cpu7_mhz=%d kgsl_mhz=%d kgsl_busy=%d "
+                "timing=cpu_present intervals=%zu pending_ns=%lld max_ns=%lld stalls=%llu partial_stalls=%llu",
+                frame_num, stats.fps, stats.p99_ms, pwr.board_w, pwr.usb_w, pwr.batt_w,
+                cpu7_mhz, kgsl_mhz, kgsl_busy, stats.count,
+                static_cast<long long>(stats.pending_ns), static_cast<long long>(stats.max_ns),
+                static_cast<unsigned long long>(stats.stalls),
+                static_cast<unsigned long long>(stats.partial_stalls));
 
         }
     });
@@ -794,6 +798,7 @@ int gta4_android_begin_present(void) {
 #endif
             return g_session.active();
         })) return 0;
+    g_present_segment = g_frame_times.begin(MonotonicNowNs());
 
 #ifdef GTA4_LINK_RUNTIME
     const int32_t cur_tid = static_cast<int32_t>(syscall(SYS_gettid));
@@ -816,13 +821,9 @@ int gta4_android_begin_present(void) {
 
 __attribute__((visibility("default")))
 void gta4_android_end_present(void) {
-    g_window.release();
-    const int64_t now = MonotonicNowNs();
-    const int64_t prev_end = g_last_frame_end_ns.exchange(now, std::memory_order_acq_rel);
-    if (prev_end > 0 && now > prev_end) {
-        g_frame_times.record(now - prev_end);
-    }
+    g_frame_times.end(g_present_segment, MonotonicNowNs());
     g_present_tick_counter.fetch_add(1u, std::memory_order_relaxed);
+    g_window.release();
 }
 
 // 1. Initialize Mesa Turnip (via libadrenotools) before DXVK initialization.
@@ -917,6 +918,7 @@ Java_com_gta4recomp_MainActivity_nativeResumeSurface(
         return;
     }
     ApplyNativeWindowFrameRate(new_win);
+    g_frame_times.setActive(!g_app_paused.load(std::memory_order_acquire), MonotonicNowNs());
     const uint32_t notify_gen = g_window.publish(new_win);
     GTA4_JNI_LOGI("nativeResumeSurface: attached ANativeWindow %dx%d (gen=%u)",
                   ANativeWindow_getWidth(new_win), ANativeWindow_getHeight(new_win), notify_gen);
@@ -990,12 +992,12 @@ Java_com_gta4recomp_MainActivity_nativePause(
         StopSurfaceWaits();
         return;
     }
+    g_frame_times.setActive(!paused && g_window.view(), MonotonicNowNs());
     g_window.pause(paused);
     GTA4_JNI_LOGI("nativePause(%d)", paused ? 1 : 0);
     g_session.withGuest([&] { ApplyPause(paused); });
 
     if (!paused) {
-        g_last_frame_end_ns.store(0, std::memory_order_release);
         g_affinity_needs_refresh.store(true, std::memory_order_release);
     }
 }
@@ -1027,9 +1029,7 @@ Java_com_gta4recomp_MainActivity_nativeGetMicroHudStats(
     JNIEnv *env,
     jobject /*thiz*/) {
 
-    float fps = 0.0f;
-    float p99_ms = 0.0f;
-    g_frame_times.read(&fps, &p99_ms);
+    const auto stats = g_frame_times.read(MonotonicNowNs());
     const float watts = ReadBoardPowerWatts();
     const int cpu7_mhz = ReadCpu7FreqMhz();
 
@@ -1061,9 +1061,10 @@ Java_com_gta4recomp_MainActivity_nativeGetMicroHudStats(
 
     char out[256];
     std::snprintf(out, sizeof(out),
-                  "%.1f\t%.1f\t%.1f\t%d\t%.0f\t%.1f\t%llu",
-                  fps, p99_ms, watts, cpu7_mhz, mem_mb, prime_pct,
-                  static_cast<unsigned long long>(little_violators));
+                  "%.1f\t%.1f\t%.1f\t%d\t%.0f\t%.1f\t%llu\t%lld",
+                  stats.fps, stats.p99_ms, watts, cpu7_mhz, mem_mb, prime_pct,
+                  static_cast<unsigned long long>(little_violators),
+                  static_cast<long long>(stats.pending_ns / 1000000));
     return env->NewStringUTF(out);
 }
 
@@ -1071,6 +1072,10 @@ Java_com_gta4recomp_MainActivity_nativeGetMicroHudStats(
 void ExtractAndLogBenchmarkResults(const std::string &docs_dir, const std::string &game_dir) {
     if (g_bench_extracted.exchange(true, std::memory_order_acq_rel)) return;
 
+    const auto stats = g_frame_times.read(MonotonicNowNs());
+    GTA4_JNI_LOGI("[FOLD8_PRESENT] timing=cpu_present max_ns=%lld stalls=%llu partial_stalls=%llu",
+                  static_cast<long long>(stats.max_ns), static_cast<unsigned long long>(stats.stalls),
+                  static_cast<unsigned long long>(stats.partial_stalls));
     gta4_d3d9_telemetry_t tel{};
     gta4_d3d9_get_telemetry(&tel);
     const uint64_t w_samples = g_telem_watts_samples.load(std::memory_order_relaxed);
@@ -1269,13 +1274,12 @@ Java_com_gta4recomp_MainActivity_nativeStartGame(
 #ifdef GTA4_FOLD8_CE
     gta4_sched_adpf_pause(0);
 #endif
-    g_last_frame_end_ns.store(0, std::memory_order_release);
     g_main_thread_tid.store(0, std::memory_order_release);
     g_main_thread_promoted.store(false, std::memory_order_release);
     g_render_thread_pinned.store(false, std::memory_order_release);
     g_affinity_needs_refresh.store(false, std::memory_order_release);
     g_present_tick_counter.store(0u, std::memory_order_release);
-    g_frame_times.reset();
+    g_frame_times.reset(g_window.view() != nullptr);
     g_telem_watts_sum_mw.store(0u, std::memory_order_release);
     g_telem_watts_samples.store(0u, std::memory_order_release);
     g_bench_extracted.store(false, std::memory_order_release);
@@ -1502,6 +1506,7 @@ Java_com_gta4recomp_MainActivity_nativeStopGame(
     if (!OwnsActivity(env, thiz)) return;
     const auto id = g_session.current();
     if (!id) return;
+    g_frame_times.setActive(false, MonotonicNowNs());
     // Foreground stop keeps the display available for WM_CLOSE. Destruction
     // revokes display waits immediately; the supervisor joins off the UI.
     if (destroyingActivity == JNI_TRUE) StopSurfaceWaits();
