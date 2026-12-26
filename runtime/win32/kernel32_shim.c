@@ -1919,8 +1919,8 @@ static int kobj_destroy_locked(kobj_t *obj) {
     } else if (obj->kind == HOBJ_MAPPING) {
         kobj_t *file = obj->u.mapping.save_file;
         if (obj->u.mapping.fd >= 0) {
-            if (close(obj->u.mapping.fd) && file) {
-                __atomic_store_n(&file->u.file.write_err, 1, __ATOMIC_RELEASE);
+            if (close(obj->u.mapping.fd)) {
+                if (file) __atomic_store_n(&file->u.file.write_err, 1, __ATOMIC_RELEASE);
                 ok = 0;
             }
             obj->u.mapping.fd = -1;
@@ -1980,7 +1980,7 @@ static int htbl_release(kobj_t *obj) {
     pthread_mutex_lock(&g_htbl_lock);
     int ok = htbl_release_locked(obj);
     pthread_mutex_unlock(&g_htbl_lock);
-    if (!ok) fprintf(stderr, "[VFS] deferred save publication failed\n");
+    if (!ok) fprintf(stderr, "[VFS] deferred file or mapping close failed\n");
     return ok;
 }
 
@@ -2201,11 +2201,9 @@ typedef struct {
     uint32_t view_va;
     uint32_t raw_va;
     size_t   size;
-    int      fd;
     uint64_t file_offset;
-    int      writable;
     int      is_stream;
-    kobj_t  *save_mapping;
+    kobj_t  *write_mapping; /* owns the descriptor for writeback */
 } map_view_entry_t;
 
 static pthread_mutex_t  g_mapview_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -3103,8 +3101,13 @@ void gta4_win32_shutdown(void) {
     pthread_mutex_unlock(&g_valloc_lock);
 
     pthread_mutex_lock(&g_mapview_lock);
-    for (int i = 0; i < GTA4_MAX_MAP_VIEWS; ++i) {
-        if (g_mapviews[i].used && g_mapviews[i].fd >= 0) close(g_mapviews[i].fd);
+    if (!remaining) {
+        for (int i = 0; i < GTA4_MAX_MAP_VIEWS; ++i) {
+            map_view_entry_t *entry = &g_mapviews[i];
+            if (!entry->used || !entry->raw_va) continue;
+            if (entry->is_stream) (void)gta4_stream_free(entry->raw_va);
+            else (void)gta4_heap_free(entry->raw_va);
+        }
     }
     memset(g_mapviews, 0, sizeof(g_mapviews));
     pthread_mutex_unlock(&g_mapview_lock);
@@ -4151,8 +4154,8 @@ static map_view_entry_t *reserve_view(kobj_t *mapping, uint64_t off, size_t size
         if (!other->used) {
             if (!entry) entry = other;
             if (!file || !file->u.file.save_views) break;
-        } else if (file && other->save_mapping &&
-                   other->save_mapping->u.mapping.save_file == file &&
+        } else if (file && other->write_mapping &&
+                   other->write_mapping->u.mapping.save_file == file &&
                    off < other->file_offset + other->size && other->file_offset < off + size) {
             busy = 1;
         }
@@ -4161,18 +4164,20 @@ static map_view_entry_t *reserve_view(kobj_t *mapping, uint64_t off, size_t size
         *error = GTA4_ERROR_SHARING_VIOLATION;
         entry = NULL;
     } else if (entry) {
-        *entry = (map_view_entry_t){.used = 1, .fd = -1, .file_offset = off,
-                                    .size = size, .save_mapping = mapping};
+        *entry = (map_view_entry_t){.used = 1, .file_offset = off,
+                                    .size = size, .write_mapping = mapping};
         if (file) file->u.file.save_views++;
     }
     pthread_mutex_unlock(&g_mapview_lock);
     return entry;
 }
 
-static void release_view(map_view_entry_t *entry) {
+static void release_view(map_view_entry_t *entry, int write_failed) {
+    kobj_t *mapping = entry->write_mapping;
+    kobj_t *file = mapping ? mapping->u.mapping.save_file : NULL;
+    if (file && write_failed) __atomic_store_n(&file->u.file.write_err, 1, __ATOMIC_RELEASE);
     pthread_mutex_lock(&g_mapview_lock);
-    if (entry->save_mapping)
-        entry->save_mapping->u.mapping.save_file->u.file.save_views--;
+    if (file) file->u.file.save_views--;
     entry->used = 0;
     pthread_mutex_unlock(&g_mapview_lock);
 }
@@ -4211,7 +4216,9 @@ static void k32_MapViewOfFile(CPU *c) {
     }
 
     size_t sz = (size_t)length;
-    int pin = writable && mobj->u.mapping.save_file;
+    /* A reader only needs the snapshot. Writers already hold a reference
+     * to the mapping, so they can share its descriptor for positional I/O. */
+    int pin = writable && mobj->u.mapping.fd >= 0;
     uint32_t error = GTA4_ERROR_NOT_ENOUGH_MEMORY;
     map_view_entry_t *entry = reserve_view(pin ? mobj : NULL, off, sz, &error);
     if (!entry) {
@@ -4220,7 +4227,6 @@ static void k32_MapViewOfFile(CPU *c) {
         GTA4_RET_STDCALL(c, 5, 0u);
         return;
     }
-    int dup_fd = -1;
     int use_stream = (sz >= 65536u);
     uint32_t raw_va = use_stream ? gta4_stream_alloc((uint32_t)(sz + 4096u), 1) : gta4_heap_alloc((uint32_t)(sz + 4096u), 1);
     if (!raw_va && use_stream) {
@@ -4243,8 +4249,6 @@ static void k32_MapViewOfFile(CPU *c) {
             if (r == 0) break;
             done += (size_t)r;
         }
-        dup_fd = dup(mobj->u.mapping.fd);
-        if (dup_fd < 0) goto fail_view;
     } else if (mobj->u.mapping.anon_buf) {
         memcpy(dst, mobj->u.mapping.anon_buf + off, sz);
     }
@@ -4261,8 +4265,6 @@ static void k32_MapViewOfFile(CPU *c) {
     pthread_mutex_lock(&g_mapview_lock);
     entry->view_va   = view_va;
     entry->raw_va    = raw_va;
-    entry->fd        = dup_fd;
-    entry->writable  = writable;
     entry->is_stream = use_stream;
     pthread_mutex_unlock(&g_mapview_lock);
     gta4_set_last_error(c, GTA4_ERROR_SUCCESS);
@@ -4270,10 +4272,9 @@ static void k32_MapViewOfFile(CPU *c) {
     return;
 
 fail_view:
-    if (dup_fd >= 0) close(dup_fd);
     if (raw_va && use_stream) (void)gta4_stream_free(raw_va);
     else if (raw_va) (void)gta4_heap_free(raw_va);
-    release_view(entry);
+    release_view(entry, 0);
     htbl_release(mobj);
     gta4_set_last_error(c, error);
     GTA4_RET_STDCALL(c, 5, 0u);
@@ -4284,7 +4285,6 @@ static void k32_UnmapViewOfFile(CPU *c) {
     map_view_entry_t ev;
     map_view_entry_t *entry = NULL;
     memset(&ev, 0, sizeof(ev));
-    ev.fd = -1;
 
     pthread_mutex_lock(&g_mapview_lock);
     for (int i = 0; i < GTA4_MAX_MAP_VIEWS; ++i) {
@@ -4299,11 +4299,12 @@ static void k32_UnmapViewOfFile(CPU *c) {
 
     uint32_t error = entry ? GTA4_ERROR_SUCCESS : GTA4_ERROR_INVALID_PARAMETER;
     if (entry) {
-        if (ev.writable && ev.fd >= 0) {
+        if (ev.write_mapping) {
+            int fd = ev.write_mapping->u.mapping.fd;
             const uint8_t *src = (const uint8_t *)GTA4_PTR(ev.view_va);
             size_t done = 0u;
             while (done < ev.size) {
-                ssize_t w = pwrite(ev.fd, src + done, ev.size - done, (off_t)(ev.file_offset + done));
+                ssize_t w = pwrite(fd, src + done, ev.size - done, (off_t)(ev.file_offset + done));
                 if (w < 0 && errno == EINTR) continue;
                 if (w <= 0) {
                     error = map_io_errno(w ? errno : EIO, 1);
@@ -4312,13 +4313,8 @@ static void k32_UnmapViewOfFile(CPU *c) {
                 done += (size_t)w;
             }
         }
-        if (ev.fd >= 0 && close(ev.fd) && !error) error = GTA4_ERROR_WRITE_FAULT;
-        if (ev.save_mapping && error) {
-            kobj_t *file = ev.save_mapping->u.mapping.save_file;
-            __atomic_store_n(&file->u.file.write_err, 1, __ATOMIC_RELEASE);
-        }
-        release_view(entry);
-        if (!htbl_release(ev.save_mapping) && !error) error = GTA4_ERROR_WRITE_FAULT;
+        release_view(entry, error != GTA4_ERROR_SUCCESS);
+        if (!htbl_release(ev.write_mapping) && !error) error = GTA4_ERROR_WRITE_FAULT;
         if (ev.is_stream) (void)gta4_stream_free(ev.raw_va);
         else              (void)gta4_heap_free(ev.raw_va);
     }

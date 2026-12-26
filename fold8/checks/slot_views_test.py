@@ -31,7 +31,10 @@ class SlotViewsTests(unittest.TestCase):
         self.assertIn("Premature publications: 0/2", run_probe("slot_views.c"))
 
     def test_tracking_limits(self):
-        self.assertIn("VirtualAlloc 4095/4096/4097", run_probe("tracking.c"))
+        output = run_probe("tracking.c")
+        self.assertIn("VirtualAlloc 4095/4096/4097", output)
+        self.assertIn("MapViewOfFile 511/512/513", output)
+        self.assertIn("one descriptor and shutdown passed", output)
 
 
 if __name__ == "__main__":
