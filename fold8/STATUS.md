@@ -211,7 +211,7 @@ Only 30 of 47 / 38 and 27 of 46 / 41 moving windows matched, below 80%. No pair 
 
 Two independent local clones of `d3bb1f4` used different directory names, empty build directories and separate signing keys. Both passed the portable checks, dependency setup, Android link and fixture assembly on the same Mac. [fixture_match.py](checks/fixture_match.py) matched inputs and all 12 payload members. SHA-256 of the sorted member map was `b1f47c90b82c9b2a5ca6baab4aa915349f538731b965d1c8997535f6f3cc40c7`. Signed APK hashes differed. Neither fixture went on the phone.
 
-The [host suite](#lab-exit-default), fault tests and fixture checks close M0 with three unavailable trace replays. The candidate M1 Lab APK uses `f0d1481`, which differs from this integration only in documentation and evidence. Use the same APK, Clip Capture off, absolute sleep and the default worker wake for campaign and repeat controls. A different diagnostic APK can inform the next experiment. It cannot qualify this build.
+The [host suite](#lab-exit-default), fault tests and fixture checks close M0 with three unavailable trace replays. The first M1 Lab APK used `f0d1481`, which differs from this integration only in documentation and evidence. [Recovery after two failures](#lab-save-retry) subsequently moved the control to `59aa821`. Keep the older controls separate. A different diagnostic APK can inform the next experiment. It cannot qualify this build.
 
 <a id="lab-heat"></a>
 ## 26 December 2026 · second sustained IV attempt

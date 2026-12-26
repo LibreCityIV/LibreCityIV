@@ -24,7 +24,7 @@ Core can change the order, assignments, experiments and technical approach withi
 <a id="first"></a>
 ## Establish the IV control
 
-**M1 is active.** [M0 passed on the host](fold8/STATUS.md#host-m0), with three private trace replays unavailable. Use the [identified IV Lab build](fold8/STATUS.md#lab-exit-default) with **Clip Capture off**, stock shader, absolute sleep and the default worker wake. Keep the original profile untouched. Separate [earlier recording-on runs](fold8/STATUS.md#lab-replay). Do not spend more time on recording.
+**M1 is active.** [M0 passed on the host](fold8/STATUS.md#host-m0), with three private trace replays unavailable. Use [IV Lab `59aa821`](fold8/STATUS.md#lab-save-retry) with **Clip Capture off**, stock shader, absolute sleep and the default worker wake. This build includes recovery after a failed backup and failed removal. Repeat the [earlier controls](fold8/STATUS.md#lab-m1-repeat) and lifecycle checks on this APK. Keep the original profile untouched. Separate [earlier recording-on runs](fold8/STATUS.md#lab-replay). Do not spend more time on recording.
 
 | Work in parallel | What closes it on this build |
 | --- | --- |
