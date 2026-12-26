@@ -4,6 +4,24 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-ten"></a>
+## 26 December 2026 · Ten CPU hot functions on the common build
+
+[Earlier sampled driving](#lab-navigation), drive12, 87,526 process samples. Ten collision and sound routines accounted for 8,415 direct samples, including 4,786/15,361 on three physics workers and 3,586/7,345 on the audio worker. Only 43/21,793 on Main and none on Render. Expect a possible reduction in CPU work. Whether another thread finishes sooner depends on what waits for it.
+
+**Mac.** Local `e451a57e6` combines `449e9bd` with Runtime's `2831852` and an opt-in selective register promotion. Fresh generation from the same private input changed exactly 10 of 47,400 function bodies including wrappers. Checked 47,333 guest functions in 257 objects, NDK 28.2, -O2, PGO and ThinLTO off. Across 16 synthetic paths the dynamic ARM64 instruction count went from 23,778 to 18,031. ADPCM fell from 1,879 to 818 while unpack rose from 70 to 86. The 80 stress, 80 geometry and 27 decode comparisons passed. Runtime's additional fault tests found a changed access order in `plane` and 13 new ESP differences across 97 interrupted stack boundaries. Do not select this mode for users. Correctness under faults is unresolved.
+
+The first package comparison assumed both training IDs would match. PGO is off. Each ID must equal its own archive signature. Verified both with the existing PGO reader, the source and artifact hashes, identical build options and all 13 packaged payloads. Only `libgta4recomp.so` changed. Lab APK SHA-256 `1995c8b624215ceb91bd1a691c2116cc4ad386228754f07dacb82452e3aaa953`. Test alongside the unchanged guest in a disposable profile only if it can inform a safer general mechanism.
+
+<a id="lab-shortcut"></a>
+## 26 December 2026 · Enter the expensive district early
+
+**near01.** Local experiment `5a297ff09`, Lab APK SHA-256 `e1c7be49594c483624e71584b0243de4bb1ac684b97b9435b8d037f4498d6985`. [M1 conditions](#lab-control) except the diagnostic vehicle starts near the position at 664 s of [long03](#lab-continuous) and targets its goal 15. The campaign and normal route do not use this change. Travelled 1,498 m, reached goal 17 within about a minute. Sampled 170 s, 30.00 displayed FPS, p99 33.33 ms, two gaps above 66.5 ms in 5,100 intervals. Live SKIN 36.4 to peak 41.2 °C, status 1. No replacements. Clean exit, settings, slot and protected files verified.
+
+**Different misses.** Goal 17 had 0/2,016 long intervals here and 11/1,885 late in long03. Counted by nearest drive record. Over goals 16–18, 50 of 62 and 66 moving windows matched within 10 m, 3 m/s, 10° heading and the same destination. They had 1/2,551 and 4/2,547 long intervals. Coverage, camera, heat, shader, clock and start history limit the comparison. A short drive cannot substitute for late-session validation.
+
+**Before Queue.** At 10.5 and 138.2 s, display gaps of 66.62 and 70.78 ms. Render used 11.10 and 10.43 ms before Present. Present to Queue took 52.48 and 55.25 ms. In that time `dxvk-cs` ran for 52.43 and 53.45 ms, recreating the [earlier pattern](#lab-road-sleep). The DMA underrun counter advanced from 1 to 4. Only the first increase was in a two-second sample containing one of these gaps. No stack or allocation events in this trace. Repeat this entrance with both enabled to distinguish recording, memory and pipeline costs.
+
 <a id="lab-control"></a>
 ## 26 December 2026 · M1 control on the Fold8
 
