@@ -4,6 +4,22 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-exit-default"></a>
+## 26 December 2026 · IV exit wake and its rollback
+
+Private Lab `f0d1481`, APK SHA-256 `2fda8eb0cf774286603770f020be4ff87223c7c227a6dd226b9bceb0ad71609a`. Same offline Fold8, original IV with Clip Capture off, stock PS12, stock presenter wait, [query handoff](#query-overlap) and a fresh process for every attempt. F10 during the street transition and once during loading. The [targeted wake](#lab-join) is active without a marker. A private `fold-stop-off` file restores the old behavior for the next process.
+
+| Attempt | Scene / wake | Main waiting on 2000 / 2001, ms | F10 to dispatch / guest return / stop, ms | Outcome |
+|---|---|---:|---:|---|
+| exittrial01 | door / on | 0.006 / 0.136 | 7 / 1,193 / 1,529 | clean |
+| exittrial02 | door / off | 804.23 / 999.57 | 5 / 3,004 / 3,270 | timeout, rejected |
+| exittrial03 | door / on | 0.051 / 0.143 | 1 / 1,102 / 1,398 | clean |
+| exittrial04 | loading / on | unknown wakers | 25 / 453 / 697 | clean |
+
+Switch samples matched the same CE retirement wait with no reported loss. The rollback reproduced the timeout after dispatch. Switching back cleared both long idle waits. The three-second deadline and normal joins remain intact. The copied slot was unchanged in all four runs. The following cold start loaded the apartment and reached the road. The profile, settings and build 150 passed verification after each trial. Peak skin 37.9–39.0 °C, status 0.
+
+The combined tree passed 72 project tests, 735 of 738 Fold8 tests (three private trace cases skipped), native probes and the stream test under ASan/UBSan and TSan. The independent host review confirmed the targeted predicate and real-permit priority. A synthetic worker returning from an active job while Main holds its pool lock could still block with either policy. Its reachability in IV is unknown. This fix addresses serial idle waits on exit. The separate [foreground stall](#lab-off) remains unconfirmed on this build.
+
 <a id="lab-pool"></a>
 ## 26 December 2026 · what the 64 MiB increase cost
 
