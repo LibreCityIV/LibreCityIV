@@ -4,6 +4,30 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-m1-repeat"></a>
+## 26 December 2026 · IV repeatability on the M1 build
+
+[Same APK and switches](#lab-exit-default), stock PS12, absolute sleep, worker wake, Clip Capture off, a fresh process for every drive. Offline Fold8, unfolded, USB, brightness 1, warm caches, 60 Hz. Each drive starts from a copy of the same slot. We measure the actual displays from about 5 to 175 s of the 190 s route. mroad01 stopped **before launch** when profile checks saw the game's new suspension backup after the [mission](#lab-campaign). Verified both files, kept them, restored the preset and allowed the exact backup name.
+
+[Two runs with FrameTracer and scheduler data](evidence/lab-drive.csv) covered the same 899.3 m. Both delivered 30.00 FPS, p99 33.33 ms, maximum 50.00 ms and no replacements. mroad02 had 16 intervals over 49.9 ms out of 5,101, mroad03 had 6 out of 5,100. No consecutive long intervals. In the 100–750 m sector, 34 of at most 44 moving windows matched by position and speed, below the 80% target. The matched subset had 7/1,736 and 0/1,734. The route alone does not reproduce traffic or the view.
+
+| Trace | CPU ms per interval, process / presenter wait | GPU Mcycles per display | Median request to display ms | Queue in corresponding Present |
+|---|---:|---:|---:|---:|
+| mroad02 | 74.094 / 0.056 | 8.908 | 16.495 | 5,338 / 5,340 |
+| mroad03 | 74.575 / 0.057 | 8.919 | 16.339 | 5,341 / 5,341 |
+
+FrameTracer matched all 5,102 and 5,101 display timestamps, including the first endpoints. The third history timestamp was Queue instead of Acquire on 64 and 50 displays. Using actual Acquire, 17 of 22 long intervals had a late requested time with Acquire in time by the slot test. Both were late once. Four had neither late. In the first trace two Queue events fell outside their numbered Present, by 706 and 163 µs. Only frame 6,081 was in the measurement window. Exclude it from guest attribution. Its following display interval lasted 50 ms.
+
+For each of the 22 gaps, we used the preceding display + 33.333 ms as a reference. The compositor must latch earlier.
+
+* Eleven followed a jump of 45.63–49.77 ms between requested times. Acquire preceded the reference by 9.71–17.10 ms, but the request missed it by 0.17–0.32 ms. Latch followed 8.65–8.84 ms after the reference. Try keeping a common phase with the display.
+* Seven had unchanged 33.33 ms request spacing. Acquire fell between 3.95 ms early and 1.61 ms late. On a continuous 30 Hz grid from the first observed display, all seven returned from an early display. A slow GPU alone would not explain this pattern.
+* Four had both Acquire and Latch before the reference. The following interval was 16.67 ms in all four. Earlier submission alone may not resolve them.
+
+**Temperature matching.** [Android's thermal service](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/services/core/java/com/android/server/power/ThermalManagerService.java#814) prints cached and current readings. Before these two runs the cache showed 37.9 and 37.8 °C while the HAL reported 34.6 and 35.3 °C. Both at status 0. Peaks were 41.8 and 42.0 °C, status 1 and 2. Earlier equal starting maxima alone cannot demonstrate equal cooling. Continue to stop on either reading. Retain the current sensor value separately for comparisons.
+
+**Light collection.** mlite01 used the same APK and profile without FoldProfiler or a system trace. It had 92/5,099 gaps over 49.9 ms, 0 over 66.5 ms, p99 50 ms, maximum 54.17 ms and no replacements at 29.997 FPS. Of the 92, 42 were followed by a gap under 20 ms. None had a request interval over 40 ms. Request to display had a median of 1.33 ms, consistent with [earlier short leads](#lab-road-phases). The car covered 817 m. GPU work was 9.019 Mcycles per display at 351 MHz. The live sensor went from 35.3 to 42.1 °C, status 0 to 2. This rules out a need for deep tracing to see irregular delivery. The different phase and distance preclude an overhead estimate. Across all three launches the initial audio counters stayed flat. Each F10 completed, followed by verified restoration.
+
 <a id="iv-profile-id"></a>
 ## 26 December 2026 · directory work during an IV profile read
 
