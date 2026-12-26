@@ -4,6 +4,20 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-no-timing"></a>
+## 26 December 2026 · driving with and without Vulkan present timing
+
+[Two launches](evidence/lab-drive.csv), same [Fold8 setup](#lab-road-clock), IV, Clip Capture off, stock PS12, exit wake on, 30 Hz cap and FIFO. Private branch `daca006`, APK SHA-256 `52ac78cb48bf66bf4d9e6aadd07b56a3ad0ef4837ae8602b3345ac86263e875d`. Only etroad01 used [DXVK's present timing opt-out](https://github.com/doitsujin/dxvk/blob/19ed75f/src/dxvk/dxvk_device_info.cpp#L635-L661). Both presentTiming and presentWait2 changed together. Both clean exits, unchanged owner settings, profiles and reference.
+
+| 170 s sample | Timing | Gaps >49.9 ms / intervals | Max ms | Queue to display p50 ms | Acquire late, request on time / late | Presenter / app CPU ms per interval | Peak skin °C |
+|---|---|---:|---:|---:|---:|---:|---:|
+| etroad01 | off | 17 / 5,101 | 58.31 | 20.48 | 16 / 1 | 7.46 / 74.83 | 41.4 |
+| etroad02 | on | 27 / 5,099 | 116.45 | 21.38 | 23 / 4 | 7.50 / 74.77 | 41.9 |
+
+37/45 moving windows matched by position and speed. Four vs sixteen long intervals per 1,888 matched intervals. The camera and traffic were uncontrolled. Timing off still missed displays and used similar presenter CPU. Keep the existing default. One history entry was replaced in etroad02. One and ten Queue records respectively fell outside the same-numbered CPU Present, so use display fences independently of CPU attribution.
+
+Perfetto recorded 1,266 and 1,750 Lab GPU memory changes. All increases came from DXVK command or shader threads. The two requested KGSL allocation events returned no rows and there were two ftrace setup errors in each trace. Process memory changes cannot rule out a driver allocation on Render. Keep only the working GPU counter in the next phase probe.
+
 <a id="lab-long"></a>
 ## 26 December 2026 · first sustained drive attempt
 
