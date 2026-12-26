@@ -736,7 +736,8 @@ class GTA4Lifter(Lifter):
 
         def ext_target_live(tva):
             if tva in CRT_DIRECT_OVERRIDES or tva in NATIVE_DIRECT_OVERRIDES:
-                return 0
+                # Like CALL override + RET, no guaranteed flag kills.
+                return ret_live_out
             if callee_map is not None and tva in callee_map:
                 return callee_map[tva]
             return ALL_FLAGS
@@ -1855,7 +1856,7 @@ def solve_interproc_eflags(lifter, ir_map, addr_taken_set, iat_slot_vas):
 
         def add_ext_edge(b_idx, tva):
             if tva in CRT_DIRECT_OVERRIDES or tva in NATIVE_DIRECT_OVERRIDES:
-                has_plain_ext_exit[b_idx] = True
+                is_ret[b_idx] = True  # Preserve the caller's demand across a tail call.
                 return
             if tva in ir_map:
                 ext_tail_tgts[b_idx].append(tva)
@@ -2739,6 +2740,20 @@ def _run_noncontig_cfg_selftests():
     )
     eli_e, _, _, _ = solve_interproc_eflags(lf, {0x00D97100: ir_e}, set(), set())
     assert (eli_e[0x00D97100] & F_ZF) != 0, f"expected F_ZF live at entry, got {eli_e[0x00D97100]}"
+
+    # Case F: SETZ after a call observes ZF across the callee's tail jump
+    # to memset. Either INC produces it or the caller must supply it.
+    caller, tail = 0x00D91000, 0x00D92000
+    target = next(va for va, name in CRT_DIRECT_OVERRIDES.items() if name.endswith("_memset"))
+    call = bytes.fromhex("6a00 6a00 6a00 e8f50f0000 0f94c2 83c40c c3")
+    for inc in (b"", b"\x41"):
+        jump = b"\xe9" + struct.pack("<i", target - tail - len(inc) - 5)
+        ir = {caller: lf.disasm_function_ir(call, caller), tail: lf.disasm_function_ir(inc + jump, tail)}
+        live, returns, _, _ = solve_interproc_eflags(lf, ir, {caller}, set())
+        assert returns[tail] == F_ZF and live[tail] == (0 if inc else F_ZF)
+        ins, _, labels, _ = ir[tail]
+        after, _ = lf._analyze_flags(ins, labels, ret_live_out=returns[tail], entry_va=tail)
+        assert after[0] == F_ZF
 
     # Compile & execute Cases A, B, C via host Clang to verify runtime behavior
     clang_bin = os.environ.get("GTA4_CLANG", "clang")
