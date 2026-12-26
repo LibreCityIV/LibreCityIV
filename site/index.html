@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GTA IV on Android ARM64 | LibreCity IV · Mods and engine development</title>
+<meta name="description" content="LibreCity IV is an experimental native Android port and remaster of Grand Theft Auto IV. Explore PC Complete Edition recompilation, optional mods, Fold8 tests and open development tasks.">
+<link rel="canonical" href="https://librecityiv.github.io/LibreCityIV/">
+<meta property="og:url" content="https://librecityiv.github.io/LibreCityIV/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="LibreCity IV · GTA IV on Android ARM64">
+<meta property="og:description" content="Explore optional weather mods, engine work and early Fold8 results. Run the tests without a phone or game files.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#111720;color:#e6e8ed;font:17px/1.58 system-ui,sans-serif}
+main{width:min(100% - 36px,960px);margin:32px auto 60px}img{width:100%;height:auto;display:block}
+header{margin:38px 0 30px}h1,h2{color:#fffaf1;letter-spacing:-.04em;line-height:1.12;margin:0 0 .45em}
+h1{font-size:clamp(34px,5.6vw,57px)}h2{font-size:clamp(24px,3vw,32px)}
+p{max-width:74ch;margin:.7em 0}a{color:#ffc079;text-underline-offset:4px}a:hover{color:white}
+nav{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;margin-top:24px}
+nav a:first-child{background:#ffb35f;color:#151c27;border-radius:6px;display:inline-block;padding:10px 19px;font-weight:700;text-decoration:none}
+section,footer{border-top:1px solid #38404c;padding:25px 0 21px}
+h3{font-size:17px;font-weight:600;margin:0}article p{margin:6px 0 0}aside,footer{font-size:15px;color:#bdc8d6}
+aside{margin-top:16px}strong{color:#ffcb90}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(350px,100%),1fr));gap:22px 40px}
+pre{overflow-x:auto;background:#202936;padding:15px 19px;border-radius:6px;font-size:15px;color:#ffcb90}
+@media(max-width:560px){main{margin:18px auto 28px}header{margin:22px 0}nav{gap:12px 18px}pre{white-space:pre-wrap;overflow-wrap:anywhere}}
+</style>
+</head>
+<body>
+<main>
+<img src="mark.svg" width="1120" height="200" alt="LibreCity IV · Mods and engine · Android ARM64">
+<header>
+<h1>GTA IV on Android ARM64</h1>
+<p>LibreCity IV is an experimental native Android port and remaster of <b>Grand Theft Auto IV</b> (GTA 4). We use static recompilation of the PC Complete Edition to work on the engine and add optional mods while keeping Liberty City’s muted light, heavy cars and unpredictable streets.</p>
+<nav aria-label="Project"><a href="https://github.com/LibreCityIV/LibreCityIV">View source on GitHub ↗</a><a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/RECOMP-PLAN.md">Roadmap</a><a href="https://github.com/LibreCityIV/LibreCityIV/issues">Open tasks</a><a lang="ru" href="https://github.com/LibreCityIV/LibreCityIV/blob/main/docs/ru.md">По-русски</a></nav>
+<aside><strong>No public ARM64 APK.</strong> The old releases are for the retired Winlator installer. Playing requires your own compatible PC copy.</aside>
+</header>
+<section>
+<h2>Which mods are in the code?</h2>
+<div class="grid">
+<article><h3><a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/runtime/weather/rain_gusts.h">Local rain gusts</a></h3><p>Watch the rain shift as wind moves down a street. Does it jump when you turn the camera?</p></article>
+<article><h3><a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/runtime/weather/iv_ripples.c">Footstep ripples</a></h3><p>Walk from a shallow puddle onto dry concrete. Does the ripple follow the foot and stop at the curb?</p></article>
+</div>
+<p>These experiments have independent switches in the main campaign. Both start off. The curated set of default fixes is still in development. <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/mods/README.md">How to test or propose a change</a></p>
+<h3>Can PC mods such as FusionFix run on Android?</h3>
+<p>FusionFix compatibility is experimental and developed separately. The current build has no general PC mod installer. To help port a fix, identify one scene, describe the original behavior and link the mod author’s source or documentation. <a href="https://github.com/LibreCityIV/LibreCityIV/issues/new?template=scene.yml">Propose a scene</a></p>
+</section>
+<section>
+<h2>How does the engine run on Android?</h2>
+<p>The <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/ARCHITECTURE.md">runtime</a> runs recompiled x86 game functions on ARM64 and maps Direct3D 9 rendering to Vulkan through DXVK. The input is the Windows PC Complete Edition 1.2.0.59. The ARM64 build runs without Winlator. Current work includes frame pacing, shadow rendering and save integrity.</p>
+<h3>What has run on a phone?</h3>
+<p>On 22 December 2026 an early Galaxy Z Fold8 build completed the opening mission and reloaded manual and automatic saves after restarts. A full playthrough and a performance advantage over Winlator remain unverified. <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/evidence/iv-mission.csv">31 mission checkpoints</a></p>
+<h3>Did batching help?</h3>
+<p>In a separate test, batching cut the draw count by 25.37%. Mean render-thread CPU time between Present calls rose from 14.725 to 15.430 ms. The change remains optional. <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/evidence/README.md">Measurements and limits</a></p>
+</section>
+<section>
+<h2>Contribute without the game</h2>
+<p>With Git and Python 3.10+ on macOS or Linux, try the frame, rain and save tests.</p>
+<pre><code>git clone https://github.com/LibreCityIV/LibreCityIV.git
+cd LibreCityIV
+python3 -B tools/check.py</code></pre>
+<p><a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/CONTRIBUTING.md">Choose a first task</a> · <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/docs/build.md">Android build guide</a> · <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/STATUS.md">Development log</a></p>
+</section>
+<footer>Unofficial community project. Independent of Rockstar Games and Take-Two. <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/notices/README.md">Credits and permissions</a></footer>
+</main>
+</body>
+</html>

@@ -1,0 +1,37 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Grand Theft Auto IV",
+  "system": "PC (Windows)",
+  "type": "recomp",
+  "original": {
+    "revision": "The Complete Edition 1.2.0.59"
+  },
+  "project": "LibreCity IV",
+  "status": "in-progress",
+  "targets": [
+    "Android"
+  ],
+  "approach": "GTA IV PC Complete Edition recompiled from x86 to Android ARM64, with a Direct3D 9 bridge to Vulkan via DXVK, engine fixes and optional mods.",
+  "links": [
+    {
+      "label": "Mods and effects",
+      "url": "https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/mods/README.md"
+    },
+    {
+      "label": "Measurements",
+      "url": "https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/evidence/README.md"
+    },
+    {
+      "label": "Contribute",
+      "url": "https://github.com/LibreCityIV/LibreCityIV/blob/main/CONTRIBUTING.md"
+    }
+  ],
+  "help": [
+    "Test shadow pass classification",
+    "Measure Android frame pacing",
+    "Check rain and puddle effects",
+    "Verify save and reload behavior"
+  ],
+  "notes": "An early Galaxy Z Fold8 build completed the first mission and reloaded a manual save and an autosave after cold starts. Full playthrough unverified. Local rain gusts and footstep ripples are experimental and off by default. Requires your own compatible PC game. No public ARM64 APK. Earlier Winlator installer releases are archived.",
+  "toolchain": "Pcrecomp"
+}

@@ -1,10 +1,29 @@
 """Run the public checks from a fresh clone. No network, compiler or game required."""
+import json
 from pathlib import Path
 import re
 import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def check_public_links(tracked):
+    # The catalog and Pages use absolute GitHub URLs. Check them against this clone.
+    manifest = json.loads((ROOT / ".recomp.json").read_text(encoding="utf-8"))
+    html = (ROOT / "site/index.html").read_text(encoding="utf-8")
+    links = [row["url"] for row in manifest["links"]]
+    links.extend(re.findall(r'(?:href|src)="([^"]+)"', html))
+    base = "https://github.com/LibreCityIV/LibreCityIV/blob/main/"
+    for url in links:
+        if url.startswith(base):
+            path = url.removeprefix(base).partition("#")[0]
+        elif url.startswith("https://"):
+            continue
+        else:
+            path = "site/" + url
+        if path not in tracked:
+            sys.exit(f"Broken project website or catalog link: {url}")
 
 
 def check_tree():
@@ -14,6 +33,7 @@ def check_tree():
         ["git", "ls-files", "-ci", "--exclude-from=.gitignore", "-z"], cwd=ROOT, text=True)
     if ignored:
         sys.exit(f"Tracked private or build files: {ignored.split(chr(0))[:-1]}")
+    check_public_links(tracked)
     # Check the files Android and the Mac harness compile, even on a host without an NDK.
     inventory = (ROOT / "cmake/Runtime.cmake").read_text()
     inventory += (ROOT / "android/app/src/main/cpp/CMakeLists.txt").read_text()
