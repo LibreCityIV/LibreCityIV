@@ -4,6 +4,21 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-21"></a>
+## 26 December 2026 · First complete 21-minute IV drive on the combined build
+
+**long04.** Same [Lab APK, two switches and Fold8 setup as comb01](#lab-combination). Lighter observation with 730 contiguous SurfaceFlinger windows and FoldProfiler. From a separate launch, drove **8,270 m in 1,260 s**, reaching 26 goals. All 39,553 process Presents completed. Clean exit. Slot, original settings, protected packages and files verified. Absolute sleep active, reserve from frame 31. All 598 periodic PS12 reports through draw 38,208 selected centre. No forced fallback.
+
+| Measured driving | New FPS | Display intervals | p50 / p95 / p99 ms | >49.9 / >66.5 ms | Worst ms | Replacements |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,240.99 s | 29.999 | 37,229 | 33.33 / 33.33 / 33.33 | 33 / 5 | 149.68 | 1 |
+
+**0.89 long gaps per thousand**, all isolated, 862 ms excess above 33.33 ms on those gaps. The replacement coincided with the 120.62 ms gap at 325.72 s. Two larger gaps at 614.52 and 1,048.07 s followed request steps of 141.89 and 127.90 ms. Near them Render spent 140.33 and 126.79 ms before Present 20,256 and 33,263 with just 23.00 and 15.06 ms of thread CPU. Similar to [long03](#lab-continuous) in two more districts. No exact frame join or scheduler evidence on this drive. Test the first cluster near goals 6–7 with stack sampling and check the later non-CPU spans separately.
+
+**Margin.** Live SKIN 35.8 °C at start, cached 37.8. Peak **44.8 °C**, status 2. GPU 8.643 estimated Mcycles per display, 25.65 active ms at 337 MHz. No valid energy measurement. RSS went from 1,382 to 1,741 MiB in the first 204 s and to 1,866 MiB at the end on a changing route. Swap stayed at 20.8 MiB. The DMA underrun counter rose from 1 to 15 across 658 reports, queue depth 8–10. No ordering, deadlock or OpenAL errors reported. Audible impact unknown.
+
+**No causal heat claim.** The previous run stopped hot. Through 5.82 km shared with long03, matching moving windows in order within 10 m, 3 m/s, 10° and the same goal kept 315 of 388 and 400. Long03 had 4/16,073 long intervals and long04 had 10/16,060. GPU active time 25.60 and 25.59 ms. Traffic, timing and builds differ. Only one session meets the duration target so far. Check the baseline quality, audio and a repeat on the selected configuration before [acceptance](../RECOMP-PLAN.md#sustained).
+
 <a id="lab-combination"></a>
 ## 26 December 2026 · First combined trial on the ordinary IV Lab build
 
