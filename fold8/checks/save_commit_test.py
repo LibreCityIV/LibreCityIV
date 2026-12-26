@@ -63,6 +63,100 @@ class SaveCommitTests(unittest.TestCase):
             paths.add(self.backup)
         self.assertEqual(set(self.slot.parent.iterdir()), paths)
 
+    def test_guest_operations_cannot_bypass_slot_publication(self):
+        source = self.slot.with_name("candidate")
+        for op, data, fault in (("copy", b"", ""), ("copy", NEW[:-1], ""),
+                                ("copy", NEW, "exclusive"), ("move", NEW, ""),
+                                ("copy", NEW, "sync-second")):
+            with self.subTest(op=op, size=len(data), fault=fault):
+                self.seed(LIVE, None)
+                source.write_bytes(data)
+                self.run_child(b"", fault, -1, op)
+                self.assertEqual(source.read_bytes(), data)
+                source.unlink()
+                self.run_child()
+                self.check_files(LIVE, None)
+        self.seed(LIVE, None)
+        source.write_bytes(NEW)
+        self.run_child(b"", writer="copy")
+        self.assertEqual(source.read_bytes(), NEW)
+        source.unlink()
+        self.check_files(NEW, LIVE)
+        self.seed(None, None)
+        source.write_bytes(NEW)
+        self.run_child(b"", writer="move")
+        self.check_files(NEW, None)
+
+    def test_guest_copy_cannot_rotate_its_own_source(self):
+        self.seed(LIVE, NEW)
+        self.run_child(b"", "own-backup", -1, "copy")
+        self.check_files(LIVE, NEW)
+
+    def test_guest_cannot_write_private_slot_files(self):
+        source = self.slot.with_name("candidate")
+        for suffix in (".bak", ".bak.tmp", ".tmp"):
+            for operation in ("guest", "copy", "move", "delete"):
+                with self.subTest(operation=operation, suffix=suffix):
+                    self.seed(NEW[:-1], None)
+                    staged = self.slot.with_suffix(".bak.tmp")
+                    staged.write_bytes(LIVE)
+                    source.write_bytes(NEW[:-2])
+                    self.run_child(NEW, "reserved" if operation == "guest" else "", -1,
+                                   operation, self.slot.with_suffix(suffix))
+                    self.assertEqual(source.read_bytes(), NEW[:-2])
+                    source.unlink()
+                    self.assertEqual(staged.read_bytes(), LIVE)
+                    self.run_child(expected=1)
+                    self.check_files(LIVE, LIVE)
+
+    def test_unknown_pair_cannot_rotate_the_only_known_iv_copy(self):
+        source = self.slot.with_name("candidate")
+        for writer in ("copy", "guest", "write"):
+            with self.subTest(writer=writer):
+                self.seed(NEW[:1], LIVE)
+                source.write_bytes(NEW[:2])
+                self.run_child(NEW[:2], expected=-1, writer=writer)
+                self.assertEqual(source.read_bytes(), NEW[:2])
+                source.unlink()
+                self.check_files(NEW[:1], LIVE)
+                self.run_child(NEW)
+                self.check_files(NEW, NEW[:1])
+
+    def test_interrupted_opaque_copy_keeps_last_complete_generation(self):
+        source = self.slot.with_name("candidate")
+        for interruption in ("", "after-live"):
+            with self.subTest(interruption=interruption):
+                self.seed(LIVE, PRIOR)
+                source.write_bytes(NEW[:1])
+                self.run_child(b"", interruption, writer="copy")
+                source.unlink()
+                self.run_child()
+                self.check_files(NEW[:1], LIVE)
+                source.write_bytes(NEW[:2])
+                self.run_child(b"", expected=-1, writer="copy")
+                source.unlink()
+                self.run_child()
+                self.check_files(NEW[:1], LIVE)
+
+    def test_non_slot_copy_still_allows_empty_files(self):
+        self.slot = self.slot.with_name("ordinary.dat")
+        self.seed(LIVE, None)
+        source = self.slot.with_name("candidate")
+        source.write_bytes(b"")
+        self.run_child(b"", writer="copy")
+        source.unlink()
+        self.check_files(b"", None)
+
+    def test_guest_operations_cannot_steal_a_pending_write(self):
+        for fault in ("move-pending", "copy-pending", "delete-live", "delete-live-wide"):
+            with self.subTest(fault=fault):
+                self.seed(LIVE, None)
+                self.run_child(NEW[:-1], fault, -1)
+                self.run_child()
+                self.check_files(LIVE, None)
+                self.run_child(NEW, fault)
+                self.check_files(NEW, LIVE)
+
     def test_interrupted_publication(self):
         retry = bytes(fixture(missions=3))
         for step, live in (("before-live", LIVE), ("after-live", NEW),

@@ -1263,6 +1263,13 @@ static int numbered_slot(const char *path, const char *suffix) {
 #endif
 }
 
+/* Private publication files are hidden in directory listings. Guest writes
+ * to them could destroy the only complete generation between two renames. */
+static int slot_sidecar(const char *path) {
+    return numbered_slot(path, ".tmp") || numbered_slot(path, ".bak") ||
+           numbered_slot(path, ".bak.tmp");
+}
+
 typedef struct {
     int fd;
     size_t size;
@@ -1325,12 +1332,18 @@ static int retain_slot_backup(const char *target, const char *pending, save_poli
         if (!S_ISREG(st.st_mode)) return -1;
         int current = slot_file_status(target, NULL, policy);
         if (current < 0) return -1;
-        if (current != GTA4_SLOT_INVALID) return 0;
+        if (current == GTA4_SLOT_IV_STRUCTURED) return 0;
         /* Restore the most recent complete IV generation directly. The
          * older .bak may itself be unrelated, empty or damaged. */
         int previous = slot_file_status(staged, NULL, policy);
         if (previous < 0) return -1;
         if (previous != GTA4_SLOT_IV_STRUCTURED) return 0;
+        if (current == GTA4_SLOT_UNKNOWN) {
+            /* The live rename succeeded but the new format is opaque.
+             * Complete the backup rename without touching the live bytes. */
+            if (rename(staged, bak)) return -1;
+            return fsync_parent_dir(bak);
+        }
         if (rename(staged, target) || fsync_parent_dir(target)) return -1;
         return 1;
     }
@@ -1362,6 +1375,14 @@ static int publish_save(const char *target_path, const char *tmp_path, save_poli
         if (current < 0 || next < 0 || next == GTA4_SLOT_INVALID || same < 0) return -1;
         if (policy == SAVE_IMPORT_IV && next != GTA4_SLOT_IV_STRUCTURED) return -1;
         if (current == GTA4_SLOT_INVALID || same) rotate = 0;
+        if (rotate && current == GTA4_SLOT_UNKNOWN && next == GTA4_SLOT_UNKNOWN) {
+            /* Two unrecognized files (including prefixes shorter than the
+             * header) must not displace the last known complete IV slot. */
+            if (!lstat(bak, &st)) {
+                int previous = slot_file_status(bak, NULL, policy);
+                if (previous < 0 || previous == GTA4_SLOT_IV_STRUCTURED) return -1;
+            } else if (errno != ENOENT) return -1;
+        }
     }
     if (rotate) {
         if (lstat(bak, &st) == 0 ? !S_ISREG(st.st_mode) : errno != ENOENT) return -1;
@@ -1484,7 +1505,7 @@ int gta4_import_iv_slot(const char *target_path, const void *data, size_t size) 
 static int recover_claimed_file(const char *target_path) {
     if (!target_path || !target_path[0]) return -1;
     /* Attribute queries on a backup must not consume the slot's .bak.tmp. */
-    if (numbered_slot(target_path, ".bak")) return 0;
+    if (slot_sidecar(target_path)) return 0;
 
     char tmp_path[1060];
     char bak_path[1060];
@@ -5269,6 +5290,10 @@ static uint32_t open_win32_file(CPU *c, const char *win_path, uint32_t access,
     int want_write = (access & (0x40000000u | 0x10000000u | 0x0002u | 0x0004u)) ||
                      (disp == 1u) || (disp == 2u) || (disp == 4u) || (disp == 5u);
     gta4_win32_resolve_path(win_path, host_path, sizeof(host_path), want_write);
+    if (want_write && slot_sidecar(host_path)) {
+        gta4_set_last_error(c, GTA4_ERROR_ACCESS_DENIED);
+        return 0xFFFFFFFFu;
+    }
     if (getenv("GTA4_TRACE_FILES")) {
         fprintf(stderr, "[VFS] CreateFile('%s', acc=0x%08X, disp=%u) -> '%s'\n",
                 win_path, access, disp, host_path);
@@ -5985,68 +6010,87 @@ static void k32_GetFileAttributesExW(CPU *c) {
 
 static void k32_SetFileAttributesA(CPU *c) { GTA4_RET_STDCALL(c, 2, 1u); }
 
-static void k32_DeleteFileA(CPU *c) {
-    char wp[1024], hp[1024];
-    gta4_read_cstr(GTA4_ARG(c, 0), wp, sizeof(wp));
-    gta4_win32_resolve_path(wp, hp, sizeof(hp), 0);
-    if (getenv("GTA4_TRACE_FILES")) {
-        fprintf(stderr, "[VFS] GetFileAttributes('%s') -> '%s'\n", wp, hp);
-    }
-    int ok = (unlink(hp) == 0);
-    if (ok) gta4_win32_invalidate_path_cache();
-    else    gta4_set_last_error(c, GTA4_ERROR_FILE_NOT_FOUND);
-    GTA4_RET_STDCALL(c, 1, (uint32_t)ok);
+/* A guest copy is a new publication. Recovery itself uses copy_claimed_file
+ * directly so it never rotates the backup it is reading. */
+static int copy_guest_file(const char *src, const char *dst) {
+    if (!numbered_slot(dst, "")) return copy_claimed_file(src, dst);
+    char tmp[1060];
+    if (snprintf(tmp, sizeof(tmp), "%s.tmp", dst) >= (int)sizeof(tmp)) return -1;
+    if (retain_slot_backup(dst, tmp, SAVE_CURRENT_EPISODE) < 0 || stage_copy(src, tmp)) return -1;
+    int rc = publish_save(dst, tmp, SAVE_CURRENT_EPISODE);
+    if (rc) unlink(tmp);
+    return rc;
 }
 
-static void k32_DeleteFileW(CPU *c) {
-    char wp[1024], hp[1024];
-    gta4_read_wstr_utf8(GTA4_ARG(c, 0), wp, sizeof(wp));
-    gta4_win32_resolve_path(wp, hp, sizeof(hp), 0);
-    if (getenv("GTA4_TRACE_FILES")) {
-        fprintf(stderr, "[VFS] GetFileAttributes('%s') -> '%s'\n", wp, hp);
+typedef enum { FILE_DELETE, FILE_MOVE, FILE_COPY, FILE_COPY_NEW } file_change_t;
+
+static uint32_t change_guest_file(const char *src, const char *dst, file_change_t op) {
+#ifdef GTA4_FOLD8_CE
+    /* Neither name may belong to a pending save. A live slot and its own
+     * temporary file already share a claim. Never wait for another writer. */
+    int from_sidecar = dst && save_related(dst, src);
+    /* Rotating this backup or clearing scratch files would change the
+     * source of CopyFileA. Only explicit recovery owns that transition. */
+    if (from_sidecar && numbered_slot(dst, "") && (op == FILE_COPY || op == FILE_COPY_NEW))
+        return GTA4_ERROR_SHARING_VIOLATION;
+    save_claim_t from, to;
+    if (!save_claim(&from, from_sidecar ? dst : src)) return GTA4_ERROR_SHARING_VIOLATION;
+    int second = dst && !from_sidecar && !save_related(src, dst);
+    if (second && !save_claim(&to, dst)) {
+        save_release(&from);
+        return GTA4_ERROR_SHARING_VIOLATION;
     }
-    int ok = (unlink(hp) == 0);
-    if (ok) gta4_win32_invalidate_path_cache();
-    else    gta4_set_last_error(c, GTA4_ERROR_FILE_NOT_FOUND);
-    GTA4_RET_STDCALL(c, 1, (uint32_t)ok);
-}
-
-static void k32_CopyFileA(CPU *c) {
-    char src_w[1024], dst_w[1024], src_h[1024], dst_h[1024];
-    gta4_read_cstr(GTA4_ARG(c, 0), src_w, sizeof(src_w));
-    gta4_read_cstr(GTA4_ARG(c, 1), dst_w, sizeof(dst_w));
-    int fail_exists = (GTA4_ARG(c, 2) != 0u);
-    gta4_win32_resolve_path(src_w, src_h, sizeof(src_h), 0);
-    gta4_win32_resolve_path(dst_w, dst_h, sizeof(dst_h), 1);
-
+#endif
+    uint32_t error = GTA4_ERROR_SUCCESS;
     struct stat st;
-    if (fail_exists && stat(dst_h, &st) == 0) {
-        gta4_set_last_error(c, GTA4_ERROR_FILE_EXISTS);
-        GTA4_RET_STDCALL(c, 3, 0u);
-        return;
+    if ((dst && slot_sidecar(dst)) ||
+        ((op == FILE_DELETE || op == FILE_MOVE) && slot_sidecar(src))) {
+        error = GTA4_ERROR_ACCESS_DENIED;
+    } else if (op == FILE_DELETE) {
+        if (unlink(src)) error = GTA4_ERROR_FILE_NOT_FOUND;
+    } else if (op == FILE_COPY_NEW && !stat(dst, &st)) {
+        error = GTA4_ERROR_FILE_EXISTS;
+    } else if (op == FILE_MOVE) {
+        /* MoveFileA has no replace-existing flag. */
+        if (numbered_slot(dst, "") && (!lstat(dst, &st) || errno != ENOENT))
+            error = GTA4_ERROR_ALREADY_EXISTS;
+        else if (rename(src, dst)) {
+            if (errno != EXDEV || copy_guest_file(src, dst) || unlink(src))
+                error = GTA4_ERROR_FILE_NOT_FOUND;
+        }
+    } else if (copy_guest_file(src, dst)) {
+        error = numbered_slot(dst, "") ? GTA4_ERROR_WRITE_FAULT : GTA4_ERROR_FILE_NOT_FOUND;
     }
-    int ok = (copy_file_atomic(src_h, dst_h) == 0);
-    if (ok) gta4_win32_invalidate_path_cache();
-    else    gta4_set_last_error(c, GTA4_ERROR_FILE_NOT_FOUND);
-    GTA4_RET_STDCALL(c, 3, (uint32_t)ok);
+#ifdef GTA4_FOLD8_CE
+    if (second) save_release(&to);
+    save_release(&from);
+#endif
+    return error;
 }
 
-static void k32_MoveFileA(CPU *c) {
-    char src_w[1024], dst_w[1024], src_h[1024], dst_h[1024];
-    gta4_read_cstr(GTA4_ARG(c, 0), src_w, sizeof(src_w));
-    gta4_read_cstr(GTA4_ARG(c, 1), dst_w, sizeof(dst_w));
-    gta4_win32_resolve_path(src_w, src_h, sizeof(src_h), 0);
-    gta4_win32_resolve_path(dst_w, dst_h, sizeof(dst_h), 1);
-    int ok = (rename(src_h, dst_h) == 0);
-    if (!ok && errno == EXDEV) {
-        if (copy_file_atomic(src_h, dst_h) == 0) {
-            unlink(src_h);
-            ok = 1;
-        }
+static void file_change(CPU *c, file_change_t op, int wide) {
+    char wp[1024], src[1024], dst[1024];
+    if (wide) gta4_read_wstr_utf8(GTA4_ARG(c, 0), wp, sizeof(wp));
+    else gta4_read_cstr(GTA4_ARG(c, 0), wp, sizeof(wp));
+    gta4_win32_resolve_path(wp, src, sizeof(src), 0);
+    if (op != FILE_DELETE) {
+        gta4_read_cstr(GTA4_ARG(c, 1), wp, sizeof(wp));
+        gta4_win32_resolve_path(wp, dst, sizeof(dst), 1);
+    } else if (getenv("GTA4_TRACE_FILES")) {
+        fprintf(stderr, "[VFS] DeleteFile('%s') -> '%s'\n", wp, src);
     }
-    if (ok) gta4_win32_invalidate_path_cache();
-    else    gta4_set_last_error(c, GTA4_ERROR_FILE_NOT_FOUND);
-    GTA4_RET_STDCALL(c, 2, (uint32_t)ok);
+    uint32_t error = change_guest_file(src, op == FILE_DELETE ? NULL : dst, op);
+    if (!error) gta4_win32_invalidate_path_cache();
+    else gta4_set_last_error(c, error);
+    uint32_t nargs = op == FILE_DELETE ? 1u : op == FILE_MOVE ? 2u : 3u;
+    GTA4_RET_STDCALL(c, nargs, !error);
+}
+
+static void k32_DeleteFileA(CPU *c) { file_change(c, FILE_DELETE, 0); }
+static void k32_DeleteFileW(CPU *c) { file_change(c, FILE_DELETE, 1); }
+static void k32_MoveFileA(CPU *c) { file_change(c, FILE_MOVE, 0); }
+static void k32_CopyFileA(CPU *c) {
+    file_change(c, GTA4_ARG(c, 2) ? FILE_COPY_NEW : FILE_COPY, 0);
 }
 
 static void k32_CreateDirectoryA(CPU *c) {

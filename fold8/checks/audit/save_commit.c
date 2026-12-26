@@ -98,17 +98,27 @@ static uint32_t call(void (*fn)(CPU *), const uint32_t *args, size_t count) {
     return cpu.eax;
 }
 
-static int guest_write(const char *slot, const unsigned char *data, size_t n) {
-    // Only the guest stack, slot name, byte count and data need addresses.
+static void guest_paths(const char *slot) {
     static unsigned char arena[2048 + 65536];
     g_gta4_mem_base = arena;
     gta4_win32_set_writable_base_dir(".");
     gta4_win32_set_game_dir(".");
-    assert(strlen(slot) < 1024);
-    strcpy((char *)GTA4_PTR(256), slot);
+    gta4_win32_set_docs_dir(".");
+    gta4_win32_set_save_override_dir(".");
+    const char *profile = "C:\\Users\\Player\\Documents\\Rockstar Games\\GTA IV\\Profiles\\F0000001\\";
+    assert(snprintf(GTA4_PTR(256), 512, "%s%s", profile, slot) < 512);
+    snprintf(GTA4_PTR(768), 512, "%scandidate", profile);
+}
+
+static int guest_write(const char *slot, const unsigned char *data, size_t n) {
+    guest_paths(slot);
     memcpy(GTA4_PTR(2048), data, n);
     uint32_t create[] = {256, 0x40000000u, 0, 0, 2, 0, 0}; // CREATE_ALWAYS
     uint32_t handle = call(k32_CreateFileA, create, 7);
+    if (hit("reserved") && handle == UINT32_MAX) {
+        assert(gta4_get_last_error(&cpu) == GTA4_ERROR_ACCESS_DENIED);
+        return -1;
+    }
     assert(handle && handle != UINT32_MAX);
     uint32_t args[] = {handle, 2048, (uint32_t)n, 160, 0};
     int ok = call(k32_WriteFile, args, 5);
@@ -117,6 +127,22 @@ static int guest_write(const char *slot, const unsigned char *data, size_t n) {
     if (!strcmp(fault, "invalid-flush")) {
         assert(!call(k32_FlushFileBuffers, &handle, 1));
         assert(gta4_get_last_error(&cpu) == GTA4_ERROR_WRITE_FAULT);
+    }
+    if (hit("move-pending") || hit("copy-pending")) {
+        snprintf(GTA4_PTR(1280), 512, "%s.tmp", (char *)GTA4_PTR(256));
+        if (!strcmp(fault, "move-pending"))
+            assert(!call(k32_MoveFileA, (uint32_t[]){1280, 256}, 2));
+        else
+            assert(!call(k32_CopyFileA, (uint32_t[]){1280, 768, 0}, 3));
+        assert(gta4_get_last_error(&cpu) == GTA4_ERROR_SHARING_VIOLATION);
+    } else if (hit("delete-live")) {
+        assert(!call(k32_DeleteFileA, (uint32_t[]){256}, 1));
+        assert(gta4_get_last_error(&cpu) == GTA4_ERROR_SHARING_VIOLATION);
+    } else if (hit("delete-live-wide")) {
+        const char *path = GTA4_PTR(256);
+        for (size_t i = 0; i <= strlen(path); ++i) wr16(1280 + 2*i, path[i]);
+        assert(!call(k32_DeleteFileW, (uint32_t[]){1280}, 1));
+        assert(gta4_get_last_error(&cpu) == GTA4_ERROR_SHARING_VIOLATION);
     }
     int closed = call(k32_CloseHandle, &handle, 1);
     assert(ok || !closed);
@@ -130,6 +156,16 @@ int main(int argc, char **argv) {
     int rc;
     if (!strcmp(argv[1], "recover")) {
         rc = gta4_atomic_recover_file(argv[2]);
+    } else if (!strcmp(argv[1], "delete")) {
+        guest_paths(argv[2]);
+        rc = call(k32_DeleteFileA, (uint32_t[]){256}, 1) ? 0 : -1;
+    } else if (!strcmp(argv[1], "copy") || !strcmp(argv[1], "move")) {
+        guest_paths(argv[2]);
+        int move = !strcmp(argv[1], "move");
+        if (hit("own-backup"))
+            snprintf(GTA4_PTR(768), 512, "%s.bak", (char *)GTA4_PTR(256));
+        uint32_t args[] = {768, 256, hit("exclusive")};
+        rc = call(move ? k32_MoveFileA : k32_CopyFileA, args, move ? 2 : 3) ? 0 : -1;
     } else if (!strcmp(argv[1], "import")) {
         static unsigned char data[(16 << 20) + 2];
         size_t n = fread(data, 1, sizeof(data), stdin);
