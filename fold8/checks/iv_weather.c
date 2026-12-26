@@ -1,4 +1,4 @@
-/* Link the three original CE functions on Mac. See ENGINE-PLAN.md#weather. */
+/* Link the three original CE functions on Mac. See ENGINE-PLAN.md. */
 #include "cpu.h"
 #include "iv_weather.h"
 #include <assert.h>

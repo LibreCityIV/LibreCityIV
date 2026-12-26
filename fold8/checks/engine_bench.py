@@ -35,7 +35,7 @@ CASES = {
                   control="open ground, no valid alternative, forced clip",
                   needs=["wall_location", "fall", "pose_and_candidates", "control_return"]),
 }
-# Public IV identifiers. Sources and limits in fold8/evidence/engine-bench.md.
+# IV command identifiers. Check registration against the pinned CE before use.
 NATIVES = {
     "GET_GAME_CAM": 0x0B2A2801, "GET_ROOT_CAM": 0x75E005F1,
     "GET_CAM_POS": 0x60C22E93, "GET_CAM_ROT": 0x51A06698, "GET_CAM_FOV": 0x7BF4652D,

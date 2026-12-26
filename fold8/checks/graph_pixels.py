@@ -1,9 +1,9 @@
 """Audit the two specific SM3 paths in the private Frames reference archive.
 
-Requires .bin, .regs and .post. Depth arithmetic follows fold-depth.md for
+Requires .bin, .regs and .post. Depth arithmetic is valid for
 the pinned shader only. It assumes correct vPos and mip 0 with point sampling.
 It does not prove the driver, LOD choice, stencil, barriers or output equality.
-A single local read cannot replace the seven tone inputs. See fold-post.md.
+A single local read cannot replace the seven tone inputs.
 """
 import argparse
 import csv

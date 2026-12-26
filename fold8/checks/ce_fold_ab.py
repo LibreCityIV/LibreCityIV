@@ -192,7 +192,7 @@ def main():
             if settings is None:
                 settings = cfg
             # Compare the graphics block across platforms, the entire file
-            # between native runs. See the SETTINGS.CFG audit in versus.md.
+            # between native runs. This layout is specific to the reference SETTINGS.CFG.
             matches = settings[580:632] == cfg[580:632] if win else settings == cfg
             if len(cfg) != 1469 or cfg[628:632] != bytes(4) or not matches:
                 raise ValueError("settings differ or clips enabled")

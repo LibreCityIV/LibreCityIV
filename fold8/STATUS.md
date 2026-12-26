@@ -8,7 +8,7 @@
 
 The active project moved from the Winlator installer to the Android ARM64 work based on the private development snapshot `1e32365`. The public history starts from the old LibreCity IV repository. Unrelated chat exports, personal paths, local game materials and the old installer were excluded from the new tree. [The source loader](../upstream/README.md) reconstructs the base locally from a fixed revision.
 
-[Host checks and unsuccessful attempts](evidence/checkout.md). No Android package was built here and no phone was used. The Android mod port, experimental renderer and other parallel work have not been merged into this baseline.
+[Host checks and unsuccessful attempts](evidence/checkout.md). The [Linux workflow](https://github.com/LibreCityIV/LibreCityIV/actions/workflows/checks.yml) passed. [Three starting tasks](https://github.com/LibreCityIV/LibreCityIV/issues?q=is%3Aissue%20label%3A%22help%20wanted%22) cover saves, shadow classification and p99. No Android package was built here and no phone was used. The Android mod port, experimental renderer and other parallel work have not been merged into this baseline.
 
 ## Earlier results
 

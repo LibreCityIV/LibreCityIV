@@ -1,7 +1,7 @@
 """Build and validate a private Android microbenchmark of three CE translations.
 
 From a clean checkout use --baseline/--ordered/--precise pointing to the three
-chunks folders described in ce-precise.md, --exe, --out and optionally --jobs.
+local lift output chunks folders, --exe, --out and optionally --jobs.
 The output must be outside the repository. Run the resulting ce-fold-micro
 with the number of an available CPU, or no argument to allow migration.
 Keep the binary private. It contains original translations and data constants.

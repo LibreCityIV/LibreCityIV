@@ -32,7 +32,7 @@ class Layout(NamedTuple):
 
 # NDK r28c llvm-objdump -dC. Presenter::waitUntilFrameTargetTime calls Sleep::sleep.
 # The final polling loop spans 12 instructions including BL clock_gettime@plt.
-# See evidence/batch-gpu.md and evidence/joined.md. Both pre-strip and APK hashes.
+# Both pre-strip and APK library hashes are accepted for these two builds.
 OLD = Layout("cadence", 0x30C8C4, 0x472780, 0x52EC80)
 NEW = Layout("joined", 0x30EDF8, 0x4752FC, 0x5317F0)
 LIBRARIES = {

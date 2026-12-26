@@ -4,7 +4,7 @@
 
 **An experimental remaster of the PC Complete Edition, built through static recompilation.** We want to keep the weight of the cars, the muted light and the way a quiet street can turn into a mess in seconds. The first job is to make the original game run reliably on a phone.
 
-**For developers and testers.** There is no public ARM64 APK. Downloads through v0.5.0 belong to the retired Winlator installer. Playing requires your own compatible copy of GTA IV.
+**For developers and testers.** There is no public ARM64 APK. [Downloads through v0.5.0](https://github.com/LibreCityIV/LibreCityIV/releases) belong to the retired Winlator installer. Playing requires your own compatible copy of GTA IV.
 
 [Start contributing](CONTRIBUTING.md) · [Roadmap](RECOMP-PLAN.md) · [Measurements](fold8/evidence/README.md) · [По-русски](docs/ru.md)
 
@@ -23,7 +23,7 @@ One drive per build, with different traffic and speed. [How we matched 40 window
 
 ## Try it without the game
 
-With Git and Python 3.10+ you can reproduce the table and test the tools on synthetic inputs. No phone, Android SDK or extra Python packages required.
+With Git and Python 3.10+ you can reproduce the table and test the tools on synthetic inputs. No phone, Android SDK or extra Python packages required. [See the latest automated checks](https://github.com/LibreCityIV/LibreCityIV/actions/workflows/checks.yml).
 
 ```sh
 git clone https://github.com/LibreCityIV/LibreCityIV.git

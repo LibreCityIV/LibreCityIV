@@ -14,9 +14,9 @@ You should see passing tests and two rows of [display timing results](fold8/evid
 
 | Interested in | Start with | A useful result |
 | --- | --- | --- |
-| Python or testing | [Save fixtures](fold8/checks/iv_save_test.py) | A malformed input rejected without changing the file |
-| Performance | [Frame intervals](fold8/checks/cadence_test.py) | A test showing how a display gap changes a percentile |
-| Graphics | [Prepare the base](upstream/README.md), then [shadow passes](fold8/checks/scene_passes_test.py) | Show when a frame is too ambiguous to classify |
+| Python or testing | [Save fixtures](fold8/checks/iv_save_test.py) | [Reject malformed inputs safely](https://github.com/LibreCityIV/LibreCityIV/issues/1) |
+| Performance | [Frame intervals](fold8/checks/cadence_test.py) | [Report p99 without changing the default CSV](https://github.com/LibreCityIV/LibreCityIV/issues/3) |
+| Graphics | [Prepare the base](upstream/README.md), then [shadow passes](fold8/checks/scene_passes_test.py) | [Test ambiguous clears](https://github.com/LibreCityIV/LibreCityIV/issues/2) |
 | The feel of IV | [Describe a scene](https://github.com/LibreCityIV/LibreCityIV/issues/new?template=scene.yml) | One specific mismatch and a way to judge it in motion |
 | Android or C++ | [Build instructions](docs/build.md) and [source map](ARCHITECTURE.md) | Reproduce an issue on one build with one setting changed |
 

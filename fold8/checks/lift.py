@@ -115,7 +115,7 @@ def dispatch(root, spec):
     declared = re.findall(r"^extern void L_([0-9A-F]{8})\(CPU \*c\);$", declarations, re.M)
     functions = (root / "cfg/GTAIV_funcs.txt").read_text()
     expected = re.findall(r"^0x([0-9A-F]{8})  \d+  FUN_\1$", functions, re.M)
-    # The lifter adds three continuations after imports (evidence/loader.md).
+    # The lifter adds three continuations after imports.
     if (len(functions.splitlines()) != len(expected) or len(expected) + 3 != spec["dispatch_count"]
             or len(set(expected)) != len(expected) or not set(expected).issubset(addresses)
             or addresses != declared or addresses != sorted(set(addresses)) or "0178922B" not in addresses

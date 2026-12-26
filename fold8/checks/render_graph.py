@@ -1,7 +1,7 @@
 """Reconstruct possible CE attachment consumers from private FoldInputs v1 records.
 
 Run with --nv8 <common/shaders/win32_30_nv8> and a .bin frame, or the Frames
-directory from fold8/evidence/fold-post.md. No GPU commands are modified.
+directory from a private capture. No GPU commands are modified.
 The graph models pass-level resource versions and possible texture uses, not
 pixel coverage, costs, physical Vulkan layouts or proof of a safe discard.
 Numbers identify attachment runs in scene_passes.py, never game addresses.
