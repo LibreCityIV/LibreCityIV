@@ -4,6 +4,15 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-off"></a>
+## 26 December 2026 · IV baseline with Clip Capture off
+
+The [Lab control](#lab-control) keeps its original installation, copied slot and settings separate. Use the recording-off setting for all further IV tests. Earlier recording-on conditions remain in the evidence. No further replay investigation is planned.
+
+* **Transition exit.** In run 9 the game consumed the one-shot drive marker before the host rechecked it. The CSV confirms the loaded stage. F10 during that transition dispatched WM_CLOSE after 158 ms but reached the three-second stop timeout. The guest then exited, with no late workers, surface timeout or change to the copied slot or original fingerprints. This is a real shutdown failure under an interrupted setup. Check the game state at exit before changing a timeout. The controller now checks exclusive creation and observed progress instead of requiring a consumed marker to remain.
+* **Excluded attempts.** In run 8 simpleperf counted 44,101 samples without reported loss. The file failed the transfer size check, so no CPU attribution or complete drive result is available. Both 8 and 9 had recording on.
+* **Energy.** A separate idle [Perfetto power probe](https://perfetto.dev/docs/data-sources/battery-counters) at 500 ms intervals yielded 45 current and charge samples and an empty power-rail packet. USB connected, battery 89%, status 4. Leave total energy unknown. Neither battery current nor GPU activity estimates total power under these conditions.
+
 <a id="lab-replay"></a>
 ## 26 December 2026 · separating periodic waits from display jitter
 
@@ -14,7 +23,7 @@ The [Lab control](#lab-control) ran FoldDrive from the same copied slot with a w
 * With clips off, runs 4 and 5 had 1 and 5 long display gaps in 5,100 intervals each. In both runs Render spent less than one refresh off CPU between any two Present calls in the measured window. The corresponding counts exceeding one refresh were 34 and 43 in the first two runs. Short 37.5/29.2 ms pairs still occurred. The earlier [on](evidence/clip-on.json) and [off](evidence/clip-off.json) samples and a [Windows report](https://github.com/ThirteenAG/GTAIV.EFLC.FusionFix/issues/1513) support testing the replay buffer on this APK.
 * Restoring recording in run 6 brought back 47 long display gaps in 5,100 intervals, including 28 over 66.5 ms. All 47 had an increased step in requested display time. Render spent over one refresh off CPU in 91 gaps and over 25 ms in 46. Run 5 had nearly the same distance (939.5 vs 939.8 m). Its requests advanced by exactly 33,333,333 ns throughout, including 210 pairs of 37.5/29.2 ms displays within 1 µs. This is a separate timing question.
 
-These are diagnostic runs. Distances and traffic differed, the camera was unobserved, and the 100 ms meter-to-display alignment check failed in runs 2 and 3. Their motion fields are empty. Run 7 stopped before sampling because the thread lookup was ambiguous. F10 closed it cleanly. Next, confirm the thread from the same process's launch record and live task list, then sample Main with recording on and off.
+These are diagnostic runs. Distances and traffic differed, the camera was unobserved, and the 100 ms meter-to-display alignment check failed in runs 2 and 3. Their motion fields are empty. Run 7 stopped before sampling because the thread lookup was ambiguous. F10 closed it cleanly. The launch record and live task list resolved the lookup in run 8.
 
 ## 26 December 2026 · parked scene and surface retirement
 
