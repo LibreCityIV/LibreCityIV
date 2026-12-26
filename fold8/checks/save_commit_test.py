@@ -214,6 +214,31 @@ class SaveCommitTests(unittest.TestCase):
                 self.run_child()
                 self.check_files(LIVE, LIVE)
 
+    def test_bad_live_and_existing_backup_do_not_discard_staged_iv(self):
+        previous = bytes(fixture(missions=5))
+        damaged = previous[:-1]
+        for backup in (fixture(missions=3), previous[:-3], PRIOR, b""):
+            for first in ("recover", "guest", "write"):
+                with self.subTest(backup=len(backup), first=first):
+                    self.seed(damaged, backup)
+                    self.slot.with_suffix(".bak.tmp").write_bytes(previous)
+                    if first == "recover":
+                        self.run_child(expected=1)
+                    else:
+                        self.run_child(damaged, expected=-1, writer=first)
+                    self.check_files(previous, backup)
+                    self.run_child()
+                    self.check_files(previous, backup)
+
+    def test_interrupted_restore_preserves_existing_backup(self):
+        for step in ("before-rollback", "after-rollback", "fail-rollback", "sync-dir"):
+            with self.subTest(step=step):
+                self.seed(NEW[:-1], PRIOR)
+                self.slot.with_suffix(".bak.tmp").write_bytes(LIVE)
+                self.run_child(fault=step, expected=-1)
+                self.run_child(expected=int(step in ("before-rollback", "fail-rollback")))
+                self.check_files(LIVE, PRIOR)
+
     def test_unfinished_backup_copy(self):
         self.seed(LIVE, None)
         self.slot.with_suffix(".tmp").write_bytes(NEW)

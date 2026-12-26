@@ -1297,7 +1297,8 @@ static int same_slot_bytes(const slot_file_t *live, const slot_file_t *pending) 
 }
 
 /* A stop between the two renames can leave the sole previous generation
- * in .bak.tmp. Resolve this before cleanup or opening another writer. */
+ * in .bak.tmp. Resolve this before cleanup or opening another writer.
+ * Return 1 when the live slot was restored, 0 otherwise, -1 on failure. */
 static int retain_slot_backup(const char *target, const char *pending) {
     if (!numbered_slot(target, "")) return 0;
     char bak[1060], staged[1072];
@@ -1310,7 +1311,19 @@ static int retain_slot_backup(const char *target, const char *pending) {
      * that copy first so a second interruption cannot change the diagnosis. */
     if (!lstat(pending, &st)) return unlink(staged);
     if (errno != ENOENT) return -1;
-    if (!lstat(bak, &st)) return S_ISREG(st.st_mode) ? 0 : -1;
+    if (!lstat(bak, &st)) {
+        if (!S_ISREG(st.st_mode)) return -1;
+        int current = slot_file_status(target, NULL);
+        if (current < 0) return -1;
+        if (current != GTA4_SLOT_INVALID) return 0;
+        /* Restore the most recent complete IV generation directly. The
+         * older .bak may itself be unrelated, empty or damaged. */
+        int previous = slot_file_status(staged, NULL);
+        if (previous < 0) return -1;
+        if (previous != GTA4_SLOT_IV_STRUCTURED) return 0;
+        if (rename(staged, target) || fsync_parent_dir(target)) return -1;
+        return 1;
+    }
     if (errno != ENOENT || lstat(target, &st) || !S_ISREG(st.st_mode)) return -1;
     int status = slot_file_status(staged, NULL);
     if (status < 0 || status == GTA4_SLOT_INVALID || rename(staged, bak)) return -1;
@@ -1371,7 +1384,7 @@ static int write_claimed_file(const char *target_path, const void *data, size_t 
     if (snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", target_path) >= (int)sizeof(tmp_path)) return -1;
 
     /* Step 1: write to .tmp */
-    if (retain_slot_backup(target_path, tmp_path)) return -1;
+    if (retain_slot_backup(target_path, tmp_path) < 0) return -1;
     int out = open_save_temp(tmp_path, O_WRONLY);
     if (out < 0) return -1;
     FILE *fp = fdopen(out, "wb");
@@ -1431,7 +1444,8 @@ static int recover_claimed_file(const char *target_path) {
     snprintf(bak_path, sizeof(bak_path), "%s.bak", target_path);
     snprintf(bak_tmp_path, sizeof(bak_tmp_path), "%s.bak.tmp", target_path);
 
-    if (retain_slot_backup(target_path, tmp_path)) return -1;
+    int retained = retain_slot_backup(target_path, tmp_path);
+    if (retained) return retained;
     struct stat st_tmp;
     if (stat(tmp_path, &st_tmp) == 0) {
         unlink(tmp_path);
@@ -5005,7 +5019,7 @@ static int open_pending_save(const char *target, const char *pending, int flags)
     if (!exists && (errno != ENOENT || !(flags & O_CREAT))) return -1;
     if (exists && (flags & O_EXCL)) { errno = EEXIST; return -1; }
     if (exists && !S_ISREG(st.st_mode)) { errno = EINVAL; return -1; }
-    if (retain_slot_backup(target, pending)) return -1;
+    if (retain_slot_backup(target, pending) < 0) return -1;
     int fd = open_save_temp(pending, flags & O_ACCMODE);
     if (fd < 0 || !exists || (flags & O_TRUNC)) return fd;
     int src = open(target, O_RDONLY | O_NOFOLLOW);
