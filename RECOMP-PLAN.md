@@ -40,7 +40,7 @@ Run measurement (A), reliability (B) and build reproduction (C) in parallel. [Co
 
 **Next checks.** Capture Main and Render on the next foreground stall. Verify [exit wakeups](fold8/STATUS.md#lab-join) after sustained play and make delayed [save failures](fold8/STATUS.md#iv-private-slots) visible. Test the [presenter wait](fold8/STATUS.md#lab-sleep) independently of PS12. Keep mission play separate from tuning and verify control after saving and cold loading.
 
-For [PS12](fold8/STATUS.md#lab-post), finish the [parked protocol](fold8/STATUS.md#parked) in one APK without deep tracing or readback. Look for at least 5% fewer GPU cycles per displayed frame beyond A/A variation in both orders, with comparable clocks, no visual difference or reproducible worsening in gaps, stability or heat. Check promising results in motion. If the two arms settle at different frequencies, report both active time and busy cycles per display. Try another scene before claiming a same-clock improvement. Leave the governor alone.
+For [PS12](fold8/STATUS.md#lab-post), change scenes and check motion. The parked comparison saved busy cycles in both orders but active time rose at lower clocks. No same-frequency window qualified. Keep the goal of at least 5% fewer GPU cycles per displayed frame beyond A/A variation in both orders, with comparable clocks, no visual difference or reproducible worsening in gaps, stability or heat. Report active time as well. Leave the governor alone.
 
 **Decision after M1.** Which remaining problem matters most to a player on a warm route or a different scene? Select the smallest experiment that can change the answer. If the control already meets the agreed goals, verify it in sustained play before funding an optimization.
 
