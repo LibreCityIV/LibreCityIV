@@ -115,6 +115,28 @@ def positions():
         yield pose(0, .15, x=x, y=y, angle=yaw), ok
 
 
+def selectors():
+    # The SDK looks up a resolved clip. A transition can instead take the
+    # strongest player on its layer. Preserve the list order for both.
+    for left, right in ((0., 0.), (0., .75), (.25, .75), (.5, .5), (1., .5)):
+        for clips in ((E, E), (E, F), (F, F)):
+            for layer in (2, 3):
+                for reverse in (False, True):
+                    slots = [(C, clips[0], left, 3), (D, clips[1], right, layer)]
+                    if reverse:
+                        slots.reverse()
+                    mem = {B + 0x1A28: words(slots[0][0]), slots[0][0] + 0x8C: words(slots[1][0])}
+                    for node, clip, weight, level in slots:
+                        mem.update({node + 4: words(ANIM_PLAYER, 0, level), node + 0x44: words(clip, 1),
+                                    node + 0x5C: floats(weight)})
+                    first = next((node + 4 for node, clip, _, _ in slots if clip == E), 0)
+                    active = ((w, node + 4) for node, _, w, lv in slots if lv == 3 and w > 0)
+                    best = max(active, key=lambda pair: pair[0], default=(0., 0))[1]
+                    tag = f"selector/{left}/{right}/{clips}/{layer}/{reverse}"
+                    yield sample(0x755BE0, tag + "/clip", B, [E], mem), {"eax": first}
+                    yield sample(0x755F20, tag + "/layer", B, [3, 0], mem), {"eax": best}
+
+
 def sectors():
     # A running melee task can ask again after the accepted hit. Probe the
     # front and both sides independently. Adjacent ranges include the seam.
@@ -266,7 +288,7 @@ def steps(image):
 
 def check(image):
     nominal = Counter()
-    for series in (commands(image), positions(), sectors(), windows(), events()):
+    for series in (commands(image), positions(), sectors(), selectors(), windows(), events()):
         for i, (case, want) in enumerate(series):
             if not i % 12:
                 # Bound the lifetime of a previous batch's Unicorn hooks.

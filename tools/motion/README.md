@@ -120,8 +120,11 @@ python3 -B fold8/checks/motion_ce.py --pe "$IV_ROOT/GTAIV.exe" --lift "$PRIVATE_
 The second run checks the translation record, compiles the selected
 units in a temporary directory, then compares results, live stack, general
 and SIMD registers, arena and write ranges against x86. Unsupported
-dispatches trap. The suite has 75 command, 307 position, 108 angular sector, 95 timing,
-72 event and 100 footstep cases. The [boundary probes](../../docs/motion-guard.ru.md#repeat)
+dispatches trap. The suite has 75 command, 307 position, 108 angular sector,
+120 player selection, 95 timing, 72 event and 100 footstep cases. The
+[selector checks](../../docs/motion-recoil.ru.md#timing) compare the first
+instance of a resolved clip with the strongest instance on a layer.
+The [boundary probes](../../docs/motion-guard.ru.md#repeat)
 test overlapping front and side ranges, including the last rounded bit.
 Four named handlers identify the first
 argument of the original step request. The remaining footstep cases check
@@ -281,6 +284,14 @@ No IMG reader, script host, asset export or installation is involved.
   unchanged registration is outside this check, as are collisions, damage
   calculation, streaming, scripts and actual playback. See [the x86
   controls and limits](../../docs/motion-guard.ru.md#mods).
+  For the [attacker](../../docs/motion-recoil.ru.md), `after_miss` and
+  `after_contact` count resulting follow-ups at 0.30 s with only the
+  just-struck input changed. No target, input test or streaming loss in
+  this separate probe. The corresponding change counts include the full
+  next result and its registration. An unchanged count can hide different
+  timing, and a later combo is outside the check. These synthetic probes
+  use a defence factor of 0.6. For the separate x86 comparison with actual
+  profile parameters, see [the body regions](../../docs/motion-guard.ru.md#profiles).
 * In the six stops, compare each nonzero source mask after frame zero with
   the sequence returned by the library player. `inclusive` is an intentionally
   overlapping query. `held` samples only the final frame. `different` counts

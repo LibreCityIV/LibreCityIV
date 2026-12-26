@@ -56,21 +56,19 @@ impl From<melee::Reaction<'_>> for Choice {
     }
 }
 
-fn choose(data: &Data, id: u32, blocking: bool, role: &[u8], x: f32, health: f32, pool: bool) -> Choice {
-    let hit_group = group(data, b"hits_pool");
-    let loaded = |i| pool || i != hit_group;
-    let person = |player, role: &[u8]| Ask {
+fn person<'a>(data: &Data, player: bool, role: &[u8], health: f32, loaded: &'a dyn Fn(i32) -> bool) -> Ask<'a> {
+    Ask {
         fighter: Fighter { player, health, attack: 1., defend: 0.6, martial: 50., weapon: None },
         groups: [
             group(data, b"core_moves"),
-            hit_group,
+            group(data, b"hits_pool"),
             group(data, role),
             group(data, b"counters_player"),
             group(data, b"firearm_core"),
             group(data, b"ground_player"),
             -1,
         ],
-        loaded: &loaded,
+        loaded,
         receiving_hit: false,
         blocking: false,
         just_struck: false,
@@ -85,9 +83,29 @@ fn choose(data: &Data, id: u32, blocking: bool, role: &[u8], x: f32, health: f32
         heading: 0.,
         opponent_res: 0,
         special: Special::default(),
-    };
-    let mut player = person(true, b"unarmed_player");
-    player.fighter.health = 200.;
+    }
+}
+
+// Ask the upstream rule evaluator about the *attacker* at a fixed time.
+// A registered animation alone does not imply a reachable continuation.
+fn continuation(data: &Data, id: u32, struck: bool) -> Option<&ResultDef> {
+    let source = data.table.results.iter().find(|r| r.name == id)?;
+    let ask = Ask { just_struck: struck, ..person(data, true, b"unarmed_player", 200., &|_| true) };
+    let actions = source
+        .branches
+        .iter()
+        .filter(|(on, _, [begin, end])| *on && (*begin..*end).contains(&0.30))
+        .filter_map(|&(_, name, _)| melee::hud_action(&data.table, name))
+        .filter(|a| melee::action_test(a, &data.table, &ask))
+        .collect();
+    let action = melee::pick(actions, || 41)?;
+    data.table.results.iter().find(|r| r.name == action.move_)
+}
+
+fn choose(data: &Data, id: u32, blocking: bool, role: &[u8], x: f32, health: f32, pool: bool) -> Choice {
+    let hit_group = group(data, b"hits_pool");
+    let loaded = |i| pool || i != hit_group;
+    let player = person(data, true, b"unarmed_player", 200., &loaded);
     let opponent = Opponent { task: None, lies: delirium_data::kv!(1 int), crouched: false, ask: &player };
     let point = [x, 0.95, 0.];
     let target = Target {
@@ -96,7 +114,7 @@ fn choose(data: &Data, id: u32, blocking: bool, role: &[u8], x: f32, health: f32
         opponent: Some(&opponent),
         special: Special { point, forward: [0., -1., 0.], ..Default::default() },
     };
-    let query = Ask { target: Some(target), blocking, opponent_res: id, ..person(false, role) };
+    let query = Ask { target: Some(target), blocking, opponent_res: id, ..person(data, false, role, health, &loaded) };
     // Same post-hit health, combat active, no retreat, admission allowed
     // and a fixed first draw in both files. No runtime damage calculation.
     melee::hit_reaction(&data.table, &query, true, [true, false], || 41).into()
@@ -142,7 +160,18 @@ pub(super) fn compare(base: &Data, update: &Data) -> Check<()> {
     let mut blocked = 0;
     let mut switches = 0;
     let mut without = 0;
+    let mut after = [0; 2];
+    let mut changed = [0; 2];
     for &id in &right {
+        for (index, struck) in [false, true].into_iter().enumerate() {
+            let next = continuation(update, id, struck);
+            after[index] += usize::from(next.is_some());
+            if left.contains(&id) {
+                let prev = continuation(base, id, struck);
+                let different = prev != next || prev.map(|r| base.clip(r)) != next.map(|r| update.clip(r));
+                changed[index] += usize::from(different);
+            }
+        }
         for role in [b"unarmed_ped" as &[u8], b"unarmed_gang"] {
             for blocking in [false, true] {
                 let read = |data: &Data, x, hp, pool| choose(data, id, blocking, role, x, hp, pool);
@@ -169,7 +198,8 @@ pub(super) fn compare(base: &Data, update: &Data) -> Check<()> {
     println!(
         "response_strikes={} removed_strikes={} added_strikes={} front_blocks={} side_switches={} \
          no_result_without_hits_pool={} matched_probes={} changed_choices={} changed_moves={} \
-         changed_block_flags={} changed_physical={} changed_clips={} lost_moves={}",
+         changed_block_flags={} changed_physical={} changed_clips={} lost_moves={} \
+         after_miss={} after_contact={} changed_after_miss={} changed_after_contact={}",
         right.len(),
         left.difference(&right).count(),
         right.difference(&left).count(),
@@ -183,6 +213,10 @@ pub(super) fn compare(base: &Data, update: &Data) -> Check<()> {
         diff.physical,
         diff.clips,
         diff.missing,
+        after[0],
+        after[1],
+        changed[0],
+        changed[1],
     );
     Ok(())
 }

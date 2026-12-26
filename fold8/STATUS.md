@@ -4,6 +4,48 @@
 
 **Next independent result wanted** · Run [the clean checkout checks](../CONTRIBUTING.md). For Android, start with the empty fixture, then reproduce the mission and both cold loads on one identified build.
 
+## 26 December 2026 · what an attacker's follow-up actually changes
+
+Isolated CE PC on Mac. [Native melee continuation](../docs/motion-recoil.ru.md)
+was selected for 12 of 14 player attacks, including the guarded contacts.
+The two headbutt rules shared an animation but neither linked the registered
+recoil. Temporarily adding both links in memory gave 56 of 56 follow-ups
+and none on 56 misses or 56 closed windows. Across 560 matched pairs
+per group setup, the extra 80 branches each added a global melee event.
+An initial pool count mixed this with damage. Separating by recipient
+and event type showed one damage event, unchanged health and victim choice.
+The targeted NPC passed the extra event filter up to 2 m in the sampled
+positions outside the attacking group. Active melee refused interruption
+at levels 0 and 1. This cannot prove mission safety or animation quality.
+
+The previous player can be selected by layer and weight, while the
+tested SDK handlers find the first matching clip even at zero weight.
+3,528 synthetic starts matched the expected phase within 0.1 microsecond.
+1,090 predictions based only on the last attack were wrong.
+All 877 predicate probes, including 120 lookup cases, matched the ARM64
+translation under emulation. The full tasks only ran on x86.
+The existing Delirium comparison now checks the attacker's next move.
+Base and two SDK loose updates agreed. Eight altered or control tables
+distinguished timing, binding, contact and miss differences.
+Do not promote this variant. The actual clip lengths, poses, next accepted
+input and consequences of that extra event for other tasks remain open.
+
+## 26 December 2026 · guard correction for groups and body regions
+
+The initial synthetic pair below shared group zero. The first 40 of
+2,240 switches and reduced amounts describe that setup. Repeating without
+membership gave 16 of 2,240 and 320 wrong predictions with pre-hit health.
+With post-hit health, the same decisions still agreed with Delirium.
+[Changed to actual profile fields](../docs/motion-guard.ru.md#profiles)
+after noticing that none of the 347 NPC rows used the fixture's 0.6
+defence coefficient. All 5,824 scaled amounts, final amounts and health
+values matched the upstream damage calculation across 26 distinct profiles,
+14 strikes, four assigned body regions, guard on/off and two chosen draws.
+In 302 of 728 paired head contacts the body handoff preceded the ordinary
+response request and health was 99 from 200 in both guard states. This
+does not estimate knockout frequency. A headbutt is an attack, not a
+receiver bone. Actual placement and interception by the arms are unknown.
+
 ## 26 December 2026 · second selection in an active melee exchange
 
 Mac only. Following a received hit to the next control of an active
