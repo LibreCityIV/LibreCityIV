@@ -293,7 +293,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        check(packageName == Fold8Ce.PACKAGE)
+        check(packageName == Fold8Ce.PACKAGE || packageName == Fold8Ce.LAB_PACKAGE)
         nativeAttachActivity()
         currentGameDir = detectDefaultByogDir()
         buildHandheldUi()
