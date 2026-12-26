@@ -142,6 +142,8 @@ def check_route(a, b, limits):
 def analyze(arm, win, offsets, zone, pad_ms=100, limits=(100, 750), *, other_is_arm=False):
     # Keep the original API and output for comparisons against Winlator.
     platforms = ("ARM64_A", "ARM64_B") if other_is_arm else ("ARM64", "Winlator")
+    if other_is_arm:
+        cadence.same_package((arm, win))
     a = drive_path.read(arm/"fold-drive.csv", False)[0]
     b = drive_path.read(win/("fold-drive.csv" if other_is_arm else "events.json"), not other_is_arm)[0]
     check_route(a, b, limits)

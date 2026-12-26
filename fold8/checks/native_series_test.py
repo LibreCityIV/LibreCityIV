@@ -18,11 +18,11 @@ from native_identity_test import log_line, package, pin, profile
 import native_series as native
 
 
-def example(folder, change="stream_wait", order="AAABBA"):
-    a = package()
+def example(folder, change="stream_wait", order="AAABBA", *, lab=False):
+    a = package(lab=lab)
     arms = dict(A=pin(folder/"records", a))
     if change != "none":
-        b = package("USE") if change == "pgo" else a
+        b = package("USE", lab=lab) if change == "pgo" else a
         arms["B"] = pin(folder/"records", b, change == "pgo")
     plan = dict(schema=native.SCHEMA, order=order, change=change, arms=arms,
                 sessions=[f"private-{i}" for i in range(len(order))],
@@ -32,6 +32,9 @@ def example(folder, change="stream_wait", order="AAABBA"):
     for i, (name, arm) in enumerate(zip(plan["sessions"], order)):
         root = folder/name
         legacy.capture(root, False, i*300)
+        if lab:
+            layer = root/"layer"
+            layer.write_text(layer.read_text().replace("fold8/", "fold8.lab/"))
         root.with_suffix(".log").write_text("target "+arms[arm]["apk_sha256"]+"\n")
         # FoldDrive reads the Present counter already used by FoldProfiler.
         # seat/start and the last drive/done each share a single poll.
@@ -88,6 +91,14 @@ class NativeTest(unittest.TestCase):
         result = audit(path)
         self.assertEqual(result["status"], "rejected")
         self.assertEqual(result["attempts"][3]["reason"], "applied_flags")
+
+    def test_lab_comparison_checks_layer_against_build(self):
+        path = example(self.folder, lab=True)
+        self.assertEqual(audit(path)["status"], "eligible")
+        layer = self.b/"layer"
+        layer.write_text(layer.read_text().replace("fold8.lab/", "fold8/"))
+        edit(self.b)
+        self.assertEqual(audit(path)["attempts"][1]["reason"], "layer_package")
 
     def test_distinct_apks_and_cli(self):
         path = example(self.folder, "pgo", "AABAAB")

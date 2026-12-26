@@ -11,6 +11,7 @@ import re
 
 import apk
 import build_record as record
+import cadence
 import ce
 import launch_stop
 import native_inputs
@@ -46,10 +47,12 @@ def build(records, arm):
     data = record.read(records/sha/(key+".json"))
     check(record.identity(data) == key and data["apk_sha256"] == sha, "build_digest")
     inp, libs = data["inputs"], data["libraries"]
-    check(data["schema"] == 1 and data["package"] == apk.APP_ID and inp["ce"] == ce.specification()
+    tags = {(cadence.PACKAGE, "OFF"): "fold8-ce", (cadence.PACKAGE, "USE"): "fold8-ce-use",
+            (cadence.LAB_PACKAGE, "OFF"): "fold8-ce-lab"}
+    check(data["schema"] == 1 and inp["ce"] == ce.specification()
           and inp["android"]["abi"] == "arm64-v8a" and inp["mode"] in ("OFF", "USE")
           and all(inp[k] is False for k in ("diagnostic", "fixture", "legacy")) and not inp.get("pass953")
-          and data["tag"] == ("fold8-ce" if inp["mode"] == "OFF" else "fold8-ce-use"), "package")
+          and data["tag"] and data["tag"] == tags.get((data["package"], inp["mode"])), "package")
     check(re.fullmatch("[0-9a-f]{40}", inp["commit"]) and inp["toolchain"] and inp["runtime_thinlto"] is True
           and all(record.is_digest(x) for x in (inp["source_sha256"], data["certificate_sha256"],
                                                 data["dex_sha256"], inp["archive_sha256"])), "build_inputs")

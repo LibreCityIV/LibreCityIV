@@ -15,7 +15,7 @@ import pgo
 import present
 
 
-def package(mode="OFF"):
+def package(mode="OFF", *, lab=False):
     digest = record.identity
     recipe = dict(opt="2", thinlto=True)
     key = digest(recipe)
@@ -45,9 +45,10 @@ def package(mode="OFF"):
         libs[k+".so"] = lib(digest(k))
     libs[apk.TURNIP_SO] = lib(apk.TURNIP_SHA256)
     libs["libgta4recomp.so"] = lib(digest(["runtime", mode]))
-    return dict(schema=1, package=apk.APP_ID, tag="fold8-ce" if mode == "OFF" else "fold8-ce-use",
+    tag = "fold8-ce" if mode == "OFF" else "fold8-ce-use"
+    return dict(schema=1, package=apk.APP_ID+(".lab" if lab else ""), tag=tag+("-lab" if lab else ""),
                 libraries=libs, inputs=inputs, certificate_sha256=digest("cert"), dex_sha256=digest("dex"),
-                apk_sha256=digest(["apk", mode]))
+                apk_sha256=digest(["apk", mode, lab]))
 
 
 def pin(records, data, enabled=True):
@@ -134,6 +135,15 @@ class IdentityTest(unittest.TestCase):
         path.unlink()
         with self.assertRaises(native.Missing):
             native.build(self.root, arm)
+
+    def test_lab_tag_and_package_are_bound(self):
+        lab = package(lab=True)
+        native.build(self.root, pin(self.root, lab))
+        for change in (dict(lab, package=apk.APP_ID), dict(lab, tag="fold8-ce"), dict(lab, package=apk.APP_ID+".lab2")):
+            with self.assertRaisesRegex(native.Rejected, "package"):
+                native.build(self.root, pin(self.root, change))
+        with self.assertRaises(native.Rejected):
+            native.builds(self.root, dict(A=pin(self.root, package()), B=pin(self.root, lab, False)), "stream_wait")
 
     def test_actual_execution_required(self):
         original = session(False, clock.START)

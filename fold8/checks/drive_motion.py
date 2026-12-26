@@ -196,6 +196,7 @@ def main():
     if not roots or len(set(p.name for p in roots)) != len(roots) or args.pad_ms < 0:
         parser.error("specify unique run names and a nonnegative padding")
     try:
+        cadence.same_package(args.arm)
         offsets = clocks(args.tool, args.trace)
         zone = ZoneInfo(args.log_zone)
         rows = [r for p in roots for r in analyze(

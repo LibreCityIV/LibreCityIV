@@ -38,6 +38,15 @@ ORDER BY a.ts;
 """
 
 
+def query_sql(root):
+    """Legacy trace-only exports target the original package. A layer identifies the lab app."""
+    layer = root/"layer"
+    if not layer.exists():
+        return SQL
+    package = cadence.native_package(layer.read_text().strip())
+    return SQL.replace(cadence.PACKAGE, package)
+
+
 def gaps(stamps):
     dt = [b-a for a, b in zip(stamps, stamps[1:])]
     if not dt or min(dt) <= 0:
@@ -156,7 +165,7 @@ def summarize(profile, clocks, events, display, *, details=False):
 
 def analyze(root, tool, *, details=False):
     result = subprocess.run([tool, "query", "--no-agent", "--quiet", "--format", "csv",
-                             root / "trace.pftrace", SQL], check=True, capture_output=True, text=True)
+                             root / "trace.pftrace", query_sql(root)], check=True, capture_output=True, text=True)
     tables = [list(csv.DictReader(io.StringIO(s))) for s in result.stdout.strip().split("\n\n")]
     if len(tables) != 3:
         raise ValueError("unexpected trace_processor output")

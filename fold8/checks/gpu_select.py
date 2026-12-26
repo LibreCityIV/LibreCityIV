@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import sys
 
+import cadence
 import ce_fold_ab
 import gpu_post_check
 import road
@@ -91,6 +92,7 @@ def main():
     parser.add_argument("--post-check", type=Path, help="PS12 readback directory, then plain and use walks")
     parser.add_argument("--csv", action="store_true", help="print records instead of marker")
     args = parser.parse_args()
+    cadence.same_package(args.roots)
     runs = [training(p, bool(args.post_check)) for p in args.roots]
     if args.post_check:
         gpu_post_check.check(args.post_check)

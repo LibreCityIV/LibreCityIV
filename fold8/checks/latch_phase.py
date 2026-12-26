@@ -3,7 +3,7 @@
 Run with --tool /path/to/trace_processor_shell or pass the same three CSV tables
 via --parsed. To save a private copy of the input from the repository root, run
 
-  SQL=$(PYTHONPATH=fold8/checks python3 -B -c 'import delivery; print(delivery.SQL)')
+  SQL=$(PYTHONPATH=fold8/checks python3 -B -c 'import delivery, sys; print(delivery.query_sql(delivery.Path(sys.argv[1])))' "$RUN")
   "$TP" query --no-agent --quiet --format csv "$RUN/trace.pftrace" "$SQL" > "$RUN/parsed.txt"
 """
 import argparse
@@ -126,7 +126,7 @@ def summarize(profile, clocks, events, display, times, layer):
 def analyze(root, tool, parsed=None):
     text = (parsed.read_text() if parsed else subprocess.run(
         [tool, "query", "--no-agent", "--quiet", "--format", "csv",
-         root / "trace.pftrace", delivery.SQL], capture_output=True, text=True, check=True).stdout)
+         root / "trace.pftrace", delivery.query_sql(root)], capture_output=True, text=True, check=True).stdout)
     tables = [list(csv.DictReader(io.StringIO(s))) for s in text.strip().split("\n\n")]
     if len(tables) != 3:
         raise ValueError("expected three trace_processor CSV tables")

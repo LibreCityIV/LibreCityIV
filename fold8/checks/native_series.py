@@ -120,6 +120,7 @@ def observe(root, arm, plan, data, offsets, zone):
     check(samples == 101, "unexpected_capture_length")
     run = series.load(root, offsets, zone, plan["distance_m"], 100)
     check(not run.win and run.build == data["apk_sha256"], "controller_target")
+    check(run.package == data["package"], "layer_package")
     rows, times, _ = run.display
     need(len(rows) == 100 and len(run.meters) == 101 and run.heat["window_first_c"] is not None,
          "incomplete_capture")

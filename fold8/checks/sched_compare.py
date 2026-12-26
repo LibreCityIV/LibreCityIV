@@ -115,16 +115,17 @@ def summarize(rows, duration, displays):
                 max_core_coverage=max(spans.values())/duration, groups=groups)
 
 
-def ids(policy, win):
-    package = "com.winlator.cmod" if win else "com.gta4recomp.fold8"
+def ids(policy, win, native=cadence.PACKAGE):
+    package = "com.winlator.cmod" if win else native
     uid, = set(re.findall(r"^[ \t]*(\d+) +\d+ +"+re.escape(package)+r"$", policy, re.M))
     game = r"(?:.*[\\/])?GTAIV\.exe" if win else re.escape(package)
-    pid, = set(re.findall(r"^[ \t]*"+uid+r" +(\d+) +"+game+r"$", policy, re.M | re.I))
+    pid, = set(re.findall(r"^[ \t]*"+uid+r" +(\d+) +"+game+r"$", policy, re.M | re.I if win else re.M))
     return uid, pid
 
 
 def analyze(root, tool, win):
-    uid, pid = ids((root/"policy").read_text(), win)
+    native = None if win else cadence.native_package((root/"layer").read_text().strip())
+    uid, pid = ids((root/"policy").read_text(), win, native)
     windows = cadence.analyze(root, winlator=win, periods=True)
     if len(windows) != 42 or [r["i"] for r in windows if r["phase"] == "active"] != [15,29]:
         raise ValueError("expected 42 windows and two W inputs")
