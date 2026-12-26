@@ -28,6 +28,19 @@ def native_package(layer):
     return match["package"]
 
 
+def canonical_layer(text, package):
+    """Unwrap one --list result for --latency, preserving the hex prefix and BLAST number.
+
+    Only the collector crosses this boundary. Recorded evidence must already
+    contain the exact unwrapped name that was queried.
+    """
+    match = re.fullmatch(r"RequestedLayerState\{(?P<layer>" + LAYER.pattern +
+                         r") parentId=[0-9]+\}(?:\r?\n)?", text, re.ASCII)
+    if not match or match["package"] != package:
+        raise ValueError("expected one RequestedLayerState for the exact Fold8 package")
+    return match["layer"]
+
+
 def same_package(roots):
     """Compare native inputs by package, independent of BLAST instance or layer number."""
     if len(roots) > 1 and len({native_package((root/"layer").read_text().strip()) for root in roots}) != 1:
