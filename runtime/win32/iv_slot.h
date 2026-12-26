@@ -25,11 +25,15 @@ typedef int (*gta4_slot_reader_t)(const void *, size_t, void *, size_t);
 static inline int gta4_classify_slot_reader(const void *source, size_t size, gta4_slot_reader_t read_at) {
     uint8_t p[0x110], block[9], word[4];
     if (!size) return GTA4_SLOT_INVALID;
-    if (size < sizeof(p)) return GTA4_SLOT_UNKNOWN;
-    if (read_at(source, 0, p, sizeof(p))) return -1;
+    if (size < 16) return GTA4_SLOT_UNKNOWN;
+    if (read_at(source, 0, p, size < sizeof(p) ? size : sizeof(p))) return -1;
     if (gta4_slot_u32(p) != 0x39 || memcmp(p + 12, "SAVE", 4)) return GTA4_SLOT_UNKNOWN;
-    if (!memcmp(p + 16, "T\0L\0A\0D\0 \0-\0 \0", 14) ||
-        !memcmp(p + 16, "T\0B\0o\0G\0T\0 \0-\0 \0", 16)) return GTA4_SLOT_UNKNOWN;
+    if ((size >= 30 && !memcmp(p + 16, "T\0L\0A\0D\0 \0-\0 \0", 14)) ||
+        (size >= 32 && !memcmp(p + 16, "T\0B\0o\0G\0T\0 \0-\0 \0", 16)))
+        return GTA4_SLOT_UNKNOWN;
+    /* A short CE prefix can already declare a missing full header. */
+    if (size < sizeof(p))
+        return gta4_slot_u32(p + 4) >= sizeof(p) ? GTA4_SLOT_INVALID : GTA4_SLOT_UNKNOWN;
 
     int terminated = 0, high = 0;
     for (size_t i = 16; i < sizeof(p); i += 2) {
@@ -46,8 +50,8 @@ static inline int gta4_classify_slot_reader(const void *source, size_t size, gta
         if (read_at(source, pos, block, sizeof(block))) return -1;
         if (memcmp(block, "BLOCK", 5)) return GTA4_SLOT_INVALID;
         size_t length = gta4_slot_u32(block + 5);
-        if (index == 13 && length != 0x1741) return GTA4_SLOT_UNKNOWN;
         if (length < 9 || length > size - pos) return GTA4_SLOT_INVALID;
+        if (index == 13 && length != 0x1741) return GTA4_SLOT_UNKNOWN;
         if (index == 13) {
             if (read_at(source, pos + 5 + 0x6c + 4 * 253, word, sizeof(word))) return -1;
             if (gta4_slot_u32(word) > INT32_MAX) return GTA4_SLOT_INVALID;
