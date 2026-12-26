@@ -1369,7 +1369,8 @@ Java_com_gta4recomp_MainActivity_nativeStartGame(
         hooks.configure = [&] {
 #ifdef GTA4_FOLD8_CE
             gta4_stream_wait_configure(wait_enabled, wait_trace);
-            g_wake_on_stop.store(marker("fold-stop-wake"));
+            // Only nativeStopGame enables the targeted wake after the guest starts.
+            g_wake_on_stop.store(!episode && !internal_dir.empty() && !marker("fold-stop-off"));
             fold8_adpf::configure(adpf_requested ? fold8_adpf::load() : fold8_adpf::Api{});
             GTA4_JNI_LOGI("FoldStream enabled=%d trace=%d FoldADPF requested=%d available=%d",
                           wait_enabled, wait_trace, adpf_requested, fold8_adpf::api.complete());
