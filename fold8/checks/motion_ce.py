@@ -2,6 +2,7 @@
 import argparse
 from collections import Counter
 import gc
+from itertools import product
 import math
 from pathlib import Path
 import struct
@@ -313,6 +314,57 @@ def steps(image):
                 yield trace(sample(STEP, name, A, [], mem), expected)
 
 
+def cameras(image):
+    """Unarmed lock-on only. Choose the mode before testing its own branch."""
+    cam, pad = I, DATA + 0x20000
+    mem = pose(0, .15, bone=.17, origin=1.)["mem"]
+    # One target joint in the synthetic world. This query uses a different
+    # tag from the melee distance check. Use the same slot zero.
+    mem.update(vector_mask(image))
+    mem.update({H + 512: words(1203), B + 0x29C: words(1 << 24),
+                A + 0x224: words(F), F + 0x2E0: words(G), cam + 0x204: words(A),
+                cam + 0x140: floats(0, 0, 1, 1), BASE + 0xD7E6E0: words(0), BASE + 0xD60C64: words(0)})
+    for other, flag, task, ped, blocked in product((0, B), (0, 1), (431, 432, 433), (0, 192), (0, 1)):
+        flags = {G: words(0, task, 0, 0), B + 0x28: words(ped), BASE + 0x131C940: bytes([blocked])}
+        name = f"camera_mode/{other}/{flag}/{task}/{ped}/{blocked}"
+        mode = 1 if not other else 0 if ped and task == 431 and not (blocked or flag) else 2
+        case = sample(0x6252A0, name, cam, [A, other, flag], {**mem, **flags})
+        ref = reference(case, image)
+        if ref["eax"] != mode:
+            raise ValueError(f"{name} expected mode {mode}")
+        yield case, ref
+    mem[G] = words(0, 431, 0, 0)
+    # Identical samples on three candidate axes, no assumption about the
+    # physical controller. Measure a fresh start and a nonzero step before
+    # clamping. The reference increments at 60 degrees are in radians.
+    samples = {0: .015875, 64: .00525, 100: 0., 128: 0., 160: 0., 192: -.005375, 255: -.015875}
+    offset, = struct.unpack("<I", floats(.05))
+    for rate, stick, fov in product((20, 30, 60, 120), samples, (45., 60.)):
+        axes = {pad + at + 4: bytes([0, 0, stick, 0]) for at in (0x27B8, 0x27C8, 0x2C18)}
+        control = {**mem, **axes, BASE + 0xD735BC: floats(1 / rate), cam + 0x60: floats(fov)}
+        name = f"camera_stick/{rate}/{stick}/{fov}"
+        prior = .01 if fov == 45. else 0.
+        control[cam + 0x218] = floats(-.1, 0, prior)
+        case = sample(0x6248A0, name, cam, [A, B, offset, pad], control, [(cam, 0x300)])
+        ref = reference(case, image)
+        block, = ref["out"]
+        next_fov, = struct.unpack_from("<f", block, 0x60)
+        pitch, _, step = struct.unpack_from("<fff", block, 0x218)
+        expected = .75 * prior + samples[stick] * fov / 60
+        if not (next_fov == (fov + 45) / 2 and abs(pitch + .1 - expected) < 1e-7 and abs(step - expected) < 1e-8):
+            raise ValueError(f"{name} unexpected camera update {(next_fov, pitch, step)}")
+        yield case, ref
+    for rate, fov in product((0, 15, 20, 30, 60), (30., 45., 53.7, 60., 75.)):
+        raw, = struct.unpack("<I", floats(fov))
+        name = f"camera_zoom/{rate}/{fov}"
+        control = {cam + 0x200: words(0), BASE + 0xD735BC: floats(1 / rate if rate else 0.)}
+        case = sample(0x628C80, name, cam, [0, 0, raw], control, [(cam + 0x60, 4)])
+        ref = reference(case, image)
+        if ref["out"] != [floats((fov + 45) / 2)]:
+            raise ValueError(f"{name} unexpected zoom")
+        yield case, ref
+
+
 def check(image):
     nominal = Counter()
     for series in (commands(image), positions(), sectors(), selectors(), windows(), presses(), events()):
@@ -338,6 +390,10 @@ def check(image):
     if nominal != {0: 20, 1: 28}:
         raise ValueError(f"boundary distribution changed {nominal}")
     yield from steps(image)
+    for i, record in enumerate(cameras(image)):
+        if not i % 12:
+            gc.collect()
+        yield record
 
 
 # Only the virtual callees exercised by these fixtures are supported.
@@ -354,6 +410,7 @@ L_017C95C0 L_0123BA00 L_00D9E270 L_012215D0 L_01221150 gta4_native_atStringHash
 L_014F4D00 L_014F4E30 L_00E57C10 L_01309A40 L_0130AFE0 L_01215580
 L_012ED5C0 L_013808C0
 L_012800C0 L_012800F0 L_01280230 L_0172F170 L_0172F230 L_0172F350 L_013D9D40
+L_014A26E0 L_0140CEA0 L_0127FE70
 """.split()
 
 

@@ -1,3 +1,4 @@
+#include "framing.hpp"
 #include "spar.hpp"
 #include "step.hpp"
 #include <cassert>
@@ -214,7 +215,41 @@ static void scenarios() {
     }
 }
 
+static void framing() {
+    // Measured first step for the unarmed camera with stick sample 192.
+    const Framing start{60,0,0}, first_update{52.5f,-.005375f,-.005375f};
+    auto equal=[](Framing a, Framing b) {
+        assert(a.fov_degrees==b.fov_degrees && a.pitch==b.pitch && a.increment==b.increment);
+    };
+    equal(retime_lock(start,first_update,0,true),start);
+    equal(retime_lock(start,first_update,1.f/30,true),first_update);
+    equal(retime_lock(start,first_update,1.f/60,false),first_update);
+    for (float dt: {-1.f,.07f,NAN,INFINITY})
+        equal(retime_lock(start,first_update,dt,true),first_update);
+    for (auto changed: {Framing{55,-.005375f,-.005375f},Framing{52.5f,0,-.005375f}})
+        equal(retime_lock(start,changed,1.f/60,true),changed);
+    for (float fov: {NAN,0.f,180.f,INFINITY})
+        equal(retime_lock({fov,0,0},first_update,1.f/60,true),first_update);
+
+    // Independent 30 Hz control. Two ticks with held deflection, then release.
+    auto sample=[](Framing state, bool held) {
+        const float delta=.75f*state.increment-(held?.005375f*state.fov_degrees/60.f:0.f);
+        return Framing{(state.fov_degrees+45.f)*.5f,state.pitch+delta,delta};
+    };
+    Framing expected=start;
+    for (bool held: {true,true,false,false}) expected=sample(expected,held);
+    for (int n: {1,2,3,4,6,8}) {
+        Framing result=start;
+        for (int i=0;i<2*n;++i)
+            result=retime_lock(result,sample(result,i<n),1.f/(15*n),true);
+        assert(std::abs(result.fov_degrees-expected.fov_degrees)<1e-5f);
+        assert(std::abs(result.pitch-expected.pitch)<1e-7f);
+        assert(std::abs(result.increment-expected.increment)<1e-7f);
+    }
+}
+
 int main() {
+    framing();
     contacts();
     ownership();
     sweeps();

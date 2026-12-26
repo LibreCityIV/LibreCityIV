@@ -4,6 +4,25 @@
 
 **Next independent result wanted** · Run [the clean checkout checks](../CONTRIBUTING.md). For Android, start with the empty fixture, then reproduce the mission and both cold loads on one identified build.
 
+## 26 December 2026 · keep the opponent in view
+
+Mac-only [unarmed camera study](../docs/motion-camera.ru.md). With
+a held half stick and then release, nominally identical 200 ms took
+2.46° of pitch at 30 updates per second and 11.35° at 120 in original
+PC CE calls. FusionFix 5.1.2's actual melee callback restored the
+30 Hz field of view but gave 12.39° at 120. Reused existing decay for
+following a target. Extra velocity history helped a steady crossing but
+hurt a side change by 23 mm. Keep the existing target selection.
+
+An [offline calculation](../tools/motion/framing.hpp) based on SciPy
+reproduced 2.46° for six aligned rates. A reversal between reads made
+the 40 Hz error worse, 0.16° to 0.51°. At the pitch limit an aligned
+reversal still differed by 0.024°. No input or game-camera changes.
+Host sanitizers and Android ARM64 compilation passed. Original x86
+matched emulated ARM64 on 1,126 cases, including 129 camera calls.
+These are artificial actors and timings. For a live comparison, check
+input, mode changes, occlusion and final screen positions during a dodge.
+
 ## 26 December 2026 · check what the player actually asked for
 
 Isolated [melee input and reply](../docs/motion-input.ru.md) study on Mac.

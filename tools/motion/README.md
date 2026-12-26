@@ -124,8 +124,11 @@ The second run checks the translation record, compiles the selected
 units in a temporary directory, then compares results, live stack, general
 and SIMD registers, arena and write ranges against x86. Unsupported
 dispatches trap. The suite has 75 command, 307 position, 108 angular sector,
-120 player selection, 95 timing, 120 button history, 72 event and 100
-footstep cases. The [input checks](../../docs/motion-input.ru.md#edge)
+120 player selection, 95 timing, 120 button history, 72 event, 100
+footstep and 129 [camera cases](../../docs/motion-camera.ru.md). These last
+cases cover mode selection, a held stick and the shared field of view
+update. The [offline timing comparison](framing.hpp) runs separately in
+`action_check.cpp`. It never writes to the game. The [input checks](../../docs/motion-input.ru.md#edge)
 exercise the game's 200 ms test and the time it assigns to a press across
 the end of the history buffer. The
 [selector checks](../../docs/motion-recoil.ru.md#timing) compare the first
