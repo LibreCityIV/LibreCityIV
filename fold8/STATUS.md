@@ -4,6 +4,17 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-training"></a>
+## 26 December 2026 · Let one real drive guide the compiler
+
+**Training only.** Used the existing [Clang IR profile workflow](https://clang.llvm.org/docs/UsersManual.html#profile-guided-optimization) and [llvm-profdata](https://llvm.org/docs/CommandGuide/llvm-profdata.html) on the [aligned control](#lab-alignment) and ordered guest code. The instrumented Lab APK `fea74ed00b09d1ece3eb18557b8aac436a19efe64d9567b0c31410b2307c9f7f` trained on one 190 s drive (`train01`, High, sleep, reserve, PS12, clips off, offline). SKIN 34.6→40.6 °C, no pause or rotation. The mixer counter moved from one to four. Clean exit yielded one 10,561,040-byte profile, checked against the exact APK, build ID and training recipe. The profile and game data stay private. Settings and protected files checked after restoring Lab. Do not compare the training run's timings.
+
+**What the profile says.** 17,719 guest bodies executed. For the 256 instrumented chunks, matched Clang 19 IR counts on the two indirect branches back to the same parent block and checked their sums. At 8,133 active sites the fast path ran 1,108,805,264 times and the slow path 310,557,206 times. The recorded indirect target list alone omits slow calls. At 807 sites agreeing with an absolute PE import, zero hits and 161,525,728 slow calls, including 43.8M InterlockedExchange and 35.1M GetCurrentThreadId. The target must still be read on every invocation, including redirections.
+
+**Why stop here.** A separate direct path for recognized imports reduced a synthetic NDK ARM64 call from about 71 to 50 instructions before the handler. Yet short and long chains on the Mac varied between −1.8% and +1.5% and the more aggressive version cost 6–15% extra. Across [four Fold traces](#lab-slots) the two slow dispatch functions together occupied an estimated 0.38–0.44 ms of self CPU per display at 251 Hz, including other kinds of calls. Leave the dispatcher alone. Revisit only if a broader change removes the work behind the calls.
+
+**Power and pauses to check.** The same traces show much more activity than the number of job groups would suggest. Main became runnable from workers 2004–2006 **25.71 and 23.92 times per display** in the two controls and 25.09 in `align01` (same process, Perfetto thread_state, R with positive duration). Test [WaitAll](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-waitformultipleobjects) on infinite event-only groups. Track missing events without consuming them. Recheck the full set while holding all locks, as in [Wine's check and satisfy steps](https://github.com/wine-mirror/wine/blob/master/server/thread.c). Require at least half the wakes gone, with CPU, high clocks, display delay, exit and sound checked separately. For general heap merges look for at least 30% less repeated page advice and test actual Render stalls. For [Turnip](#lab-slots), pair the existing [binding callback](https://docs.vulkan.org/refpages/latest/refpages/source/VK_EXT_device_address_binding_report.html) with the kernel events and compare grouping secondary pools by scene with the unmodified selection. Measure performance again without the callback. These are screens. Counts alone never justify a change.
+
 <a id="lab-cycling"></a>
 ## 26 December 2026 · A green light too short to detect a blocked road
 
