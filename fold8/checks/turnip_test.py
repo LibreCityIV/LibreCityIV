@@ -189,6 +189,27 @@ class TurnipPackaging(unittest.TestCase):
             self.assertEqual(apk.sha(dest), good)
             self.assertEqual(json.loads(record.read_bytes())["apk_sha256"], good)
 
+    def test_isolated_device_build_never_replaces_the_control(self):
+        args = SimpleNamespace(fixture=False, legacy_archive=False, diagnostic=False,
+                               dxvk_variant="game", pgo=("OFF", "", ""), lab=True)
+        self.assertEqual(apk.package_tag(args), "ce-lab")
+        args.fixture = True
+        with self.assertRaisesRegex(SystemExit, "fixture"):
+            apk.package_tag(args)
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            src, lab, stock = [base / s for s in ("signed.apk", "fold8-ce-lab.apk", "fold8-ce.apk")]
+            src.write_bytes(b"trial")
+            stock.write_bytes(b"keep")
+            out = {"apk_sha256": apk.sha(src)}
+            with self.assertRaisesRegex(SystemExit, "destination"):
+                apk.publish(src, stock, {}, out, app_id=apk.LAB_ID)
+            with self.assertRaisesRegex(SystemExit, "destination"):
+                apk.publish(src, lab, {}, out)
+            record = apk.publish(src, lab, {}, out, app_id=apk.LAB_ID)
+            self.assertEqual(json.loads(record.read_text())["package"], "com.gta4recomp.fold8.lab")
+            self.assertEqual(stock.read_bytes(), b"keep")
+
     def test_training_and_control_destinations(self):
         args = SimpleNamespace(fixture=False, legacy_archive=False, diagnostic=False,
                                dxvk_variant="game", pgo=("GEN", "", ""))

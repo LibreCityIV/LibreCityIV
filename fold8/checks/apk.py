@@ -22,6 +22,7 @@ import pgo
 
 MAIN = ROOT / "android/app/src/main"
 APP_ID = "com.gta4recomp.fold8"
+LAB_ID = APP_ID + ".lab"
 ACTIVITY = "com.gta4recomp.MainActivity"
 ANDROID = "{http://schemas.android.com/apk/res/android}"
 TURNIP_SHA256 = "bea4a64ad6bfe0ebf1afeb0904ac8eded7b5a146ddf83aad2877330e172eb3f7"
@@ -266,13 +267,14 @@ def frontend(args, tmp, sdk, bt):
     cp, stdlib = kotlin(args.out / "kotlin", args.offline)
     manifest = ET.parse(MAIN / "AndroidManifest.xml")
     root = manifest.getroot()
-    root.set("package", APP_ID)
+    root.set("package", args.app_id)
     for perm in root.findall("uses-permission"):
         if perm.get(ANDROID + "name") != "android.permission.VIBRATE":
             root.remove(perm)
     app = root.find("application")
     app.attrib.pop(ANDROID + "requestLegacyExternalStorage", None)
-    app.set(ANDROID + "label", "Fold8 · Link test" if args.fixture else "LibreCity IV")
+    label = "LibreCity IV · Lab" if args.lab else "LibreCity IV"
+    app.set(ANDROID + "label", "Fold8 · Link test" if args.fixture else label)
     if args.fixture:
         app.set(ANDROID + "testOnly", "true")
     app.find("activity").set(ANDROID + "name", ACTIVITY)
@@ -377,7 +379,7 @@ def package(args, libs, dex, tmp, tools, bt):
     run(bt / "zipalign", "-c", "4", apk)
     badge = run(bt / "aapt2", "dump", "badging", apk)
     require(("testOnly=" in badge) == args.fixture, "Unexpected testOnly flag")
-    require(f"package: name='{APP_ID}'" in badge and f"launchable-activity: name='{ACTIVITY}'" in badge,
+    require(f"package: name='{args.app_id}'" in badge and f"launchable-activity: name='{ACTIVITY}'" in badge,
             "Unexpected Android package or launcher")
     require(set(re.findall(r"uses-permission[^:]*: name='([^']+)'", badge)) == {"android.permission.VIBRATE"},
             "Unexpected permission set")
@@ -388,10 +390,12 @@ def package(args, libs, dex, tmp, tools, bt):
                  "certificate_sha256": certs[0].lower(), "apk_sha256": sha(apk)}
 
 
-def publish(apk, dest, inputs, output):
+def publish(apk, dest, inputs, output, *, app_id=APP_ID):
     # An atomic rename of the APK is the commit point. A failed update always
     # leaves the previous APK's content-addressed record reachable.
-    record = {"schema": 1, "package": APP_ID, "tag": dest.stem, "inputs": inputs, **output}
+    require(app_id in (APP_ID, LAB_ID) and (app_id == LAB_ID) == dest.stem.endswith("-lab"),
+            "Package does not match destination")
+    record = {"schema": 1, "package": app_id, "tag": dest.stem, "inputs": inputs, **output}
     path = dest.parent / "records" / output["apk_sha256"] / (native_inputs.digest(record) + ".json")
     path.parent.mkdir(exist_ok=True, parents=True)
     tmp = apk.with_suffix(".json")
@@ -417,6 +421,9 @@ def package_tag(args):
     if getattr(args, "pass953", False):
         require(args.diagnostic and args.dxvk_variant == "game", "Pass953 needs the game DXVK recipe")
         tag += "-pass953"
+    if getattr(args, "lab", False):
+        require(not args.fixture, "An empty fixture cannot be a lab build")
+        tag += "-lab"
     return tag
 
 
@@ -428,6 +435,7 @@ def main():
     parser.add_argument("--out", type=Path, required=True, help="Private working directory outside the clone")
     parser.add_argument("--deps", type=Path, required=True, help="Directory created by android_deps.sh")
     parser.add_argument("--offline", action="store_true", help="Require cached compiler jars")
+    parser.add_argument("--lab", action="store_true", help="Separate offline package and storage for device trials")
     parser.add_argument("--legacy-archive", action="store_true", help="Separate control APK with a pre-manifest archive")
     parser.add_argument("--diagnostic", action="store_true", help="Separate diagnostic APK; allow experimental lift modes")
     parser.add_argument("--pass953", action="store_true", help="Diagnostic carrec953 overpass scene with FoldInputs")
@@ -436,6 +444,7 @@ def main():
     parser.add_argument("--turnip", type=Path, default=os.getenv("FOLD8_TURNIP_SO"),
                         help="Turnip v27.0.0-20261222-A8xx library (or FOLD8_TURNIP_SO)")
     args = parser.parse_args()
+    args.app_id = LAB_ID if args.lab else APP_ID
     args.diagnostic |= args.dxvk_variant != "game" or args.pass953
     args.out, args.deps = args.out.resolve(), args.deps.resolve()
     require(not args.out.is_relative_to(ROOT), "Keep the APK and signing key outside the clone")
@@ -489,7 +498,7 @@ def main():
         require(inputs == build_inputs(args, ndk, sdk, tools, bt) and native_inputs.tree(build) == checksum,
                 "Inputs changed during build. Run again.")
         dest = args.out / f"fold8-{tag}.apk"
-        record = publish(apk, dest, inputs, output)
+        record = publish(apk, dest, inputs, output, app_id=args.app_id)
         print(f"PASS: {dest}\nAPK SHA-256 {output['apk_sha256']}\nBuild record: {record}")
 
 

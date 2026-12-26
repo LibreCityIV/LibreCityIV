@@ -74,4 +74,6 @@ python3 -B fold8/checks/apk.py --offline --deps "$DEPS" --out "$WORK/app" \
   --archive "$WORK/arm64/libgta4lifted.a" --turnip "${FOLD8_TURNIP_SO:?}"
 ```
 
+For a private device comparison, add `--lab` to the archive command. This creates `fold8-ce-lab.apk` with package `com.gta4recomp.fold8.lab`, label **LibreCity IV · Lab**, and its own app storage. Confirm this ID in the record and on the device. Use only copied profiles and point every tool at the correct package. The default tools target `com.gta4recomp.fold8`. Use the same package and signing identity for both arms. Never install an empty fixture.
+
 Keep the signing key, APK, game folder and build records private. This is the end of the build check. Setting up game storage and testing on a device are separate work. Review [the device safeguards](../fold8/STATUS.md) before any installation. The existing Winlator installer cannot prepare this version.
