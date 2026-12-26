@@ -4,6 +4,24 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-long"></a>
+## 26 December 2026 · first sustained drive attempt
+
+**long01 failed the route.** [Fold8 Lab conditions](#lab-replay), build `e04b2d6`, APK SHA-256 `491f4fff4409b51db7493868dfe89f77b2841adc55d66c71a19abd43cb4803be`. IV, Clip Capture off, stock PS12, [stock wait](#lab-sleep), exit wake on. Enabled two one-shot diagnostics for the [query lock](#query-overlap), FoldProfiler, display history and counters without scheduler tracing.
+
+The 21-minute request reached eight goals and covered 2,843 m. At 452.7 s the car came within 27.66 m of goal 8, outside the 23 m acceptance radius. It remained nearly stationary with no traffic-light flag. Two retries ended in `road-blocked` at 531.6 s. Display and audio continued. Neither query diagnostic fired. F10 closed cleanly. The original profiles, settings and reference passed verification. Keep the route failure and check another run before changing the destination.
+
+Across 530.37 s of polling, including the stop, there were 15,911 intervals, 30 Hz, p99 33.33 ms, four gaps above 49.9 ms, max 62.48 ms, no gaps above 66.5 ms. Audio underruns stayed at the first count of two. RSS grew from 1,392 to 1,803 MiB, mostly anonymous. Peak 1,805 MiB. Skin rose from 37.8 to 43.8 °C, status 2. At the end GPU clocks and busy cycles per display were higher while the car was stopped. Different views preclude a throttling comparison.
+
+<a id="host-precise"></a>
+## 26 December 2026 · repeat the compiler comparison before changing gameplay
+
+On Mac, fresh lifts from `d92d714` with the same NDK at -O2 reproduced **all four** [precise](evidence/ce-precise.csv), [stress](evidence/ce-precise-stress.csv), [decode](evidence/ce-precise-decode.csv) and [geometry](evidence/ce-precise-geometry.csv) CSVs byte for byte with [ce_precise.py](checks/ce_precise.py). Plain Unicorn disagreed with the masked Intel result model on 17/80 stress inputs. The ordinary build differed from that model on 21 special inputs and one separate decode case. Ordered SSE alone and precise matched on all 80 + 27 and agreed with each other. The 80 geometry cases passed. No failure in play has been attributed to these synthetic values.
+
+On the 16 paths counted once, ordinary / ordered / precise executed 23,778 / 26,354 / 17,314 ARM64 instructions. Precise cut state accesses from 9,774 to 1,944 while stack accesses rose from 230 to 454. In three otherwise matched Lab packages, the runtime library's text section measured 46,184,104 / 55,083,656 / 56,509,824 bytes. Test device CPU time, memory and missed frames before picking a compiler mode.
+
+**Stopped on Mac.** Moving rare vector NaN handling into [preserve_all](https://clang.llvm.org/docs/AttributeReference.html#preserve-all) helpers saved only 3,348 of 3,906,200 code bytes in the probe objects. Outlining scalar handling too saved 1.7% but raised stack accesses to 700 and added calls rejected by the existing stress check. Keep the original inlining. Revisit if instruction-cache misses show up on a hot path.
+
 <a id="lab-display-phase"></a>
 ## 26 December 2026 · what the two presenter clocks measure
 
