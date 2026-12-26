@@ -24,9 +24,9 @@ Core can change the order, assignments, experiments and technical approach withi
 <a id="first"></a>
 ## First work packages
 
-**Current decision · M0.** [The revised importer and recovery tests](fold8/STATUS.md#slot-retest) now preserve the previous IV copy across the reproduced failures. Extend the same test to a writable mapping that outlives the source file. In parallel, connect timing reports to actual producers. [The historical and synthetic cases](fold8/STATUS.md#decision-review) separate a long display gap, an old buffer presented on time and a foreground freeze. Repair observation before choosing a queue change.
+**Current decision · M0 and baseline diagnosis.** Use an isolated, identified control on the Fold8 to distinguish late CPU submission, GPU work, presentation backlog and thermal loss of capacity. Compare equivalent scenes early and late. [The historical and synthetic cases](fold8/STATUS.md#decision-review) show that a fast p99 can hide a freeze and a long buffer wait can accompany regular delivery. Change the queue only if delays repeatedly build up there. A failed safety or matching check ends that trial.
 
-Start measurement (A), reliability (B) and build reproduction (C) in parallel. See [assignments for three or four agents](#team). Close the host checks in M0 before using the private build on a phone. Each row describes work still to do.
+Run measurement (A), reliability (B) and build reproduction (C) in parallel. [Core](#team) operates the device under the [device rules](fold8/STATUS.md#device-rules). A diagnostic run can inform M0 while host checks continue. Require a verified playable build, disposable profile, restorable installation and checked stop conditions first. An empty fixture never goes on the phone. Keep M1 qualification and performance claims separate.
 
 | Order | First change | Evidence that closes the task |
 | --- | --- | --- |
@@ -45,7 +45,9 @@ Start measurement (A), reliability (B) and build reproduction (C) in parallel. S
 <a id="learn"></a>
 ## How to revise the plan
 
-Only the current round is assigned. Later work is a forecast. Before picking the next task, ask **would we still choose it today?** If the answer is clear, proceed. No written retrospective is needed.
+Before another local fix, ask **what creates this whole failure mode, and could we simplify, replace or remove it?** Distinguish protection against damage, a corrected defect and a cause shown to affect a real session. Reproduce the smallest case, try the simplest alternative against the control, then decide what to stop or pursue. Build only the instrumentation needed to make that decision.
+
+Spend most effort on confirmed problems. As a guide, allow roughly 60% for those, 25% for architectural experiments and 15% for overlooked opportunities. No quotas, time sheets or extra reports. Change direction when the evidence warrants it.
 
 - **Routine fix.** A focused change, its test and one handoff suffice.
 - **Experiment.** Before spending time, say what result would change the decision and when to stop. Use the existing task or test. Keep comparison criteria fixed. Core records each series once in the [log](fold8/STATUS.md), including failures and the next question.
@@ -275,10 +277,10 @@ Specialties define who edits shared files. Anyone can challenge an assumption or
 
 | Role | First independent result in M0 | Next result and shared files |
 | --- | --- | --- |
-| **core** | C1. Reproduce the [empty fixture](docs/build.md) and list the effective inputs. | Wire low-battery reporting for B1, foreground and power for A2, window generation and input for A3, window retirement for B3. Own JNI, MainActivity, shared CMake files, plan, log and integration. |
-| **performance** | A1. Land p99 and its tests first. Supply a synthetic event sequence and expected classifications. | A1–A3 offline reports, comparator and clock decision semantics. Own `fold8_clock.h`. Check telemetry overhead in M1. |
-| **runtime** | B1. Test malformed slots without real saves. Reproduce interrupted publication. | B1 storage and B2 tracking in `kernel32_shim.c` as separate changes. Later own the lifter, native modules, allocator, world queries and streaming. |
-| **graphics** | B3. Turn the DXVK race into a repeatable regression and check both patch orders. | A3 renderer events, B3 driver waits and teardown. Own the DXVK patcher, D3D9 bridge and graphics probes. Later isolate GPU and memory traffic costs. |
+| **core** | Run protected, repeatable controls. Check profile restoration and compare foreground stalls, latency, energy and heat. | Integrate tested commits. Own JNI, MainActivity, shared CMake files, builds, device access, plan and log. |
+| **performance** | Localize repeated stalls and lost capacity in actual runs. Test the smallest change that separates competing explanations. | Own the clock, offline reports, comparator and matching rules. Quantify missing observations and probe cost. |
+| **runtime** | Prevent losing saved progress on failed writes. Test whether a simpler lifetime model removes the failure mode. | Own Win32, guest allocation, streaming, native modules and the lifter. Compare bypassing an expensive compatibility path with stock behavior. |
+| **graphics** | Connect the smallest useful trace from D3D9 through submission and presentation. Test removing redundant work in the measured path. | Own DXVK patches, the D3D9 bridge and graphics probes. Compare alternatives with identical visible results and real GPU completion. |
 
 With **three agents**, core also covers performance. Start with the short A1 cases while C1 builds. If integration becomes the bottleneck, get a fourth reader to reproduce a result before opening more work. Change team size at the next round. A reviewer can work read-only at any time.
 
