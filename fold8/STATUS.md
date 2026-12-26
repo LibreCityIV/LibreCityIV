@@ -4,6 +4,15 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-reclaim"></a>
+## 26 December 2026 · Direct reclaim on the graphics command thread
+
+**Control.** Signed IV Lab experiment `26a275a`, SHA-256 `e8ec34e75a68739cc913cb650d471249df463e8a8485553aaa79a1846278c4ef`. Earlier code generation, [High](#lab-high), same slot and offline Fold. Clip Capture off, absolute sleep, reserve and centre PS12 verified. Direct recording and the navigation wake experiment were disabled. Recorded only the first 64 audio anomalies at most. [Android Perfetto](https://perfetto.dev/docs/concepts/buffers) rejected the first streaming configuration (wide01, zero bytes). The guest exited cleanly. The lab template and protected hashes were verified. Exclude that incomplete drive.
+
+**wide02.** With bounded buffers, Perfetto reported zero data loss. 828 m, 30.00 FPS, 0 of 5,100 display intervals above 49.9 ms, max 41.67 ms. SKIN 35.8 → 41.7 °C, status 1. No rotation or pause. Six missing audio slices occurred during startup, none during the drive. Main had 144,171 switch samples, Render 14,906 and worker 2017 another 6,690. Found 67 worker sleeps in navigation search, totalling 672 ms. No paired Main lock wait in this sample. The single wake of Main by this worker lasted 9 µs in a different call chain. Keep the wake change disabled pending a matching caller.
+
+**Memory.** 136 of 147 `mm_vmscan_direct_reclaim` slices ran on dxvk-cs. Total 34.80 ms, maximum 12.05 ms. For each end, find the next positive `gpu_mem_total` change on this thread. All 136 fell within 5 ms, 91 within 1 ms. The 136 mapped to 104 distinct increases, covering 43 of 45 increases by 256 KiB and 60 of 105 by 128 KiB. Only two reclaim ends had a subsequent positive change 5–10 ms later when repeating the search from +5 ms. The longest reclaim ended 3.45 ms before an increase by 256 KiB. The [earlier 100 ms gaps](#lab-primary) had no reclaim tracing. This association warrants testing allocation reuse, but cannot attribute those gaps. Check both events during a large gap and keep caller, GPU completion and driver build identifiable. No change to memory limits.
+
 <a id="lab-alignment"></a>
 ## 26 December 2026 · Align the next DXVK command after indexed draws
 
