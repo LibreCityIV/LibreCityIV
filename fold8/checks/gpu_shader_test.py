@@ -1,12 +1,16 @@
 """Private shader preparation and opt-in substitution on synthetic inputs."""
 import csv
+from hashlib import sha256
+import json
 import os
 from pathlib import Path
 import shutil
 import struct
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch as mock_patch
 
 import gpu_shader as shader
 import gpu_shader_index as index
@@ -127,6 +131,101 @@ class ShaderTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 post.prove_select(bad, 79)
 
+    def test_post_recipe_bounds(self):
+        digest = '0'*64
+        for bad in ([2, 4, 8, 20, 945], [2, 1, 8, 20, 45], [1, 2, 3, 5, 6], [1]*4):
+            with self.assertRaises(ValueError):
+                post.creation(json.dumps([bad, [79], digest]))
+        for bad in ([-1], [224], [79, 79], ['80'], [True]):
+            with self.assertRaises(ValueError):
+                post.creation(json.dumps([[2, 4, 8, 20, 45], bad, digest]))
+
+    @unittest.skipUnless(shutil.which('cc') and shutil.which('c++') and os.name == 'posix', 'needs C/C++')
+    def test_post_creation(self):
+        # A synthetic stream of numbered words. Compile the actual DXVK insertion
+        # with the application's SHA-256 function and a stub module compiler.
+        original = words(*range(950))
+        short = words(0, 1, 0x02000001, 0x800f0000, 0xa0e4004f,
+                      4, 5, 6, 7, 20, 21, 22, 0x02000001, 41, 44, *range(45, 950))
+        plan = json.dumps([[2, 4, 8, 20, 40], [79], sha256(short).hexdigest()])
+        with mock_patch.dict(post.SLOTS, {12: sha256(original).hexdigest()}):
+            create = post.creation(plan)
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root/'android').mkdir()
+            (root/'android/log.h').write_text('#define __android_log_print(...) ((void)0)\n')
+            (root/'create.cpp').write_text(post.HEADER + r"""
+#include <cassert>
+#include <memory>
+#include <numeric>
+using DWORD = uint32_t;
+using UINT = uint32_t;
+enum class D3D9ShaderType { PixelShader };
+enum { D3D_OK };
+#define FAILED(x) ((x)<0)
+#define SUCCEEDED(x) ((x)>=0)
+extern "C" int gta4_sha256_matches(const void*, size_t, const uint8_t*);
+int fail, calls;
+struct D3D9CommonShader {
+  int layout = 1, rtMask = 1, samplerMask = 7;
+  int GetConstantLayout() const { return layout; }
+  auto GetShaderMask() const { return *this; }
+};
+struct D3D9PixelShader {
+  std::unique_ptr<D3D9CommonShader> fold8Center;
+  int GetFunction(DWORD* dst, UINT*) {
+    std::iota(dst, dst+950, 0u);
+    if (fail == 2) dst[400]++;
+    return fail == 1 ? -1 : 0;
+  }
+};
+int CreateShaderModule(D3D9CommonShader* ps, size_t* n, D3D9ShaderType, DWORD*) {
+  ++calls;
+  if (fail == 8) throw 8;
+  *n = (fail == 4 ? 1 : 920) * sizeof(DWORD);
+  if (fail == 5) ps->layout++;
+  if (fail == 6) ps->rtMask++;
+  if (fail == 7) ps->samplerMask |= 8;
+  return fail == 3 ? -1 : 0;
+}
+int create(D3D9PixelShader** ppShader, size_t bytecodeLength) {
+  D3D9CommonShader module;
+""" + create + r"""
+  return D3D_OK;
+}
+int main() {
+  D3D9PixelShader original, *ps=&original;
+  auto attempt = [&](int expected, int n=3800) {
+    calls=0;
+    assert(create(&ps, n)==D3D_OK && ps==&original);
+    assert(calls==(expected>0) && !!ps->fold8Center==(expected==2));
+    ps->fold8Center.reset();
+  };
+  unsetenv("FOLD8_SHADER_USE");
+  fold8_post_init_v1(gta4_sha256_matches);
+  attempt(0);
+  setenv("FOLD8_SHADER_USE","1",1);
+  fold8_post_init_v1(nullptr);
+  attempt(0);
+  fold8_post_init_v1(gta4_sha256_matches);
+  attempt(0,3796);
+  attempt(2);
+  for (fail=1;fail<=8;fail++) attempt(fail<3 ? 0 : 1);
+  fail=0;
+  fold8_post_init_v1([](const void* p,size_t n,const uint8_t* expected) {
+    return n==3800 ? gta4_sha256_matches(p,n,expected) : 0;
+  });
+  attempt(0);
+}
+""")
+            shim = post.HERE.parents[1]/'runtime/win32/crypt_wintrust_ws2_shim.c'
+            subprocess.run(['cc', '-ffunction-sections', '-fdata-sections', '-DGTA4_FOLD8_CE',
+                            '-D__ANDROID__', '-c', shim, '-o', 'hash.o'], cwd=root, check=True)
+            dead = '-Wl,-dead_strip' if sys.platform == 'darwin' else '-Wl,--gc-sections'
+            subprocess.run(['c++', '-std=c++17', '-I.', 'create.cpp', 'hash.o', dead, '-o', 'check'],
+                           cwd=root, check=True)
+            subprocess.run([root/'check'], cwd=root, check=True)
+
     @unittest.skipUnless(shutil.which("c++") and os.name == "posix", "requires POSIX and C++17")
     def test_post_binding_transitions(self):
         # Compile and execute the *same* PrepareDraw insertion with mock D3D9 state.
@@ -177,6 +276,9 @@ int main() {
   Device d;
   constexpr auto one = 0x3f800000u;
   assert(fold8_post_control(2) == 0);
+  d.draw(one, 0);
+  setenv("FOLD8_SHADER_USE","1",1);
+  fold8_post_init_v1([](const void*, size_t, const uint8_t*) { return 1; });
   for (auto v : {0u, 0x80000000u, 1u, one-1, one+1, 0xbf800000u, 0x7f800000u, 0x7fc00000u}) {
     d.draw(one, 1);
     d.draw(v, 0);
@@ -206,6 +308,8 @@ int main() {
     d.m_state.textures[i] = &d.tex;
     d.draw(one, 1);
   }
+  fold8_post_init_v1(nullptr);
+  d.draw(one, 0);
   d.m_state.pixelShader.fold8Center.reset();
   d.draw(one, -1);
 }

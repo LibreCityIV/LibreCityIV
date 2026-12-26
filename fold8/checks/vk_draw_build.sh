@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build DXVK from a read-only stage 1 cache. Only --gpu-* uses shader tools.
+# Build DXVK from a read-only stage 1 cache. No game files or shader tools.
 set -euo pipefail
 umask 077
 here="$(cd "$(dirname "$0")" && pwd -P)"
@@ -7,20 +7,13 @@ repo="$(cd "$here/../.." && pwd -P)"
 die() { echo "$*" >&2; exit 1; }
 game=0
 gpu=none
-usage='Usage: vk_draw_build.sh [--game | --gpu-capture | --gpu-post FXC_DIR DXBC_TOOLS SPIRV_BIN] STAGE1_ANDROID NEW_DIRECTORY'
+usage='Usage: vk_draw_build.sh [--game | --gpu-capture | --gpu-post PS12_PLAN] STAGE1_ANDROID NEW_DIRECTORY'
 case "${1:-}" in
     --game) game=1; shift ;;
     --gpu-capture) game=1; gpu=capture; shift ;;
     --gpu-post)
-        [[ $# == 6 ]] || die "$usage"
-        game=1; gpu=post
-        fxc="$2"; dxbc="$3"; spv="$4"
-        [[ -r "$fxc/rage_postfx.fxc" && -x "$dxbc/dxbc_compiler" && -x "$dxbc/dxbc_disasm" &&
-           -x "$spv/spirv-val" && -x "$spv/spirv-dis" ]] || die 'Missing CE shader or compiler tools'
-        fxc="$(cd "$fxc" && pwd -P)"
-        dxbc="$(cd "$dxbc" && pwd -P)"
-        spv="$(cd "$spv" && pwd -P)"
-        shift 4 ;;
+        [[ $# == 4 ]] || die "$usage"
+        game=1; gpu=post; plan="$2"; shift 2 ;;
     --*) die "$usage" ;;
 esac
 [[ $# == 2 ]] || die "$usage"
@@ -45,7 +38,7 @@ variant=trace
 if (( game )); then variant=game; fi
 if [[ $gpu != none ]]; then variant="gpu-$gpu"; fi
 manifest=("$out" "$variant" --stage "$stage")
-if [[ $gpu == post ]]; then manifest+=(--post "$fxc" "$dxbc" "$spv"); fi
+if [[ $gpu == post ]]; then manifest+=(--post "$plan"); fi
 python3 -B "$here/native_inputs.py" begin "${manifest[@]}"
 while read -r name sha url; do
     [[ "$name" == dxvk || "$name" == dxvk/* ]] || continue
@@ -67,7 +60,7 @@ if (( ! game )); then python3 -B "$here/vk_draw_patch.py" "$out/dxvk"; fi
 if [[ $gpu != none ]]; then
     python3 -B "$here/gpu_pass_patch.py" "$out/dxvk"
     if [[ $gpu == post ]]; then
-        python3 -B "$here/gpu_shader_post.py" --fxc "$fxc" --tools "$dxbc" --bin "$spv" --dxvk "$out/dxvk"
+        python3 -B "$here/gpu_shader_post.py" --plan "$plan" --dxvk "$out/dxvk"
     else
         python3 -B "$here/gpu_shader_patch.py" "$out/dxvk"
     fi
@@ -88,7 +81,8 @@ verify_arm64_files "$so"
     $NF == "gta4_dxvk_window_api_v1" { window++ }
     $NF == "fold8_dxvk_marker" { marker++ }
     $NF == "fold8_post_control" { post++ }
-    END { exit !(d3d9 && d3d9ex && window && (game ? !marker : marker) && (gpu == "post" ? post : !post)) }
+    $NF == "fold8_post_init_v1" { init++ }
+    END { exit !(d3d9 && d3d9ex && window && (game ? !marker : marker) && (gpu == "post" ? post && init : !post && !init)) }
 ' || die 'Missing D3D9 exports'
 python3 -B "$here/native_inputs.py" finish "${manifest[@]}"
 shasum -a 256 "$so"

@@ -111,6 +111,9 @@ static_assert(sizeof(D3DGAMMARAMP) == 1536, "D3DGAMMARAMP layout mismatch");
 #endif
 
 extern "C" void gta4_fold_start(const char *files) {
+#ifdef __ANDROID__
+    if (fold8_post_init_v1) fold8_post_init_v1(files && *files ? gta4_sha256_matches : nullptr);
+#endif
     fold_trace::writer.start(files);
     fold_batch::recorder.start(files);
     fold_batch::gpu.start(files);
