@@ -16,7 +16,7 @@ from tools.lift import lift_inputs
 def check_mode(folder, variant):
     """Do not accidentally compare the same or mixed translations."""
     promotion = {"baseline": None, "ordered": None, "precise": "precise",
-                 "precise_ordered": "precise-ordered"}[variant]
+                 "precise_ordered": "precise-ordered", "precise_chain": "precise-chain"}[variant]
     mode = lift_inputs.lowering(promotion, variant == "ordered")
     expected = (lift_inputs.chunk_header(**mode) + "\n").encode()
     for i in range(lift_inputs.CHUNK_COUNT):
@@ -26,7 +26,7 @@ def check_mode(folder, variant):
             raise ValueError(f"{variant}: unexpected headers in chunk {i}")
 
 
-def check_accesses(image, elf):
+def check_accesses(image, elf, *, extended=False):
     """Compare operand order and widths, including reads and stack writes."""
     from unicorn import UC_MEM_READ
     from unicorn.x86_const import UC_X86_REG_EIP
@@ -37,7 +37,12 @@ def check_accesses(image, elf):
         if image[pc - ce_cases.BASE] not in (0xC2, 0xC3):
             expected.append(("r" if kind == UC_MEM_READ else "w", addr, size))
 
-    for case in ce_cases.cases():
+    cases = ce_cases.cases()
+    if extended:
+        cases.extend(ce_geometry.cases())
+        cases.extend(case for case, _, _ in ce_geometry.decode_inputs())
+        cases.extend(case for case, _, _ in ce_promoted.stress_inputs())
+    for case in cases:
         expected = []
         ce_cases.reference(case, image, memory_hook=observe)
         trace = ce_aot.run(case, image, elf, probe=True)["trace"]
@@ -106,18 +111,20 @@ def main():
     candidate = parser.add_mutually_exclusive_group(required=True)
     candidate.add_argument("--precise", type=Path)
     candidate.add_argument("--precise-ordered", type=Path)
+    candidate.add_argument("--precise-chain", type=Path)
     parser.add_argument("--jobs", type=int, default=4)
     opt = parser.parse_args()
     image = ce_jit.read_image(opt.exe)
-    modes = ("baseline", "ordered", "precise_ordered" if opt.precise_ordered else "precise")
+    chosen = next(name for name in ("precise", "precise_ordered", "precise_chain") if getattr(opt, name))
+    modes = ("baseline", "ordered", chosen)
     for name in modes:
         check_mode(getattr(opt, name), name)
     with tempfile.TemporaryDirectory() as work:
         probes = [ce_promoted.build(getattr(opt, name), Path(work) / name, "2", opt.jobs,
                                     name == "baseline")
                   for name in modes]
-        if opt.precise_ordered:
-            check_accesses(image, probes[-1][0])
+        if opt.precise_ordered or opt.precise_chain:
+            check_accesses(image, probes[-1][0], extended=bool(opt.precise_chain))
         compare(image, *probes, opt.out)
 
 

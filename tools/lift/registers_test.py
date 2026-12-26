@@ -63,12 +63,22 @@ def sources(mode=True):
         "repeat": bytes.fromhex("f3a4 89f0 c3"),        # rep movsb; mov eax,esi
     }
     generated = [lift.lift_inputs.chunk_header(mode, precise), f'void L_{TARGET:08X}(CPU *);']
-    if mode == "precise-ordered":
+    if mode in lift.lift_inputs.ORDERED_MEMORY:
         # PUSH EAX, POP [ESP+8], then two m64 loads at the end of the arena.
         cases["stack"] = bytes.fromhex("50 8f442408 bef80f0000 8906 f30f7e06 f30fe60e c3")
+        # Both reads use EDI. The intervening store changes 9 to 1.
+        cases["alias"] = bytes.fromhex("f30f5907 f30f111f f30f5807 f30f59c0 c3")
         for raw in ("3901", "8501", "0f4519"):  # dead CMP/TEST and CMOVNE
             code = lf.lift_function(bytes.fromhex(raw + " 39c0 c3"), TARGET)
             assert "rd32(" in code
+    if mode == "precise-chain":
+        # A load of an independent lane may intervene. A use or write of
+        # XMM0, a control edge, a call or a width change ends the chain.
+        for middle, merged in (("f30f1016", True), ("0f28d0", False), ("0f28c2", False),
+                               ("7504", False), ("ffd0", False), ("f20f58c1", False)):
+            raw = bytes.fromhex(f"f30f59c1 {middle} f30f58c2 c3")
+            code = lf.lift_function(PREFIX + raw, TARGET)
+            assert ("gta4_sse_nan32" in code) == merged, middle
     harness = ['#include "cpu.h"', f'#define TARGET 0x{TARGET:08X}u']
     for i, (name, suffix) in enumerate(cases.items()):
         va = 0x00D91000 + i * 0x100
@@ -97,6 +107,8 @@ def sources(mode=True):
         if name == "stack":
             assert "rdxm(" not in body and body.count("rd64(") == 2
             assert "((volatile CPU *)c)->esp = _r_esp;" in body
+        if name == "alias":
+            assert body.count("gta4_sse_nan32") == (3 if mode == "precise-chain" else 0)
         generated.append(body)
         harness.extend([f'void L_{va:08X}(CPU *);', f'#define test_{name} L_{va:08X}',
                         f'#define pc_{name} 0x{pc:08X}u'])
@@ -226,6 +238,10 @@ int main(void) {
     assert(cpu.esp == ESP + 4 && rd32(ESP + 8) == VALUE && !rd32(ESP + 4));
     assert(cpu.xmm[0].u64[0] == VALUE && !cpu.xmm[0].u64[1]);
     assert(cpu.xmm[1].f64[0] == (double)VALUE && cpu.xmm[1].f64[1] == 0);
+    reset(0);
+    test_alias(&cpu);
+    XMM product = { .f32 = {6724,2,3,4} };
+    assert(!memcmp(&cpu.xmm[0], &product, sizeof product) && rdss(0x300) == 1.0f);
 #endif
     return 0;
 }
@@ -253,3 +269,4 @@ if __name__ == "__main__":
     run()
     run("precise")
     run("precise-ordered")
+    run("precise-chain")
