@@ -23,8 +23,8 @@ static inline gta4_slot_status_t gta4_classify_slot(const void *data, size_t siz
     const uint8_t *p = (const uint8_t *)data;
     const size_t header = 0x110;
     if (!p || !size) return GTA4_SLOT_INVALID;
-    if (size < header + 9 || gta4_slot_u32(p) != 0x39 || memcmp(p + 12, "SAVE", 4) ||
-        memcmp(p + header, "BLOCK", 5)) return GTA4_SLOT_UNKNOWN;
+    if (size < header || gta4_slot_u32(p) != 0x39 || memcmp(p + 12, "SAVE", 4))
+        return GTA4_SLOT_UNKNOWN;
     if (!memcmp(p + 16, "T\0L\0A\0D\0 \0-\0 \0", 14) ||
         !memcmp(p + 16, "T\0B\0o\0G\0T\0 \0-\0 \0", 16)) return GTA4_SLOT_UNKNOWN;
 

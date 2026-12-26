@@ -154,6 +154,13 @@ class SaveCommitTests(unittest.TestCase):
         self.run_child(NEW)
         self.check_files(NEW, LIVE)
 
+    def test_different_truncations_cannot_displace_live_and_backup(self):
+        self.seed(LIVE, None)
+        for data in (NEW[:0x110], NEW[:0x118], NEW[:0x110] + b"!" + NEW[0x111:]):
+            with self.subTest(size=len(data)):
+                self.run_child(data, expected=-1)
+                self.check_files(LIVE, None)
+
     def test_identical_retry_preserves_distinct_backup(self):
         for data in (NEW[:10], b"?", NEW, fixture("TLAD - Test")):
             with self.subTest(prefix=data[:40]):

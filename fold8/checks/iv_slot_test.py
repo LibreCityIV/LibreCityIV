@@ -52,17 +52,18 @@ class SlotClassifierTests(unittest.TestCase):
         for data in (b"?", fixture("TLAD - Test")[:-1], fixture("TBoGT - Test"),
                      fixture(stats_size=0x1729)):
             self.check(data, b"unknown")
-        for offset in (0, 12, 0x110):
+        for offset in (0, 12):
             data = fixture()
             data[offset] ^= 1
             self.check(data, b"unknown")
 
     def test_invalid(self):
-        for data in (b"", fixture()[:-1], fixture(""), fixture(missions=-1)):
+        for data in (b"", fixture()[:0x110], fixture()[:0x118], fixture()[:-1],
+                     fixture(""), fixture(missions=-1)):
             self.check(data, b"invalid")
         for offset, value in ((16, b"\x00\xd8"), (16, b"\x00\xdc"), (16, b"x" * 256),
                               (4, bytes(4)), (0x115, bytes(4)), (0x115, b"\xff" * 4),
-                              (0x119, b"X"), (-4, b"X")):
+                              (0x110, b"X"), (0x119, b"X"), (-4, b"X")):
             data = fixture()
             data[offset:offset+len(value)] = value
             self.check(data, b"invalid")
