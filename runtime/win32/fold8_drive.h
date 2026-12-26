@@ -141,6 +141,17 @@ static void fold_drive_fail(const char *error) {
 static void fold_drive_note(const char *phase, uint64_t now) {
     struct fold_drive_state *s = &fd_state;
     if (s->park) return; /* The stationary diagnostic has its own observations. */
+#if defined(__ANDROID__)
+    /* Sample the existing pool counters at the route boundaries only. */
+    if (s->start && (strcmp(phase,"start")==0 || strcmp(phase,"done")==0 || strcmp(phase,"fail")==0)) {
+        gta4_stream_stats_t pool;
+        gta4_stream_get_stats(&pool);
+        __android_log_print(ANDROID_LOG_INFO, "FoldDrive",
+            "%s frame=%u stream_bytes=%llu peak_bytes=%llu dontneed_calls=%llu dontneed_bytes=%llu",
+            phase, s->frame, (unsigned long long)pool.alloc_bytes, (unsigned long long)pool.peak_bytes,
+            (unsigned long long)pool.dontneed_calls, (unsigned long long)pool.dontneed_bytes);
+    }
+#endif
     char line[256];
     int n = snprintf(line, sizeof(line), "%s,%llu,%u,%u,%u,%.4f,%.4f,%.4f,%.3f,%.3f,%d\n",
                      phase, (unsigned long long)(s->start ? now-s->start : 0),
