@@ -144,15 +144,17 @@ class ShaderTest(unittest.TestCase):
         # A synthetic stream of numbered words. Compile the actual DXVK insertion
         # with the application's SHA-256 function and a stub module compiler.
         original = words(*range(950))
-        short = words(0, 1, 0x02000001, 0x800f0000, 0xa0e4004f,
-                      4, 5, 6, 7, 20, 21, 22, 0x02000001, 41, 44, *range(45, 950))
+        short = words(*range(313))
+        for i in [44, *range(72, 81), 85]:
+            short += words(0x02000001, 0x800f0000, 0xa0e40000 + i)
+        short += words(*range(344, 352), 538, 539, 540, 0x02000001, 839, 842, *range(843, 950))
         with mock_patch.dict(post.SLOTS, {12: sha256(original).hexdigest()}):
-            create = post.creation([2, 4, 8, 20, 40], [79], sha256(short).hexdigest())
+            create = post.creation(*post.PS12[:2], sha256(short).hexdigest())
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root/'android').mkdir()
             (root/'android/log.h').write_text('#define __android_log_print(...) ((void)0)\n')
-            (root/'create.cpp').write_text(post.HEADER + r"""
+            source = r"""
 #include <cassert>
 #include <memory>
 #include <numeric>
@@ -163,7 +165,7 @@ enum { D3D_OK };
 #define FAILED(x) ((x)<0)
 #define SUCCEEDED(x) ((x)>=0)
 extern "C" int gta4_sha256_matches(const void*, size_t, const uint8_t*);
-int fail, calls;
+int fail, calls, reads;
 struct D3D9CommonShader {
   int layout = 1, rtMask = 1, samplerMask = 7;
   int GetConstantLayout() const { return layout; }
@@ -172,6 +174,7 @@ struct D3D9CommonShader {
 struct D3D9PixelShader {
   std::unique_ptr<D3D9CommonShader> fold8Center;
   int GetFunction(DWORD* dst, UINT*) {
+    ++reads;
     std::iota(dst, dst+950, 0u);
     if (fail == 2) dst[400]++;
     return fail == 1 ? -1 : 0;
@@ -180,7 +183,7 @@ struct D3D9PixelShader {
 int CreateShaderModule(D3D9CommonShader* ps, size_t* n, D3D9ShaderType, DWORD*) {
   ++calls;
   if (fail == 8) throw 8;
-  *n = (fail == 4 ? 1 : 920) * sizeof(DWORD);
+  *n = (fail == 4 ? 1 : 467) * sizeof(DWORD);
   if (fail == 5) ps->layout++;
   if (fail == 6) ps->rtMask++;
   if (fail == 7) ps->samplerMask |= 8;
@@ -194,15 +197,21 @@ int create(D3D9PixelShader** ppShader, size_t bytecodeLength) {
 int main() {
   D3D9PixelShader original, *ps=&original;
   auto attempt = [&](int expected, int n=3800) {
-    calls=0;
+    calls=reads=0;
     assert(create(&ps, n)==D3D_OK && ps==&original);
+    if (n != 3800 || !fold8Match.load()) assert(!reads);
     assert(calls==(expected>0) && !!ps->fold8Center==(expected==2));
     ps->fold8Center.reset();
   };
   unsetenv("FOLD8_SHADER_USE");
   fold8_post_init_v1(gta4_sha256_matches);
   attempt(0);
+#ifdef FOLD8_POST_GAME
+  setenv("GTA4_FOLD_FILES","./com.gta4recomp.fold8.lab/files",1);
+  setenv("GTA4_FOLD8_TURNIP","1",1);
+#else
   setenv("FOLD8_SHADER_USE","1",1);
+#endif
   fold8_post_init_v1(nullptr);
   attempt(0);
   fold8_post_init_v1(gta4_sha256_matches);
@@ -215,14 +224,19 @@ int main() {
   });
   attempt(0);
 }
-""")
+"""
+            lab = root/'com.gta4recomp.fold8.lab/files'
+            lab.mkdir(parents=True)
+            (lab/'fold-ps12').touch()
             shim = post.HERE.parents[1]/'runtime/win32/crypt_wintrust_ws2_shim.c'
             subprocess.run(['cc', '-ffunction-sections', '-fdata-sections', '-DGTA4_FOLD8_CE',
                             '-D__ANDROID__', '-c', shim, '-o', 'hash.o'], cwd=root, check=True)
             dead = '-Wl,-dead_strip' if sys.platform == 'darwin' else '-Wl,--gc-sections'
-            subprocess.run(['c++', '-std=c++17', '-I.', 'create.cpp', 'hash.o', dead, '-o', 'check'],
-                           cwd=root, check=True)
-            subprocess.run([root/'check'], cwd=root, check=True)
+            for header in (post.HEADER, post.GAME_HEADER):
+                (root/'create.cpp').write_text(header + source)
+                subprocess.run(['c++', '-std=c++17', '-I.', 'create.cpp', 'hash.o', dead, '-o', 'check'],
+                               cwd=root, check=True)
+                subprocess.run([root/'check'], cwd=root, env={}, check=True)
 
     @unittest.skipUnless(shutil.which("c++") and os.name == "posix", "requires POSIX and C++17")
     def test_post_binding_transitions(self):
@@ -234,7 +248,7 @@ int main() {
 #define ANDROID_LOG_INFO 4
 inline void __android_log_print(int, const char*, const char*, ...) {}
 """)
-            source = post.HEADER + r"""
+            source = r"""
 #include <cassert>
 #include <cstdint>
 #include <memory>
@@ -267,16 +281,26 @@ struct Device {
     bound = -1;
 """ + post.DRAW + r"""
     assert(bound == expected);
+#ifndef FOLD8_POST_GAME
     assert(fold8_post_control(2) == (expected == 1));
+#endif
   }
 };
 int main() {
   Device d;
   constexpr auto one = 0x3f800000u;
+#ifndef FOLD8_POST_GAME
   assert(fold8_post_control(2) == 0);
+#endif
   d.draw(one, 0);
-  setenv("FOLD8_SHADER_USE","1",1);
+  if (!std::getenv("EXPECT_CENTER")) setenv("FOLD8_SHADER_USE","1",1);
   fold8_post_init_v1([](const void*, size_t, const uint8_t*) { return 1; });
+#ifdef FOLD8_POST_GAME
+  if (!std::getenv("EXPECT_CENTER")) {
+    d.draw(one, 0);
+    return 0;
+  }
+#endif
   for (auto v : {0u, 0x80000000u, 1u, one-1, one+1, 0xbf800000u, 0x7f800000u, 0x7fc00000u}) {
     d.draw(one, 1);
     d.draw(v, 0);
@@ -285,11 +309,13 @@ int main() {
     d.c.fConsts[80].data[0] = v;
     d.draw(one, 1);
   }
+#ifndef FOLD8_POST_GAME
   assert(fold8_post_control(1) == 0);
   d.draw(one, 0);
   std::thread([]{Device{}.draw(0x3f800000u, 1);}).join();
   d.draw(one, 0);
   assert(fold8_post_control(0) == 0);
+#endif
   d.draw(one, 1);
   d.m_textureSlotTracking.unresolvableHazardRT = 1;
   d.draw(one, 0);
@@ -312,10 +338,36 @@ int main() {
   d.draw(one, -1);
 }
 """
-            (root/"post.cpp").write_text(source)
-            subprocess.run(["c++", "-std=c++17", "-pthread", "-I", root, root/"post.cpp",
-                            "-o", root/"post"], check=True)
-            subprocess.run([root/"post"], check=True)
+            for name, header in (("post", post.HEADER), ("game", post.GAME_HEADER)):
+                (root/"post.cpp").write_text(header + source)
+                subprocess.run(["c++", "-std=c++17", "-pthread", "-I", root, root/"post.cpp",
+                                "-o", root/name], check=True)
+                subprocess.run([root/name], env={}, check=True)
+            lab = root/"com.gta4recomp.fold8.lab/files"
+            lab.mkdir(parents=True)
+            marker = lab/"fold-ps12"
+
+            def run(files=lab, turnip="1", active=False):
+                env = dict(GTA4_FOLD_FILES=files, GTA4_FOLD8_TURNIP=turnip)
+                if active:
+                    env["EXPECT_CENTER"] = "1"
+                subprocess.run([root/"game"], env=env, check=True)
+
+            run()
+            other = root/marker.name
+            other.touch()
+            marker.symlink_to(other)
+            run()
+            marker.unlink()
+            os.link(other, marker)
+            run()
+            marker.unlink()
+            marker.write_bytes(b"1")
+            run()
+            marker.write_bytes(b"")
+            run(root)
+            run(turnip="0")
+            run(active=True)
 
     def test_linked_capture_summary(self):
         evidence = Path(__file__).resolve().parents[1]/"evidence"

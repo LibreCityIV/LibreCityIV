@@ -184,7 +184,7 @@ def output_size(offsets, unused):
     return size
 
 
-HEADER = r"""
+COMMON_HEADER = r"""
 #include <android/log.h>
 #include <atomic>
 #include <cstdlib>
@@ -194,6 +194,38 @@ HEADER = r"""
 #include <initializer_list>
 using Fold8Match = int (*)(const void*, size_t, const uint8_t*);
 static std::atomic<Fold8Match> fold8Match{nullptr};
+"""
+
+# No readback control, per-draw TLS or pass instrumentation in the game build.
+# The bridge supplies a matcher only for IV. Read the Lab marker at game start.
+GAME_HEADER = COMMON_HEADER + r"""
+#define FOLD8_POST_GAME
+#include <cstdio>
+#include <limits.h>
+#include <string_view>
+#include <sys/stat.h>
+#include <unistd.h>
+static constexpr bool fold8ForceOriginal = false;
+extern "C" __attribute__((visibility("default"))) void fold8_post_init_v1(Fold8Match match) {
+  const char* root = std::getenv("GTA4_FOLD_FILES");
+  const char* turnip = std::getenv("GTA4_FOLD8_TURNIP");
+  constexpr std::string_view lab = "/com.gta4recomp.fold8.lab/files";
+  const std::string_view dir = root ? root : "";
+  bool use = false;
+  if (match && turnip && !std::strcmp(turnip, "1") && dir.size() >= lab.size()
+      && dir.substr(dir.size() - lab.size()) == lab) {
+    char path[PATH_MAX];
+    struct stat st{};
+    const int n = std::snprintf(path, sizeof(path), "%s/fold-ps12", root);
+    use = n > 0 && size_t(n) < sizeof(path) && !::lstat(path, &st)
+       && S_ISREG(st.st_mode) && st.st_uid == ::getuid() && st.st_nlink == 1 && st.st_size == 0;
+    __android_log_print(ANDROID_LOG_INFO, "Fold8Post", "PS12 requested=%d", int(use));
+  }
+  fold8Match.store(use ? match : nullptr);
+}
+"""
+
+HEADER = COMMON_HEADER + r"""
 extern "C" __attribute__((visibility("default"))) void fold8_post_init_v1(Fold8Match match) {
   const auto* use = std::getenv("FOLD8_SHADER_USE");
   fold8Match.store(use && !std::strcmp(use, "1") ? match : nullptr);
@@ -221,13 +253,14 @@ def creation(offsets, unused, digest):
 
     return f"""
     if (bytecodeLength == 3800) {{
-      if (auto match = fold8Match.load()) try {{
+      // Keep the two temporary programs off the ordinary CreatePixelShader stack.
+      auto specialize = [&](Fold8Match match) __attribute__((noinline)) {{
         static constexpr uint8_t before[] = {{{octets(SLOTS[12])}}};
         static constexpr uint8_t after[] = {{{octets(digest)}}};
         DWORD src[950], dst[{size}];
         UINT bytes = sizeof(src);
         if (FAILED((*ppShader)->GetFunction(src, &bytes)) || bytes != sizeof(src) ||
-            !match(src, bytes, before)) return D3D_OK;
+            !match(src, bytes, before)) return;
         // Keep DXVK's constant layout, center HDR, exposure and the original suffix.
         auto out = std::copy(src, src + {start}, dst);
         for (DWORD i : std::initializer_list<DWORD>{{{','.join(map(str, unused))}}}) {{
@@ -239,7 +272,7 @@ def creation(offsets, unused, digest):
         std::copy(src + {gate+5}, src + 950, out);
         if (!match(dst, sizeof(dst), after)) {{
           __android_log_print(ANDROID_LOG_ERROR, "Fold8Post", "PS12 output hash mismatch");
-          return D3D_OK;
+          return;
         }}
 """ + r"""
         auto center = std::make_unique<D3D9CommonShader>();
@@ -253,6 +286,9 @@ def creation(offsets, unused, digest):
         if (ok)
           static_cast<D3D9PixelShader*>(*ppShader)->fold8Center = std::move(center);
         __android_log_print(ANDROID_LOG_INFO, "Fold8Post", "PS12 c79.w=1 ready=%d", int(ok));
+      };
+      if (auto match = fold8Match.load()) try {
+        specialize(match);
       } catch (...) {
         __android_log_print(ANDROID_LOG_ERROR, "Fold8Post", "PS12 creation failed");
       }
@@ -260,7 +296,9 @@ def creation(offsets, unused, digest):
 """
 
 DRAW = r"""
+#ifndef FOLD8_POST_GAME
     fold8LastCenter = false;
+#endif
     auto* post = m_state.pixelShader.ptr();
     if (unlikely(post && post->fold8Center && UseProgrammablePS())) {
       uint32_t bits;
@@ -272,7 +310,9 @@ DRAW = r"""
       // The public PS object is unchanged. Always bind, including on fallback
       // when the application only changed constants between two draws.
       BindShader<D3D9ShaderType::PixelShader>(active ? post->fold8Center.get() : post->GetCommonShader());
+#ifndef FOLD8_POST_GAME
       fold8LastCenter = active;
+#endif
       static std::atomic<uint32_t> count[2]{};
       uint32_t n = count[active].fetch_add(1, std::memory_order_relaxed) + 1;
       if (n == 1 || !(n & 63))
@@ -282,7 +322,7 @@ DRAW = r"""
 """
 
 
-def install(root):
+def install(root, *, game=False):
     create = creation(*PS12)
     root = root.resolve()
     folder = (root / 'src/d3d9').resolve()
@@ -295,8 +335,9 @@ def install(root):
             raise ValueError(f'expected unmodified DXVK 19ed75f {name}')
         src[name] = path.read_text()
     with (folder / 'fold8_post.h').open('x') as out:
-        out.write(HEADER)
-    src['d3d9.sym'] = src['d3d9.sym'].replace('  global:', '  global:\n    fold8_post_control;\n    fold8_post_init_v1;')
+        out.write(GAME_HEADER if game else HEADER)
+    control = '' if game else '    fold8_post_control;\n'
+    src['d3d9.sym'] = src['d3d9.sym'].replace('  global:', '  global:\n' + control + '    fold8_post_init_v1;')
     shader = src['d3d9_shader.h'].replace('#include <array>', '#include <array>\n#include <memory>')
     pos = shader.index('  public:', shader.index('class D3D9PixelShader final')) + len('  public:')
     src['d3d9_shader.h'] = shader[:pos] + '\n    std::unique_ptr<D3D9CommonShader> fold8Center;' + shader[pos:]
@@ -314,13 +355,16 @@ def main():
     for key in ('fxc', 'tools', 'bin'):
         parser.add_argument('--' + key, type=Path)
     parser.add_argument('--dxvk', type=Path, help='private DXVK source tree')
+    parser.add_argument('--game', action='store_true', help='Lab marker only, without readback controls')
     parser.add_argument('--audit-family', action='store_true', help='also validate the six offline variants')
     parser.add_argument('--linked', type=Path, help='check the DXVK-linked original PS12 SPIR-V')
     args = parser.parse_args()
     if args.dxvk:
         if any((args.fxc, args.tools, args.bin, args.linked, args.audit_family)):
             parser.error('install with --dxvk only')
-        return install(args.dxvk)
+        return install(args.dxvk, game=args.game)
+    if args.game:
+        parser.error('--game requires --dxvk')
     if not (args.fxc and args.tools and args.bin):
         parser.error('verify with --fxc, --tools and --bin')
     data = (args.fxc/'rage_postfx.fxc').read_bytes()

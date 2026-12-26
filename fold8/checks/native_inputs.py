@@ -50,7 +50,9 @@ def recipe(builder, variant):
     if builder == "android_deps":
         files += [tools / f"build_{x}.sh" for x in ("sdl2_dxvk", "openal_soft", "ffmpeg", "zlib_ng")]
         files += [tools / "stage_adrenotools.py", tools / "fold8-adrenotools.patch"]
-    if variant == "trace":
+    if variant == "game":
+        files.append(HERE / "gpu_shader_post.py")
+    elif variant == "trace":
         files += [HERE / x for x in ("vk_draw_patch.py", "vk_draw.h", "vk_draw.inc")]
     elif variant.startswith("gpu-"):
         files += [HERE / x for x in ("gpu_pass_patch.py", "gpu_pass_counts.h")]
@@ -66,10 +68,14 @@ def verify_dxvk(binary, variant="game"):
                   b"FoldRotate current=", b"Fold8 acquire v3", b"gta4_dxvk_window_api_v1",
                   b"gta4_android_acquire_window_v1", b"gta4_android_release_window_v1"):
         require(token in binary, f"Rebuild DXVK with the Fold8 Android patch. Missing {token!r}")
-    flags = (b"fold8_dxvk_marker" in binary, b"FOLD8_PASS_STATS" in binary,
-             b"fold8_post_control" in binary, b"fold8_post_init_v1" in binary, b"Fold8Shader" in binary)
-    require(variant in VARIANTS and flags == (variant == "trace", variant.startswith("gpu-"),
-            variant == "gpu-post", variant == "gpu-post", variant == "gpu-capture"), f"Wrong DXVK variant: expected {variant}")
+    expected = {b"fold8_dxvk_marker": variant == "trace",
+                b"FOLD8_PASS_STATS": variant in ("gpu-capture", "gpu-post"),
+                b"fold8_post_control": variant == "gpu-post",
+                b"fold8_post_init_v1": variant in ("game", "gpu-post"),
+                b"/fold-ps12": variant == "game",
+                b"Fold8Shader": variant == "gpu-capture"}
+    require(variant in VARIANTS and all((token in binary) == use for token, use in expected.items()),
+            f"Wrong DXVK variant: expected {variant}")
 
 
 def read_manifest(deps):
@@ -86,7 +92,8 @@ def check_base(deps, base, tools):
     require(all(tools.get(k) and base["tools"].get(k) == tools[k] for k in ("ndk", "compiler_sha256")),
             "Stage 1 NDK or compiler changed")
     # The new DXVK code is compiled below; its previous patch is irrelevant.
-    dxvk_only = {"apply_dxvk_android_patch.py", "fold8_clock.h", "fold8_rotation.py", "meson_dxvk_arm64.txt"}
+    dxvk_only = {"apply_dxvk_android_patch.py", "fold8_clock.h", "fold8_rotation.py",
+                 "gpu_shader_post.py", "meson_dxvk_arm64.txt"}
     for name, checksum in recipe("android_deps", "game").items():
         if Path(name).name not in dxvk_only:
             require(base["recipe"].get(name) == checksum, f"Stage 1 recipe changed: {name}")

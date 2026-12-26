@@ -61,6 +61,8 @@ if [[ $gpu != none ]]; then
     else
         python3 -B "$here/gpu_shader_patch.py" "$out/dxvk"
     fi
+elif (( game )); then
+    python3 -B "$here/gpu_shader_post.py" --dxvk "$out/dxvk" --game
 fi
 cd "$out"
 meson setup "$out/build" "$out/dxvk" --wrap-mode=nodownload \
@@ -79,7 +81,8 @@ verify_arm64_files "$so"
     $NF == "fold8_dxvk_marker" { marker++ }
     $NF == "fold8_post_control" { post++ }
     $NF == "fold8_post_init_v1" { init++ }
-    END { exit !(d3d9 && d3d9ex && window && (game ? !marker : marker) && (gpu == "post" ? post && init : !post && !init)) }
+    END { exit !(d3d9 && d3d9ex && window && (game ? !marker : marker) &&
+                 (gpu == "post" ? post : !post) && (game && gpu != "capture" ? init : !init)) }
 ' || die 'Missing D3D9 exports'
 python3 -B "$here/native_inputs.py" finish "${manifest[@]}"
 shasum -a 256 "$so"
