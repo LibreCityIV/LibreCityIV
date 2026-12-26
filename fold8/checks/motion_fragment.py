@@ -16,14 +16,14 @@ import motion_ce
 
 # In the relocated, digest-checked CE only. Exercise a local segment, not the
 # level broadphase. The effect dictionary stays empty. Count lookups, no draws.
-DAMAGE, PREPARE, SEGMENT = 0x8C79A0, 0x367840, 0x33A370
+IMPACT, DAMAGE, PREPARE, SEGMENT = 0x1F4D20, 0x8C79A0, 0x367840, 0x33A370
 LOOKUP, RANDOM = BASE + 0x921730, BASE + 0xD101A0
 TAG = 9123
 (ENTITY, MODEL, INSTANCE, CACHE, TYPE, GROUPS, ROOT, LEAF, CHILDREN, BASE_PART, TIP,
  HEALTH, MASK, BOUNDS, SHAPES, SPHERE, MATRICES, SKIN, SKEL, BONES, WORLD, V, FX,
  EVENT, RAY, HIT, LINE) = (DATA + 0x2000 * i for i in range(27))
 # Synthetic tables for the attributes, skeleton, spheres, compound and inertia.
-METHODS = {4: 0x1690, 0x1C: 0x65E0, 0x4E0: 0x1FB8B0, 0x84C: 0x382130,
+METHODS = {4: 0x1690, 0x1C: 0x65E0, 0x4E0: 0x1FB8B0, 0x4F0: DAMAGE, 0x84C: 0x382130,
            0x85C: 0x381D00, 0x944: 0x330430, 0xA40: 0x3815D0}
 # Other geometry types, drawing, particles and level services must not run.
 UNUSED = """
@@ -38,7 +38,7 @@ gta4_crt_native_memmove
 """.split()
 
 
-def fixture(removable, tags):
+def fixture(removable, tags, spheres):
     # A small sphere outside the root sphere but inside its bounding box.
     # This keeps the broadphase extent fixed and makes the two rays disjoint.
     axes = floats(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0)
@@ -52,10 +52,10 @@ def fixture(removable, tags):
         # Two groups, one physical child per group. No alternate damaged mesh.
         TYPE + 0xC4: words(0xFFFFFFFF), TYPE + 0xD0: words(GROUPS, CHILDREN),
         TYPE + 0xF0: words(BONES + 0x1000), TYPE + 0x1DC: words(SKIN),
-        TYPE + 0x1F2: bytes([2, 2, 1, 1]),
+        TYPE + 0x1F2: bytes([2, 2, 1, 1, 2]),
         GROUPS: words(ROOT, LEAF), CHILDREN: words(BASE_PART, TIP),
-        ROOT + 0x10C: bytes([1, 255, 0, 0, 1, 1, 0, 0]) + floats(100, 5250),
-        LEAF + 0x10C: bytes([0, 0, 1, 0, 0, 1, 0, int(removable)]) + floats(100, 5250),
+        ROOT + 0x10C: bytes([1, 255, 0, 1, 1, 0, 0, 0]) + floats(100, 5250),
+        LEAF + 0x10C: bytes([255, 0, 1, 1, 0, 0, 0, int(removable)]) + floats(100, 5250),
         BASE_PART + 4: floats(5, 5), TIP + 4: floats(1, .5) + bytes([1, 0, 1, 0]),
         CACHE + 0x104: words(HEALTH), CACHE + 0x10C: words(MASK),
         MASK: words(MASK + 16), HEALTH: floats(5250, 5250),
@@ -87,11 +87,9 @@ def fixture(removable, tags):
     }
     memory.update({BASE + k: words(0) for k in (0xDF7060, 0xE088B4, 0xB1C040, 0xC37720)})
     memory.update({V + k: words(BASE + method) for k, method in METHODS.items()})
-    for i, radius in enumerate((.4, .06)):
+    for i, shape in enumerate(spheres):
         s = SPHERE + 0x200 * i
-        memory[s] = words(V + 0x800, 0) + floats(radius)
-        memory[s + 0x10] = floats(radius, radius, radius, 0, -radius, -radius, -radius, 0)
-        memory[s + 0x90] = words(22 + i)
+        memory[s] = words(V + 0x800) + shape[4:0x90] + words(22 + i) + shape[0x94:]
     for i, tag in enumerate(tags):
         slot = FX + 0x100 + i * 0x70
         memory[FX + 4 * i] = words(slot)
@@ -133,13 +131,23 @@ def check(image):
                                                                   y, abs_tol=.0001)):
                 raise ValueError(f"{name} wrong instance, material or position")
 
+    # A radius and a local box suffice for the line test but omit the
+    # convex margin used when the same part receives a melee contact.
+    spheres = []
+    for radius in (.4, .06):
+        args = struct.unpack("<I", floats(radius))
+        shape, = step(f"sphere/{radius}", 0x381D20, SPHERE, args, {}, [(SPHERE, 160)])["out"]
+        if shape[8:16] != floats(radius, radius):
+            raise ValueError("unexpected sphere radius or margin")
+        spheres.append(shape)
+
     for label, removable, tags, hits in (
             ("paired", True, [TAG], [(100, 5250, 0), (2625, 2625, 0),
                                      (2625, 0, 1), (250, 0, 0)]),
             ("solid", False, [TAG], [(5251, 0, 0)]),
             ("other", True, [TAG + 1], [(5250, 0, 0)]),
             ("duplicate", True, [TAG, TAG], [(5250, 0, 2)])):
-        mem = fixture(removable, tags)
+        mem = fixture(removable, tags, spheres)
         gone = False
         for i in range(len(hits) + 1):
             name = f"{label}/{i}"
@@ -168,6 +176,33 @@ def check(image):
                     or active == gone or result["path"].count(LOOKUP) != lookups):
                 raise ValueError(f"{name} unexpected group, bounds, mass, pose or effect")
         print(label, "steps", len(hits), "removed", gone, "lookups", sum(h[2] for h in hits))
+    # Damage alone cannot say if a fist's impulse should have reached the
+    # part. Exercise the original conversion and the live virtual call.
+    # Initial zero and depletion on this blow are distinct states.
+    for label, initial, gate, impulse, scale, remaining, removed in (
+            ("weak", 150, 100, 56, 1.5, 150, False),
+            ("exact gate", 150, 100, 50, 2, 150, False),
+            ("strong", 150, 100, 60, 2, 30, False),
+            ("depleted", 120, 100, 60, 2, 0, True),
+            ("zero", 0, .001, 56, 1.5, 0, False),
+            ("fragile", .001, .001, 56, 1.5, -83.999, True)):
+        mem = fixture(True, [TAG], spheres)
+        mem[LEAF + 0x10C] = mem[LEAF + 0x10C][:8] + floats(gate, initial)
+        mem[HEALTH] = floats(5250, initial)
+        mem[BASE + 0x17B6664] = words(V + 0xB00)
+        mem[V + 0xB1C] = floats(1)  # damage scale before the per-group test
+        mem[V + 0xB28] = floats(5000, 0, 5000)
+        mem[EVENT] = floats(0, impulse, 0, 0, .33, 1.27, 2.33, 1)
+        args = [EVENT, EVENT + 16, 1, int.from_bytes(floats(scale), "little")]
+        name = "impact/" + label
+        result = step(name, IMPACT, INSTANCE, args, mem,
+                      [(HEALTH, 8), (MASK + 16, 4), (CACHE + 0x3C, 4), (RANDOM, 8)])
+        health, mask, mass, _ = result["out"]
+        if (result["path"].count(BASE + DAMAGE) != 1
+                or result["path"].count(LOOKUP) != int(removed)
+                or health != floats(5250, remaining) or mask != words(2 if removed else 0)
+                or mass != floats(5 if removed else 6)):
+            raise ValueError(f"{name} unexpected impulse response")
     return records
 
 

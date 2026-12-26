@@ -94,6 +94,9 @@ impl Data {
             if !r.self_damage.is_finite() {
                 return Err("non-finite self damage".into());
             }
+            if !r.on_hit_damage.is_finite() || !r.object_damage_mult.is_finite() {
+                return Err("non-finite impact input".into());
+            }
             if self.groups.get(r.anim_group as usize).and_then(|g| g.anims.get(r.anim as usize)).is_none() {
                 return Err("unresolved clip registration".into());
             }
@@ -476,6 +479,13 @@ mod tests {
         for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
             data.table.results[1].self_damage = value;
             assert_eq!(data.validate().unwrap_err(), "non-finite self damage");
+            data.table.results[1].self_damage = 0.;
+            data.table.results[1].on_hit_damage = value;
+            assert_eq!(data.validate().unwrap_err(), "non-finite impact input");
+            data.table.results[1].on_hit_damage = 0.;
+            data.table.results[1].object_damage_mult = value;
+            assert_eq!(data.validate().unwrap_err(), "non-finite impact input");
+            data.table.results[1].object_damage_mult = 0.;
         }
     }
 

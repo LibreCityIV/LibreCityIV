@@ -2,6 +2,7 @@
 import argparse
 import gc
 from itertools import product
+import math
 from pathlib import Path
 import struct
 from unittest.mock import patch
@@ -29,6 +30,7 @@ FOLEY = (BASE + 0x57D390, BASE + 0x57D5C0)
 FIRST, NEXT = BASE + 0x3379A0, BASE + 0x337A00
 LOCK, ALLOC = BASE + 0x3C10, BASE + 0x2C9A0
 WORLD, SHAPE, BOX = BASE + 0x6535E0, BASE + 0x33B7D0, BASE + 0x375C00
+OBJECT = BASE + 0x6586D0
 GJK = BASE + 0x409040
 EPSILON = BASE + 0x174A9A0
 
@@ -73,8 +75,8 @@ def collect(records, cpu, pc, regs, mem, pending, entry, reply):
     if entry == GJK:
         out = [(ctx, 48), (read(cpu, args[1] + 4), 0x4A4)]
     else:
-        if args != [SPHERES, BODY]:
-            raise ValueError("unexpected recovery shape")
+        if args not in ([SPHERES, BODY], [GROUP, BODY]):
+            raise ValueError("unexpected sweep shape")
         out = [(ctx, 0x9C0), (reply, 128)]
     if not all(DATA <= k <= DATA + 0x100000 - n for k, n in out):
         raise ValueError("unexpected contact buffer")
@@ -88,7 +90,7 @@ def run(image, fn, owner, args, mem, out, capture=None, *, order=(0,), observe=N
     """Only substitute the allocator, uncontended lock and level candidate list."""
     from unicorn import x86_const as regs
     pending = []
-    entry, reply = (SHAPE, args[4]) if fn == WORLD else (GJK, None)
+    entry, reply = (SHAPE, args[4]) if fn in (WORLD, OBJECT) else (GJK, None)
     contacts, allocations, candidates = [], [], []
     remaining = iter(())
 
@@ -96,7 +98,7 @@ def run(image, fn, owner, args, mem, out, capture=None, *, order=(0,), observe=N
         nonlocal remaining
         if observe is not None:
             observe(cpu, pc, regs)
-        if pc == fn and fn in (COLLISIONS, BOX, BASE + 0x400320):
+        if pc == fn and fn in (COLLISIONS, OBJECT, BOX, BASE + 0x400320):
             environment(cpu, regs)
         if capture is not None and (pc == entry or (pending and pc == pending[0])):
             collect(capture, cpu, pc, regs, mem, pending, entry, reply)
@@ -313,13 +315,18 @@ def level_box(image, size, address=SPHERES):
     return result["out"][0]
 
 
-def recovery(image, capture=None):
-    """Check the query used by ce_sweep.c. The iterator offers one instance."""
+def sweep_fixture(image):
     base, _ = fixture(image)
     start, end, hit = DATA + 0x42000, DATA + 0x42100, DATA + 0x42200
-    empty = run(image, BASE + 0xC7C10, hit, [], {}, [(hit, 128)])[0]["out"][0]
+    base[hit] = run(image, BASE + 0xC7C10, hit, [], {}, [(hit, 128)])[0]["out"][0]
+    return base, start, end, hit
+
+
+def recovery(image, capture=None):
+    """Check the query used by ce_sweep.c. The iterator offers one instance."""
+    base, start, end, hit = sweep_fixture(image)
     base.update({ATTACKER + 0x7B0: words(FRAG), MODEL + 12: words(SPHERES),
-                 BODY + 16: matrix(-.08, 0, 1.15), hit: empty})
+                 BODY + 16: matrix(-.08, 0, 1.15)})
     count = 0
 
     def query(a, b, expected, radius=.10, *, moving=1, initial=0):
@@ -349,11 +356,42 @@ def recovery(image, capture=None):
     query(a, b, 0, .115)
     query(a, b, 1, .115, moving=0)
     query(a, b, 1, .115, initial=1)
-    if not abs(query(a, (.095, 1.1), 1) - 2/3) < 1.e-5:
+    if not math.isclose(query(a, (.095, 1.1), 1), 2/3, abs_tol=1.e-5):
         raise ValueError("unexpected contact fraction")
     query((.095, 1.1), b, 0)
     query(a, (.125, 1.1), 0)
     query((.125, 1.1), b, 0)
+    return count
+
+
+def object_parts(image, capture=None):
+    """Resolve two candidates on one object without asking the level again."""
+    base, start, end, hit = sweep_fixture(image)
+    obj = next(t for t in ce_cfg.runtime_tables() if t["class_name"] == ".?AVCObject@@")
+    base.update({TARGET: words(int(obj["vtable_va"], 16)), TARGET + 0x28: words(256),
+                 TARGET + 0x38: words(BODY)})
+    count = 0
+    for sign, swap in product((-1, 1), (False, True)):
+        # Two disjoint 8 cm spheres. Change the index order independently
+        # of the approach. At 20 cm the start already overlaps the near one.
+        dx = -.12 if swap else .12
+        pose = matrix(dx, 0, 0) + matrix(-dx, 0, 0)
+        near = int(sign * dx < 0)
+        for span, moving, part, depth in ((.34, 1, near, .09/.68),
+                                          (.20, 1, 1 - near, .19/.40),
+                                          (.20, 0, near, 0.)):
+            mem = {**base, GROUP + 1024: pose, GROUP + 1280: pose,
+                   start: floats(.85 + sign * span, 0, 1.4, 0),
+                   end: floats(.85 - sign * span, 0, 1.4, 0)}
+            args = [TARGET, start, end if moving else start,
+                    struct.unpack("<I", floats(.05))[0], hit, moving, 1]
+            result, _, level = run(image, OBJECT, 0, args, mem, [(hit, 128)], capture)
+            record, = result["out"]
+            if (level or result["eax"] & 255 != 1 or record[:4] != words(BODY)
+                    or struct.unpack_from("<H", record, 0x52)[0] != part
+                    or not math.isclose(struct.unpack_from("<f", record, 64)[0], depth, abs_tol=1.e-5)):
+                raise ValueError("unexpected local component or contact fraction")
+            count += 1
     return count
 
 
@@ -393,10 +431,12 @@ def replay(root, image, captured):
         records.append((case, result))
     if not changed or not vectors:
         raise ValueError("missing geometry initialisation control")
-    n_world = sum(case["va"] == SHAPE for case, _, _ in captured)
-    if n_world != 34 or len(captured) - n_world != 33:
+    n_world = sum(case["va"] == SHAPE and case["args"][0] == SPHERES for case, _, _ in captured)
+    n_local = sum(case["va"] == SHAPE and case["args"][0] == GROUP for case, _, _ in captured)
+    n_gjk = len(captured) - n_world - n_local
+    if (n_world, n_local, n_gjk) != (34, 12, 33):
         raise ValueError("unexpected number of CE shape calls")
-    print("GJK in context", len(captured) - n_world, "recovery shapes", n_world,
+    print("GJK in context", n_gjk, "recovery shapes", n_world, "object shapes", n_local,
           "extra geometry", len(records) - len(captured),
           "changed cases", changed, "changed directions", vectors, flush=True)
 
@@ -404,8 +444,7 @@ def replay(root, image, captured):
     virtual = (0x408CA0, 0x416C40, 0x4006E0, 0x381D00, 0x375AE0)
     unused = "L_010CEA40 L_010CEB30 L_0112C940 L_011A80C0 L_011A9650 L_00D965B0".split()
     unused += """L_01004C10 L_01005470 L_010C2B20 L_010C3770 L_010C37C0
-                 L_010F7020 L_010F7070 L_010F70E0 L_010F7640 L_010F76A0 L_010FA1D0
-                 L_010FA2D0 L_010FA3D0 L_010FC990 L_010FDA30 L_01105B20 L_0111EBA0
+                 L_010F7020 L_010F7640 L_010F76A0 L_010FC990 L_010FDA30 L_01105B20 L_0111EBA0
                  L_01139400 L_01139F50 L_0178B950 gta4_crt_native_memmove""".split()
     with tempfile.TemporaryDirectory(prefix="ce-strike-") as work:
         lib = build(root, Path(work), image, records, virtual=virtual, unused=unused)
@@ -428,5 +467,6 @@ if __name__ == "__main__":
     calls, contacts, events = check(image, captured)
     print(f"PASS CE x86: {calls} steps, {contacts} contacts, {events} queued damage events")
     print("PASS CE x86 recovery queries", recovery(image, captured), flush=True)
+    print("PASS CE x86 single-object queries", object_parts(image, captured), flush=True)
     if args.lift:
         replay(args.lift.resolve(strict=True), image, captured)

@@ -4,6 +4,43 @@
 
 **Next independent result wanted** · Run [the clean checkout checks](../CONTRIBUTING.md). For Android, start with the empty fixture, then reproduce the mission and both cold loads on one identified build.
 
+## 26 December 2026 · what the fist actually broke
+
+Mac [melee and object study](../docs/motion-objects.ru.md). Original
+PC CE routines in emulation, invented geometry and poses. For 79 sets
+of group parameters, 14 strikes and two mass paths, all 2,212 outcomes
+agreed across base, SDK5 and SDK6 inputs in the tested subset. Doubling
+the general object multiplier broke another 48 or 80 lamps in those
+trials without clearing a stop window in one hit. No global boost.
+After correcting the sphere margin, the single-part results repeated
+exactly. A three-step two-part result did change. Discarded the early
+test that missed some initial overlaps.
+
+Compared 147 loose FusionFix WFTs using OpenRAGE and OpenSix field
+definitions. With 103 single-child groups and two strikes, importing
+parameters by ordinal changed 20 of 206 outcomes, by name two. Both
+remaining cases involved zero versus 0.001 initial health. Package
+membership does not establish runtime precedence. Added separate
+shared-strike damage and object multiplier comparisons. Eleven external
+Rust tests and 15 candidate tables checked. Text that the reader already
+converted to zero is outside the non-finite value check.
+
+For two unequal parts, the original order selected the first surface
+in 224 of 448 paired probes. Ordering reported positions gave 336.
+The existing per-object swept sphere gave 448 with one accepted part.
+A moving query alone skipped initial overlaps. All 224 paired swings
+with an intact thin panel still reached a second actor at the same
+time as controls. Target selection, path feasibility and real materials
+remain unknown. No game-side sorting, damage or effect changes.
+
+After enabling five dependencies reached by the compound shape,
+163 geometry and 147 fragment calls matched emulated ARM64, including
+the new 12 single-object queries' narrow phases. Full mixed-target
+dispatch only checked on x86. Host suite 661 tests, three trace skips.
+No phone or Core changes. Next check after opt-in access opens is an
+actual locked-on swing near an intact pane, then the state of both
+neighbours, effect and audio after a confirmed break.
+
 ## 26 December 2026 · space to move after a dodge
 
 Mac [spacing study](../docs/motion-spacing.ru.md), private PC CE

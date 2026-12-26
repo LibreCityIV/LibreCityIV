@@ -177,7 +177,13 @@ and a sphere. Compare a moving sphere, capsule overlap and explicit initial
 overlap. The identical widened chord for opposite bends loses information.
 The individual inward segment should hit two thirds of the way along.
 
-With `--lift`, replay the in-memory GJK and recovery shape inputs independently.
+Also query a [single object with two parts](../../docs/motion-objects.ru.md#contact)
+in both directions and with both index orders. Check the first component and
+fraction. A moving sphere can select the farther part after starting inside
+the other one. A separate start overlap finds the near part. Both queries
+must avoid the level iterator. No contact is reordered in the game.
+
+With `--lift`, replay the in-memory GJK and sphere query inputs independently.
 Check the buffers against the original calls in context before comparing
 the standalone ARM64 translation. Also run the existing support-point and
 GJK controls with native vector and tolerance initialisation. All comparisons
@@ -247,12 +253,15 @@ python3 -B fold8/checks/motion_fragment.py --pe "$IV_ROOT/GTAIV.exe" --lift "$PR
 
 [The fixture](../../fold8/checks/motion_fragment.py) supplies two spheres,
 two bones, a fixed enclosing box, an inert level slot and an empty effect
-dictionary. Damage starts at the selected child. Reuse the resulting object
+dictionary. Construct both shapes in CE so the convex margin is present.
+Damage starts at the selected child. Reuse the resulting object
 state across contacts. Probe both directions with the CE segment routine,
 including its own request setup. Check active shape, material, mask, mass,
 bone transform and the number of lookups. A removed part can be invisible to
 collision even when its effect name is absent. A repeated binding can request
-two effects. Neither case starts a renderer.
+two effects. Neither case starts a renderer. The separate [impulse cases](../../docs/motion-objects.ru.md#power)
+enter one step earlier. Test an exact threshold, zero initial health,
+depletion, a fragile part and the mass and event changes.
 The optional ARM64 pass builds the branch's two native matrix and skeleton
 translation units along with the selected lifted code. The only extra guest
 writes outside the common guard are the eight explicitly compared random state
@@ -311,7 +320,11 @@ No IMG reader, script host, asset export or installation is involved.
   combat without retreat, admission allowed, no lock or opponent task,
   and a draw of 41. Missing or cyclic additional tests stop this pass.
   Compare shared strike identifiers only. Report additions and losses
-  separately. A choice is a rule, a move is a result, and a clip comparison
+  separately. `changed_hit_damage` and `changed_object_multiplier` count
+  changes to the two [impact inputs](../../docs/motion-objects.ru.md#person)
+  independently. These are counts of results, not measured health changes.
+  Non-finite decoded inputs stop the pass. The reader can map malformed
+  text to zero before validation. A choice is a rule, a move is a result, and a clip comparison
   covers its registered binding including absence. Flags can differ even
   with the same move. These counts overlap. A changed WAD payload with an
   unchanged registration is outside this check, as are collisions, damage

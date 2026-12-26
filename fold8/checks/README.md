@@ -18,7 +18,7 @@ All commands run from the repository root. Start with `python3 -B tools/check.py
 | Can IV move the joint used to test a counter after placing the feet? | Optional [CE support, edge and height controls](../../tools/motion/README.md#ce-support) on Mac with synthetic planes or two boxes |
 | Foot roll, shoulder clearance and a sloped curb | `python3 -B fold8/checks/contact_probes_test.py` (Clang for the two C probes). [Measurements](../../docs/motion-and-atmosphere.ru.md#probes) |
 | Can we distinguish a rotated prop from rounding or a missing definition? | `python3 -B fold8/checks/fragment_survey_test.py` (synthetic). [Optional read-only comparison of loose IV maps](../../docs/mods-and-destruction.ru.md#repeat) |
-| Does CE release a part but keep the support solid? | Optional [local segment and damage comparison](../../tools/motion/README.md#ce-fragments) in `motion_fragment.py`. [Effect binding survey](../../docs/motion-fragments.ru.md#effects) with pinned Sollumz. |
+| Does CE release a part but keep the support solid? | Optional [impulse, segment and damage comparison](../../tools/motion/README.md#ce-fragments) in `motion_fragment.py`. [Effect binding survey](../../docs/motion-fragments.ru.md#effects) with pinned Sollumz. | [Melee, two parts and an intact obstruction](../../docs/motion-objects.ru.md#contact).
 | CE files and archive validation | `python3 -B fold8/checks/assets_test.py` and `python3 -B fold8/checks/ce_test.py` |
 | Can we identify four shadow passes? | `python3 -B fold8/checks/scene_passes_test.py` |
 | Is the frame complete and comparable? | `python3 -B fold8/checks/frame_diff_test.py` |

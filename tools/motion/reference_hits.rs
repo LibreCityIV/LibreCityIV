@@ -9,14 +9,28 @@ fn group(data: &Data, name: &[u8]) -> i32 {
     find(&data.groups, |g| g.name.eq_ignore_ascii_case(name))
 }
 
-fn strikes(data: &Data) -> HashSet<u32> {
+fn strikes(data: &Data) -> HashMap<u32, &ResultDef> {
     let player = group(data, b"unarmed_player");
     data.table
         .results
         .iter()
         .filter(|r| r.anim_group == player && r.strike_bones.iter().any(|b| b.0))
-        .map(|r| r.name)
+        .map(|r| (r.name, r))
         .collect()
+}
+
+// Changing damage and compensating with the inverse object multiplier can
+// preserve the hit on a pane while changing the hit on a person.
+fn impact_changes(left: &HashMap<u32, &ResultDef>, right: &HashMap<u32, &ResultDef>) -> (usize, usize) {
+    let mut damage = 0;
+    let mut multiplier = 0;
+    for (id, a) in left {
+        if let Some(b) = right.get(id) {
+            damage += usize::from(a.on_hit_damage != b.on_hit_damage);
+            multiplier += usize::from(a.object_damage_mult != b.object_damage_mult);
+        }
+    }
+    (damage, multiplier)
 }
 
 // The library recursively tests a rule's extra condition. Static reports
@@ -313,11 +327,13 @@ pub(super) fn compare(base: &Data, update: &Data) -> Check<()> {
     let mut without = 0;
     let mut after = [0; 2];
     let mut changed = [0; 2];
-    for &id in &right {
+    let (damage, multiplier) = impact_changes(&left, &right);
+    for &id in right.keys() {
+        let shared = left.contains_key(&id);
         for (index, struck) in [false, true].into_iter().enumerate() {
             let next = continuation(update, id, struck);
             after[index] += usize::from(next.is_some());
-            if left.contains(&id) {
+            if shared {
                 let prev = continuation(base, id, struck);
                 let different = prev != next || prev.map(|r| base.clip(r)) != next.map(|r| update.clip(r));
                 changed[index] += usize::from(different);
@@ -330,7 +346,7 @@ pub(super) fn compare(base: &Data, update: &Data) -> Check<()> {
                 };
                 let mut sample = |x, hp, pool| {
                     let b = read(update, x, hp, pool);
-                    if left.contains(&id) {
+                    if shared {
                         diff.compare(base, update, read(base, x, hp, pool), b);
                     }
                     b
@@ -347,7 +363,8 @@ pub(super) fn compare(base: &Data, update: &Data) -> Check<()> {
         }
     }
     println!(
-        "response_strikes={} removed_strikes={} added_strikes={} front_blocks={} side_switches={} \
+        "response_strikes={} removed_strikes={} added_strikes={} changed_hit_damage={} changed_object_multiplier={} \
+         front_blocks={} side_switches={} \
          no_result_without_hits_pool={} matched_probes={} changed_choices={} changed_moves={} \
          changed_block_flags={} changed_physical={} changed_clips={} lost_moves={} \
          after_miss={} after_contact={} changed_after_miss={} changed_after_contact={} \
@@ -355,8 +372,10 @@ pub(super) fn compare(base: &Data, update: &Data) -> Check<()> {
          lost_replies={} gained_replies={} paired_responses={} changed_paired_choices={} \
          changed_paired_moves={} changed_paired_clips={} changed_paired_damage={} lost_pairs={} gained_pairs={}",
         right.len(),
-        left.difference(&right).count(),
-        right.difference(&left).count(),
+        left.keys().filter(|id| !right.contains_key(*id)).count(),
+        right.keys().filter(|id| !left.contains_key(*id)).count(),
+        damage,
+        multiplier,
         blocked,
         switches,
         without,
@@ -393,6 +412,26 @@ pub(super) fn compare(base: &Data, update: &Data) -> Check<()> {
 mod tests {
     use super::*;
     use crate::actiontable::ActionTable;
+
+    #[test]
+    fn compare_pane_and_person_inputs_even_when_their_product_matches() {
+        let mut a = crate::tests::example();
+        a.groups[0].name = b"unarmed_player".to_vec();
+        let r = &mut a.table.results[0];
+        r.strike_bones[1].0 = true;
+        r.on_hit_damage = 4.;
+        r.object_damage_mult = 0.5;
+        let mut b = a.clone();
+        b.table.results.reverse();
+        b.table.results[0].object_damage_mult = 1.;
+        assert_eq!(impact_changes(&strikes(&a), &strikes(&b)), (0, 0));
+        b.table.results[1].object_damage_mult = 0.25;
+        assert_eq!(impact_changes(&strikes(&a), &strikes(&b)), (0, 1));
+        b.table.results[1].on_hit_damage = 8.;
+        assert_eq!(impact_changes(&strikes(&a), &strikes(&b)), (1, 1));
+        b.table.results[1].strike_bones[1].0 = false;
+        assert_eq!(impact_changes(&strikes(&a), &strikes(&b)), (0, 0));
+    }
 
     #[test]
     fn a_matching_counter_can_hide_a_changed_or_missing_recipient() {
