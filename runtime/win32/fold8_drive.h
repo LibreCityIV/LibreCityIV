@@ -514,6 +514,10 @@ static void fold_drive_step(struct fold_drive_call *d, uint64_t now) {
         s->goal=(s->goal+1)%(sizeof(fold_drive_goals)/sizeof(fold_drive_goals[0]));
         s->retries=0;
         fold_drive_assign(d,now);
+    } else if (s->stopped && now-s->stopped>3*26000) {
+        /* A green interval shorter than the 12 s grace can mask a standstill
+         * indefinitely. Allow the full three attempts' time even at lights. */
+        fold_drive_fail("road-blocked");
     } else if (s->stopped && now-s->stopped>26000 && !s->signal &&
                (!s->last_signal || now-s->last_signal>12000)) {
         if (s->retries>=2) {fold_drive_fail("road-blocked");return;}

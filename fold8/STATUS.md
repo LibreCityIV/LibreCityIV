@@ -4,6 +4,17 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-cycling"></a>
+## 26 December 2026 · A green light too short to detect a blocked road
+
+**Reject the full route.** `long07` ran the [aligned Lab APK](#lab-alignment) for 1,260 s on the unfolded Fold8 offline with High textures, sleep, reserve, PS12 and Clip Capture off. It covered 3.658 km. At 595.9 s the car was still 135 m from goal 11 and then stayed within 0.29 m until exit. The signal alternated between about 15 s red and 10 s clear. The drive allowed 12 s after each red before checking for a blockage. It never even retried. The game kept running. Why the driver stayed there is unknown.
+
+**Separate load from driving.** 39,590 successful Presents. In 1,241 s of display coverage at 60 Hz, 37,226 intervals averaged 29.997 FPS. The 99th percentile was 33.33 ms. 19 exceeded 49.9 ms, four exceeded 66.5 ms, four buffers were replaced. Worst 145.54 ms at 23.53 s near (973, −572), including 64.49 ms in the nearby Present. No scheduler trace. The mixer counter stayed at seven over 659 samples. SKIN 36.2→44.9 °C, status 2. CPU time rose from about 64 ms per display in the first two 204 s sections to 78–81 ms late in the standstill. Different work. No thermal comparison. Exit, settings, slot, reference 150 and protected profiles checked.
+
+**Before the stop.** Compared with [long06](#lab-blocked) up to 3.658 km, 194 matched moving windows of 1.7 s at the same goal, within 10 m, 3 m/s and 10°, had 5→3 long intervals, 37.43→34.64% system CPU and 8.56→8.50 estimated GPU Mcycles per display. In seven moving 10.2 s blocks matching at all five positions, sampled process CPU fell from 72.20 to 62.49 ms per display, lower in all seven. One long interval in each set. APKs also differ in command alignment. This supports the [earlier CPU result](#lab-ordered) but cannot isolate it or establish sustained gains.
+
+**Stop the test when travel ceases.** Both drive simulators reproduced a false success with the alternating lights. Both drivers now fail after the equivalent of three 26 s attempts continuously stopped in one place, even with no chance to retry. Keep normal light waits, the two non-signal retries and the 23 m target. Replaying the stop rule over 74 saved complete or failed logs flagged only `long07` at 674.03 s. The synthetic CE and reference drivers both reject the pattern and still accept the long light that clears. ASan/UBSan passed 13 drive and eight parked scenarios, including a separate run with the ordered lift's five actual CE thunks and synthetic endpoints after including the existing flag and register helpers. This protects experiments only. No driver or traffic changes in ordinary play.
+
 <a id="lab-mutex"></a>
 ## 26 December 2026 · Correct failure results at two call boundaries
 
