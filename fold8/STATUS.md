@@ -4,6 +4,24 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-pool"></a>
+## 26 December 2026 · what the 64 MiB increase cost
+
+[Two Lab drives](evidence/lab-drive.csv) on Fold8, [IV setup](#lab-road-clock), Clip Capture off, stock PS12, absolute sleep and exit wake on. Temporary build `62ab3c0`, APK SHA-256 `d24cec146f942c13b6e9e1bebd1f1a369263f87bfdf7947430b9c736756f8e03`, packaged DXVK `0a13e3bb158565beee3b1d68c2d2de27ec7e1109d038c484ceab95a4f2ab86ef`. Added GPU memory events, 251 Hz Lab CPU samples and one record per DXVK pool growth request of at least 16 MiB. Timed device memory allocation before mapping. B stops automatic growth of the host-mapped pool at 16 MiB. Other pools and large explicit requests keep their policy.
+
+**Before B** we looked for at least 5 ms less time allocating mapped blocks on Render within 10 s either side of the display sample start, without a larger spike or higher total allocation time. Both runs started at 37.9 °C and status 0.
+
+| Run | Automatic growth | Mapped chunks ≥16 MiB, count / total MiB / allocation ms | Render near start, ms | All Render requests with flags 6, ms | Gaps >49.9 ms / intervals | Peak °C |
+|---|---|---:|---:|---:|---:|---:|
+| csprobe01 | stock | 8 / 384 / 36.70 | 16.04 | 16.04 | 1 / 5,101 | 42.1 |
+| csprobe02 | up to 16 MiB | 21 / 336 / 39.50 | 7.48 | 20.24 | 6 / 5,100 | 42.7 |
+
+**The visible outcome matters.** A allocated 64 MiB for a 4 MiB request on Render, taking 16.04 ms in frame 1,811. This frame still displayed after 33.33 ms. The sole long interval (#2,025) had Queue 3.64 ms before the previous display, Acquire 10.42 ms after it and Latch at 28.50 ms. It displayed at 50 ms. Even eliminating the entire allocation would not demonstrate a fix for that interval.
+
+**Reject the smaller blocks for now.** B moved two large requests just outside the comparison window at −11.51 and +10.99 s. The last cost 10.57 ms. Mapped allocation time on Render over the full launch rose from 22.27 to 26.89 ms. The two drives peaked at 1,418 and 1,377 MiB in the GPU process counter, with different scenes. Only 32/42 moving windows matched by position and speed. Both p99s were 33.33 ms. The 1 vs 6 long intervals cannot establish a regression. Both had zero increase in reported audio underruns, clean exits and verified profiles, settings and reference 150.
+
+**A stronger lead.** B's two longest gaps were 66.67 and 58.31 ms at #2,124 and #2,531. Between consecutive Queue events the command thread used 48.65 and 39.57 CPU ms, median 7.33. Of 21 samples there, 10 and 8 consecutive samples hit Bionic `__ioctl` across 42.30 and 27.98 ms. There were no such sequences longer than two samples in A or [Drive 12](#drive12). The two sequences coincided with command-thread GPU memory growth in 32 / 64 and 128 / 256 KiB steps. Neither Queue fell inside the same-numbered CPU Present. The driver stacks were incomplete and neither the ioctl operation nor a particular allocation was identified. Check driver allocation and reuse before changing DXVK pool sizes again.
+
 <a id="lab-booster"></a>
 ## 26 December 2026 · separating two game classifications on Fold8
 
