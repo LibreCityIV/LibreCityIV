@@ -4,6 +4,24 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-action"></a>
+## 26 December 2026 · Does the event actually happen?
+
+**Setup.** Two local Lab experiments on Fold. High textures, base IV only, Clip Capture off in the disposable profile, absolute sleep, reserve and PS12 active at 2040×1540. Same DXVK `035e9ad4efcb`. Each trial used a fresh process, the same copied slot and a fixed street view. Neither package is a release candidate.
+
+* `d82a200` with Benchmarks `abbc116`, APK SHA-256 `c871b6b5fcfbd364a7dc723bb9a42395d1242b4d7b0b3e11f48c7e818970e8f9`, build ID `080160930247fb87630f8244c269411e02fc7076`. The no-command control `evt01` failed as intended at 5.022 s with no event. `evt02` and `evt03` **each issued one command and observed one explosion** in the requested area. The same pool entry persisted for 5 and 6 polls (167 and 195 ms of game time). Both returned to zero and completed 451 polls over 15 s. Camera positions within 2.8 cm, yaw within 0.30°, 45° field of view, dry, minute 889, six other vehicle slots. The command polls took 5.68 and 4.29 ms including observation.
+* `dbac2d1` with Benchmarks `e0cd5ce` and audio probes, APK SHA-256 `cee9de0f369e116fa235c420ce08aec78eec7c57b75675de7473258ce285bdf6`, build ID `402b8676629a732e0294498cfaa3644dd0f07a38`. `evt04` correctly rejected a missing shot. **Reject** `evt05` too. A single shot command at 5.031 s returned −1 from the line validator. The generic `event-extra` label also covers a changed list, invalid entry or segment outside the expected geometry. No proof of a second shot. Locate the failed condition before testing bursts.
+
+| Test | Surface intervals | Longest ms | Render CPU ms/frame, second before → after | Launch → peak skin °C |
+| --- | ---: | ---: | --- | --- |
+| Withheld explosion | 475 | 33.33 | 10.048 → 9.966 | 36.4 → 38.7 |
+| Explosion A | 473 | 37.50 | 10.046 → 10.772 | 36.0 → 38.2 |
+| Explosion A repeat | 475 | 33.33 | 10.444 → 11.173 | 34.8 → 37.7 |
+
+Each display capture started about 0.5–0.7 s after the first observation and included time after the last poll. Within −1 to +3 s of each positive command, all 120 intervals were at most 33.34 ms. CPU uses 30 Present intervals per side excluding the preceding backend and diagnostic time. This includes other world work. The sample supports a repeatable, short-lived event. It does not test a busy firefight, confirm the rendered effect or measure GPU cost or audible delay. Both host scenario suites passed on the local CE input. All five trials closed cleanly, with the original profile, settings and reference checks unchanged.
+
+**Audio cross-check.** In both `evt04` and `evt05` the stopped DirectSound stream installed its second seven-entry notification table without a seek, with eight buffers still in OpenAL. It kept the pull cursor at byte 0 or 12,288 respectively, while the shim restarted event numbering at 0. Across the two short sessions, 6,527 fresh writes reached the queue on the sixth pull in the first case, 6,182 on the seventh in the second. Both had one pending write overwritten during startup. The existing underrun counts stayed at 6 and 7 respectively. No source stopped. The local base IV code and 430 sampled waits on ten drives put WaitAny in the audio writer (`L_01211C10`). A notification selects the preceding slot modulo seven, ignoring a repeated index. This explains how the startup phase can persist. It does not by itself explain [later misses](#lab-wait-mask). Test a queue paced by OpenAL consumption against the same writer. Measure first-write lead, late writes, stops and time until mixer consumption separately. Keep the early misses in the record.
+
 <a id="lab-wait-mask"></a>
 ## 26 December 2026 · Let the last outstanding event wake Main
 
