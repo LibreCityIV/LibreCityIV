@@ -30,7 +30,7 @@ A, B, C, D, E, F, G, H, I, J = (DATA + 0x2000 * i for i in range(10))
 # An unexpected virtual call sees a null slot on both architectures.
 PED, ANIM_PLAYER, MELEE_TASK, RAW_INT, PLAYER, MOVE_BLEND = (
     DATA + 0x18000 + 0x200 * i for i in range(6))
-METHODS = {PED + 40 * 4: 0x1D4FC0, ANIM_PLAYER + 2 * 4: 0x8624F0,
+METHODS = {PED + 40 * 4: 0x1D4FC0, PED + 0x128: 0x16D0, ANIM_PLAYER + 2 * 4: 0x8624F0,
            MELEE_TASK + 3 * 4: 0xC4010, RAW_INT + 5 * 4: 0x29B070,
            PLAYER + 0x12C: 0x62B3A0, MOVE_BLEND + 0x4C: 0x8BFD80}
 
@@ -445,6 +445,43 @@ def shoves(image):
         yield case, result
 
 
+def strafes(image):
+    # Ask the original queue for its empty state. Feed only the result of
+    # dictionary discovery. No pose, player input or animation files here.
+    queue = BASE + 0x131BFB0
+    region = (queue, 4 + 9 * 32)
+    # The mixer also writes a mode flag, a scalar and the resulting vector.
+    outputs = [region, (queue - 0x1A, 1), (queue - 0xC, 4), (queue + 0x128, 8)]
+    reset = sample(0x8C2EB0, "queue", queue, [], {}, [region])
+    empty, = reference(reset, image)["out"]
+    for ways, rate, sector in product((4, 8), (.5, 1., 1.5, 2.), range(16)):
+        angle = sector * math.pi / 8
+        x, y = rate * math.sin(angle), rate * math.cos(angle)
+        flags = 0xA0 if ways == 4 else 0xE0
+        mem = {A: words(MOVE_BLEND) + floats(x, y, x, y), A + 0x24: words(B), A + 0x3C: words(58),
+               A + 0x48: words(0xFFFFFFFF), A + 0x50: words(2), A + 0x70: floats(3.) + words(1000),
+               B: words(PED), B + 0x78: words(C), B + 0xA80: words(A), D + 4: words(0xFFFFFFFF),
+               D + 0x378: words(flags), BASE + 0xD735B4: words(1300), BASE + 0xD735BC: floats(1 / 30),
+               queue: empty}
+        name = f"strafe/{ways}/{rate}/{sector}"
+        case = sample(0x8C2830, name, A, [D], mem, outputs)
+        result = reference(case, image)
+        buf = result["out"][0]
+        count, = struct.unpack_from("<I", buf)
+        if result["eax"] & 255 or not 1 <= count <= 9:
+            raise ValueError(f"{name} missing or invalid requests")
+        rows = list(struct.iter_unpack("<i4xf20x", buf[4:4 + 32 * count]))
+        # Roundoff can leave one tiny idle contribution at walking speed.
+        active = [(i, w) for i, w in rows if w > 1e-6]
+        directions = 1 if sector % (16 // ways) == 0 else 2
+        expected = directions * (2 if rate == 1.5 else 1) + (rate == .5)
+        if (len(active) != expected or len({i for i, _ in active}) != expected
+                or not all(i >= 0 and 0 <= w <= 1 for i, w in rows)
+                or abs(sum(w for _, w in rows) - 1) > 2e-6):
+            raise ValueError(f"{name} unexpected mixture {rows}")
+        yield case, result
+
+
 def check(image):
     nominal = Counter()
     for series in (commands(image), positions(), sectors(), selectors(), windows(), presses(), events()):
@@ -471,7 +508,7 @@ def check(image):
         raise ValueError(f"boundary distribution changed {nominal}")
     yield from approaches(image)
     yield from steps(image)
-    for series in (shoves(image), cameras(image)):
+    for series in (shoves(image), cameras(image), strafes(image)):
         for i, record in enumerate(series):
             if not i % 12:
                 gc.collect()
@@ -484,7 +521,7 @@ VIRTUAL = tuple(METHODS.values())
 UNUSED = """
 L_01375C00 gta4_native_Matrix34_Set L_0172EC60 L_0172F080 L_017894F9 L_017893AC
 L_0172E8B0 L_0172F9F0 L_013BB350 L_00E1FA50 L_00E01A20 L_00F71380
-L_01662AB0 L_01662A90 L_016628C0 L_01375CC0 L_00E1F840 L_0172E900 L_0172EF90 L_01378110
+L_01662AB0 L_01662A90 L_016628C0 L_01375CC0 L_00E1F840 L_0172E900 L_0172EF90
 L_01352910 L_015F2CD0 L_015F26B0 L_015F2CA0
 L_0130B490 L_0130B390 L_012FBCC0 L_01273D50 L_017C9180 L_0130B1E0
 L_0178A524 L_017C8FF0 L_01224EB0 L_0130B4F0 L_01220030 L_0132E010
@@ -496,6 +533,7 @@ L_014A26E0 L_0140CEA0 L_0127FE70
 L_015F2D40 L_013CB4A0 L_01790EBA L_015F3910 L_015F34A0 L_015F2BC0 L_015F2C80 L_00E29D20
 L_014E6170 L_015F2070 L_0172EF20 L_0172EF30
 L_014BF940 L_015F2AB0
+L_01655590 L_01402DC0 L_014865D0 L_00E0C2E0 L_012869E0 L_014E5C70 L_0164F000
 """.split()
 
 
@@ -512,8 +550,10 @@ def build(root, work, image, records, *, virtual=VIRTUAL, unused=UNUSED, native=
         storage, block = thread
         calls.remove(storage)
     names = {f"{address:08X}" for address in calls}
-    if any("L_" + x in unused for x in names) or any(BASE + x not in calls for x in virtual):
-        raise ValueError("a virtual target was not exercised or a blocked call was reached")
+    blocked = sorted("L_" + x for x in names if "L_" + x in unused)
+    missing = sorted(hex(x) for x in virtual if BASE + x not in calls)
+    if blocked or missing:
+        raise ValueError(f"unexercised virtual targets {missing}, blocked calls reached {blocked}")
     units = port_codegen.locate_leaves(chunks.glob("gta4_chunk_*.c"), dict.fromkeys(names))
     cc = ce_toolchain.toolchain() / ce_toolchain.CC
     flags = ce_toolchain.compile_flags(chunks, "2")
@@ -559,6 +599,19 @@ void gta4_dispatch_ic_slow(CPU *c, uint32_t va, gta4_ic_slot_t *slot) {
     return lib
 
 
+def validate_translation(case, expected, actual):
+    """Cover writes to the CE image only for byte-compared explicit outputs."""
+    ce_compare.validate(case["name"], expected, actual)
+    ranges = [(ce_aot.MEM + a, ce_aot.MEM + a + n) for a, n in case["out"] if BASE <= a < DATA]
+    trace = actual["trace"]
+    if ranges:
+        # Keep the existing arena/stack checks for every other access.
+        trace = ((pc, op, [(kind, a, n) for kind, a, n in rows
+                           if not (kind == "w" and any(lo <= a and a + n <= hi for lo, hi in ranges))])
+                 for pc, op, rows in actual["trace"])
+    ce_promoted.verify_writes(case["name"], trace)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pe", type=Path, required=True)
@@ -577,8 +630,9 @@ def main():
                 if not i % 12:
                     gc.collect()
                 answer = ce_aot.run(case, image, lib, probe=True)
-                ce_compare.validate(case["name"], result, answer)
-                ce_promoted.verify_writes(case["name"], answer["trace"])
+                validate_translation(case, result, answer)
+                if case["name"].startswith("strafe/") and result["scratch"] != answer["scratch"]:
+                    raise ValueError(f"{case['name']} guest stack changed")
                 if case["name"].startswith("steps/"):
                     if (result["path"].count(AUDIO) != answer["path"].count(audio_entry)
                             or result["scratch"] != answer["scratch"]):

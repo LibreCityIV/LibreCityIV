@@ -4,6 +4,39 @@
 
 **Next independent result wanted** · Run [the clean checkout checks](../CONTRIBUTING.md). For Android, start with the empty fixture, then reproduce the mission and both cold loads on one identified build.
 
+## 26 December 2026 · check which gait and fighting stance actually play
+
+[Model and strafe comparison](../docs/motion-gaits.ru.md) on Mac. Same
+45 changed assignments in each of two columns by count, but only 44
+shared names. CE selected column J in 877/877 inputs against SDK6 group
+declarations. With base declarations, two SDK6 models did not resolve.
+[Loose update check](../tools/motion/README.md#gaits) tested on SDK5,
+SDK6 and each partial overlay. 350 personality rows correspond to 346
+distinct matched names in this subset. For these models the original CE
+group choice followed readiness, the active task, weapon group and
+explicit override in 5,536 synthetic states across base and SDK6.
+
+The full set was the only one of 256 diagonal subsets enabling eight
+directions. Verified 560 start states through creation of animation
+records and 240 with a missing run diagonal. One extra declared step
+with its own synthetic clip was used in nine of 80 trials per stance
+and direction. Earlier registrations beat a later altered fallback.
+Delirium recognised the added clip but omitted it from its stance list.
+No need for a second directional mixer.
+
+First combined ARM control hit an old unused-call guard. The strafe
+path actually executes the group check. Linked it and compared the
+request queue and related globals explicitly. Seven range and value
+controls accepted three interior writes and rejected four bad cases.
+The isolated `precise` build and Core `22e8753` with `off` and
+`precise-ordered` each agreed with x86 in emulation on 1,341 calls including
+128 strafes, and 147 fragment controls. Mean additional instruction
+count for eight directions was 645 in just the strafe selector on the
+synthetic grid. No FPS estimate. Host suite ran 664, with 3 skips for
+private traces and trace processing. Next find the contact side and offset
+in a turn before proposing any adjustment to the foot. No game data,
+device, default settings or runtime changes in this series.
+
 ## 26 December 2026 · recover the missing pedestrian step in a private comparison
 
 Mac [pre-contact study](../docs/motion-avoidance.ru.md). IV registered

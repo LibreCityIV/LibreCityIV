@@ -1,12 +1,14 @@
-"""Read-only comparison of loose IV melee registrations, never clips or archives."""
+"""Read-only comparison of loose IV melee or gait registrations, never clips or archives."""
 import argparse
 from collections import Counter
 import json
 from pathlib import Path
+import re
 import xml.etree.ElementTree as ET
 
 BOUND = {"meleeanims": "meleeanims.dat", "weaponinfo": "weaponinfo.xml",
          "actiontable": "action_table.csv"}
+GAIT_FILES = {"default.dat", "peds.ide", "animgrp.dat"}
 
 
 def lines(raw):
@@ -117,31 +119,151 @@ def compare(base, candidate):
                                   ("watchfight" in y[-1].split("+")) for x, y in zip(a, b)))
 
 
-def paths(root):
+def gaits(files):
+    """Names only. The PC CE model binds animfile, which can differ from animgroup."""
+    missing = GAIT_FILES - files.keys()
+    if missing:
+        raise ValueError(f"missing gait files: {sorted(missing)}")
+    defaults = [line.split() for line in lines(files["default.dat"])]
+    if (defaults.count(["ide", "common:/data/peds.ide"]) != 1 or
+            [row for row in defaults if row[0] == "animgrp"] != [["animgrp", "common:/data/animgrp.dat"]]):
+        raise ValueError("review peds.ide or animgrp binding")
+
+    sections = list(lines(files["peds.ide"]))
+    if sections.count("peds") != 1:
+        raise ValueError("expected one peds section")
+    models = {}
+    for line in sections[sections.index("peds") + 1:]:
+        if line == "end":
+            break
+        # CE treats a comma as whitespace. Several stock rows omit commas.
+        fields = line.replace(",", " ").split()
+        if len(fields) != 16 or fields[0] in models:
+            raise ValueError("unsupported or duplicate ped row")
+        models[fields[0]] = (fields[3], fields[9])
+    else:
+        raise ValueError("unterminated peds section")
+    if not models:
+        raise ValueError("empty peds section")
+
+    declared = {}
+    for raw in files["animgrp.dat"].decode("latin1").splitlines():
+        # The stock file even has a movement line without a closing parenthesis.
+        tokens = re.findall(r"[^\s,()]+", raw.partition("#")[0])
+        if not tokens or tokens[0].lower() != "movementgroup":
+            continue
+        if (len(tokens) != 3 or tokens[0] != "MovementGroup"
+                or tokens[1] not in ("Resident", "Streaming")):
+            raise ValueError("unsupported movement group")
+        # CE has an identical repeat. Only compare names and declared residency.
+        if declared.setdefault(tokens[2].lower(), tokens[1]) != tokens[1]:
+            raise ValueError("conflicting movement group declarations")
+    return models, declared
+
+
+def fallbacks(raw):
+    """Direct declarations in moveblend.dat, distinct from CE's earlier melee rules."""
+    rules = {}
+    for line in lines(raw):
+        row = line.split()
+        if row[0] != "movement_group":
+            continue
+        if len(row) != 4 or row[2] != "fallback_group":
+            raise ValueError("unsupported moveblend rule")
+        if rules.setdefault(row[1], row[3]) != row[3]:
+            raise ValueError("conflicting moveblend rules")
+    return rules
+
+
+def stances(files):
+    """Keep repetitions. A later model lookup can narrow the list of profiles."""
+    if "pedpersonality.dat" not in files:
+        return None
+    defaults = (s.split() for s in lines(files["default.dat"]))
+    binding = [row for row in defaults if row[0] == "pedpersonality"]
+    if binding != [["pedpersonality", "common:/data/pedpersonality.dat"]]:
+        raise ValueError("review pedpersonality binding")
     result = {}
+    for row in people(files["pedpersonality.dat"]):
+        result.setdefault(row[0], []).append(row[18])
+    return result
+
+
+def compare_stances(base, candidate, models):
+    old, new = stances(base), stances(candidate)
+    if new is None:
+        return None
+    linked = new.keys() & models.keys()
+    changes = None if old is None else sorted(k for k in old.keys() | new.keys() if old.get(k) != new.get(k))
+    conflicts = {k for k, v in new.items() if len(set(v)) > 1}
+    return dict(linked_names=len(linked), unmatched_names=sorted(new.keys() - models.keys()),
+                repeated_names=sorted(k for k, v in new.items() if len(v) > 1),
+                conflicting_names=sorted(conflicts), changed_names=changes,
+                unique_assignments=dict(Counter(new[k][0] for k in linked - conflicts)))
+
+
+def compare_gaits(base, candidate):
+    old, before = gaits(base)
+    new, after = gaits(candidate)
+    shared = new.keys() & old.keys()
+    groups = {key for key in shared if new[key][0] != old[key][0]}
+    files = {key for key in shared if new[key][1] != old[key][1]}
+    # Built-ins can be available without any declaration in animgrp.dat.
+    # Flag names requiring a private lookup. Never claim a clip is missing.
+    known = ({name for _, name in old.values()} - before.keys()) | after.keys()
+    added = new.keys() - old.keys()
+    rules = fallbacks(candidate["moveblend.dat"]) if "moveblend.dat" in candidate else None
+    no_rule = changes = None
+    if rules is not None:
+        no_rule = sorted(k for k in files | added if new[k][1] not in rules)
+        if "moveblend.dat" in base:
+            previous = fallbacks(base["moveblend.dat"])
+            changes = sorted(k for k in previous.keys() | rules.keys() if previous.get(k) != rules.get(k))
+    return dict(models=len(new), added_models=sorted(added),
+                removed_models=sorted(old.keys() - new.keys()),
+                added_groups=sorted(after.keys() - before.keys()), removed_groups=sorted(before.keys() - after.keys()),
+                residency_changes=sorted(k for k in after.keys() & before.keys() if after[k] != before[k]),
+                animfile_changes=len(files), animgroup_changes=len(groups),
+                only_animfile=sorted(files - groups), only_animgroup=sorted(groups - files),
+                without_moveblend_rule=no_rule, moveblend_rule_changes=changes,
+                stances=compare_stances(base, candidate, new),
+                disagreements={k: dict(animgroup=g, animfile=f) for k, (g, f) in new.items() if g != f},
+                check_registration={k: f for k, (_, f) in new.items() if f not in known})
+
+
+def paths(root, *, gait_files=False):
+    result = {}
+    wanted = (GAIT_FILES | {"moveblend.dat", "pedpersonality.dat"} if gait_files
+              else {*BOUND.values(), "default.dat", "pedpersonality.dat"})
     for path in (root / "common" / "data").iterdir():
         name = path.name.lower()
-        if name in BOUND.values() or name in {"default.dat", "pedpersonality.dat"}:
+        if name in wanted:
             if name in result:
                 raise ValueError("ambiguous casing")
             result[name] = path
     return result
 
 
-def loose(root):
-    return {name: path.read_bytes() for name, path in paths(root).items()}
+def loose(root, *, gait_files=False):
+    return {name: path.read_bytes() for name, path in paths(root, gait_files=gait_files).items()}
 
 
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("game", type=Path)
     cli.add_argument("--update", action="append", type=Path, default=[])
+    cli.add_argument("--gaits", action="store_true", help="compare model gait fields and registrations only")
     args = cli.parse_args()
-    base = loose(args.game)
-    weapons(base["weaponinfo.xml"])
-    print(json.dumps({"base": inspect(base)}, sort_keys=True))
+    base = loose(args.game, gait_files=args.gaits)
+    if not args.gaits:
+        weapons(base["weaponinfo.xml"])
+    print(json.dumps({"base": compare_gaits(base, base) if args.gaits else inspect(base)}, sort_keys=True))
     for index, folder in enumerate(args.update, 1):
-        replacement = loose(folder)
+        replacement = loose(folder, gait_files=args.gaits)
         candidate = {**base, **replacement}
-        print(json.dumps(dict(update=index, files=sorted(replacement), summary=inspect(candidate),
-                              comparison=compare(base, candidate)), sort_keys=True))
+        report = dict(update=index, files=sorted(replacement))
+        if args.gaits:
+            report["comparison"] = compare_gaits(base, candidate)
+        else:
+            report.update(summary=inspect(candidate), comparison=compare(base, candidate))
+        print(json.dumps(report, sort_keys=True))

@@ -8,9 +8,7 @@ import tempfile
 
 import ce_aot
 from ce_cases import BASE, DATA, _floats as floats, _words as words, reference
-import ce_compare
 import ce_jit
-import ce_promoted
 import motion_ce
 
 
@@ -226,18 +224,10 @@ def main():
             if not i % 12:
                 gc.collect()
             got = ce_aot.run(case, image, lib, probe=True)
-            ce_compare.validate(case["name"], expected, got)
+            motion_ce.validate_translation(case, expected, got)
             if (got["scratch"] != expected["scratch"]
                     or got["path"].count(lookup) != expected["path"].count(LOOKUP)):
                 raise ValueError(f"{case['name']} guest stack or lookup count changed")
-            # The only additional writes allowed are the eight RNG bytes in
-            # the explicit output of DAMAGE, already compared by validate.
-            extra = (RANDOM, 8) in case["out"]
-            start = ce_aot.MEM + RANDOM
-            remaining = ((pc, op, [(kind, a, n) for kind, a, n in rows
-                                   if not (extra and start <= a and a + n <= start + 8)])
-                         for pc, op, rows in got["trace"])
-            ce_promoted.verify_writes(case["name"], remaining)
         print("ARM64 emulated matches", len(records))
 
 

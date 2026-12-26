@@ -16,6 +16,87 @@ spec.loader.exec_module(roster)
 
 
 class RegistrationTest(unittest.TestCase):
+    def test_gait_columns_and_partial_updates(self):
+        def model(name, group, file):
+            return f"{name}, p, male, {group}\tgest, phone, face, vis, 0, {file} null 1,2 a b c\n".encode()
+
+        def peds(*rows):
+            return b"peds\n" + b"".join(rows) + b"end\nagrps\nignored, voice, 0\nend\n"
+
+        base = {"default.dat": b"IDE common:/data/other.ide\nIDE common:/data/Peds.ide\n"
+                               b"ANIMGRP common:/data/animgrp.dat\n",
+                "animgrp.dat": b"MovementGroup(Streaming, Walk)\nMovementGroup(Streaming, walk\n",
+                "peds.ide": peds(model("a", "Walk", "walk"), model("b", "base", "base"))}
+        new = {**base, "peds.ide": peds(model("B", "slow", "base"),
+                                        model("a", "walk", "slow"), model("c", "walk", "walk"))}
+        result = roster.compare_gaits(base, new)
+        self.assertEqual((result["animfile_changes"], result["animgroup_changes"]), (1, 1))
+        self.assertEqual(result["only_animfile"], ["a"])
+        self.assertEqual(result["only_animgroup"], ["b"])
+        self.assertEqual(result["added_models"], ["c"])
+        self.assertEqual(result["check_registration"], {"a": "slow"})
+        self.assertIsNone(result["without_moveblend_rule"])
+        self.assertEqual(result["disagreements"]["b"], {"animgroup": "slow", "animfile": "base"})
+        new["animgrp.dat"] += b"MovementGroup(Resident, slow)\n"
+        self.assertFalse(roster.compare_gaits(base, new)["check_registration"])
+        new["animgrp.dat"] = b"MovementGroup(Streaming, slow)\n"
+        result = roster.compare_gaits(base, new)
+        self.assertEqual(result["check_registration"], {"c": "walk"})
+        self.assertEqual(result["removed_groups"], ["walk"])
+        self.assertEqual(result["added_groups"], ["slow"])
+        resident = {**base, "animgrp.dat": b"MovementGroup(Resident, walk)\n"}
+        self.assertEqual(roster.compare_gaits(base, resident)["residency_changes"], ["walk"])
+        for bad in ({"peds.ide": peds(model("A", "g", "f"), model("a", "g", "f"))},
+                    {"peds.ide": b"peds\n" + model("a", "g", "f")},
+                    {"peds.ide": peds(b"incomplete row\n")}, {"peds.ide": peds()},
+                    {"peds.ide": b"end\n"},
+                    {"default.dat": base["default.dat"].replace(b"Peds", b"alternate")},
+                    {"animgrp.dat": base["animgrp.dat"] + resident["animgrp.dat"]},
+                    {"animgrp.dat": b"MovementGroup(unknown, slow)"}):
+            with self.assertRaises(ValueError):
+                roster.compare_gaits(base, {**base, **bad})
+
+    def test_loose_gait_fallback_is_optional_and_one_level(self):
+        names = b"p, t, m, base, g, p, f, v, 0, base, n, 1, 2, a, b, c"
+        rule = b"MOVEMENT_GROUP slow FALLBACK_GROUP normal\n"
+        base = {"default.dat": b"IDE common:/data/peds.ide\nANIMGRP common:/data/animgrp.dat\n",
+                "animgrp.dat": b"MovementGroup(Resident, slow)\n",
+                "peds.ide": b"peds\n" + names + b"\nend",
+                "moveblend.dat": rule + b"SIMILAR_ANIMS\n{\nnormal\nslow\n}\n"}
+        new = {**base, "peds.ide": base["peds.ide"].replace(b"base", b"Slow")}
+        self.assertEqual(roster.compare_gaits(base, new)["without_moveblend_rule"], [])
+        new["moveblend.dat"] = b"MOVEMENT_GROUP normal FALLBACK_GROUP base\n"
+        result = roster.compare_gaits(base, new)
+        self.assertEqual(result["without_moveblend_rule"], ["p"])
+        self.assertEqual(result["moveblend_rule_changes"], ["normal", "slow"])
+        for bad in (rule + rule.replace(b"normal", b"other"), rule.replace(b"FALLBACK_GROUP", b"")):
+            with self.assertRaises(ValueError):
+                roster.compare_gaits(base, {**new, "moveblend.dat": bad})
+        with self.assertRaisesRegex(ValueError, "missing gait files"):
+            roster.gaits({"default.dat": b""})
+
+    def test_stances_keep_duplicates_and_compare_model_names(self):
+        def actor(model, stance):
+            return (model + ",-" * 17 + "," + stance + ",\n").encode()
+
+        one = actor("A", "steady")
+        base = {"default.dat": b"PEDPERSONALITY common:/data/PedPersonality.dat\n",
+                "pedpersonality.dat": one + one + actor("b", "fast") + actor("orphan", "fast")}
+        models = {"a": None, "b": None}
+        result = roster.compare_stances(base, base, models)
+        self.assertEqual(result["linked_names"], 2)
+        self.assertEqual(result["unique_assignments"], {"steady": 1, "fast": 1})
+        self.assertEqual(result["unmatched_names"], ["orphan"])
+        self.assertEqual(result["repeated_names"], ["a"])
+        swapped = {**base, "pedpersonality.dat": one + actor("a", "fast") + actor("B", "steady")
+                   + actor("orphan", "fast")}
+        result = roster.compare_stances(base, swapped, models)
+        self.assertEqual(result["changed_names"], ["a", "b"])
+        self.assertEqual(result["conflicting_names"], ["a"])
+        self.assertEqual(result["unique_assignments"], {"steady": 1})
+        with self.assertRaisesRegex(ValueError, "binding"):
+            roster.stances({**base, "default.dat": b""})
+
     def test_require_the_bound_action_table(self):
         prefix = (b"MELEEANIMS common:/data/MeleeAnims.dat\r\n"
                   b"WEAPONINFO common:/data/WeaponInfo.xml\r\n")

@@ -103,13 +103,38 @@ is reported even if every animation registration remains identical. This
 lightweight check compares the table's bytes. Use the independent reader
 below to compare the actual continuations.
 
+<a id="gaits"></a>
+### Model gaits and fight stances
+
+```sh
+python3 -B tools/motion/roster.py "$IV_ROOT" --gaits --update "$UPDATE_A" --update "$UPDATE_B"
+```
+
+Read the bound `peds.ide` and `animgrp.dat`. Compare column D and column J
+by model name. The tested CE movement lookup follows J. Inspect
+`only_animfile`, `only_animgroup` and `disagreements` even when the totals
+match. `check_registration` flags assignments whose group has no
+declaration and was never seen as an undeclared name in the base. It can flag
+a new use of a built-in group. Confirm it in CE before changing data.
+
+When present, `moveblend.dat` gives the direct file rules for changed J
+assignments and added models. A full base group can work without a rule.
+Earlier melee rules can take precedence. With a bound `pedpersonality.dat`,
+`stances` also reports linked names, missing or repeated names, changed
+stance lists and conflicts. The tally counts distinct matched names with
+one consistent assignment. Multiple identical rows count once. Missing
+optional inputs give `null`. A changed binding or unsupported layout
+requires review. This compares declarations, without loading dictionaries
+or resolving archives. [What CE actually selected](../../docs/motion-gaits.ru.md).
+
 <a id="ce-melee"></a>
 ## Optional original CE predicates on Mac
 
 Use [the existing Unicorn harness with synthetic actors](../../fold8/checks/motion_ce.py).
 The script loads the owner's pinned PC executable through `ce_jit.read_image`.
-The test arena defines six synthetic dispatch tables, each with a single
-known virtual method. No game tables are stored or required in the checkout.
+The test arena defines six synthetic dispatch tables with seven known
+virtual methods. No game tables are stored or required in the checkout.
+The calls use test data and isolated state.
 It runs isolated melee and event predicates in emulation, without starting the game.
 Use the project's Python environment with pefile and Unicorn. For the
 second command add Capstone, pyelftools, NDK 28 and a trusted translation
@@ -126,7 +151,8 @@ and SIMD registers, arena and write ranges against x86. Unsupported
 dispatches trap. The suite has 75 command, 307 position, 108 angular sector,
 120 player selection, 95 timing, 120 button history, 72 event queries, 12 clip ticks,
 30 [approach](../../docs/motion-spacing.ru.md#gap), 100 footstep,
-27 [shove choices and 18 interruptions](../../docs/motion-bump.ru.md) and
+27 [shove choices and 18 interruptions](../../docs/motion-bump.ru.md),
+128 [strafe cases](../../docs/motion-gaits.ru.md#directions) and
 129 [camera cases](../../docs/motion-camera.ru.md). These last
 cases cover mode selection, a held stick and the shared field of view
 update. The [offline timing comparison](framing.hpp) runs separately in
@@ -146,6 +172,9 @@ combinations of markers, weights and two players. Audio ends at a stock
 guard in the synthetic setup. The comparison also checks call counts and
 the guest stack for these cases. The controls
 do not parse mods, run a physics solver or measure device performance.
+The strafe check supplies the movement flags after dictionary discovery.
+It compares the request queue, mode, scalar, vector and guest stack
+against x86. It does not reproduce the private model and clip trials.
 The [separate study](../../docs/motion-counters.ru.md) also tested the
 26 original incoming windows using private local table inputs.
 
