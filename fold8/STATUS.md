@@ -4,6 +4,15 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-booster"></a>
+## 26 December 2026 · separating two game classifications on Fold8
+
+The Android shell rejected the [old game flag](https://developer.android.com/guide/topics/manifest/application-element#isGame) on Lab. Private build `717315b` sets `appCategory="game"` instead. Its APK SHA-256 is `3be82564a5cfc0e08ad5675ecd61731a2e0b3dbd2bca36a9641c615f766d14b5`. Against the `7989080` control APK `778084ced96736396243f0f619a38df4c3d16ad26f5b3e6a9a94eaa4f911ded7`, only the packaged manifest differed. Android recognized it as a game in standard mode. Samsung Game Booster+ 2.0.00.37 still excluded Lab from its clock list after a full launch.
+
+[boostroad01](evidence/lab-drive.csv) used this Android category alone, without Samsung overrides. Same [Fold8 setup](#lab-road-clock), IV, Clip Capture off, stock PS12, absolute sleep and exit wake on. FrameTracer and scheduler. 5,100 intervals at 30 Hz, p99 37.5 ms, 12 above 49.9 ms, max 83.23 ms. Lab used 64.29 CPU ms per interval. Peak 39.8 °C, status 0. No new audio underruns. Clean exit with verified settings, slots and reference. No matched thermal control yet.
+
+The [Samsung category](https://galaxystore.samsung.com/detail/com.samsung.android.game.honeyplayplus?cntyCd=IDN) switch for the exact Lab label opened the per-game panel for `com.gta4recomp.fold8.lab`. Both limits started unchecked. A preview of the CPU slider was discarded. After turning the Samsung category back off, [Android Game Mode](https://developer.android.com/games/optimize/adpf/gamemode/gamemode-api) still said performance. Restored standard on Lab and verified it on the next entry. Compare limits only within the same category, Android mode, APK and launcher settings. Verify actual frequencies from Perfetto and KGSL rather than inferring them from scale position.
+
 <a id="lab-no-timing"></a>
 ## 26 December 2026 · driving with and without Vulkan present timing
 
@@ -17,6 +26,8 @@ This log records observations and [device rules](#device-rules). See the [curren
 37/45 moving windows matched by position and speed. Four vs sixteen long intervals per 1,888 matched intervals. The camera and traffic were uncontrolled. Timing off still missed displays and used similar presenter CPU. Keep the existing default. One history entry was replaced in etroad02. One and ten Queue records respectively fell outside the same-numbered CPU Present, so use display fences independently of CPU attribution.
 
 Perfetto recorded 1,266 and 1,750 Lab GPU memory changes. All increases came from DXVK command or shader threads. The two requested KGSL allocation events returned no rows and there were two ftrace setup errors in each trace. Process memory changes cannot rule out a driver allocation on Render. Keep only the working GPU counter in the next phase probe.
+
+**Two different leads.** Before the measured window, both traces contained a 64 MiB increase on Render. Frames 1,686 and 1,661 reached CPU Present 8.39 and 9.18 ms later. Their display intervals were 50 and 37.5 ms. Test the allocation size and pool separately from the four largest in-window stalls on etroad02. Those four coincided with the four highest `dxvk-cs` CPU times between consecutive Queue events, 41.75–77.71 ms against a 6.96 ms median. Queue to Acquire still took 13.82–16.06 ms. Render had spent no time on cores 6–7 in the preceding 100 ms in any of the 27 long intervals. The [category probe](#lab-booster) also had a 70.55 ms command-thread burst at its worst interval. Profile that thread before changing affinity.
 
 <a id="lab-long"></a>
 ## 26 December 2026 · first sustained drive attempt
