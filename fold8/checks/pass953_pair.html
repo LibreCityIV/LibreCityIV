@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<title>GTA IV · Проезд под эстакадой</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;padding:24px;max-width:1380px;color:#e5ebe8;background:#121715;
+  font:15px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{margin-bottom:20px;flex-wrap:wrap}
+small{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:#84dcc0}
+h1{font-size:clamp(23px,3vw,34px);line-height:1.15;letter-spacing:-.03em;margin:4px 0}
+h2{font-size:18px;margin:0 0 8px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 315px;gap:24px}
+aside{padding:10px 0}
+p,dt{color:#acbcb6}p{margin:8px 0 20px;font-size:14px}
+dl{margin:0 0 26px}dl div{display:flex;justify-content:space-between;gap:4px;
+  padding:11px 0;border-bottom:1px solid #33433e}
+dd{font-weight:600;margin:0;white-space:nowrap}
+button{color:inherit;background:#24302c;cursor:pointer;border:none;padding:9px 14px;
+  border-radius:6px;font:inherit;font-weight:600}
+button:hover{background:#374a44}
+button[aria-pressed=true]{color:#102821;background:#84dcc0}
+:focus-visible{outline:2px solid white;outline-offset:3px}
+#view{position:relative;overflow:hidden;aspect-ratio:2040/1540;border-radius:8px;background:#1a2220;--x:50%}
+img,#view input{width:100%;height:100%;position:absolute;inset:0;margin:0}
+#left{clip-path:inset(0 calc(100% - var(--x)) 0 0)}
+#view input{opacity:0;cursor:ew-resize}
+#view:focus-within{outline:2px solid #84dcc0}
+#bar{position:absolute;inset:0 auto 0 var(--x);width:2px;background:#e6fff6aa}
+#bar:after{content:"↔";position:absolute;top:50%;transform:translate(-50%,-50%);background:#84dcc0;
+  color:#112420;border-radius:50%;width:36px;text-align:center;font:700 22px/36px system-ui}
+.controls{margin-top:12px;flex-wrap:wrap}
+.good{color:#84dcc0}.bad{color:#ffb586}
+@media(max-width:850px){body{padding:14px}main{display:block}.row{gap:6px}button{padding:8px 10px}}
+</style>
+<header>
+ <div><small>GTA IV &nbsp; / &nbsp; FoldInputs &nbsp; / &nbsp; 953</small><h1>Проезд под эстакадой</h1></div>
+ <div class="row" id="pairs" role="group" aria-label="Пара кадров">
+  <button>Кадр 1</button><button>Кадр 2</button><button>Кадр 3</button>
+ </div>
+</header>
+<main>
+<section>
+ <div id="view">
+  <img id="right" alt="Второй дубль"><img id="left" alt="Первый дубль"><div id="bar"></div>
+  <input id="split" type="range" min="0" max="100" value="50" aria-label="Видимая доля первого дубля">
+ </div>
+ <div class="row controls">
+  <button id="one"></button><button id="both">Разделить</button><button id="two"></button>
+ </div>
+ <p>Потяните границу или используйте стрелки. Кадры 2040 × 1540 показаны без совмещения.</p>
+</section>
+<aside aria-live="polite">
+ <h2>Разница при срабатывании</h2>
+ <dl>
+  <div><dt>Время на маршруте</dt><dd id="ms"></dd></div>
+  <div><dt>Положение машины</dt><dd id="dist"></dd></div>
+  <div><dt>Скорость</dt><dd id="speed"></dd></div>
+ </dl>
+ <h2>Сдвиг ориентиров</h2>
+ <dl>
+  <div><dt>Верхняя половина</dt><dd id="half"></dd></div>
+  <div><dt>Верхняя четверть</dt><dd id="quarter"></dd></div>
+ </dl>
+ <p>Для 90% отслеженных точек сдвиг не превышает указанное значение. Пробный допуск 2 пикселя. Верхнюю четверть с фасадами проверили дополнительно после просмотра.</p>
+ <h2>Мокрые эффекты у машины</h2>
+ <strong id="fx"></strong>
+ <p>Счётчики включают повторные вызовы игры. По ним нельзя определить число волн или видимость ряби.</p>
+</aside>
+</main>
+<script>
+const {stats,images} = /*DATA*/;
+const el = id => document.getElementById(id);
+const buttons = [...el("pairs").children];
+const [a,b] = stats.takes;
+const fmt = x => x.toLocaleString("ru-RU");
+el("dist").textContent = fmt(stats.position_delta_m*100)+" см";
+el("ms").textContent = fmt(stats.trigger_delta_ms)+" мс";
+el("speed").textContent = fmt(stats.speed_delta_mps)+" м/с";
+el("fx").textContent = "Дубль 1 · "+a.wet_events+"　 /　 Дубль 2 · "+b.wet_events;
+function display(id, sample){
+  const node=el(id);
+  node.className = sample.status==="within_budget" ? "good" : "bad";
+  node.textContent = sample.p90_px==null ? "Мало точек" : fmt(sample.p90_px)+" пкс";
+}
+function show(index){
+  buttons.forEach((b,i)=>b.setAttribute("aria-pressed",i===index));
+  el("left").src=images[0][index];
+  el("right").src=images[1][index];
+  el("one").textContent="Дубль 1 · "+a.captured_frames[index];
+  el("two").textContent="Дубль 2 · "+b.captured_frames[index];
+  display("half",stats.upper_half[index]);
+  display("quarter",stats.upper_quarter_exploratory[index]);
+}
+function split(value){
+  el("split").value=value;
+  el("view").style.setProperty("--x",value+"%");
+  el("bar").hidden=+value===0 || +value===100;
+}
+buttons.forEach((b,i)=>b.onclick=()=>show(i));
+el("split").oninput=e=>split(e.target.value);
+el("one").onclick=()=>split(100);
+el("two").onclick=()=>split(0);
+el("both").onclick=()=>split(50);
+show(1);
+</script>
+</html>

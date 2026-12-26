@@ -1,0 +1,16 @@
+d7 2
+a8 2
+ *   0x00D90000..IMAGE_MAX_END : GTAIV.exe PE image (layout depends on CE build)
+ *   STACK_BASE..0x0E000000 : Guest thread stack pool with host-page guards
+a35 7
+#ifdef GTA4_FOLD8_CE
+/* The final section extends to the end of the last 4 KiB guest page.
+ * Reserve through the next 64 KiB boundary and leave a gap before stacks. */
+#define GTA4_IMAGE_SIZE             0x01BE6400u
+#define GTA4_IMAGE_MAX_END          0x02980000u
+#define GTA4_STACK_BASE             0x02A00000u
+#else
+a37 2
+#define GTA4_STACK_BASE             0x02900000u
+#endif
+d42 1

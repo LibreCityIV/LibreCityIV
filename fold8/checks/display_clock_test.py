@@ -1,0 +1,226 @@
+"""Replay monotonic Fold8 timing observations and failures without Vulkan."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+import phase_replay
+
+HERE = Path(__file__).resolve().parent
+TOOLS = HERE.parents[1] / "tools/android"
+
+
+class DisplayClockTest(unittest.TestCase):
+    def test_late_submission_replay(self):
+        start, period = 10**12, phase_replay.P
+        due = start+period+21_000_000
+        raw = [(start, start-21_000_000), (due, start+period),
+               (due+period, start+2*period-21_000_000)]
+        frames = [dict(shown=start+5_000_000),
+                  dict(shown=due+5_000_000, requested=due, ready=start+period+100_000,
+                       prior=dict(deferred={due: (start+period+200_000, start+period+5_000_000)}))]
+        test = phase_replay.replay(raw, frames)["clock_lead_us_0"]
+        self.assertEqual(test["previous"]["before_expected"], 0)
+        self.assertEqual(test["send_grid_time"]["before_expected"], 0)
+        self.assertEqual(test["send_safe_time"]["before_expected_and_ready"], 1)
+        self.assertEqual(test["send_safe_time"]["over_49_9ms"], 0)
+        self.assertEqual(test["send_safe_time"]["above_period_lead"], 0)
+
+    def patched_android(self, root):
+        # Accept either the pinned upstream tree or a previous Android build.
+        # The source supplied by the caller stays read-only.
+        shutil.copytree(Path(os.environ["FOLD8_ANDROID_DXVK"]) / "src", root / "src")
+        command = [sys.executable, "-B", TOOLS / "apply_dxvk_android_patch.py", root]
+        dx = root / "src/dxvk"
+        subprocess.run(command, stdout=subprocess.DEVNULL, check=True, timeout=30)
+        files = [dx / name for name in ("dxvk_presenter.cpp", "dxvk_presenter.h")]
+        files.extend([root / "src/d3d9/d3d9.sym", root / "src/wsi/sdl2/wsi_window_sdl2.cpp"])
+        first = [p.read_bytes() for p in files]
+        subprocess.run(command, stdout=subprocess.DEVNULL, check=True, timeout=30)
+        self.assertEqual(first, [p.read_bytes() for p in files])
+        return files[0].read_text()
+
+    @unittest.skipUnless(os.getenv("FOLD8_ANDROID_DXVK"), "requires DXVK sources")
+    def test_acquire_retry_and_teardown(self):
+        with tempfile.TemporaryDirectory(prefix="fold8-dxvk-") as work:
+            code = self.patched_android(Path(work))
+            self.assertEqual(code.count("Fold8 acquire v3"), 1)
+            self.assertEqual(code.count("int gta4_dxvk_window_api_v1()"), 1)
+            result = subprocess.run([sys.executable, "-B", HERE / "audit/acquire.py"],
+                                    env={**os.environ, "FOLD8_ANDROID_DXVK": work},
+                                    text=True, stdout=subprocess.PIPE, timeout=45)
+            self.assertEqual(result.returncode, 0, result.stdout)
+            self.assertIn("Fold8 acquire v3", result.stdout)
+
+    @unittest.skipUnless(os.getenv("FOLD8_ANDROID_DXVK"), "requires DXVK sources")
+    def test_present_fences(self):
+        # Exercise the actual patched Android submit and teardown code. A
+        # driver reporting SURFACE_LOST is distinct from skipping the call.
+        with tempfile.TemporaryDirectory() as work:
+            src = Path(work)
+            code = self.patched_android(src)
+            submit = code[code.index("VkResult status = VK_ERROR_SURFACE_LOST_KHR;"):]
+            submit = submit[:submit.index("if (status >= 0)")]
+            drain = code[code.index("bool drainGraphics = !m_hasSwapchainMaintenance1;"):]
+            drain = drain[:drain.index("std::unique_lock lock(m_frameMutex)")]
+            test = r"""
+#include <cassert>
+#include <utility>
+using VkResult = int;
+enum { VK_SUCCESS, VK_SUBOPTIMAL_KHR, VK_ERROR_SURFACE_LOST_KHR = -1,
+       VK_ERROR_OUT_OF_DEVICE_MEMORY = -2, VK_ERROR_OUT_OF_HOST_MEMORY = -3,
+       VK_ERROR_DEVICE_LOST = -4, VK_ERROR_PRESENT_TIMING_QUEUE_FULL_EXT = -5,
+       VK_LATENCY_MARKER_PRESENT_END_NV = 6, VK_ERROR_OUT_OF_DATE_KHR = -7 };
+void setLatencyMarker(int,int) {}
+struct Harness {
+  int generation = 1, m_androidSurfaceGen = 1, waits = 0, calls = 0;
+  bool window = true, m_dirtySurface = false, m_androidDrainGraphics = false;
+  bool m_hasSwapchainMaintenance1 = true, m_hasGamescopeFenceSignalBug = false,
+       m_hasNvidiaFenceSignalBug = false;
+  struct { bool fenceSignaled = false; } currSync;
+  struct { struct { int queueHandle; } graphics; } queue{};
+  auto queues() { return queue; }
+  auto Fold8WindowRef() {
+    struct View { bool window; int generation; };
+    return View{window, generation};
+  }
+  int result = VK_SUCCESS;
+  int vkQueuePresentKHR(int, int*) { ++calls; return result; }
+  void waitForIdle() { ++waits; }
+  Harness *m_vkd = this, *m_device = this;
+  int submit() {
+    int latencyFrameId = 0, info = 0;
+#if defined(__ANDROID__)
+""" + submit + """
+    return status;
+  }
+  void teardown() {
+""" + drain + """
+  }
+};
+int main() {
+  for (int reason = 0; reason < 2; ++reason) {
+    Harness h;
+    if (reason) ++h.generation;
+    else h.window = false;
+    assert(h.submit() == VK_ERROR_SURFACE_LOST_KHR && !h.calls && h.m_dirtySurface);
+    assert(!h.currSync.fenceSignaled && !h.waits);
+    h.teardown();
+    assert(h.waits == 1 && !h.m_androidDrainGraphics);
+    h.window = true; h.m_androidSurfaceGen = h.generation;
+    assert(h.submit() == VK_SUCCESS && h.currSync.fenceSignaled && h.calls == 1);
+    h.teardown();
+    assert(h.waits == 1);
+  }
+  Harness h;
+  h.result = VK_ERROR_SURFACE_LOST_KHR;
+  assert(h.submit() == h.result && h.currSync.fenceSignaled && h.calls == 1);
+  h.teardown();
+  assert(!h.waits);
+  h.result = VK_ERROR_OUT_OF_DATE_KHR;
+  assert(h.submit() == h.result && h.currSync.fenceSignaled && h.calls == 2);
+  h.result = VK_SUBOPTIMAL_KHR;
+  assert(h.submit() == VK_SUCCESS && h.currSync.fenceSignaled && h.calls == 3);
+  h.result = VK_ERROR_DEVICE_LOST;
+  assert(h.submit() == h.result && !h.currSync.fenceSignaled);
+  h.m_hasSwapchainMaintenance1 = false;
+  h.teardown();
+  assert(h.waits == 1);
+}
+"""
+            exe = src / "present"
+            subprocess.run(["clang++", "-std=c++17", "-D__ANDROID__", "-x", "c++",
+                            "-", "-o", exe], check=True, text=True, input=test)
+            subprocess.run([exe], check=True, timeout=5)
+
+    def test_deadlines(self):
+        with tempfile.TemporaryDirectory() as work:
+            exe = Path(work) / "clock"
+            subprocess.run(["clang++", "-std=c++17", "-Wall", "-Wextra", "-Werror",
+                            "-I", TOOLS, "-x", "c++", "-", "-o", exe], check=True, text=True,
+                           input=r"""
+#include <cassert>
+#include <initializer_list>
+#include "fold8_clock.h"
+int main() {
+  FoldPresentClock c;
+  const uint64_t start = 255086620069044ull, p = 33333333;
+  const uint64_t last = 255086576854095ull;
+  assert(!c.deadline(1, start, p, 1, 0, 0));
+  assert(c.deadline(2430, start, p, 1, 2428, last) == start + 21000000);
+  for (uint64_t i = 1; i < 7200; ++i) {
+    auto t = start + i*p;
+    auto now = i % 2 ? t+4200000 : t-3100000;
+    assert(c.deadline(2430+i, now, p, 1, 2428+i, last+i*p) == t+21000000);
+  }
+  auto t = start + 7200*p + 5000000000;
+  assert(!c.deadline(9630, t, p, 1, 9629, last + 7200*p));
+  assert(c.deadline(9631, t+p, p, 1, 9630, t) == t+p+21000000);
+  assert(c.deadline(9632, t+p+1000000, p, 1, 9630, t) == t+2*p+1000000);
+  assert(c.deadline(9633, t+3*p, p, 1, 9632, t+2*p) == t+3*p+2000000);
+  assert(c.deadline(9634, t+4*p+2000000, p, 2, 9633, t+3*p) == t+4*p+23000000);
+  c.resetPhase();
+  assert(!c.deadline(100, t, p, 1, 98, t+1));
+  assert(!c.deadline(100, t, p, 1, 99, 0));
+  assert(!c.deadline(100, t, p, 1, 100, t-p));
+  assert(!c.deadline(100, t, p, 1, 90, t-p));
+  assert(!c.deadline(100, t, 16666667, 1, 99, t-p));
+  assert(!c.deadline(100, UINT64_MAX, p, 1, 99, UINT64_MAX-p));
+  assert(c.deadline(6, t, p, 3, 5, t-p) == t+21000000);
+  assert(c.deadline(7, t+20000000, p, 3, 5, t-p) == t+21000000+p-p/2);
+  assert(c.deadline(8, t+30000000, p, 3, 5, t-p) == t+21000001+p);
+  c.resetPhase();
+  for (uint64_t i = 1; i <= 64; ++i)
+    assert(c.deadline(100+i, t+i*p, p, 4, 100, t) == t+i*p+21000000);
+  assert(!c.deadline(165, t+65*p, p, 4, 100, t));
+  assert(!c.deadline(166, t+66*p, p, 4, 150, t+50*p));
+  assert(c.deadline(167, t+67*p, p, 4, 166, t+66*p));
+  assert(!c.deadline(168, t+68*p, p, 5, 151, t+51*p));
+
+  // Late by one millisecond relative to the 2 ms margin. The next on-time
+  // submission recovers exactly the old phase, without a 21 ms reset.
+  c.resetPhase();
+  const auto base = c.deadline(10, t, p, 3, 9, t-p);
+  assert(c.deadline(11, base+p-1000000, p, 3, 9, t-p) == base+p+1000000);
+  assert(c.phase == base+p+p/2);
+  assert(c.deadline(12, t+2*p, p, 3, 11, t+p) == base+2*p);
+  assert(!c.deadline(12, t+2*p+1, p, 3, 11, t+p));
+  assert(c.deadline(13, t+3*p, p, 3, 12, t+2*p) == base+3*p);
+  // Fresh feedback after a frame gap, a pause and a time-domain change.
+  assert(c.deadline(15, t+5*p+1, p, 3, 14, t+4*p) == base+5*p+1);
+  assert(c.deadline(16, t+20*p, p, 3, 15, t+19*p) == base+20*p);
+  assert(c.deadline(17, t+21*p+2, p, 4, 16, t+20*p) == base+21*p+2);
+  c.retryAfter = 123;
+  c.resetPhase();
+  assert(!c.phase && !c.target && !c.id && !c.domain && c.retryAfter == 123);
+  // Keep the first grid point strictly after the 2 ms margin, including ties.
+  for (auto late : {uint64_t(0), p/2-1, p/2, p/2+1, p-1, p, p+1}) {
+    c.resetPhase();
+    auto grid = c.deadline(2, t, p, 1, 1, t-p)+p;
+    const auto submit = grid+late-2000000;
+    assert(c.deadline(3, submit, p, 1, 2, t) == grid+late);
+    assert((c.phase-grid) % (p/2) == 0);
+    assert(c.phase > grid+late && c.phase <= grid+late+p/2);
+  }
+  c.resetPhase();
+  // Sweep boundaries and seeded jitter including early bursts and stalls.
+  uint64_t now = t, previous = 0;
+  uint32_t random = 17;
+  for (uint64_t frame = 2; frame < 100002; ++frame) {
+    random = random * 1664525u + 1013904223u;
+    now += 1 + random % (3*p);
+    auto next = c.deadline(frame, now, p, 1, frame-1, now-p);
+    assert(next >= now+2000000 && next <= now+p && next > previous);
+    assert(c.phase >= next && c.phase <= now+p);
+    previous = next;
+  }
+}
+""")
+            subprocess.run([exe], check=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

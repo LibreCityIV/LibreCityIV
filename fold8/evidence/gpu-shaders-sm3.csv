@@ -1,0 +1,3 @@
+source,stage,modules,original_bytes,trial_bytes,original_ops,trial_ops,original,cse,clean,slots,draw_bindings,seen_modules,fusion_register_matches,rage_postfx_modules
+sm3,vs,241,2912000,2894556,139478,138551,123,118,0,833,13878,67,45,0
+sm3,ps,413,8266388,8153204,401278,395532,0,0,413,856,13878,100,159,43

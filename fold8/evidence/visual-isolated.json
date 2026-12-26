@@ -1,0 +1,115 @@
+{
+  "samples_per_shader": 6615,
+  "fog": {
+    "rule": "fog",
+    "technique": "fog_alpha",
+    "technique_offset": 6856864,
+    "vs": 2,
+    "ps": 5,
+    "ps_offset": 38402,
+    "ps_bytes": 1032,
+    "ps_fnv64": "8c939251632fb5dc",
+    "files": [
+      {
+        "path": "common/shaders/win32_30_nv8/gta_rmptfx_litsprite.fxc",
+        "source_sha256": "8b7d90ce0ec1d00808852ab8ac1dd6e86e1601ef3e01dc3871398e560ed00a62",
+        "sha256": "3898dd502f050418d622b2a0725ed510f32af5a7e8386b8d6f29aeb1e6eccff2",
+        "bytes": 45172
+      },
+      {
+        "path": "pc/data/effects/gta_core.wpfl",
+        "source_sha256": "2e236c64e8a570254c12d013d970935217ec54f55382d5db9a9d1536fcdab3a6",
+        "sha256": "9fed65de5bf01934da9ef72147e12bd0f78dbccf555f165b83745413fee3c547",
+        "bytes": 2231778
+      }
+    ],
+    "translation": {
+      "sm3_bytes": 1032,
+      "spirv_bytes": 11812,
+      "samples": [
+        "12",
+        "0",
+        "0"
+      ],
+      "texcoord2": [
+        "1"
+      ]
+    },
+    "metal": {
+      "max_float_error": 4.635055594892634e-08,
+      "max_unorm_error": 1
+    },
+    "change": {
+      "pairs": 1728,
+      "max_rgb8": 9,
+      "rgb_gt1": 178,
+      "max_alpha8": 0,
+      "alpha_gt1": 0
+    }
+  },
+  "ped_breath": {
+    "rule": "ped_breath",
+    "technique": "br_phase1",
+    "technique_offset": 6857616,
+    "vs": 2,
+    "ps": 5,
+    "ps_offset": 38402,
+    "ps_bytes": 960,
+    "ps_fnv64": "d09f7ee3e74973c4",
+    "files": [
+      {
+        "path": "common/shaders/win32_30_nv8/gta_rmptfx_litsprite.fxc",
+        "source_sha256": "8b7d90ce0ec1d00808852ab8ac1dd6e86e1601ef3e01dc3871398e560ed00a62",
+        "sha256": "b4af2c42024739e30e154eb6094c60194d25704aaf203e23e68e4a23afc632c1",
+        "bytes": 45100
+      },
+      {
+        "path": "pc/data/effects/gta_core.wpfl",
+        "source_sha256": "2e236c64e8a570254c12d013d970935217ec54f55382d5db9a9d1536fcdab3a6",
+        "sha256": "598b7c162f0e25537c11d3348929c9cfaa07e6760c21d5363c281452c6cbfdd7",
+        "bytes": 2231780
+      }
+    ],
+    "translation": {
+      "sm3_bytes": 960,
+      "spirv_bytes": 11760,
+      "samples": [
+        "12",
+        "0",
+        "0"
+      ],
+      "texcoord2": [
+        "0",
+        "1"
+      ]
+    },
+    "metal": {
+      "max_float_error": 1.4959597116614987e-08,
+      "max_unorm_error": 1
+    },
+    "seams": {
+      "original": {
+        "pairs": 1692,
+        "max_rgb8": 32,
+        "rgb_gt1": 527,
+        "max_alpha8": 39,
+        "alpha_gt1": 611
+      },
+      "limit": {
+        "pairs": 1692,
+        "max_rgb8": 0,
+        "rgb_gt1": 0,
+        "max_alpha8": 0,
+        "alpha_gt1": 0
+      },
+      "eighth": {
+        "pairs": 1692,
+        "max_rgb8": 8,
+        "rgb_gt1": 171,
+        "max_alpha8": 10,
+        "alpha_gt1": 214
+      }
+    }
+  },
+  "baseline_repeat": true
+}

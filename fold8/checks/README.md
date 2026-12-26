@@ -1,0 +1,26 @@
+# Checks by question
+
+All commands run from the repository root. Start with `python3 -B tools/check.py` in a fresh clone. These tests run on synthetic inputs or compact measurements. No phone is contacted.
+
+| What do you want to check? | Command |
+| --- | --- |
+| Display gaps from overlapping SurfaceFlinger samples | `python3 -B fold8/checks/cadence_test.py` |
+| Save structure, titles and statistics | `python3 -B fold8/checks/iv_save_test.py` |
+| Draw counts and CPU time per block | `python3 -B fold8/checks/batch_perf_test.py` |
+| Totals in the published comparison | `python3 -B fold8/evidence/report.py` |
+| Missing inputs, inconsistent source edits and conflicting local files | `python3 -B tools/base_test.py` |
+
+After [source preparation](../../upstream/README.md), try these in order.
+
+| Question | Command |
+| --- | --- |
+| Are the imported bytes correct? | `python3 -B tools/base.py check` |
+| Can we identify four shadow passes? | `python3 -B fold8/checks/scene_passes_test.py` |
+| Is the frame complete and comparable? | `python3 -B fold8/checks/frame_diff_test.py` |
+| Can core code stay independent? | `python3 -B tools/audit/boundaries.py --check-core` |
+| Full offline suite on macOS with Apple Clang | `python3 -B fold8/checks/verify.py` |
+| Extra native probes and sanitizers on macOS | `python3 -B fold8/checks/verify.py --host` |
+
+The larger suite discovers `*_test.py` in this directory. Some checks need optional tools or libraries and may skip. Keep the final test and skip counts with the host version. A simulated failure in the test log is expected for recovery cases. Use the exit code and final summary to judge the suite.
+
+Other scripts in this directory include device automation and experimental research tools. They are outside the quick checks. Review inputs and the [device rules](../STATUS.md) before running them. Never point them at your only copy of a profile.

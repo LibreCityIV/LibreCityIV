@@ -1,0 +1,4 @@
+run,expect,bin_status,bins,bin_windows,draws,target,control,wrong,ambiguous,names,fog_original,fog_ps5,exhaust_4,exhaust_1,sampled,missed,stream_samples,stream_unresolved,windows,consistent,opposite,fog,fog_zero,exhaust,exhaust_zero,breath,breath_gt1,breath_zero,breath_max,breath_moving,moving_gt1,breath_zw_to_xy,breath_xy_to_zw
+play-A,original,unresolved,6,2,64,6,52,0,6,ped_exhale_linger|ped_exhale_vapour,3,0,6,0,59,5,49590,28953,16295,1380,0,2836,2836,23440,23440,10396,294,164,6.324022,3981,38,1380,0
+play-B,original,unresolved,6,2,35,6,23,0,6,ped_exhale_linger|ped_exhale_vapour,3,0,6,0,32,3,45294,22697,12367,1236,0,2647,2647,17830,17830,10927,411,181,6.415854,3939,95,1236,0
+play-A2,original,unresolved,6,2,38,3,29,0,6,ped_exhale_linger|ped_exhale_vapour,3,0,3,0,34,4,29849,23376,11656,1608,0,2380,2380,3516,3516,11943,69,182,1.619627,4312,27,1608,0

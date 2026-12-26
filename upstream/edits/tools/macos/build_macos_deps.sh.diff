@@ -1,0 +1,26 @@
+a26 1
+MAC_CPU="${GTA4_MAC_CPU:-native}"
+a33 11
+# build_visual.sh supplies disposable copies of local, unpatched sources.
+# Never write into an existing installation or fetch a missing input in this mode.
+if [[ "${GTA4_MAC_LOCAL_DEPS:-0}" == 1 ]]; then
+    DEPS_MAC="${BUILD_ROOT}/install"
+    if [[ "${CLEAN_SRC}" == 1 || ! -f "${ZLIB_SRC}/CMakeLists.txt" ||
+          ! -d "${DXMATH_SRC}/Inc" || ! -f "${DXVK_SRC}/meson.build" ]]; then
+        echo "[ERR] Missing local sources or conflicting GTA4_CLEAN_SRC" >&2
+        exit 1
+    fi
+fi
+
+d86 1
+a86 1
+echo "=== [1/4] Building zlib-ng ${ZLIB_NG_TAG} for macOS (${MAC_CPU}) ==="
+d97 1
+a97 1
+    -DCMAKE_C_FLAGS="-O3 -mcpu=${MAC_CPU} -fPIC" \
+d127 2
+a128 2
+    export CFLAGS="-O3 -mcpu=${MAC_CPU} -I${BREW_PREFIX}/include"
+    export CXXFLAGS="-O3 -mcpu=${MAC_CPU} -I${BREW_PREFIX}/include"
+a130 1
+        --wrap-mode=nodownload \

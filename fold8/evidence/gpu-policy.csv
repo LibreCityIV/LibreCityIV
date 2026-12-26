@@ -1,0 +1,7 @@
+mode,run,section,n,gpu_mcycles_per_display,target_pct,p99_ms,over_49_9_ms,selected
+default,cse,all,2152,6.757277169144982,96.74721189591078,37.5,1,1
+default,cse,first_half,1077,6.6630982116991655,96.8430826369545,37.5,0,1
+default,cse,second_half,1075,6.851631343255815,96.65116279069767,37.500001,1,1
+bandwidth,cseband,all,2152,7.49648069330855,100.0,33.333436,0,0
+bandwidth,cseband,first_half,1076,7.506545157992565,100.0,33.333386,0,0
+bandwidth,cseband,second_half,1076,7.486416228624535,100.0,33.333437,0,0

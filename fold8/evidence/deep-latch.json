@@ -1,0 +1,504 @@
+{
+  "matched_displays": 2147,
+  "matched_submissions": 2157,
+  "clock_spread_ns": 52,
+  "max_display_skew_ns": 234,
+  "raw_steps": {
+    "large": {
+      "n": 112,
+      "near_seed": 112,
+      "threshold_at_queue": 112
+    },
+    "short": {
+      "n": 25,
+      "near_seed": 25,
+      "threshold_at_queue": 25
+    }
+  },
+  "all_intervals": {
+    "n": 2146,
+    "gaps": {
+      "queue": {
+        "min_median_max_ms": [
+          24.255521,
+          33.814531,
+          65.33125
+        ],
+        "over_49_9_ms": 11
+      },
+      "ready": {
+        "min_median_max_ms": [
+          -7.082239,
+          33.731693,
+          66.123386
+        ],
+        "over_49_9_ms": 106
+      },
+      "applied": {
+        "min_median_max_ms": [
+          15.9175,
+          33.335964,
+          66.943855
+        ],
+        "over_49_9_ms": 126
+      },
+      "latch": {
+        "min_median_max_ms": [
+          15.832708,
+          33.337865,
+          67.066511
+        ],
+        "over_49_9_ms": 125
+      },
+      "shown": {
+        "min_median_max_ms": [
+          16.666614,
+          33.333333,
+          62.500052
+        ],
+        "over_49_9_ms": 90
+      }
+    },
+    "late_step_and_seed_without_replacement": 112,
+    "request_minus_queue_ms": [
+      1.990126,
+      20.256484,
+      41.21117
+    ],
+    "ready_minus_queue_ms": [
+      0.295807,
+      12.629558,
+      36.389662
+    ],
+    "ready_minus_own_flush_ms": [
+      -35.945234,
+      -10.496823,
+      0.493047
+    ],
+    "ready_after_own_flush": 34,
+    "intermediate_flush": 1208,
+    "without_intermediate_flush": 938,
+    "returned_by_prior_flush": 1129,
+    "ready_by_prior_flush": 128,
+    "ready_over_1ms_after_prior_flush": 1021,
+    "ready_over_4ms_after_prior_flush": 792,
+    "ready_minus_prior_flush_ms": [
+      -19.324036,
+      5.879949,
+      17.234089
+    ],
+    "not_current_exact_request": 1138,
+    "ready_by_check": 124,
+    "ready_by_expected": 717,
+    "request_after_expected": 1138,
+    "request_minus_expected_ms": [
+      0.119362,
+      6.161896,
+      15.922894
+    ]
+  },
+  "long_intervals": {
+    "neither_late": {
+      "n": 7,
+      "gaps": {
+        "queue": {
+          "min_median_max_ms": [
+            35.316042,
+            39.81349,
+            50.776354
+          ],
+          "over_49_9_ms": 1
+        },
+        "ready": {
+          "min_median_max_ms": [
+            37.58651,
+            46.708698,
+            51.864323
+          ],
+          "over_49_9_ms": 2
+        },
+        "applied": {
+          "min_median_max_ms": [
+            33.196302,
+            50.05026,
+            50.451718
+          ],
+          "over_49_9_ms": 5
+        },
+        "latch": {
+          "min_median_max_ms": [
+            33.202344,
+            50.013542,
+            50.465885
+          ],
+          "over_49_9_ms": 5
+        },
+        "shown": {
+          "min_median_max_ms": [
+            49.999948,
+            50.0,
+            62.499999
+          ],
+          "over_49_9_ms": 7
+        }
+      },
+      "late_step_and_seed_without_replacement": 1,
+      "request_minus_queue_ms": [
+        2.224922,
+        7.81289,
+        20.986849
+      ],
+      "ready_minus_queue_ms": [
+        0.461224,
+        0.559089,
+        17.048256
+      ],
+      "ready_minus_own_flush_ms": [
+        -18.367734,
+        -14.47565,
+        -1.107995
+      ],
+      "ready_after_own_flush": 0,
+      "intermediate_flush": 2,
+      "without_intermediate_flush": 5,
+      "returned_by_prior_flush": 1,
+      "ready_by_prior_flush": 1,
+      "ready_over_1ms_after_prior_flush": 1,
+      "ready_over_4ms_after_prior_flush": 1,
+      "ready_minus_prior_flush_ms": [
+        -1.661119,
+        3.055339,
+        7.771797
+      ],
+      "not_current_exact_request": 1,
+      "ready_by_check": 0,
+      "ready_by_expected": 0,
+      "request_after_expected": 1,
+      "request_minus_expected_ms": [
+        4.057594,
+        4.057594,
+        4.057594
+      ]
+    },
+    "request_only": {
+      "n": 42,
+      "gaps": {
+        "queue": {
+          "min_median_max_ms": [
+            33.955052,
+            36.87052,
+            48.172396
+          ],
+          "over_49_9_ms": 0
+        },
+        "ready": {
+          "min_median_max_ms": [
+            37.295261,
+            51.030338,
+            56.37698
+          ],
+          "over_49_9_ms": 25
+        },
+        "applied": {
+          "min_median_max_ms": [
+            49.735573,
+            50.042291,
+            66.729479
+          ],
+          "over_49_9_ms": 37
+        },
+        "latch": {
+          "min_median_max_ms": [
+            49.735781,
+            50.054114,
+            66.731771
+          ],
+          "over_49_9_ms": 37
+        },
+        "shown": {
+          "min_median_max_ms": [
+            49.999948,
+            50.0,
+            62.478853
+          ],
+          "over_49_9_ms": 42
+        }
+      },
+      "late_step_and_seed_without_replacement": 42,
+      "request_minus_queue_ms": [
+        20.954089,
+        20.98323,
+        20.989245
+      ],
+      "ready_minus_queue_ms": [
+        0.532422,
+        16.658464,
+        20.543672
+      ],
+      "ready_minus_own_flush_ms": [
+        -19.801015,
+        -10.59539,
+        -4.967942
+      ],
+      "ready_after_own_flush": 0,
+      "intermediate_flush": 39,
+      "without_intermediate_flush": 3,
+      "returned_by_prior_flush": 39,
+      "ready_by_prior_flush": 3,
+      "ready_over_1ms_after_prior_flush": 35,
+      "ready_over_4ms_after_prior_flush": 30,
+      "ready_minus_prior_flush_ms": [
+        -3.200182,
+        6.347735,
+        11.747526
+      ],
+      "not_current_exact_request": 39,
+      "ready_by_check": 3,
+      "ready_by_expected": 30,
+      "request_after_expected": 39,
+      "request_minus_expected_ms": [
+        0.119362,
+        3.619582,
+        11.396157
+      ]
+    },
+    "ready_only": {
+      "n": 4,
+      "gaps": {
+        "queue": {
+          "min_median_max_ms": [
+            33.802292,
+            37.429766,
+            39.94802
+          ],
+          "over_49_9_ms": 0
+        },
+        "ready": {
+          "min_median_max_ms": [
+            47.022708,
+            53.586693,
+            56.302135
+          ],
+          "over_49_9_ms": 3
+        },
+        "applied": {
+          "min_median_max_ms": [
+            50.203125,
+            50.34052,
+            50.937656
+          ],
+          "over_49_9_ms": 4
+        },
+        "latch": {
+          "min_median_max_ms": [
+            50.222031,
+            50.343125,
+            51.018334
+          ],
+          "over_49_9_ms": 4
+        },
+        "shown": {
+          "min_median_max_ms": [
+            49.999947,
+            50.0,
+            50.0
+          ],
+          "over_49_9_ms": 4
+        }
+      },
+      "late_step_and_seed_without_replacement": 0,
+      "request_minus_queue_ms": [
+        3.743619,
+        4.333172,
+        8.100855
+      ],
+      "ready_minus_queue_ms": [
+        13.821276,
+        15.9956,
+        18.460183
+      ],
+      "ready_minus_own_flush_ms": [
+        -4.38638,
+        -1.788228,
+        -0.124713
+      ],
+      "ready_after_own_flush": 0,
+      "intermediate_flush": 0,
+      "without_intermediate_flush": 4,
+      "returned_by_prior_flush": 0,
+      "ready_by_prior_flush": 0,
+      "ready_over_1ms_after_prior_flush": 0,
+      "ready_over_4ms_after_prior_flush": 0,
+      "ready_minus_prior_flush_ms": null,
+      "not_current_exact_request": 0,
+      "ready_by_check": 0,
+      "ready_by_expected": 0,
+      "request_after_expected": 0,
+      "request_minus_expected_ms": null
+    },
+    "both_late": {
+      "n": 37,
+      "gaps": {
+        "queue": {
+          "min_median_max_ms": [
+            34.884427,
+            39.050156,
+            54.351927
+          ],
+          "over_49_9_ms": 1
+        },
+        "ready": {
+          "min_median_max_ms": [
+            42.642448,
+            55.490052,
+            66.123386
+          ],
+          "over_49_9_ms": 34
+        },
+        "applied": {
+          "min_median_max_ms": [
+            48.768541,
+            50.100677,
+            66.943855
+          ],
+          "over_49_9_ms": 34
+        },
+        "latch": {
+          "min_median_max_ms": [
+            48.680104,
+            50.102448,
+            67.066511
+          ],
+          "over_49_9_ms": 34
+        },
+        "shown": {
+          "min_median_max_ms": [
+            49.999947,
+            50.0,
+            62.500052
+          ],
+          "over_49_9_ms": 37
+        }
+      },
+      "late_step_and_seed_without_replacement": 37,
+      "request_minus_queue_ms": [
+        20.965755,
+        20.981589,
+        20.989506
+      ],
+      "ready_minus_queue_ms": [
+        12.39211,
+        17.859349,
+        22.543569
+      ],
+      "ready_minus_own_flush_ms": [
+        -17.053775,
+        -4.88065,
+        0.493047
+      ],
+      "ready_after_own_flush": 2,
+      "intermediate_flush": 35,
+      "without_intermediate_flush": 2,
+      "returned_by_prior_flush": 35,
+      "ready_by_prior_flush": 1,
+      "ready_over_1ms_after_prior_flush": 34,
+      "ready_over_4ms_after_prior_flush": 34,
+      "ready_minus_prior_flush_ms": [
+        -0.486953,
+        11.333568,
+        16.809922
+      ],
+      "not_current_exact_request": 35,
+      "ready_by_check": 1,
+      "ready_by_expected": 3,
+      "request_after_expected": 35,
+      "request_minus_expected_ms": [
+        0.309593,
+        6.552136,
+        11.755564
+      ]
+    }
+  },
+  "regular_1ms": {
+    "n": 1744,
+    "gaps": {
+      "queue": {
+        "min_median_max_ms": [
+          25.098021,
+          33.530651,
+          65.33125
+        ],
+        "over_49_9_ms": 6
+      },
+      "ready": {
+        "min_median_max_ms": [
+          15.936927,
+          33.389349,
+          66.096406
+        ],
+        "over_49_9_ms": 18
+      },
+      "applied": {
+        "min_median_max_ms": [
+          32.105729,
+          33.331692,
+          35.684479
+        ],
+        "over_49_9_ms": 0
+      },
+      "latch": {
+        "min_median_max_ms": [
+          32.101198,
+          33.332265,
+          35.786146
+        ],
+        "over_49_9_ms": 0
+      },
+      "shown": {
+        "min_median_max_ms": [
+          33.333177,
+          33.333333,
+          33.333489
+        ],
+        "over_49_9_ms": 0
+      }
+    },
+    "late_step_and_seed_without_replacement": 8,
+    "request_minus_queue_ms": [
+      1.990126,
+      20.923486,
+      41.21117
+    ],
+    "ready_minus_queue_ms": [
+      0.365131,
+      13.063985,
+      36.389662
+    ],
+    "ready_minus_own_flush_ms": [
+      -34.722317,
+      -11.036665,
+      0.430443
+    ],
+    "ready_after_own_flush": 30,
+    "intermediate_flush": 1067,
+    "without_intermediate_flush": 677,
+    "returned_by_prior_flush": 1014,
+    "ready_by_prior_flush": 99,
+    "ready_over_1ms_after_prior_flush": 910,
+    "ready_over_4ms_after_prior_flush": 689,
+    "ready_minus_prior_flush_ms": [
+      -18.292213,
+      5.513307,
+      17.234089
+    ],
+    "not_current_exact_request": 1015,
+    "ready_by_check": 97,
+    "ready_by_expected": 655,
+    "request_after_expected": 1015,
+    "request_minus_expected_ms": [
+      0.122169,
+      6.161884,
+      15.922894
+    ]
+  }
+}

@@ -1,0 +1,9 @@
+a16 1
+#include "../runtime/composition/registry.h"
+d38 5
+d126 1
+a126 4
+    if (g_failures) return 1;
+    gta4_register_kernel32_shims();
+    gta4_register_dsound_shims();
+    if (gta4_dispatch_registration_failed()) return 1;

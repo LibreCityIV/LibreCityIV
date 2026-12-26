@@ -1,0 +1,55 @@
+<!doctype html><html lang="ru"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Подъём у стены · Fold8</title>
+<style>
+*{box-sizing:border-box}body{background:#101820;color:#f6fafb;font:16px/1.45 system-ui;margin:auto;max-width:1550px;padding:2vw 3vw}
+h1{font-size:clamp(23px,3vw,40px);margin:8px 0;letter-spacing:-.03em}p{margin:8px 0 14px}small,figcaption{color:#a7bec9}
+nav,main{display:flex;flex-wrap:wrap;gap:8px}main{margin:22px 0}
+button{color:inherit;background:#233340;font:inherit;border:1px solid #405461;border-radius:6px;padding:8px 12px;cursor:pointer}
+button[aria-pressed=true]{background:#d7ff84;color:#142200}
+button:hover{border-color:white}main button{font-size:14px;min-width:94px}
+figure{margin:0}img{width:100%;display:block;border-radius:6px}section{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+figcaption{margin:6px 0;font-size:14px}b{color:#e1ffab}aside{background:#192934;border-radius:10px;padding:12px 20px;margin-top:12px}
+h2{font-size:20px;margin:6px 0}#detail{color:#c6d9e6}body.boost img{filter:brightness(2.6)}
+@media(max-width:720px){body{padding:16px} section{grid-template-columns:1fr}}
+</style>
+<body class="boost"><small>FOLD8　 /　 ПЕРСОНАЖ　 /　 ЖИВАЯ ФИЗИКА</small>
+<h1 id="summary"></h1><p id="subtitle"></p>
+<nav><button id="boost" aria-pressed="true">Осветление ×2,6</button><button id="orig">Исходная яркость</button>
+<button id="prev">←</button><button id="next">→</button></nav>
+<main id="cases"></main>
+<h2 id="name"></h2>
+<section id="pictures"></section>
+<aside><h2 id="decision"></h2><p id="detail"></p></aside>
+<p>Три снимка считаются от команды падения. Стартовая поза задаёт направление и расстояние до стены. Физика каждого падения рассчитывается заново. Смена клипа проверяется внутри одного вызова игры. Соседние дубли нельзя вычитать попиксельно.</p>
+<script>
+const data=__DATA__, el=id=>document.getElementById(id);
+let index=Math.max(0,data.findIndex(r=>r.changed),0);
+if(!data[index].changed)index=Math.max(0,data.findIndex(r=>r.blocked));
+const controls=data.filter(r=>r.control).length, changed=data.filter(r=>r.changed).length;
+el("summary").textContent="У стены · замен анимации "+changed+" из "+(data.length-controls);
+el("subtitle").textContent="Препятствие обнаружено в "+data.filter(r=>r.blocked).length+" случаях. Контрольных падений с выключенным подбором — "+controls+". Выберите позу, чтобы увидеть причину.";
+const reasons={distance:"смещение больше 20 см",fit:"поза недостаточно близка",exit:"место для подъёма или высота пола не подходят",match:"игра не подобрала позу",skeleton:"не удалось прочитать скелет"};
+const buttons=data.map((r,i)=>{
+const b=document.createElement("button");
+b.textContent=(r.control?"A": "B")+" · "+r.heading+"° / "+Math.round(r.gap*100)+" см"+(r.blocked?" •":"");b.onclick=()=>show(i);
+el("cases").appendChild(b);return b});
+function show(i){
+index=(i+data.length)%data.length;const r=data[index];
+buttons.forEach((b,k)=>b.setAttribute("aria-pressed",k===index));
+el("name").textContent=(r.control?"A · Штатная игра":"B · С проверкой препятствий")+" / "+r.run+" · поза "+r.case;
+el("pictures").replaceChildren(...r.images.map((image,k)=>{
+const fig=document.createElement("figure"), img=new Image(), cap=document.createElement("figcaption"), f=r.frames[k];
+img.src=image;img.alt="Игровой кадр "+f.frame; cap.textContent="+"+(f.elapsed_ms/1000).toFixed(2).replace(".",",")+" с　·　кадр "+f.frame+(f.rising?"　·　подъём":"");
+fig.append(img,cap);return fig}));
+el("decision").textContent=(r.control?"Штатный выбор ":r.changed?"Выбран другой клип ": "Клип сохранён ")+r.stock[0].toUpperCase()+(!r.control?" → "+r.final[0].toUpperCase():"");
+el("detail").textContent=r.control?"Проверка траектории выключена. Штатный выбор зафиксирован в журнале.":r.decisions.map(d=>{
+if(d.skip==="group-or-count")return "Штатный клип за пределами проверяемой группы 5C–5F.";
+if(d.clip)return d.standing==="0"?"Конечная поза занята.":d.sweep==="0"?"В конце место свободно, на пути есть препятствие.":d.sweep==="1"?"Путь свободен.":"Проверка пути не завершена.";
+if(d.candidate)return d.candidate.toUpperCase()+" — "+(reasons[d.skip]||(d.sweep==="1"?"путь свободен":"путь закрыт или не проверен"))+".";
+return reasons[d.skip]||""}).filter(Boolean).join(" ")}
+function boost(v){document.body.classList.toggle("boost",v);el("boost").setAttribute("aria-pressed",v);el("orig").setAttribute("aria-pressed",!v)}
+el("boost").onclick=()=>boost(true);el("orig").onclick=()=>boost(false);
+el("prev").onclick=()=>show(index-1);el("next").onclick=()=>show(index+1);
+document.onkeydown=e=>{if(e.key==="ArrowLeft")show(index-1);if(e.key==="ArrowRight")show(index+1)};show(index);
+</script></body></html>

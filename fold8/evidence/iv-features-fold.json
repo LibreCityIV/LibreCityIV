@@ -1,0 +1,1213 @@
+{
+  "device": "SM-F971B",
+  "date_msk": "2026-12-23",
+  "revision": "55601f5 + working changes",
+  "scene": "IV carrec953",
+  "scope": "diagnostic only",
+  "aborted_before_launch": [
+    {
+      "time": "00:20",
+      "reason": "active default network"
+    }
+  ],
+  "runs": {
+    "stock1": {
+      "arm": "stock",
+      "rain_samples": 35,
+      "rain_xy_changed": 0,
+      "rain_peak_delta": 0.0,
+      "rain_z": [
+        -25.0
+      ],
+      "motion": {
+        "down_samples": 8,
+        "rising_samples": 10,
+        "control_at_last_sample": true,
+        "stock": [],
+        "final": [],
+        "tests": [
+          {
+            "ms": 229019,
+            "enabled": "0",
+            "skip": "guard",
+            "ordinary": "0",
+            "free": "1",
+            "matched": "1"
+          }
+        ]
+      },
+      "step_materials": {},
+      "walk_materials": {},
+      "player_water_steps": 0,
+      "road": [],
+      "drying": {
+        "start_wet": 1.0,
+        "end_wet": 0.0,
+        "first_poll_below_ms": 393,
+        "samples": 125,
+        "changed": 0,
+        "levels": [
+          {
+            "elapsed_ms": 955,
+            "wet": 0.0,
+            "original": 0.0,
+            "result": 0.0
+          },
+          {
+            "elapsed_ms": 5045,
+            "wet": 0.0,
+            "original": 0.0,
+            "result": 0.0
+          },
+          {
+            "elapsed_ms": 14944,
+            "wet": 0.0,
+            "original": 0.0,
+            "result": 0.0
+          }
+        ],
+        "light_samples": 125,
+        "held": 0,
+        "last_held_ms": null
+      },
+      "water": {
+        "wheels": 4,
+        "wheel_events": {
+          "off": 33
+        },
+        "nearby_steps": {},
+        "puddle_steps": 0,
+        "wheel_submits": 0,
+        "wheel_vertices": 0,
+        "submitted_vertices": 0,
+        "nearby_step_submits": 0,
+        "skipped": 0
+      },
+      "rain_near_capture": {
+        "offset_ms": 0,
+        "xy": [
+          6.140473,
+          5.244639
+        ],
+        "out_xy": [
+          6.140473,
+          5.244639
+        ]
+      },
+      "capture": {
+        "frame": 1891,
+        "game_ms": 217044,
+        "play_ms": 4124,
+        "speed": 10.146,
+        "distance_m": 0.9377
+      },
+      "frames": [
+        1893,
+        1894,
+        1895
+      ],
+      "scope": "diagnostic_observations_only",
+      "streaks": [
+        {
+          "streaks": 121,
+          "degrees_q25_q50_q75": [
+            14.802,
+            16.461,
+            18.813
+          ]
+        },
+        {
+          "streaks": 90,
+          "degrees_q25_q50_q75": [
+            15.479,
+            17.292,
+            19.937
+          ]
+        },
+        {
+          "streaks": 139,
+          "degrees_q25_q50_q75": [
+            15.014,
+            16.551,
+            18.565
+          ]
+        }
+      ],
+      "apk_sha256": "219fa0f669d71505e903a880c5ddc4d7eed412f9d2944e08a107303b12428a42",
+      "start": "00:27:13",
+      "released": "00:29:27",
+      "restored": true,
+      "max_thermal": 0,
+      "max_skin_C": 37.9
+    },
+    "wet1": {
+      "arm": "drying",
+      "rain_samples": 36,
+      "rain_xy_changed": 0,
+      "rain_peak_delta": 0.0,
+      "rain_z": [
+        -25.0
+      ],
+      "motion": {
+        "down_samples": 9,
+        "rising_samples": 17,
+        "control_at_last_sample": true,
+        "stock": [],
+        "final": [],
+        "tests": [
+          {
+            "ms": 231236,
+            "enabled": "0",
+            "skip": "guard",
+            "ordinary": "0",
+            "free": "1",
+            "matched": "1"
+          }
+        ]
+      },
+      "step_materials": {},
+      "walk_materials": {},
+      "player_water_steps": 0,
+      "road": [],
+      "drying": {
+        "start_wet": 1.0,
+        "end_wet": 0.0,
+        "first_poll_below_ms": 395,
+        "samples": 126,
+        "changed": 126,
+        "levels": [
+          {
+            "elapsed_ms": 1053,
+            "wet": 0.0,
+            "original": 0.0,
+            "result": 0.3554201
+          },
+          {
+            "elapsed_ms": 4995,
+            "wet": 0.0,
+            "original": 0.0,
+            "result": 0.2450154
+          },
+          {
+            "elapsed_ms": 14981,
+            "wet": 0.0,
+            "original": 0.0,
+            "result": 0.1089767
+          }
+        ],
+        "light_samples": 126,
+        "held": 125,
+        "last_held_ms": 16426
+      },
+      "water": {
+        "wheels": 4,
+        "wheel_events": {
+          "off": 32
+        },
+        "nearby_steps": {},
+        "puddle_steps": 0,
+        "wheel_submits": 0,
+        "wheel_vertices": 0,
+        "submitted_vertices": 0,
+        "nearby_step_submits": 0,
+        "skipped": 0
+      },
+      "rain_near_capture": {
+        "offset_ms": -66,
+        "xy": [
+          3.668967,
+          6.947515
+        ],
+        "out_xy": [
+          3.668967,
+          6.947515
+        ]
+      },
+      "capture": {
+        "frame": 1975,
+        "game_ms": 219167,
+        "play_ms": 4113,
+        "speed": 10.269,
+        "distance_m": 1.0733
+      },
+      "frames": [
+        1977,
+        1978,
+        1979
+      ],
+      "scope": "diagnostic_observations_only",
+      "streaks": [
+        {
+          "streaks": 86,
+          "degrees_q25_q50_q75": [
+            15.367,
+            17.758,
+            21.146
+          ]
+        },
+        {
+          "streaks": 80,
+          "degrees_q25_q50_q75": [
+            14.746,
+            17.887,
+            19.561
+          ]
+        },
+        {
+          "streaks": 179,
+          "degrees_q25_q50_q75": [
+            12.61,
+            14.615,
+            17.415
+          ]
+        }
+      ],
+      "apk_sha256": "219fa0f669d71505e903a880c5ddc4d7eed412f9d2944e08a107303b12428a42",
+      "start": "00:29:34",
+      "released": "00:31:49",
+      "restored": true,
+      "max_thermal": 0,
+      "max_skin_C": 37.9
+    },
+    "gust1": {
+      "arm": "gusts",
+      "rain_samples": 35,
+      "rain_xy_changed": 35,
+      "rain_peak_delta": 3.465184,
+      "rain_z": [
+        -25.0
+      ],
+      "water": {
+        "wheels": 4,
+        "wheel_events": {
+          "off": 34
+        },
+        "nearby_steps": {},
+        "puddle_steps": 0,
+        "wheel_submits": 0,
+        "wheel_vertices": 0,
+        "submitted_vertices": 0,
+        "nearby_step_submits": 0,
+        "skipped": 0
+      },
+      "rain_near_capture": {
+        "offset_ms": -66,
+        "xy": [
+          6.422493,
+          7.606479
+        ],
+        "out_xy": [
+          7.388956,
+          8.549378
+        ]
+      },
+      "capture": {
+        "frame": 2028,
+        "game_ms": 218121,
+        "play_ms": 4117,
+        "speed": 10.224,
+        "distance_m": 1.024
+      },
+      "frames": [
+        2030,
+        2031,
+        2032
+      ],
+      "scope": "diagnostic_observations_only",
+      "streaks": [
+        {
+          "streaks": 114,
+          "degrees_q25_q50_q75": [
+            20.731,
+            22.862,
+            25.198
+          ]
+        },
+        {
+          "streaks": 86,
+          "degrees_q25_q50_q75": [
+            20.991,
+            23.121,
+            25.667
+          ]
+        },
+        {
+          "streaks": 118,
+          "degrees_q25_q50_q75": [
+            20.711,
+            22.842,
+            24.977
+          ]
+        }
+      ],
+      "apk_sha256": "219fa0f669d71505e903a880c5ddc4d7eed412f9d2944e08a107303b12428a42",
+      "start": "00:31:50",
+      "released": "00:33:30",
+      "restored": true,
+      "max_thermal": 0,
+      "max_skin_C": 37.9,
+      "pair": {
+        "trigger_delta_ms": 7,
+        "position_delta_m": 0.0863,
+        "speed_delta_mps": 0.078,
+        "upper_half": [
+          {
+            "frames": [
+              1893,
+              2030
+            ],
+            "status": "drift",
+            "tracks": 226,
+            "cells": 8,
+            "median_px": 0.182,
+            "p90_px": 10.056
+          },
+          {
+            "frames": [
+              1894,
+              2031
+            ],
+            "status": "drift",
+            "tracks": 240,
+            "cells": 8,
+            "median_px": 0.173,
+            "p90_px": 5.191
+          },
+          {
+            "frames": [
+              1895,
+              2032
+            ],
+            "status": "drift",
+            "tracks": 231,
+            "cells": 8,
+            "median_px": 0.17,
+            "p90_px": 3.709
+          }
+        ],
+        "upper_quarter_exploratory": [
+          {
+            "frames": [
+              1893,
+              2030
+            ],
+            "status": "within_budget",
+            "tracks": 173,
+            "cells": 7,
+            "median_px": 0.182,
+            "p90_px": 0.892
+          },
+          {
+            "frames": [
+              1894,
+              2031
+            ],
+            "status": "within_budget",
+            "tracks": 179,
+            "cells": 7,
+            "median_px": 0.159,
+            "p90_px": 0.93
+          },
+          {
+            "frames": [
+              1895,
+              2032
+            ],
+            "status": "within_budget",
+            "tracks": 182,
+            "cells": 7,
+            "median_px": 0.244,
+            "p90_px": 1.458
+          }
+        ],
+        "p90_limit_px": 2
+      }
+    },
+    "stock2": {
+      "arm": "stock",
+      "rain_samples": 35,
+      "rain_xy_changed": 0,
+      "rain_peak_delta": 0.0,
+      "rain_z": [
+        -25.0
+      ],
+      "motion": {
+        "down_samples": 8,
+        "rising_samples": 11,
+        "control_at_last_sample": true,
+        "stock": [],
+        "final": [],
+        "tests": [
+          {
+            "ms": 232096,
+            "enabled": "0",
+            "guard": "task",
+            "t1c": "0",
+            "t20": "0",
+            "t24": "2",
+            "t3e": "0",
+            "t30_set": "0",
+            "t38_set": "1",
+            "t40": "0",
+            "t50": "0",
+            "ped_ok": "1",
+            "p26c_4": "0",
+            "p219": "1",
+            "pa60": "2"
+          },
+          {
+            "ms": 232096,
+            "enabled": "0",
+            "skip": "guard",
+            "ordinary": "0",
+            "free": "1",
+            "matched": "1",
+            "fs": "1",
+            "returned": "1"
+          }
+        ]
+      },
+      "step_materials": {
+        "3": 1,
+        "5": 9,
+        "8": 7
+      },
+      "walk_materials": {
+        "3": 1,
+        "5": 9,
+        "8": 4
+      },
+      "player_water_steps": 0,
+      "road": [
+        {
+          "ms": 228398,
+          "rays": "441",
+          "hits": "441",
+          "puddles": "0",
+          "centre": "8"
+        }
+      ],
+      "water": {
+        "wheels": 4,
+        "wheel_events": {
+          "off": 34
+        },
+        "nearby_steps": {
+          "off": 1
+        },
+        "puddle_steps": 0,
+        "wheel_submits": 0,
+        "wheel_vertices": 0,
+        "submitted_vertices": 0,
+        "nearby_step_submits": 0,
+        "skipped": 0
+      },
+      "rain_near_capture": {
+        "offset_ms": 0,
+        "xy": [
+          5.729969,
+          5.507476
+        ],
+        "out_xy": [
+          5.729969,
+          5.507476
+        ]
+      },
+      "capture": {
+        "frame": 2055,
+        "game_ms": 220097,
+        "play_ms": 4121,
+        "speed": 10.179,
+        "distance_m": 0.9747
+      },
+      "frames": [
+        2057,
+        2058,
+        2059
+      ],
+      "scope": "diagnostic_observations_only",
+      "streaks": [
+        {
+          "streaks": 83,
+          "degrees_q25_q50_q75": [
+            13.352,
+            15.662,
+            17.864
+          ]
+        },
+        {
+          "streaks": 67,
+          "degrees_q25_q50_q75": [
+            13.833,
+            15.913,
+            18.699
+          ]
+        },
+        {
+          "streaks": 194,
+          "degrees_q25_q50_q75": [
+            13.349,
+            15.346,
+            17.524
+          ]
+        }
+      ],
+      "d3d9": {
+        "ripples": false,
+        "frames": [
+          {
+            "frame": 2057,
+            "game_ms": 220163,
+            "draws": 0
+          },
+          {
+            "frame": 2058,
+            "game_ms": 220229,
+            "draws": 0
+          },
+          {
+            "frame": 2059,
+            "game_ms": 220295,
+            "draws": 0
+          }
+        ],
+        "pixel_visibility_checked": false
+      },
+      "apk_sha256": "c344ccfb8cc0e818c5c6b230775ba350c54a746c5b1682b490e2f57d6504bcfc",
+      "start": "00:33:34",
+      "released": "00:35:42",
+      "restored": true,
+      "max_thermal": 0,
+      "max_skin_C": 37.9
+    },
+    "ripple1": {
+      "arm": "ripples",
+      "rain_samples": 36,
+      "rain_xy_changed": 0,
+      "rain_peak_delta": 0.0,
+      "rain_z": [
+        -25.0
+      ],
+      "motion": {
+        "down_samples": 8,
+        "rising_samples": 10,
+        "control_at_last_sample": true,
+        "stock": [],
+        "final": [],
+        "tests": [
+          {
+            "ms": 233706,
+            "enabled": "0",
+            "guard": "task",
+            "t1c": "0",
+            "t20": "0",
+            "t24": "2",
+            "t3e": "0",
+            "t30_set": "0",
+            "t38_set": "1",
+            "t40": "0",
+            "t50": "0",
+            "ped_ok": "1",
+            "p26c_4": "0",
+            "p219": "1",
+            "pa60": "2"
+          },
+          {
+            "ms": 233706,
+            "enabled": "0",
+            "skip": "guard",
+            "ordinary": "0",
+            "free": "1",
+            "matched": "1",
+            "fs": "1",
+            "returned": "1"
+          }
+        ]
+      },
+      "step_materials": {
+        "3": 1,
+        "5": 9,
+        "8": 7
+      },
+      "walk_materials": {
+        "3": 1,
+        "5": 9,
+        "8": 4
+      },
+      "player_water_steps": 0,
+      "road": [
+        {
+          "ms": 230041,
+          "rays": "441",
+          "hits": "441",
+          "puddles": "0",
+          "centre": "8"
+        }
+      ],
+      "water": {
+        "wheels": 4,
+        "wheel_events": {
+          "created": 21,
+          "duplicate": 13
+        },
+        "nearby_steps": {},
+        "puddle_steps": 0,
+        "wheel_submits": 34,
+        "wheel_vertices": 1518,
+        "submitted_vertices": 7152,
+        "nearby_step_submits": 0,
+        "skipped": 0
+      },
+      "rain_near_capture": {
+        "offset_ms": 63,
+        "xy": [
+          9.877524,
+          5.677525
+        ],
+        "out_xy": [
+          9.877524,
+          5.677525
+        ]
+      },
+      "capture": {
+        "frame": 2065,
+        "game_ms": 221762,
+        "play_ms": 4119,
+        "speed": 10.202,
+        "distance_m": 0.9993
+      },
+      "frames": [
+        2067,
+        2068,
+        2069
+      ],
+      "scope": "diagnostic_observations_only",
+      "streaks": [
+        {
+          "streaks": 75,
+          "degrees_q25_q50_q75": [
+            21.687,
+            23.684,
+            25.291
+          ]
+        },
+        {
+          "streaks": 95,
+          "degrees_q25_q50_q75": [
+            21.78,
+            23.599,
+            25.328
+          ]
+        },
+        {
+          "streaks": 153,
+          "degrees_q25_q50_q75": [
+            21.873,
+            23.236,
+            25.298
+          ]
+        }
+      ],
+      "d3d9": {
+        "ripples": true,
+        "frames": [
+          {
+            "frame": 2067,
+            "game_ms": 221825,
+            "draws": 1,
+            "draw": 4422,
+            "wheels": 9,
+            "feet": 0,
+            "total": 36,
+            "vertices": 216,
+            "primitives": 214
+          },
+          {
+            "frame": 2068,
+            "game_ms": 221891,
+            "draws": 1,
+            "draw": 4422,
+            "wheels": 10,
+            "feet": 0,
+            "total": 36,
+            "vertices": 216,
+            "primitives": 214
+          },
+          {
+            "frame": 2069,
+            "game_ms": 221957,
+            "draws": 1,
+            "draw": 4424,
+            "wheels": 11,
+            "feet": 0,
+            "total": 36,
+            "vertices": 216,
+            "primitives": 214
+          }
+        ],
+        "pixel_visibility_checked": false
+      },
+      "apk_sha256": "c344ccfb8cc0e818c5c6b230775ba350c54a746c5b1682b490e2f57d6504bcfc",
+      "start": "00:35:43",
+      "released": "00:37:50",
+      "restored": true,
+      "max_thermal": 0,
+      "max_skin_C": 37.9,
+      "pair": {
+        "trigger_delta_ms": 2,
+        "position_delta_m": 0.0246,
+        "speed_delta_mps": 0.023,
+        "upper_half": [
+          {
+            "frames": [
+              2057,
+              2067
+            ],
+            "status": "drift",
+            "tracks": 267,
+            "cells": 8,
+            "median_px": 0.182,
+            "p90_px": 5.304
+          },
+          {
+            "frames": [
+              2058,
+              2068
+            ],
+            "status": "drift",
+            "tracks": 266,
+            "cells": 8,
+            "median_px": 0.199,
+            "p90_px": 6.451
+          },
+          {
+            "frames": [
+              2059,
+              2069
+            ],
+            "status": "drift",
+            "tracks": 270,
+            "cells": 8,
+            "median_px": 0.174,
+            "p90_px": 3.69
+          }
+        ],
+        "upper_quarter_exploratory": [
+          {
+            "frames": [
+              2057,
+              2067
+            ],
+            "status": "within_budget",
+            "tracks": 215,
+            "cells": 7,
+            "median_px": 0.173,
+            "p90_px": 0.602
+          },
+          {
+            "frames": [
+              2058,
+              2068
+            ],
+            "status": "within_budget",
+            "tracks": 217,
+            "cells": 7,
+            "median_px": 0.183,
+            "p90_px": 0.683
+          },
+          {
+            "frames": [
+              2059,
+              2069
+            ],
+            "status": "within_budget",
+            "tracks": 221,
+            "cells": 7,
+            "median_px": 0.169,
+            "p90_px": 0.707
+          }
+        ],
+        "p90_limit_px": 2
+      }
+    },
+    "getup1": {
+      "arm": "getup",
+      "rain_samples": 35,
+      "rain_xy_changed": 0,
+      "rain_peak_delta": 0.0,
+      "rain_z": [
+        -25.0
+      ],
+      "motion": {
+        "down_samples": 8,
+        "rising_samples": 17,
+        "control_at_last_sample": true,
+        "stock": [],
+        "final": [],
+        "tests": [
+          {
+            "ms": 233430,
+            "enabled": "1",
+            "guard": "task",
+            "t1c": "0",
+            "t20": "0",
+            "t24": "2",
+            "t3e": "0",
+            "t30_set": "0",
+            "t38_set": "1",
+            "t40": "0",
+            "t50": "0",
+            "ped_ok": "1",
+            "p26c_4": "0",
+            "p219": "1",
+            "pa60": "2"
+          },
+          {
+            "ms": 233430,
+            "enabled": "1",
+            "skip": "guard",
+            "ordinary": "0",
+            "free": "1",
+            "matched": "1",
+            "fs": "1",
+            "returned": "1"
+          }
+        ]
+      },
+      "step_materials": {
+        "3": 1,
+        "5": 9,
+        "8": 9
+      },
+      "walk_materials": {
+        "3": 1,
+        "5": 9,
+        "8": 5
+      },
+      "player_water_steps": 0,
+      "road": [
+        {
+          "ms": 229760,
+          "rays": "441",
+          "hits": "441",
+          "puddles": "0",
+          "centre": "8"
+        }
+      ],
+      "water": {
+        "wheels": 4,
+        "wheel_events": {
+          "off": 33
+        },
+        "nearby_steps": {},
+        "puddle_steps": 0,
+        "wheel_submits": 0,
+        "wheel_vertices": 0,
+        "submitted_vertices": 0,
+        "nearby_step_submits": 0,
+        "skipped": 0
+      },
+      "rain_near_capture": {
+        "offset_ms": 33,
+        "xy": [
+          10.02146,
+          5.82146
+        ],
+        "out_xy": [
+          10.02146,
+          5.82146
+        ]
+      },
+      "capture": {
+        "frame": 2080,
+        "game_ms": 221457,
+        "play_ms": 4120,
+        "speed": 10.19,
+        "distance_m": 0.987
+      },
+      "frames": [
+        2082,
+        2083,
+        2084
+      ],
+      "scope": "diagnostic_observations_only",
+      "streaks": [
+        {
+          "streaks": 59,
+          "degrees_q25_q50_q75": [
+            22.228,
+            23.37,
+            25.805
+          ]
+        },
+        {
+          "streaks": 72,
+          "degrees_q25_q50_q75": [
+            22.029,
+            23.493,
+            25.131
+          ]
+        },
+        {
+          "streaks": 176,
+          "degrees_q25_q50_q75": [
+            22.18,
+            23.767,
+            25.208
+          ]
+        }
+      ],
+      "apk_sha256": "c344ccfb8cc0e818c5c6b230775ba350c54a746c5b1682b490e2f57d6504bcfc",
+      "start": "00:37:50",
+      "released": "00:39:59",
+      "restored": true,
+      "max_thermal": 0,
+      "max_skin_C": 37.9
+    },
+    "stock3": {
+      "arm": "stock",
+      "rain_samples": 36,
+      "rain_xy_changed": 0,
+      "rain_peak_delta": 0.0,
+      "rain_z": [
+        -25.0
+      ],
+      "motion": {
+        "down_samples": 11,
+        "rising_samples": 17,
+        "control_at_last_sample": true,
+        "stock": [
+          "5e"
+        ],
+        "final": [],
+        "tests": [
+          {
+            "ms": 233064,
+            "enabled": "0",
+            "eligible": "1",
+            "mode": "2",
+            "speed": "100",
+            "fresh": "1"
+          }
+        ]
+      },
+      "step_materials": {
+        "3": 1,
+        "5": 9,
+        "8": 9
+      },
+      "walk_materials": {
+        "3": 1,
+        "5": 9,
+        "8": 4
+      },
+      "player_water_steps": 0,
+      "road": [
+        {
+          "ms": 229062,
+          "rays": "441",
+          "hits": "391",
+          "puddles": "0",
+          "centre": "16",
+          "area": "east"
+        }
+      ],
+      "water": {
+        "wheels": 4,
+        "wheel_events": {
+          "off": 28
+        },
+        "nearby_steps": {},
+        "puddle_steps": 0,
+        "wheel_submits": 0,
+        "wheel_vertices": 0,
+        "submitted_vertices": 0,
+        "nearby_step_submits": 0,
+        "skipped": 0
+      },
+      "rain_near_capture": {
+        "offset_ms": 66,
+        "xy": [
+          9.1988,
+          5.982448
+        ],
+        "out_xy": [
+          9.1988,
+          5.982448
+        ]
+      },
+      "capture": {
+        "frame": 2113,
+        "game_ms": 220808,
+        "play_ms": 4115,
+        "speed": 10.247,
+        "distance_m": 1.0487
+      },
+      "frames": [
+        2115,
+        2116,
+        2117
+      ],
+      "scope": "diagnostic_observations_only",
+      "streaks": [
+        {
+          "streaks": 129,
+          "degrees_q25_q50_q75": [
+            17.319,
+            20.103,
+            21.779
+          ]
+        },
+        {
+          "streaks": 89,
+          "degrees_q25_q50_q75": [
+            17.764,
+            20.079,
+            21.971
+          ]
+        },
+        {
+          "streaks": 116,
+          "degrees_q25_q50_q75": [
+            18.576,
+            20.668,
+            22.601
+          ]
+        }
+      ],
+      "apk_sha256": "bc6bf635db9343d467a75e28acd7669e2119823cb86090c3976ce99bb5c52dde",
+      "start": "00:40:02",
+      "released": "00:42:14",
+      "restored": true,
+      "max_thermal": 0,
+      "max_skin_C": 37.9
+    },
+    "getup2": {
+      "arm": "getup",
+      "rain_samples": 36,
+      "rain_xy_changed": 0,
+      "rain_peak_delta": 0.0,
+      "rain_z": [
+        -25.0
+      ],
+      "motion": {
+        "down_samples": 9,
+        "rising_samples": 17,
+        "control_at_last_sample": true,
+        "stock": [
+          "5e"
+        ],
+        "final": [
+          "5e"
+        ],
+        "tests": [
+          {
+            "ms": 233223,
+            "enabled": "1",
+            "eligible": "1",
+            "mode": "2",
+            "speed": "100",
+            "fresh": "1"
+          },
+          {
+            "ms": 233223,
+            "enabled": "1",
+            "clip": "5e",
+            "standing": "1",
+            "sweep": "1"
+          }
+        ]
+      },
+      "step_materials": {
+        "3": 1,
+        "5": 10,
+        "8": 8
+      },
+      "walk_materials": {
+        "3": 1,
+        "5": 10,
+        "8": 3
+      },
+      "player_water_steps": 0,
+      "road": [
+        {
+          "ms": 229514,
+          "rays": "441",
+          "hits": "391",
+          "puddles": "0",
+          "centre": "16",
+          "area": "east"
+        }
+      ],
+      "water": {
+        "wheels": 4,
+        "wheel_events": {
+          "off": 34
+        },
+        "nearby_steps": {},
+        "puddle_steps": 0,
+        "wheel_submits": 0,
+        "wheel_vertices": 0,
+        "submitted_vertices": 0,
+        "nearby_step_submits": 0,
+        "skipped": 0
+      },
+      "rain_near_capture": {
+        "offset_ms": -33,
+        "xy": [
+          10.06786,
+          5.871531
+        ],
+        "out_xy": [
+          10.06786,
+          5.871531
+        ]
+      },
+      "capture": {
+        "frame": 2077,
+        "game_ms": 221230,
+        "play_ms": 4116,
+        "speed": 10.235,
+        "distance_m": 1.0364
+      },
+      "frames": [
+        2079,
+        2080,
+        2081
+      ],
+      "scope": "diagnostic_observations_only",
+      "streaks": [
+        {
+          "streaks": 84,
+          "degrees_q25_q50_q75": [
+            20.692,
+            22.79,
+            24.372
+          ]
+        },
+        {
+          "streaks": 85,
+          "degrees_q25_q50_q75": [
+            21.173,
+            22.517,
+            24.296
+          ]
+        },
+        {
+          "streaks": 173,
+          "degrees_q25_q50_q75": [
+            20.647,
+            22.509,
+            24.551
+          ]
+        }
+      ],
+      "apk_sha256": "bc6bf635db9343d467a75e28acd7669e2119823cb86090c3976ce99bb5c52dde",
+      "start": "00:42:15",
+      "released": "00:44:22",
+      "restored": true,
+      "max_thermal": 0,
+      "max_skin_C": 37.9
+    }
+  }
+}

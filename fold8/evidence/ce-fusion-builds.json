@@ -1,0 +1,151 @@
+{
+  "baseline": {
+    "apk_sha256": "90ae528f4b33c0f30625e453070c044fbb459d40b24ad7108c2715e1bb60e16e",
+    "apk_bytes": 29267088,
+    "build_id": "41b3a95036d58b59929433648dbcab3d6232d8c0",
+    "guest_symbols": 47333,
+    "guest_bytes": 44806468,
+    "archive": {
+      "signature": "5040b0ed4f0030168da40ea266bffa193f5b2d27aa64ec56f710bb7b691c2d10",
+      "mode": "USE",
+      "profile_sha256": "3a5ac78f43b9d3fdc3e03b4dd74045c71b3a5a9dd669264e1579c9018c72a2f7",
+      "sha256": "47bbfbb04103f7a735de6bbb6ed99eaf34cc9f7eb52b4e504141aedd8b6e33b5"
+    },
+    "runtime_sha256": "dc9c3b52d71ac0409c47baaa5dd51cf208c5014310e6640826f39f1211facc3d",
+    "other_build_ids_changed_vs_use": [
+      "libmain_hook.so",
+      "libhook_impl.so",
+      "libgsl_alloc_hook.so",
+      "libfile_redirect_hook.so"
+    ]
+  },
+  "gen": {
+    "apk_sha256": "786b62007f454970ddce39f9f3ee3dae08cec60cc03c9e3f662fbd0aecea2080",
+    "apk_bytes": 51045520,
+    "build_id": "babf9e497d5af060c90ebd75f45a699ae88a9f11",
+    "guest_symbols": 47333,
+    "guest_bytes": 78258932,
+    "archive": {
+      "mode": "GEN",
+      "signature": "4d5b272f93b7d07f4339c5f4127729e05fa99906b959797b14f84f6374158c46",
+      "profile_sha256": null,
+      "thinlto": false,
+      "opt": "2",
+      "sha256": "9b551fef47f439353c0a5574198eb54ddbb3df9ca45741be8585c6ae177c3aa3"
+    },
+    "source_sha256": "cc62d405117d090b8fdc382a65eb9e0d1db4c1f14327a135d0f7400a302c4c4c",
+    "runtime_sha256": "d04dce3aa96eec8b32e7392b7065fe83358b82b329193a009ca37a501788447c",
+    "other_build_ids_changed_vs_use": [
+      "libmain_hook.so",
+      "libhook_impl.so",
+      "libgsl_alloc_hook.so",
+      "libfile_redirect_hook.so"
+    ],
+    "shadow": {
+      "match": true,
+      "frames": [
+        2697,
+        2921,
+        3137
+      ],
+      "passes": 12,
+      "pixels_per_format": 12582912,
+      "totals": {
+        "draws": 4249,
+        "groups": 529,
+        "saved": 2130,
+        "r32_nonempty_a": 6534285,
+        "r32_nonempty_b": 6534285,
+        "z24_nonempty_a": 4785726,
+        "z24_nonempty_b": 4785726,
+        "r32_diff": 0,
+        "z24_diff": 0,
+        "r32_invalid_a": 0,
+        "r32_invalid_b": 0
+      },
+      "min_r32_nonempty": 129532,
+      "min_z24_nonempty": 129532,
+      "stencil_diff": 0,
+      "csv_sha256": "106afaec956c0d3d307c4b16dc148b965689f8e7187b7b7643e42bb870db4fa5"
+    }
+  },
+  "use": {
+    "apk_sha256": "44b4259cff32c568b99a1c752f4ebe640f5865c01ff272f97a5aec48bb7cee19",
+    "apk_bytes": 36963472,
+    "build_id": "9a39ba7785ecdd5857d9dc2d1b000a1b358fa1e1",
+    "guest_symbols": 47333,
+    "guest_bytes": 52080508,
+    "archive": {
+      "mode": "USE",
+      "signature": "4d5b272f93b7d07f4339c5f4127729e05fa99906b959797b14f84f6374158c46",
+      "profile_sha256": "2aa023298a7f65a0ffde5214d7c0231624119fef1f39b0d43b41b7f508aef8b8",
+      "thinlto": false,
+      "opt": "2",
+      "sha256": "576c1958d017cc7949411e679aa04177918ed243c9c9d7a481e8a9edc913efe6"
+    },
+    "source_sha256": "cc62d405117d090b8fdc382a65eb9e0d1db4c1f14327a135d0f7400a302c4c4c",
+    "runtime_sha256": "b1a71135196dba238076285df6ac5baf0b3276a340de6718b529b628c587d1c2",
+    "other_build_ids_changed_vs_use": [],
+    "shadow": {
+      "match": true,
+      "frames": [
+        2481,
+        2713,
+        2945
+      ],
+      "passes": 12,
+      "pixels_per_format": 12582912,
+      "totals": {
+        "draws": 4284,
+        "groups": 531,
+        "saved": 2188,
+        "r32_nonempty_a": 6533421,
+        "r32_nonempty_b": 6533421,
+        "z24_nonempty_a": 4790146,
+        "z24_nonempty_b": 4790146,
+        "r32_diff": 0,
+        "z24_diff": 0,
+        "r32_invalid_a": 0,
+        "r32_invalid_b": 0
+      },
+      "min_r32_nonempty": 99496,
+      "min_z24_nonempty": 99496,
+      "stencil_diff": 0,
+      "csv_sha256": "e58ab2f432e1d9e4714fab77be99b4a62022e0219cebd0632134189a8f6cd697"
+    }
+  },
+  "common": {
+    "classes.dex": "46e4e8d1097e38ddb331e1f0920aab9f806f1ff112c663e71372a6bcc4614eb0",
+    "libdxvk_d3d9.so": "67f20355d77b7f23676d7de7405937307624e92a08529802632748bb57d53cbc",
+    "libvulkan_freedreno.so": "bea4a64ad6bfe0ebf1afeb0904ac8eded7b5a146ddf83aad2877330e172eb3f7"
+  },
+  "training": {
+    "training_build_id": "babf9e497d5af060c90ebd75f45a699ae88a9f11",
+    "profile_sha256": "2aa023298a7f65a0ffde5214d7c0231624119fef1f39b0d43b41b7f508aef8b8",
+    "signature": "4d5b272f93b7d07f4339c5f4127729e05fa99906b959797b14f84f6374158c46",
+    "sessions": [
+      {
+        "functions": 47333,
+        "with_nonzero_counter": 16299,
+        "reviewed_hot_active": 10,
+        "counters": 865188,
+        "nonzero_counters": 77920
+      },
+      {
+        "functions": 47333,
+        "with_nonzero_counter": 17056,
+        "reviewed_hot_active": 10,
+        "counters": 865188,
+        "nonzero_counters": 83531
+      }
+    ],
+    "merged": {
+      "functions": 47333,
+      "with_nonzero_counter": 17145,
+      "reviewed_hot_active": 10,
+      "counters": 865188,
+      "nonzero_counters": 84570
+    },
+    "checked_sum": true
+  }
+}

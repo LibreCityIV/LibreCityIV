@@ -1,0 +1,142 @@
+a8 2
+export SOURCE_DATE_EPOCH=946684800 ZERO_AR_DATE=1 LC_ALL=C
+unset CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH CCC_OVERRIDE_OPTIONS DEPENDENCIES_OUTPUT COMPILER_PATH
+d13 5
+a17 2
+PYTHON_BIN="${GTA4_PYTHON:-python3}"
+PCRECOMP=""
+d31 1
+a32 1
+X64_OBJ_DIR="$X64_BUILD_DIR/objects"
+d38 1
+a39 1
+ARM64_OBJ_DIR="$ARM64_BUILD_DIR/objects"
+a45 1
+REGISTER_MODE=""
+d47 1
+a47 3
+while (( $# )); do
+    arg="$1"
+    shift
+a49 5
+        --pcrecomp) PCRECOMP="${1:?Expected the pinned pcrecomp root}"; shift ;;
+        --pcrecomp=*) PCRECOMP="${arg#*=}" ;;
+        --promote-registers|--promote-registers=precise|--ordered-sse)
+            if [[ -n "$REGISTER_MODE" ]]; then echo "Choose one lowering mode." >&2; exit 2; fi
+            REGISTER_MODE="$arg" ;;
+d56 1
+a56 6
+if [[ ! "$BUILD_TARGET" =~ ^(x64|arm64|both)$ || ! "$NUM_CHUNKS" =~ ^[1-9][0-9]*$ || ! "$JOBS" =~ ^[1-9][0-9]*$ ]]; then
+    echo "Invalid GTA4_ARCH, GTA4_NUM_CHUNKS or GTA4_JOBS" >&2
+    exit 2
+fi
+
+if [[ "$SKIP_RELIFT" == "1" ]]; then
+d59 11
+a69 17
+    : "${PCRECOMP:?Use --pcrecomp with the pinned pcrecomp root}"
+    PE_PATH="${GTA4_PE_PATH:?Set GTA4_PE_PATH to the local game executable}"
+    echo "[1/5] Exporting fresh CFG/RTTI and lifting GTAIV.exe into $NUM_CHUNKS weighted C chunks..."
+    (
+        cfg="$(mktemp -d "${TMPDIR:-/tmp}/gta4-cfg.XXXXXX")"
+        trap 'rm -rf -- "$cfg"' EXIT
+        export PYTHONPYCACHEPREFIX="$cfg/pycache"
+        "$PYTHON_BIN" -B "$SCRIPT_DIR/export_gta4_cfg.py" --pe "$PE_PATH" --out-dir "$cfg"
+        "$PYTHON_BIN" -B "$SCRIPT_DIR/gta4_lift.py" \
+            --pcrecomp "$PCRECOMP" \
+            --pe "$PE_PATH" \
+            --funcs "$cfg/GTAIV_funcs.txt" \
+            --cfg "$cfg/GTAIV_cfg.json" \
+            --rtti-seeds "$cfg/rtti_seeds.json" \
+            --out-dir "$CHUNKS_DIR" \
+            --num-chunks "$NUM_CHUNKS" ${REGISTER_MODE:+"$REGISTER_MODE"}
+    )
+d73 6
+a78 5
+"$PYTHON_BIN" -B - "$SCRIPT_DIR" "$CHUNKS_DIR" "$NUM_CHUNKS" "$REGISTER_MODE" <<'PY'
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from lift_inputs import chunk_header, lowering
+a79 17
+folder, count, option = Path(sys.argv[2]), int(sys.argv[3]), sys.argv[4]
+registers = {"--promote-registers": "on", "--promote-registers=precise": "precise"}.get(option)
+header = (chunk_header(**lowering(registers, option == "--ordered-sse")) + "\n").encode()
+names = {f"gta4_chunk_{i:03}.c" for i in range(count)}
+if {p.name for p in folder.glob("gta4_chunk_*.c")} != names:
+    sys.exit("Incomplete or stale chunk set; omit --skip-relift.")
+for name in sorted(names | {"gta4_lifted_table.c", "gta4_lifted_decls.h"}):
+    data = (folder / name).read_bytes()
+    if not data or b"RECOMP_TODO(" in data or b"experimental-fp:" in data or (name in names and not data.startswith(header)):
+        sys.exit(f"Unfinished or incompatible translation: {name}")
+PY
+sources=("$CHUNKS_DIR"/gta4_chunk_*.c "$CHUNKS_DIR/gta4_lifted_table.c")
+
+input_hash() {
+    sha256sum "$@" | sha256sum | awk '{print $1}'
+}
+
+d91 11
+a101 10
+    local global_hash compiler common_hash source_hash
+    compiler="$(command -v "$clang_bin")"
+    local -a common=("$compiler" "$SCRIPT_DIR/build_lifted.sh" "$SCRIPT_DIR/lift_inputs.py"
+                     "$CHUNKS_DIR/gta4_lifted_decls.h" "$REPO_ROOT/runtime/core/"*.h)
+    if [[ "$compiler" == */*-clang && -f "${compiler%/*}/clang" ]]; then
+        common+=("${compiler%/*}/clang")
+    fi
+    source_hash="$(input_hash "${sources[@]}")"
+    common_hash="$(input_hash "${common[@]}")"
+    global_hash="$(printf '%s\n%s\n' "$extra_flags" "$common_hash" | sha256sum | awk '{print $1}')"
+d103 8
+d124 1
+a124 1
+    printf '%s\0' "${sources[@]}" | \
+a125 1
+            set -euo pipefail
+d131 1
+a131 1
+            if [[ -s "$obj" && -f "$hfile" ]] && [[ "$(< "$hfile")" == "$cur_hash $(sha256sum < "$obj")" ]]; then
+a133 2
+            tmp="$(mktemp -d "$GTA4_O_DIR/.compile.XXXXXX")"
+            trap "rm -rf -- \"\$tmp\"" EXIT
+d139 3
+a141 6
+                -c "$src" -o "$tmp/object"
+            test -s "$tmp/object"
+            checksum="$(sha256sum < "$tmp/object")"
+            printf "%s %s\n" "$cur_hash" "$checksum" > "$tmp/hash"
+            mv -f "$tmp/object" "$obj"
+            mv -f "$tmp/hash" "$hfile"
+d145 2
+a146 7
+    local src base obj_count recompiled_count
+    local -a objects=()
+    for src in "${sources[@]}"; do
+        base="${src##*/}"
+        objects+=("$obj_dir/${base%.c}.o")
+    done
+    obj_count="${#objects[@]}"
+d150 7
+a156 2
+    # A previous run may have compiled every object and failed in ar. Always
+    # repack the requested set in a fresh file before replacing a good archive.
+d158 3
+a160 11
+    (
+        tmp="$(mktemp -d "$out_dir/.archive.XXXXXX")"
+        trap 'rm -rf -- "$tmp"' EXIT
+        "$ar_bin" rcs "$tmp/archive.a" "${objects[@]}"
+        test -s "$tmp/archive.a"
+        if [[ "$(input_hash "${sources[@]}")" != "$source_hash" || "$(input_hash "${common[@]}")" != "$common_hash" ]]; then
+            echo "Build inputs changed during compilation." >&2
+            exit 1
+        fi
+        mv -f "$tmp/archive.a" "$archive_path"
+    )
+d162 1
+a162 1
+    sz="$(wc -c < "$archive_path")"
+d178 1
+a178 1
+echo "[5/5] Lifted build complete (RECOMP_TODO=0)."

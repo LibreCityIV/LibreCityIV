@@ -1,0 +1,19 @@
+d12 3
+a14 1
+source "${SCRIPT_DIR}/build_env.sh"
+d18 1
+d23 1
+a23 1
+OUT_ARM64="${DEPS_ARM64}/zlib-ng"
+a28 1
+if [[ "${ANDROID_ONLY}" != 1 ]]; then
+a62 1
+fi
+d76 1
+a76 1
+    -DCMAKE_C_FLAGS="-O3 -fPIC -march=armv8.2-a+crypto+fp16+dotprod+rcpc ${GTA4_ANDROID_PATH_FLAGS:-}" \
+a96 4
+if [[ "${ANDROID_ONLY}" == 1 ]]; then
+    verify_arm64_files "${OUT_ARM64}/lib/libz.a"
+    exit 0
+fi

@@ -1,0 +1,16 @@
+run,frame,view,draw,technique,ps,vertices,mode,pre_A,A_B,pre_B,A_C,vk_A,vk_B,vk_C,vk_pipeline,vk_vs,vk_fs,vk_rt0,vk_ds
+15,1707,front,2652,gta_im.unlit_draw,9cc79ab9b9aa4e2b,6,never,1520160,1520160,0,0,3,0,3,2843,5,10,17637,17638
+15,1707,front,2653,gta_atmoscatt_clouds.draw_withstarfield,e56e46a8cb815841,2976,never,2407021,2407021,0,0,3,0,3,2845,509,522,17637,17638
+15,1707,front,2654,gta_atmoscatt_clouds.draw_withstarfield_withmoon,43e562dda49be3da,2976,never,896579,896579,0,0,3,0,3,5879,509,523,17637,17638
+15,2166,rear,2759,gta_im.unlit_draw,9cc79ab9b9aa4e2b,6,A_only,0,,,,3,,,2843,5,10,17637,17638
+15,2166,rear,2760,gta_atmoscatt_clouds.draw_withstarfield,e56e46a8cb815841,2976,A_only,0,,,,3,,,2845,509,522,17637,17638
+15,2166,rear,2761,gta_atmoscatt_clouds.draw_withstarfield_withmoon,43e562dda49be3da,2976,A_only,0,,,,3,,,5879,509,523,17637,17638
+15,2524,front,2773,gta_im.unlit_draw,9cc79ab9b9aa4e2b,6,never,1520160,1520160,0,0,3,0,3,2843,5,10,17637,17638
+15,2524,front,2774,gta_atmoscatt_clouds.draw_withstarfield,e56e46a8cb815841,2976,never,2407021,2407021,0,0,3,0,3,2845,509,522,17637,17638
+15,2524,front,2775,gta_atmoscatt_clouds.draw_withstarfield_withmoon,43e562dda49be3da,2976,never,868270,868270,0,0,3,0,3,5879,509,523,17637,17638
+16,1711,front,2640,gta_im.unlit_draw,9cc79ab9b9aa4e2b,6,less,1520160,0,1520160,0,3,1,3,2899,5,10,16639,16640
+16,1711,front,2641,gta_atmoscatt_clouds.draw_withstarfield,e56e46a8cb815841,2976,less,2407021,0,2407021,0,3,1,3,2901,509,522,16639,16640
+16,1711,front,2642,gta_atmoscatt_clouds.draw_withstarfield_withmoon,43e562dda49be3da,2976,less,895875,0,895875,0,3,1,3,5695,509,523,16639,16640
+16,1928,front,2620,gta_im.unlit_draw,9cc79ab9b9aa4e2b,6,less,1520160,0,1520160,0,3,1,3,2899,5,10,16639,16640
+16,1928,front,2621,gta_atmoscatt_clouds.draw_withstarfield,e56e46a8cb815841,2976,less,2407021,0,2407021,0,3,1,3,2901,509,522,16639,16640
+16,1928,front,2622,gta_atmoscatt_clouds.draw_withstarfield_withmoon,43e562dda49be3da,2976,less,892636,0,892636,0,3,1,3,5695,509,523,16639,16640

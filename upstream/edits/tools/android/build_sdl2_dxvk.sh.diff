@@ -1,0 +1,46 @@
+d15 3
+a17 1
+source "${SCRIPT_DIR}/build_env.sh"
+d21 1
+d32 1
+d566 1
+a566 2
+    -DCMAKE_C_FLAGS="-O3 -march=armv8.2-a+crypto+fp16 ${GTA4_ANDROID_PATH_FLAGS:-}" \
+    -DCMAKE_CXX_FLAGS="${GTA4_ANDROID_PATH_FLAGS:-}" \
+d583 1
+a583 1
+    sed -i.bak 's/-lSDL2main[[:space:]]*//g' "${SDL2_PC}"
+a605 1
+    export PATH="${TOOLCHAIN_BIN}:$PATH"
+a623 2
+    ninja -C "${DXVK_ARM_WORK}" -j "${JOBS}"
+    ninja -C "${DXVK_ARM_WORK}" install
+d625 2
+a631 1
+if [[ "${ANDROID_ONLY}" != 1 ]]; then
+d661 2
+a662 2
+rm -rf "${DEPS_X64}/DirectXMath"
+mkdir -p "${DEPS_X64}/DirectXMath"
+a663 3
+fi
+rm -rf "${DEPS_ARM64}/DirectXMath"
+mkdir -p "${DEPS_ARM64}/DirectXMath"
+a668 5
+ADRENO_COMPILE_SRC="${ADRENO_SRC}"
+if [[ "${GTA4_FOLD8_CE:-0}" == 1 ]]; then
+    ADRENO_COMPILE_SRC="${ADRENO_WORK}/fold8-adrenotools-src"
+    python3 -B "${SCRIPT_DIR}/stage_adrenotools.py" "${ADRENO_SRC}" "${ADRENO_COMPILE_SRC}" >/dev/null
+fi
+d670 1
+a670 1
+    -S "${ADRENO_COMPILE_SRC}" \
+a676 2
+    -DCMAKE_C_FLAGS="${GTA4_ANDROID_PATH_FLAGS:-}" \
+    -DCMAKE_CXX_FLAGS="${GTA4_ANDROID_PATH_FLAGS:-}" \
+a686 5
+if [[ "${ANDROID_ONLY}" == 1 ]]; then
+    verify_arm64_files "${DEPS_ARM64}/sdl2/lib/libSDL2.so" "${DEPS_ARM64}/dxvk/lib/libdxvk_d3d9.so" \
+        "${DEPS_ARM64}/libadrenotools/lib_arm64/libadrenotools.a"
+    exit 0
+fi

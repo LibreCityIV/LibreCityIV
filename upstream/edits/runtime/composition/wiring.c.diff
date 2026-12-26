@@ -1,0 +1,48 @@
+d2 1
+a2 1
+ * runtime/composition/wiring.c
+d12 3
+d20 2
+a21 3
+#include "registry.h"
+#include "../core/dispatch.h"
+#include "../core/mem.h"
+d35 7
+a87 1
+#ifndef GTA4_FOLD8_CE
+a114 1
+#endif
+a119 1
+#ifndef GTA4_FOLD8_CE
+a184 1
+#endif
+d202 1
+a202 1
+GTA4_NOINLINE int gta4_wire_subsystem_hooks(void) {
+d219 1
+a219 1
+#ifdef GTA4_ENABLE_DXVK_NATIVE
+d226 1
+a226 1
+#endif
+a232 1
+#ifndef GTA4_FOLD8_CE
+a234 1
+#endif
+a236 1
+#ifndef GTA4_FOLD8_CE
+a241 1
+#endif
+a247 1
+#ifndef GTA4_FOLD8_CE
+a249 1
+#endif
+d268 3
+a270 7
+    if (gta4_ole32_register_com_factory(&kCLSID_DirectSound, glue_com_dsound_factory) ||
+        gta4_ole32_register_com_factory(&kCLSID_DirectSound8, glue_com_dsound_factory) ||
+        gta4_ole32_register_com_factory(&kCLSID_WMAsfReader, glue_com_wmv_factory)) {
+        fprintf(stderr, "[registry] cannot register media COM factories\n");
+        return -1;
+    }
+    return 0;

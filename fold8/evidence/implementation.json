@@ -1,0 +1,149 @@
+{
+  "platform": "Mac ARM64",
+  "target": "Android arm64-v8a API 29",
+  "fixture": true,
+  "device_run": false,
+  "game_archive": false,
+  "base": "5a071f8",
+  "fixture_source_sha256": "5540c39355f374e32c950d2078f2635811740eaba4c5c19d1f8e4a571f014e9b",
+  "native_record_sha256": "dc20ae5426edd0b973099ef29274eeda38f558452470f0643c4b059c68381257",
+  "native_libraries_sha256": {
+    "dxvk/lib/libdxvk_d3d9.so": "d4c3dd81b213f78cc2719acfa435829a3f923923772c52d74ad90eca373e00a2",
+    "ffmpeg/lib/libavcodec.a": "3bbc30c404f47243f74f8657fdd996a094e22a771ff33182f94cf0dc6a1a3d89",
+    "ffmpeg/lib/libavformat.a": "25905b9e01d5309a8c086d78025b8fc0008cd94e270d92860fd9ea19d09d9e54",
+    "ffmpeg/lib/libavutil.a": "47cdd5203d1043edc72ad249a56ffe60c640ff6ac87c60aaa11ab9bdabbf2cf8",
+    "ffmpeg/lib/libswresample.a": "918c794ee5076f10f13fb86f29cebe98f83e6863a60d2debc7a4bf10c8e5f8f6",
+    "ffmpeg/lib/libswscale.a": "fa39677e256ff09a17eef2a68d59864b4136d74d4c40b684da740ae9b495c3dd",
+    "openal-soft/lib/libopenal.so": "e260f1aa49d39026ae2a0ac0aa027407ba58633652298765947d1a4d1641893a",
+    "sdl2/lib/libSDL2.so": "0f4e83b88543fee88147fb39cb1ebf669d156647b5fb37c39cfc5fc7cc0648f5",
+    "zlib-ng/lib/libz.a": "3e63c9acfda00835726c68ee6ead1e2aa8af3bfad3d3d3334c80b37a977c4d5c"
+  },
+  "trace_dxvk_sha256": "74defc33c4969beb65cbc7036a07319d07cf498c7487be0676ebbd257df7c801",
+  "apk": {
+    "independent_roots": 2,
+    "shared_debug_key": true,
+    "bytes": 5981246,
+    "sha256": "09a4837a437860275f43747e3ebb2e728e84335e1b9b1cfe8f5538436a880b9c",
+    "jni": {
+      "build_id": "a26f65e0fa8cf402a91d81f3d94483b2079c73ab",
+      "input_sha256": "34e06a34a1e487a1f079a70aae4fa5b24c2a4f4c8d99b49cb2e588546ce182bb",
+      "packaged_sha256": "b6a758cdf39ca2d3253f1e2c91724674463ef1c21fad2e8a0852dd0a670394b3"
+    }
+  },
+  "pgo": {
+    "synthetic": true,
+    "identical_outputs_per_pair": 11,
+    "thinlto": [
+      false,
+      true
+    ]
+  },
+  "scrub_missed_rebinds": {
+    "before": 10,
+    "asan_ubsan": 0,
+    "tsan": 0,
+    "trials_per_case": 10
+  },
+  "acquire": [
+    {
+      "name": "success@40",
+      "attempts": 40,
+      "result": 0,
+      "d3d9_dispatch": 1,
+      "pending": "1->0",
+      "next_acquire": 1,
+      "destroy": 1,
+      "image_returned": 1
+    },
+    {
+      "name": "timeout*40",
+      "attempts": 40,
+      "result": 1,
+      "d3d9_dispatch": 0,
+      "pending": "0->0",
+      "next_acquire": 1,
+      "destroy": 1,
+      "image_returned": 0
+    },
+    {
+      "name": "old/success@40",
+      "attempts": 40,
+      "result": 0,
+      "d3d9_dispatch": 1,
+      "pending": "1->0",
+      "next_acquire": 1,
+      "destroy": 1,
+      "image_returned": 1
+    },
+    {
+      "name": "old/timeout*40",
+      "attempts": 40,
+      "result": 1,
+      "d3d9_dispatch": 0,
+      "pending": "0->0",
+      "next_acquire": 1,
+      "destroy": 1,
+      "image_returned": 0
+    },
+    {
+      "name": "not-ready",
+      "attempts": 1,
+      "result": 1,
+      "d3d9_dispatch": 0,
+      "pending": "0->0",
+      "next_acquire": 1,
+      "destroy": 1,
+      "image_returned": 0
+    },
+    {
+      "name": "old/not-ready",
+      "attempts": 1,
+      "result": 1,
+      "d3d9_dispatch": 0,
+      "pending": "0->0",
+      "next_acquire": 1,
+      "destroy": 1,
+      "image_returned": 0
+    },
+    {
+      "name": "suboptimal",
+      "attempts": 1,
+      "result": 0,
+      "d3d9_dispatch": 1,
+      "pending": "1->0",
+      "next_acquire": 1,
+      "destroy": 1,
+      "image_returned": 1
+    },
+    {
+      "name": "old/suboptimal@40",
+      "attempts": 40,
+      "result": 0,
+      "d3d9_dispatch": 1,
+      "pending": "1->0",
+      "next_acquire": 1,
+      "destroy": 1,
+      "image_returned": 1
+    },
+    {
+      "name": "window-changed",
+      "attempts": 3,
+      "result": 1,
+      "d3d9_dispatch": 0,
+      "pending": "0->0",
+      "next_acquire": 1,
+      "destroy": 1,
+      "image_returned": 0
+    },
+    {
+      "name": "window-changed@40",
+      "attempts": 40,
+      "result": 1,
+      "d3d9_dispatch": 0,
+      "pending": "0->0",
+      "next_acquire": 1,
+      "destroy": 1,
+      "image_returned": 0
+    }
+  ]
+}

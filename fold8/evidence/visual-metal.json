@@ -1,0 +1,177 @@
+{
+  "samples_per_shader": 6615,
+  "archived_scales": {
+    "0.04": 4,
+    "30.0": 1,
+    "4.0": 2
+  },
+  "translation": {
+    "vs": {
+      "sm3_bytes": 6728,
+      "spirv_bytes": 29652
+    },
+    "ps": {
+      "sm3_bytes": 948,
+      "spirv_bytes": 11684,
+      "samples": [
+        "12",
+        "0",
+        "0"
+      ],
+      "texcoord2": [
+        "1"
+      ]
+    },
+    "gray": {
+      "sm3_bytes": 948,
+      "spirv_bytes": 8952,
+      "samples": [
+        "12",
+        "0",
+        "0"
+      ],
+      "texcoord2": [
+        "0",
+        "1"
+      ]
+    },
+    "blend": {
+      "sm3_bytes": 960,
+      "spirv_bytes": 11760,
+      "samples": [
+        "12",
+        "0",
+        "0"
+      ],
+      "texcoord2": [
+        "0",
+        "1"
+      ]
+    },
+    "straight": {
+      "sm3_bytes": 1044,
+      "spirv_bytes": 11904,
+      "samples": [
+        "12",
+        "0",
+        "0"
+      ],
+      "texcoord2": [
+        "0",
+        "1"
+      ]
+    }
+  },
+  "ps": {
+    "max_float_error": 7.362926712772833e-09,
+    "max_unorm_error": 1,
+    "alpha_at_half_gap": [
+      1.0,
+      0.25
+    ],
+    "hidden_rgb_delta": 64,
+    "over_black_cell": [
+      80,
+      32,
+      48,
+      128
+    ],
+    "over_blue_cell": [
+      80,
+      32,
+      112,
+      128
+    ],
+    "seam": 128
+  },
+  "gray": {
+    "max_float_error": 7.362926712772833e-09,
+    "max_unorm_error": 1,
+    "alpha_at_half_gap": [
+      1.0,
+      0.25
+    ],
+    "hidden_rgb_delta": 0,
+    "over_black_cell": [
+      80,
+      96,
+      112,
+      128
+    ],
+    "over_blue_cell": [
+      80,
+      96,
+      112,
+      128
+    ],
+    "seam": 255
+  },
+  "blend": {
+    "max_float_error": 1.4959597116614987e-08,
+    "max_unorm_error": 1,
+    "alpha_at_half_gap": [
+      1.0,
+      0.25
+    ],
+    "hidden_rgb_delta": 64,
+    "over_black_cell": [
+      80,
+      32,
+      48,
+      128
+    ],
+    "over_blue_cell": [
+      80,
+      32,
+      112,
+      128
+    ],
+    "seam": 0
+  },
+  "straight": {
+    "max_float_error": 6.811959407659884e-08,
+    "max_unorm_error": 1,
+    "alpha_at_half_gap": [
+      1.0,
+      0.25
+    ],
+    "hidden_rgb_delta": 0,
+    "over_black_cell": [
+      143,
+      32,
+      48,
+      128
+    ],
+    "over_blue_cell": [
+      143,
+      32,
+      48,
+      128
+    ],
+    "seam": 0
+  },
+  "sheets": {
+    "steam_anim": {
+      "pairs": 1728,
+      "different_alpha": 969,
+      "max_rgb8": 1,
+      "over_one": 0,
+      "unchanged": 1693
+    },
+    "smoke_new_plumes": {
+      "pairs": 1728,
+      "different_alpha": 1226,
+      "max_rgb8": 12,
+      "over_one": 190,
+      "unchanged": 1037
+    },
+    "cig_smoke_sheet": {
+      "pairs": 1728,
+      "different_alpha": 1029,
+      "max_rgb8": 0,
+      "over_one": 0,
+      "unchanged": 1728
+    }
+  },
+  "baseline_repeat": true
+}

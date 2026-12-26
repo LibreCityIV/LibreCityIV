@@ -1,0 +1,35 @@
+{
+  "layer_kind": "X++",
+  "missing": [],
+  "trace": {
+    "display_frames": 2891,
+    "target_surface_frames": 2836,
+    "target_latches": 2833,
+    "target_display_draws": 2887,
+    "target_draws_excluded": {
+      "RegionSampling": 942,
+      "ScreenCapture": 5
+    },
+    "display_client_samples": 2887,
+    "display_client_active": 2887
+  },
+  "scope": "latency",
+  "latency_samples": 2457,
+  "max_display_skew_ns": 208,
+  "matched": 2457,
+  "target_token_matches": 2457,
+  "target_latch_matches": 2457,
+  "target_surface_matches": 2457,
+  "display_gpu_yes": 2457,
+  "display_gpu_no": 0,
+  "display_gpu_unknown": 0,
+  "display_client_samples": 2457,
+  "display_client_active": 2457,
+  "game_draws": 2457,
+  "game_draws_with_client_active": 2457,
+  "stuffing": 623,
+  "hwc_snapshot": {
+    "composition": "CLIENT",
+    "force_client": false
+  }
+}

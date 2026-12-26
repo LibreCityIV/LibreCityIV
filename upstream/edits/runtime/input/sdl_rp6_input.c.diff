@@ -1,0 +1,34 @@
+a250 5
+#ifdef GTA4_FOLD8_CE
+    (void)driving_mode;
+    *out_x = raw_x;
+    *out_y = raw_y;
+#else
+a273 1
+#endif
+a277 11
+#ifdef GTA4_FOLD8_CE
+    if ((driving_mode || gta4_input_get_aim_sensitivity() == 1.0f) &&
+        (lt_norm <= GTA4_RP6_GYRO_L2_THRESH || !__atomic_load_n(&g_gyro_enabled, __ATOMIC_ACQUIRE))) {
+        *out_x = raw_x;
+        *out_y = raw_y;
+        return;
+    }
+    double sx = raw_x / 32767.0;
+    double sy = raw_y / 32767.0;
+    if (!driving_mode) {
+#else
+a290 1
+#endif
+a1277 7
+#if defined(GTA4_MAC_VISUAL)
+    const char *watch = getenv("GTA4_MAC_WATCH");
+    if (!watch || *watch != '1') {
+        wflags = (wflags & ~SDL_WINDOW_SHOWN) | SDL_WINDOW_HIDDEN;
+        fprintf(stderr, "MacVisual hidden SDL window %dx%d\n", w, h);
+    }
+#endif
+d1281 1
+a1281 2
+                               w, h, api_flag | (wflags & (SDL_WINDOW_HIDDEN | SDL_WINDOW_SHOWN))
+                                     | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);

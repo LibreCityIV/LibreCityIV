@@ -1,0 +1,7 @@
+a1258 4
+#ifdef GTA4_FOLD8_CE
+                    // b_flag allows reuse. CE requests a restore at the end of each run.
+                    const uint32_t last_arg = ((i + 1) == count || b_flag == 0u) ? 1u : 0u;
+#else
+a1259 1
+#endif

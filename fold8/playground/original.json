@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "title": "Прогулка в грозу",
+  "scene": {
+    "location": "overpass",
+    "weather": "storm",
+    "time": "19:45",
+    "heading": 87.07727
+  },
+  "variant": "original",
+  "steps": [
+    {
+      "op": "wait",
+      "frames": 150
+    },
+    {
+      "op": "capture",
+      "frames": 1
+    },
+    {
+      "op": "walk",
+      "ms": 1250
+    },
+    {
+      "op": "wait",
+      "frames": 30
+    },
+    {
+      "op": "capture",
+      "frames": 3
+    }
+  ]
+}

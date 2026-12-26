@@ -1,0 +1,113 @@
+{
+  "matched": 2149,
+  "max_display_skew_ns": 105,
+  "clock_spread_ns": 52,
+  "desired_equals_buffer_minus_one_times_33333333": 2149,
+  "intervals": {
+    "present": {
+      "count": 2148,
+      "max_ns": 45684531,
+      "over_49_9_ms": 0,
+      "regular_1ms": 1148,
+      "side_1ms": 66
+    },
+    "queue": {
+      "count": 2148,
+      "max_ns": 46336250,
+      "over_49_9_ms": 0,
+      "regular_1ms": 1115,
+      "side_1ms": 89
+    },
+    "ready": {
+      "count": 2148,
+      "max_ns": 59794010,
+      "over_49_9_ms": 1,
+      "regular_1ms": 1105,
+      "side_1ms": 94
+    },
+    "display_start": {
+      "count": 2148,
+      "max_ns": 50171615,
+      "over_49_9_ms": 1,
+      "regular_1ms": 2146,
+      "side_1ms": 0
+    },
+    "latch": {
+      "count": 2148,
+      "max_ns": 50139948,
+      "over_49_9_ms": 1,
+      "regular_1ms": 2143,
+      "side_1ms": 0
+    },
+    "shown": {
+      "count": 2148,
+      "max_ns": 50000052,
+      "over_49_9_ms": 1,
+      "regular_1ms": 1282,
+      "side_1ms": 849
+    }
+  },
+  "latch_to_show": {
+    "10_to_under_14ms": {
+      "count": 1188,
+      "median_ns": 11859192.0,
+      "p95_ns": 11975728
+    },
+    "14ms_or_more": {
+      "count": 16,
+      "median_ns": 16027082.5,
+      "p95_ns": 16117134
+    },
+    "under_10ms": {
+      "count": 945,
+      "median_ns": 7742447,
+      "p95_ns": 7839478
+    }
+  },
+  "by_display_jank": {
+    "none": {
+      "latch_to_show": {
+        "count": 945,
+        "median_ns": 7742447,
+        "p95_ns": 7839478
+      },
+      "start_to_show": {
+        "count": 945,
+        "median_ns": 8208592,
+        "p95_ns": 8240415
+      }
+    },
+    "sf_gpu_deadline_missed": {
+      "latch_to_show": {
+        "count": 2,
+        "median_ns": 15961119.0,
+        "p95_ns": 16005937
+      },
+      "start_to_show": {
+        "count": 2,
+        "median_ns": 16375493.5,
+        "p95_ns": 16396041
+      }
+    },
+    "stuffing": {
+      "latch_to_show": {
+        "count": 1202,
+        "median_ns": 11860207.0,
+        "p95_ns": 11985051
+      },
+      "start_to_show": {
+        "count": 1202,
+        "median_ns": 12372134.0,
+        "p95_ns": 12415207
+      }
+    }
+  },
+  "side_after_regular_latch": 848,
+  "side_with_delay_band_change": 849,
+  "side_transitions": {
+    "none_to_stuffing": 423,
+    "stuffing_to_none": 416,
+    "stuffing_to_sf_gpu_deadline_missed": 1,
+    "stuffing_to_stuffing": 9
+  }
+}

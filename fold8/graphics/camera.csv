@@ -1,0 +1,5 @@
+main_view,axes,one_match,frames,samples,rotation_error_max,position_error_max
+False,"-z,x,-y",False,112,224,0.3561613985255465,1675.878245859636
+False,"y,x,-z",False,112,112,0.35616141773097043,1675.8782665663791
+True,"x,-z,y",True,112,224,4.1044506141063586e-08,3.349576695654832e-05
+True,"x,y,z",True,112,112,1.569294527659082e-08,3.4017885695902805e-05

@@ -1,0 +1,9 @@
+run,scene,frame,mrt,first_depth,last_depth,point_lod0_margin,tone_pass,tone_draw,tone_other_extent,tone_hdr_tex,tone_stencil_copy_tex
+A,flat,1619,8,9,21,0.489817,19,553,3,6,2
+A,road,1812,25,26,40,0.489817,38,2832,3,6,2
+B,flat,1674,8,9,21,0.489817,19,553,3,6,2
+B,road,1917,25,26,40,0.489817,38,2856,3,6,2
+C,flat,1686,8,9,21,0.489817,19,553,3,6,2
+C,road,1945,25,26,40,0.489817,38,2843,3,6,2
+D,flat,1607,8,9,21,0.489817,19,553,3,6,2
+D,road,1866,25,26,40,0.489817,38,2823,3,6,2

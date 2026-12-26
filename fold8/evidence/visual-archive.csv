@@ -1,0 +1,9 @@
+run,scene,frame,draws,litsprite_draws,changed_rgb,outside_max,restored
+A,flat,1619,593,,0,0,1
+A,road,1812,2870,2809 2812,784974,44,1
+B,flat,1674,593,,0,0,1
+B,road,1917,2894,2833 2834 2836,785396,35,1
+C,flat,1686,593,,0,0,1
+C,road,1945,2881,2821,785400,35,1
+D,flat,1607,593,,0,0,1
+D,road,1866,2861,2803,785400,60,1

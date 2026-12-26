@@ -1,0 +1,139 @@
+"""Supervisor tests. Never launch CE, access a real profile or connect to Android."""
+from contextlib import redirect_stdout
+import fcntl
+import io
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+import bench
+import scenes
+
+
+class BenchTest(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+
+    def test_orders(self):
+        for case in scenes.STOCK:
+            self.assertEqual(bench.job_order(case, None, False), ["A"])
+            with self.assertRaisesRegex(ValueError, "only stock"):
+                bench.job_order(case, "B", False)
+        for case in ("step",):
+            self.assertEqual(bench.job_order(case, None, False), list("AABA"))
+            self.assertEqual(bench.job_order(case, None, True), list("AB"))
+            self.assertEqual(bench.job_order(case, "B", False), ["B"])
+        for case in scenes.WEATHER:
+            self.assertEqual(len(bench.job_order(case, None, False)), 2)
+            self.assertEqual(len(bench.job_order(case, None, True)), 1)
+            self.assertEqual(set(scenes.plan(case)["order"]), {"A","B"})
+
+    def test_stop_does_not_retry_or_start_another_case(self):
+        args = SimpleNamespace(action="all", variant=None, quick=False, watch=False, attempts=4)
+        def cancel(paths, path, *unused):
+            with (self.root/".queue").open("a") as other:
+                with self.assertRaises(BlockingIOError):
+                    fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            bench.cancel(paths["runs"])
+            return False
+        with (self.root/".queue").open("a+") as lock, patch.object(bench, "take", side_effect=cancel) as take:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(bench.run_series({"runs":self.root}, args, lock), 2)
+            take.assert_called_once()
+            path = self.root/(self.root/".queue").read_text().strip()
+            self.assertTrue(json.loads((path/"series.json").read_text())["cancelled"])
+        with self.assertRaisesRegex(ValueError,"no active"):
+            bench.cancel(self.root)
+
+    def test_profile_isolation_and_preview(self):
+        source, support = self.root/"slot", self.root/"fixture.dll"
+        source.write_bytes(b"fixture")
+        support.touch()
+        path = self.root/"take"
+        bench.stage({"slot":source, "social":support}, path, "step", "B")
+        slot = next(path.rglob("SGTA411"))
+        self.assertFalse(slot.samefile(source))
+        slot.write_bytes(b"changed")
+        self.assertEqual(source.read_bytes(), b"fixture")
+        meta = dict(scope="mac_visual", interactive=True, status="started")
+        bench.write(path/"take.json",meta)
+        args = SimpleNamespace(take=path, action="step", camera=[1,0,50,0,0,0,480])
+        bench.control(args)
+        self.assertTrue((path/"pause").exists() and (path/"step").exists())
+        self.assertEqual((path/"camera.txt").read_text().strip(), "1 0 50 0 0 0 480")
+        args.action = "resume"
+        bench.control(args)
+        self.assertFalse((path/"pause").exists() or (path/"step").exists())
+        args.camera[-1] = 900
+        with self.assertRaises(ValueError):
+            bench.control(args)
+        meta["interactive"] = False
+        bench.write(path/"take.json",meta)
+        with self.assertRaisesRegex(ValueError, "interactive"):
+            bench.control(args)
+
+    def test_completed_series(self):
+        run = self.root/"run"
+        take = run/"wheel"
+        take.mkdir(parents=True)
+        (take/"take.json").touch()
+        series = dict(scope="mac_visual", ok=["wheel"], failed=["broken"])
+        bench.write(run/"series.json", series)
+        self.assertEqual(bench.completed(run), [take])
+        self.assertEqual(bench.completed(take), [take])
+        series["ok"] = [".."]
+        bench.write(run/"series.json", series)
+        with self.assertRaises(ValueError):
+            bench.completed(run)
+
+    def test_spatial_gust_needs_actual_ps_in_each_frame(self):
+        directory = self.root/"fold-traces"/"capture"
+        directory.mkdir(parents=True)
+        events = dict(gust_trace=[], gust_fallback=[])
+        phases, draws = [], []
+        for i, program in enumerate(((2436,1118428949,3852840181), (2600,1972229422,3946130094))):
+            first = (i+1)*300
+            events["gust_trace"].append(dict(first=first, ms=i*9000+2550))
+            phases.append(dict(anchors=[{},dict(first=first)], start_ms=i*9000))
+            for n in range(first, first+3):
+                (directory/f"{n}.bin").touch()
+                draws.append([SimpleNamespace(call=SimpleNamespace(hr=0),
+                               states={"state.shader": SimpleNamespace(args=(0,)*5+program)})])
+        with patch.object(scenes.frame_diff,"read"), patch.object(scenes.frame_diff,"draws",side_effect=draws):
+            self.assertEqual([x["pixel_slot"] for x in scenes.rain_programs(self.root,events,phases)], [2,3])
+        draws[4] = draws[1]
+        with patch.object(scenes.frame_diff,"read"), patch.object(scenes.frame_diff,"draws",side_effect=draws):
+            with self.assertRaisesRegex(ValueError, "expected one rain"):
+                scenes.rain_programs(self.root,events,phases)
+
+    def test_shader_mismatch(self):
+        with self.assertRaisesRegex(ValueError,"missing FoldInputs"):
+            scenes.water_program(self.root)
+        trace = self.root/"fold-traces"/"capture"/"120.bin"
+        trace.parent.mkdir(parents=True)
+        trace.touch()
+        def state(idx, values):
+            return SimpleNamespace(args=(0,)*idx+values)
+        def shader(ps):
+            return state(1, scenes.iv_ripple_draw.VS+(0,)+ps)
+        states = {"state.depth":state(11,(1,3,0,240)), "state.vb0":state(2,(36,)),
+                  "state.viewport":state(11,(1,5,6,1)), "state.shader":shader((908,2754349738,3477326547))}
+        draw = SimpleNamespace(call=SimpleNamespace(op="dev_draw_primitive",args=(0,5),hr=0), states=states)
+        with patch.object(scenes.frame_diff,"read"), patch.object(scenes.frame_diff,"draws",return_value=[draw]):
+            with self.assertRaisesRegex(ValueError,"differs from Fold"):
+                scenes.water_program(self.root)
+            states["state.shader"] = shader(scenes.iv_ripple_draw.PS)
+            self.assertEqual(scenes.water_program(self.root)["sampled_frames"], [120])
+            draw.call.hr = -1
+            with self.assertRaisesRegex(ValueError,"incorrect water"):
+                scenes.water_program(self.root)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,46 @@
+{
+  "run": "plainabba",
+  "present_thread": "GTA4_Render",
+  "clock_ticks_per_second": 100,
+  "seconds": 63.21,
+  "process_ticks": 18609,
+  "process_cores": 2.944,
+  "groups": {
+    "GTA4_Main": {
+      "matched_threads": 2,
+      "cpu_ticks": [
+        4505,
+        0
+      ],
+      "combined_cores": 0.7127
+    },
+    "GTA4_Render": {
+      "matched_threads": 1,
+      "cpu_ticks": [
+        2751
+      ],
+      "combined_cores": 0.4352
+    },
+    "dxvk-cs": {
+      "matched_threads": 1,
+      "cpu_ticks": [
+        1327
+      ],
+      "combined_cores": 0.2099
+    },
+    "dxvk-submit": {
+      "matched_threads": 1,
+      "cpu_ticks": [
+        180
+      ],
+      "combined_cores": 0.0285
+    },
+    "dxvk-frame": {
+      "matched_threads": 1,
+      "cpu_ticks": [
+        1150
+      ],
+      "combined_cores": 0.1819
+    }
+  }
+}

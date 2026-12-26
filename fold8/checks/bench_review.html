@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>GTA IV · Постановка проверок</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#11161a;--tile:#1b2228;--edge:#323b43;--text:#f4f4f2;--muted:#b1bcc6;--green:#97e3cd;--orange:#ffc889}
+body{margin:0 auto;background:var(--bg);color:var(--text);font:15px/1.49 system-ui,sans-serif;font-variant-numeric:tabular-nums;max-width:1350px;padding:0 4vw 32px}
+h1,h2,h3,p{margin:0}
+header,.line{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{height:74px;border-bottom:1px solid var(--edge)}
+header b,.tag{font:600 12px/1.35 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.07em;color:var(--green)}
+header b{font-size:15px}
+small,.hint{color:var(--muted);font-size:13px}
+h1{font-size:clamp(28px,3vw,42px);line-height:1.13;letter-spacing:-.04em;margin-bottom:8px}
+.intro{margin:28px 0}
+.intro p{color:var(--muted);max-width:800px}
+.layout{display:grid;grid-template-columns:238px minmax(0,1fr);gap:30px}
+button{color:var(--text);font:inherit;border:1px solid var(--edge);background:none;cursor:pointer;padding:7px 12px;border-radius:7px}
+button:hover{background:#29363e}button:focus-visible{outline:2px solid white;outline-offset:3px}
+button[aria-pressed=true]{color:var(--green);border-color:#5b9585;background:#203933}
+nav{display:grid;gap:7px;margin:12px 0 24px}
+nav button{text-align:left;padding:13px;font-weight:600;line-height:1.25}
+nav small{display:block;font-weight:400;margin:6px 0 0 27px;color:var(--muted);font-size:12px}
+.num{font:12px ui-monospace,monospace;display:inline-block;width:27px;color:var(--muted)}
+aside p{font-size:13px;color:var(--muted);margin:7px 0 15px}
+aside hr{border:0;border-bottom:1px solid var(--edge);margin:22px 0}
+h2{font-size:clamp(21px,2.1vw,30px);line-height:1.2;letter-spacing:-.025em;margin:8px 0 17px;max-width:880px}
+h3{font-size:16px;margin-bottom:6px}
+article{min-width:0}
+.archive{border-left:3px solid var(--orange);background:#292520;padding:14px 18px;margin:0 0 16px}
+.archive .tag{color:var(--orange)}
+.archive p{color:#f4e3cc;margin-top:5px}
+.archive small{color:#dfbb97}
+.panel{padding:18px 20px;background:var(--tile);border:1px solid var(--edge);border-radius:11px;margin:14px 0}
+#event{margin:8px 0 3px}
+#line{position:relative;height:70px;margin:6px 9px 3px}
+#track{position:absolute;inset:30px 0 auto;height:5px;border-radius:4px;background:linear-gradient(to right,#667583 var(--start),#5ca88f var(--start))}
+#marks i{position:absolute;top:25px;height:15px;width:3px;background:#a4efd5;transform:translateX(-1px)}
+#marks i.zero{height:35px;top:15px;background:#ffd39d}
+#ticks{position:absolute;bottom:0;display:flex;justify-content:space-between;width:100%;font-size:13px;color:var(--muted)}
+#t0{position:absolute;color:var(--orange);font-size:12px;top:-4px;left:var(--start);transform:translateX(-15%)}
+#times{color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:19px}
+.two p,.two ul{color:var(--muted);margin:0;padding:0}
+.two li{margin:0 0 3px 17px}
+.actions{display:flex;flex-wrap:wrap;gap:7px;margin:12px 0}
+.actions button{font-size:13px}
+#decision{display:flex;gap:12px;align-items:baseline;color:var(--text);margin-top:16px}
+#decision b{color:var(--green);white-space:nowrap}
+details{margin-top:13px;border-top:1px solid var(--edge);padding-top:10px}
+summary{cursor:pointer;color:var(--muted);font-size:13px}
+code{display:block;font:13px/1.65 ui-monospace,monospace;color:#c7d6e6;overflow-wrap:anywhere;margin-top:8px}
+footer{font-size:13px;color:var(--muted);padding-top:12px}
+@media(max-width:850px){.layout{grid-template-columns:1fr;gap:10px}nav{display:flex;flex-wrap:wrap;margin-bottom:10px}nav button{font-size:14px;padding:10px}
+nav small,aside section{display:none}.panel{padding:14px}header{height:auto;padding:16px 0}.intro{margin:20px 0}}
+@media(max-width:580px){.two{grid-template-columns:1fr;gap:14px}#decision{display:block}#decision b{display:block}.num{display:none}}
+</style>
+<header><b>GTA IV &nbsp; / &nbsp; Fold8</b><small>Проект бенчмарка &nbsp; • &nbsp; Разбор на Mac без запуска игры</small></header>
+<div class="intro"><h1>Постановка проверок</h1>
+<p id="intro"></p></div>
+<div class="layout">
+<aside><div class="tag">Сцены</div><nav id="cases" aria-label="Сцена"></nav>
+<section><hr><h3>Как читать результат</h3>
+<p>Архив содержит фактические данные Fold8. Ни одна пара из этой серии не доказывает видимое улучшение.</p>
+<p>Дальше показаны план съёмки и модель решений. Запросы на телефон не отправляются.</p>
+<hr><h3>Порядок серии</h3>
+<p>Два контроля A0 и A1. Если совпали входы и фон, серия переходит к B с одним флажком. Затем A2 проверяет возврат.</p></section>
+</aside>
+<article>
+<div class="line"><span class="tag" id="mode"></span><small id="id"></small></div>
+<h2 id="question"></h2>
+<div class="archive"><div class="tag">Архив 953 &nbsp; / &nbsp; Почему сравнение не годится</div><div id="archive"></div></div>
+<div class="panel">
+<div class="tag">Проект съёмки &nbsp; / &nbsp; Ноль времени</div><p id="event"></p>
+<div id="line"><div id="track"></div><div id="marks"></div><span id="t0">0</span><div id="ticks"><span id="from"></span><span id="to"></span></div></div>
+<div id="times"></div>
+<div class="two"><div><h3>Обычный вид</h3><p id="normal"></p></div><div><h3>Крупный план</h3><p id="zoom"></p></div></div>
+<div class="two"><div><h3>Что измерить</h3><p id="metric"></p></div><div><h3>Контрольные проверки</h3><ul id="controls"></ul></div></div>
+</div>
+<div class="panel">
+<div class="tag">Модель решений &nbsp; / &nbsp; Что будет дальше</div>
+<div class="actions" id="actions" role="group" aria-label="Пример исхода"></div>
+<div id="decision" aria-live="polite"><b id="name"></b><span id="next"></span></div>
+<details><summary>Поля рецепта и требования к диагностической сборке</summary><code id="cue"></code><code id="needs"></code><code id="recipe"></code><code id="cmd"></code></details>
+</div>
+<footer>Полоски на шкале показывают запланированные снимки. Для короткого видео сохраняется также движение до и после события. Сохраняются все попытки, включая промахи.</footer>
+</article></div>
+<script>
+const report=/*REPORT*/;
+const el=id=>document.getElementById(id);
+function text(id,v){el(id).textContent=v}
+function add(parent,type,v){const n=document.createElement(type);n.textContent=v;parent.append(n);return n}
+function press(id,i){[...el(id).children].forEach((b,k)=>b.setAttribute("aria-pressed",k===i))}
+const actions={start:"Старт",miss:"Два промаха",ready:"Контроли совпали",drift:"Входы разные",no_effect:"Эффекта нет",restore:"Сбой возврата"};
+const issues={before_drying:"Снято до высыхания",wind_mismatch:"Разный ветер",stunt_no_support:"Трюк на боку",missed_puddle:"Мимо лужи",clear_path:"Путь свободен",selector_skipped:"Отказ фильтра"};
+let current;
+function decide(key){
+ const r=current.simulation[key], site=current.shot.search[r.candidate];
+ const msg={
+ scout:["Поиск",site+"."],
+ record:["Записать "+r.arm,"Сохранить постановку и включить только "+current.marker+". Вернуть исходный режим в A2."],
+ reject_block:["Прервать серию","Не запускать B по разным входам. Разобрать расхождение контрольных дублей."],
+ record_failure:["Зафиксировать отказ","Событие произошло и входы сопоставимы. Не перебирать дубли в поисках красивого B. Проверить возврат."],
+ recover:["Остановить очередь","Проверить журнал восстановления и файлы владельца до следующей установки."],
+ no_site:["Отложить","Список площадок исчерпан. Сохранить все промахи."]}[r.action];
+ press("actions",Object.keys(actions).indexOf(key));text("name",msg[0]);text("next",msg[1])
+}
+function seconds(t){return (t/1000).toLocaleString("ru-RU",{maximumFractionDigits:3})+" с"}
+function show(i){
+ current=report.scenes[i];const s=current.shot;press("cases",i);
+ text("mode",s.mode==="input"?"Повтор входных данных":"Живая сцена");
+ text("id",current.case+"  /  "+current.marker);text("question",s.question);
+ el("archive").replaceChildren();current.archive.forEach(c=>{const p=add(el("archive"),"p",c.note+"  ");add(p,"small",c.a+" / "+c.b)});
+ text("event",s.event);text("normal",s.views[0]);text("zoom",s.views[1]);text("metric",s.metric);
+ el("controls").replaceChildren();s.controls.forEach(c=>add(el("controls"),"li",c));
+ const [a,b]=s.window_ms, pct=t=>100*(t-a)/(b-a)+"%";
+ el("line").style.setProperty("--start",pct(0));text("from",seconds(a));text("to","+"+seconds(b));
+ el("marks").replaceChildren();s.marks_ms.forEach(t=>{const bar=add(el("marks"),"i","");bar.style.left=pct(t);bar.title=seconds(t);if(!t)bar.className="zero"});
+ text("times",s.marks_ms.map(seconds).join("  ·  "));
+ text("cue",s.cue+" / "+s.match.join(", "));text("needs",current.required.join(" · "));
+ text("recipe","SHA-256  "+current.recipe_sha256);text("cmd","python3 -B fold8/checks/engine_bench.py review --case "+current.case);
+ decide("start")
+}
+report.scenes.forEach((s,i)=>{const b=add(el("cases"),"button","");
+ add(b,"span",String(i+1).padStart(2,"0")).className="num";b.append(s.shot.title);
+ add(b,"small",issues[s.archive.at(-1).reasons[0]]||"Нет окна события");b.onclick=()=>show(i)});
+Object.entries(actions).forEach(([k,v])=>add(el("actions"),"button",v).onclick=()=>decide(k));
+text("intro","Архив Fold8 за "+report.recorded_on+"  ·  Запусков в выборке — "+report.runs+"  ·  Кадров — "+report.frames+"  ·  Сцен — "+report.scenes.length);
+show(0)
+</script></html>

@@ -1,0 +1,10 @@
+a74 3
+#ifdef GTA4_FOLD8_CE
+    int   (*report_actual_work_duration)(void *session, int64_t actual_ns); /* NDK status */
+#else
+a75 1
+#endif
+a126 3
+#ifdef GTA4_FOLD8_CE
+void gta4_sched_adpf_pause(int paused);
+#endif

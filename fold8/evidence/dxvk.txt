@@ -1,0 +1,5 @@
+dxvk_backend.cpp: OK
+d3d9_shim.c: OK
+ordinary writes [4,12)=A then [0,8)=B: expected BBBBBBBBAAAA, got BBBBAAAAAAAA
+injected Lock failure: successful uploads=0 queued spans=0
+float mirrors: 10000 VS + 10000 PS, uploads=416277, matches=20000, no invalid gaps

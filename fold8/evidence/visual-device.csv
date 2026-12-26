@@ -1,0 +1,8 @@
+run,expect,bin_status,bins,bin_windows,draws,target,control,wrong,ambiguous,names,fog_original,fog_ps5,exhaust_4,exhaust_1,sampled,missed,stream_samples,stream_unresolved,windows,consistent,opposite,fog,fog_zero,exhaust,exhaust_zero,breath,breath_gt1,breath_zero,breath_max,breath_moving,moving_gt1,breath_zw_to_xy,breath_xy_to_zw
+base-step,original,unresolved,12,4,47,24,20,0,3,ped_exhale_linger|ped_exhale_vapour,6,0,24,0,46,1,,,,,,,,,,,,,,,,,
+fog-step,fog,ok,15,5,46,7,39,0,0,,0,7,36,0,38,1,,,,,,,,,,,,,,,,,
+exhaust-step,exhaust,ok,15,5,39,27,12,0,0,,6,0,0,27,39,0,,,,,,,,,,,,,,,,,
+dry-step,original,ok,9,3,29,15,14,0,0,,3,0,15,0,29,0,31587,6834,6608,0,0,3394,3394,24908,24908,3109,2889,220,36.965389,432,432,0,0
+wet-a,original,unresolved,6,2,51,6,42,0,3,ped_exhale_linger|ped_exhale_vapour,0,0,6,0,50,1,61699,27634,17524,1849,0,963,963,24663,24663,12374,362,164,5.570961,4998,63,1849,0
+rain-b,original,unresolved,6,2,54,6,39,0,9,ped_exhale_linger|ped_exhale_vapour,0,0,6,0,54,0,73938,24885,16815,1719,0,1229,1229,39859,39859,12502,120,184,3.038329,4613,30,1719,0
+wet-c,original,unresolved,6,2,39,9,27,0,3,ped_exhale_linger|ped_exhale_vapour,0,0,9,0,39,0,70602,24212,18380,1568,0,1649,1649,40195,40195,12664,66,164,2.328409,4871,16,1568,0

@@ -1,0 +1,10 @@
+d30 1
+a30 1
+/* Standalone empty lifted table. */
+d34 14
+d116 1
+a116 4
+    if (g_failures) return 1;
+    gta4_register_winmm_audio_shims();
+    gta4_register_dsound_shims();
+    if (gta4_dispatch_registration_failed()) return 1;

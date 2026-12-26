@@ -1,0 +1,239 @@
+"""Exercise the lifter's register promotion on synthetic x86, without a PE."""
+import os
+from pathlib import Path
+import struct
+import subprocess
+import tempfile
+
+if __package__:
+    from . import gta4_lift as lift
+else:
+    import gta4_lift as lift
+
+
+# Initialise partial registers, carry the upper XMM lanes through MOVSS, and
+# exercise PUSH ESP using its pre-decrement value. EBP selects the CMP result.
+PREFIX = bytes.fromhex("""
+    89c1 89cb b878563412 b4ab b26a 89c3 b92a000000 bf00030000
+    54 5e 897720 be00020000 0f28c3 f30f10c2 0f1107 8906 39e8
+""")
+TARGET = 0x00D97C00
+MARKER = "/* local guest registers */"
+
+
+def sources(mode=True):
+    lf = lift.GTA4Lifter(None, 0x00D90000, 0x01AEB000)
+    assert MARKER not in lf.lift_function(PREFIX + b"\xc3", 0x00D91000)
+    lf.promote_registers = mode
+    for raw in (b"\x89\xc8\xc3", PREFIX + bytes.fromhex("ffd0 ffd0 ffd0 c3")):
+        assert MARKER not in lf.lift_function(raw, 0x00D91000)
+    fp = lf.lift_function(PREFIX + bytes.fromhex("f30f59c1 c3"), 0x00D91000)
+    assert (MARKER in fp) == (mode == "precise")
+    if mode == "precise":
+        def leaf(raw):
+            ins, *_ = lf.disasm_function_ir(bytes.fromhex(raw), TARGET)
+            return lift.leaf_clobbers(TARGET, ins)
+
+        assert leaf("b4ff 6689da f20f10c1 c9 c20800") == {
+            "eax", "ebx", "edx", "esp", "ebp", "xmm[0]", "xmm[1]"}
+        assert leaf("f20f1000 c3") == {"xmm[0]", "esp"}
+        for raw in ("a5 c3", "f3a5 c3", "f7e1 c3", "e800000000 c3", "7500 c3", "cc c3"):
+            assert leaf(raw) is None, raw
+        # A discontinuity must invalidate a summary even without a branch.
+        pair, *_ = lf.disasm_function_ir(bytes.fromhex("90 90 c3"), TARGET)
+        assert lift.leaf_clobbers(TARGET, pair[::2]) is None
+        # Model only the explicit outputs of the test callee below. It reads
+        # ALL incoming registers in observe(), including those not reloaded.
+        lf.register_clobbers[TARGET] = {"esp", "ebx", "ecx", "edi", "xmm[0]"}
+
+    # ADC ebx, ecx consumes the callee's CF. Store all lanes, then RET 8.
+    resume = bytes.fromhex("11cb 0f114710 c20800")
+    cases = {
+        "direct": b"\xe8" + resume,
+        "indirect": bytes.fromhex("ff542418") + resume,  # call [esp+24]
+        "tail": bytes.fromhex("ff642418"),              # jmp [esp+24]
+        "conditional": bytes.fromhex("0f84 c3"),        # je external; ret
+        "gap": b"",                                     # implicit dispatch_jmp
+        "table": bytes.fromhex("ff642418 c3"),          # resolved switch + fallback
+        "fail": bytes.fromhex("cd29"),
+        "int3": b"\xcc",                                # no explicit C return
+        "getpc": bytes.fromhex("e800000000 58 c3"),
+        "loop": bytes.fromhex("42 49 75fc c3"),         # inc edx; dec ecx; jnz
+        "repeat": bytes.fromhex("f3a4 89f0 c3"),        # rep movsb; mov eax,esi
+    }
+    generated = ['#define GTA4_USE_LOCAL_MEM 1', '#include "cpu.h"',
+                 '#include "lifted_registers.h"', '#include "cpu_fpu_ext.h"',
+                 '#include "lifted_flags.h"', '#include "lifted_sse.h"',
+                 f'void L_{TARGET:08X}(CPU *);']
+    harness = ['#include "cpu.h"', f'#define TARGET 0x{TARGET:08X}u']
+    for i, (name, suffix) in enumerate(cases.items()):
+        va = 0x00D91000 + i * 0x100
+        pc = va + len(PREFIX)
+        if name in ("direct", "conditional"):
+            n = 1 if name == "direct" else 2
+            suffix = suffix[:n] + struct.pack("<i", TARGET - pc - n - 4) + suffix[n:]
+        ins, end, labels, tables = lf.disasm_function_ir(PREFIX + suffix, va)
+        if name == "table":
+            labels.add(pc + 4)
+            tables[pc] = [pc + 4, TARGET]
+        elif name == "loop":
+            # Place the loop before the true entry, as in non-contiguous CFGs.
+            ins = ins[-4:] + ins[:-4]
+        body = lf.emit_function_ir(va, end, ins, labels, tables)
+        assert MARKER in body and "RECOMP_TODO" not in body, body
+        if name == "direct":
+            assert "gta4_local_push32(" in body and "gta4_local_pop32(" in body, body
+            body, count, *_ = lift.devirtualize_chunk_text(body, {TARGET})
+            assert count == 1, body
+            if mode == "precise":
+                # The subsequent ADC is an independent full-state barrier.
+                after = body.split(f"L_{TARGET:08X}(c);")[1].split("_fl = gta4_get_flags(c);")[0]
+                assert "_r_eax = c->eax;" not in after and "_r_ebx = c->ebx;" in after
+                assert "gta4_put_flags(" in body
+        generated.append(body)
+        harness.extend([f'void L_{va:08X}(CPU *);', f'#define test_{name} L_{va:08X}',
+                        f'#define pc_{name} 0x{pc:08X}u'])
+    return "\n".join(generated), "\n".join(harness) + HARNESS
+
+
+HARNESS = r"""
+#include <assert.h>
+#include <setjmp.h>
+
+static CPU cpu;
+static uint8_t mem[4096];
+uint8_t *g_gta4_mem_base = mem;
+uint32_t g_image_delta;
+static jmp_buf env;
+static uint32_t return_pc;
+static int visits, misses, unwind;
+enum { ESP = 0x800, VALUE = 0x1234ab78 };
+
+static void reset(uint32_t pc) {
+    memset(&cpu, 0, sizeof(cpu));
+    memset(mem, 0, sizeof(mem));
+    cpu.esp = ESP;
+    cpu.ebp = VALUE;
+    cpu.edx = 0x76543210;
+    cpu.xmm[3] = (XMM){ .f32 = {1,2,3,4} };
+    cpu.xmm[2].f32[0] = 9;
+    wr32(ESP + 24, TARGET);
+    return_pc = pc;
+    visits = misses = unwind = 0;
+}
+
+static void observe(CPU *c) {
+    ++visits;
+    assert(c == &cpu && visits == 1);
+    assert(c->esp == ESP - (return_pc ? 4 : 0));
+    if (return_pc) assert(rd32(c->esp) == return_pc);
+    assert(c->eax == VALUE && c->ebx == VALUE && c->ecx == 42 && c->edx == 0x7654326a);
+    assert(c->esi == 0x200 && c->edi == 0x300 && c->zf && !c->cf && c->pf);
+    XMM x = { .f32 = {9,2,3,4} };
+    assert(!memcmp(&c->xmm[0], &x, 16) && !memcmp(mem + 0x300, &x, 16));
+    assert(rd32(0x200) == VALUE && rd32(0x320) == ESP);
+}
+
+void L_00D97C00(CPU *c) {
+    observe(c);
+    if (unwind) longjmp(env, 1);
+    c->ebx = 5; c->ecx = 6; c->cf = 1;
+    c->edi = 0x400;
+    c->xmm[0] = (XMM){ .f32 = {5,6,7,8} };
+    c->esp += 4;
+}
+void dispatch(CPU *c, uint32_t va) { assert(va == TARGET); L_00D97C00(c); }
+void dispatch_jmp(CPU *c, uint32_t va) { assert(va == pc_gap); L_00D97C00(c); }
+void gta4_dispatch_ic_slow(CPU *c, uint32_t va, gta4_ic_slot_t *slot) {
+    ++misses;
+    assert(va == TARGET && misses == 1);
+    *slot = (gta4_ic_slot_t){va, L_00D97C00};
+    slot->fn(c);
+}
+void gta4_fastfail(CPU *c, uint32_t code) {
+    observe(c);
+    assert(code == 42);
+    longjmp(env, 1);
+}
+
+static void returned(void) {
+    assert(visits == 1 && cpu.ebx == 12 && cpu.esp == ESP + 12);
+    XMM x = { .f32 = {5,6,7,8} };
+    assert(!memcmp(mem + 0x410, &x, 16) && !memcmp(&cpu.xmm[0], &x, 16));
+}
+
+int main(void) {
+    reset(pc_direct + 5);
+    test_direct(&cpu);
+    returned();
+    reset(pc_indirect + 4);
+    for (int i = 0; i < 2; ++i) {
+        visits = 0; cpu.esp = ESP;
+        test_indirect(&cpu);
+        returned();
+        assert(misses == 1);  /* second call hits the same CPU's inline cache */
+    }
+    gta4_lifted_fn tails[] = {test_conditional, test_tail, test_gap, test_table};
+    for (size_t i = 0; i < sizeof(tails) / sizeof(*tails); ++i) {
+        reset(0);
+        tails[i](&cpu);
+        assert(visits == 1 && cpu.ebx == 5 && cpu.cf && cpu.esp == ESP + 4);
+        assert(cpu.xmm[0].f32[3] == 8);
+    }
+    reset(0);
+    wr32(ESP + 24, pc_table + 4);
+    test_table(&cpu);
+    assert(!visits && cpu.ebx == VALUE && cpu.esp == ESP + 4);
+    reset(0);
+    wr32(ESP + 24, pc_gap);
+    test_table(&cpu);
+    assert(visits == 1 && cpu.ebx == 5 && cpu.esp == ESP + 4);
+    reset(0);
+    cpu.ebp++;
+    test_conditional(&cpu);
+    assert(!visits && cpu.ebx == VALUE && cpu.cf && cpu.esp == ESP + 4);
+    reset(pc_direct + 5);
+    unwind = 1;
+    if (!setjmp(env)) { test_direct(&cpu); abort(); }
+    assert(visits == 1 && cpu.esp == ESP - 4 && cpu.eax == VALUE);
+    reset(0);
+    if (!setjmp(env)) { test_fail(&cpu); abort(); }
+    assert(visits == 1 && cpu.esp == ESP && cpu.eax == VALUE);
+    reset(0);
+    test_int3(&cpu);
+    assert(!visits);
+    observe(&cpu);
+    reset(0);
+    test_getpc(&cpu);
+    assert(!visits && cpu.eax == pc_getpc + 5 && cpu.esp == ESP + 4);
+    reset(0);
+    test_loop(&cpu);
+    assert(cpu.ecx == 0 && cpu.edx == 0x7654326a + 42 && cpu.zf);
+    reset(0);
+    test_repeat(&cpu);
+    assert(cpu.ecx == 0 && cpu.eax == 0x200 + 42 && cpu.edi == 0x300 + 42);
+    assert(!memcmp(mem + 0x200, mem + 0x300, 42));
+    return 0;
+}
+"""
+
+
+def run(mode=True):
+    generated, harness = sources(mode)
+    with tempfile.TemporaryDirectory(prefix="gta4_registers_") as td:
+        root = Path(td)
+        (root / "generated.c").write_text(generated)
+        (root / "test.c").write_text(harness)
+        # Separate translation units keep the test callbacks opaque to LLVM.
+        for opt in ("-O1", "-O2"):
+            subprocess.run([os.environ.get("GTA4_CLANG", "clang"), "-std=c11", opt,
+                            "-I", lift.REPO_ROOT / "runtime/core", "-Wframe-larger-than=4096",
+                            "-Werror=frame-larger-than", "generated.c", "test.c", "-o", "test"],
+                           cwd=root, check=True)
+            subprocess.run([root / "test"], cwd=root, check=True, timeout=10)
+    print("[OK] guest register promotion, calls, tails, unwind and helpers (-O1/-O2)")
+
+
+if __name__ == "__main__":
+    run()
+    run("precise")

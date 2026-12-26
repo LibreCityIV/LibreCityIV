@@ -1,0 +1,94 @@
+{
+  "process_samples": 87222,
+  "candidates": [
+    "L_0101FE90",
+    "L_010D98E0",
+    "L_010F5C80",
+    "L_01153270",
+    "L_01199040",
+    "L_011FD0A0",
+    "L_0123DB80",
+    "L_0123F600",
+    "L_01459EE0",
+    "L_0147E600"
+  ],
+  "candidate_pc": 14027,
+  "gjk_stack": 9052,
+  "groups": {
+    "GTA4_Main": {
+      "samples": 21680,
+      "has_caller": 21626,
+      "candidate_pc": 2373,
+      "gjk_stack": 0,
+      "gjk_pc": 0,
+      "child_pc": 0,
+      "child_pc_gjk_parent": 0,
+      "target_pc": 0,
+      "const_pc": 0,
+      "nearest_unique_samples": 10893,
+      "nearest_unique_top": {
+        ".?AVCAutomobile@@": 1509,
+        ".?AVCObject@@": 1168,
+        ".?AVCRenderPhaseCascadeShadows@@": 1100,
+        ".?AVphSimulator@rage@@": 972,
+        ".?AVGtaThread@@": 960,
+        ".?AVCPed@@": 934,
+        ".?AVphCollider@rage@@": 480,
+        ".?AVCRenderPhaseWaterReflection@@": 361
+      },
+      "gjk_top_pc": {}
+    },
+    "GTA4_Render": {
+      "samples": 13968,
+      "has_caller": 11144,
+      "candidate_pc": 0,
+      "gjk_stack": 0,
+      "gjk_pc": 0,
+      "child_pc": 0,
+      "child_pc_gjk_parent": 0,
+      "target_pc": 568,
+      "const_pc": 639,
+      "nearest_unique_samples": 7701,
+      "nearest_unique_top": {
+        ".?AVgrmGeometryQB@rage@@": 2716,
+        ".?AVCDrawFragTypeDC@@": 1392,
+        ".?AVCDrawEntityDC@@": 733,
+        ".?AV?$T_CB_Generic_6Args@P6AXPBVrmcDrawable@rage@@ABVMatrix34@2@HHHH@ZPAV12@V32@HHCH@@": 333,
+        ".?AVCDrawFragDC@@": 306,
+        ".?AVgrcVertexBufferD3D@rage@@": 267,
+        ".?AVCDrawPedDC@@": 260,
+        ".?AVCDrawPlayerDC@@": 170
+      },
+      "gjk_top_pc": {}
+    },
+    "guest_workers": {
+      "samples": 40594,
+      "has_caller": 40265,
+      "candidate_pc": 11654,
+      "gjk_stack": 9052,
+      "gjk_pc": 2870,
+      "child_pc": 3738,
+      "child_pc_gjk_parent": 3729,
+      "target_pc": 0,
+      "const_pc": 0,
+      "nearest_unique_samples": 20833,
+      "nearest_unique_top": {
+        ".?AVGjkPairDetector@rage@@": 9051,
+        ".?AVcrmtComposerOptimized@rage@@": 5040,
+        ".?AVbtConvexConcaveCollisionAlgorithm@@": 1170,
+        ".?AVaudVoicePcAdpcm@rage@@": 670,
+        ".?AVaudVehicleAudioEntity@@": 606,
+        ".?AVbtConvexTriangleCallback@@": 561,
+        ".?AVcrCreatureComponentSkeleton@rage@@": 504,
+        ".?AVaudCompressorEffectPc@rage@@": 379
+      },
+      "gjk_top_pc": {
+        "L_01153270": 3729,
+        "L_01199040": 2870,
+        "L_011A8E40": 549,
+        "L_011A8530": 480,
+        "L_010BFF30": 272
+      }
+    }
+  }
+}

@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""Build a native Apple Silicon CE archive from the Android project's translation."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "fold8/checks"))
+from fold8.checks import lift as generation
+from build_record import digest as sha
+
+CORE = ROOT / "runtime/core"
+FLAGS = ["-arch", "arm64", "-std=c11", "-DGTA4_FOLD8_CE=1", "-fvisibility=hidden",
+         "-Wno-parentheses-equality", "-I", str(CORE)]
+
+
+def build(src, out, jobs, opt):
+    if out.is_relative_to(ROOT) or out.is_relative_to(src) or src.is_relative_to(out):
+        raise ValueError("use a separate output directory outside the clone and the input directory")
+    out.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (out / ".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        manifest, _ = generation.checked(src)
+        if manifest["lowering"]["promote_registers"] == "experimental-fp":
+            raise ValueError("diagnostic floating point translation is unsuitable for visual comparisons")
+        compile_library(src, out, jobs, opt, manifest)
+
+
+def compile_library(src, out, jobs, opt, manifest):
+    chunks = src / "chunks"
+    units = [chunks / name for name in (*generation.CHUNKS, generation.TABLE)]
+    decls = chunks / generation.DECLS
+    # Keep local calls within the defining unit bound to the original, like
+    # ELF --wrap. Other units and the dispatch table reach the wrapper.
+    cmake = (ROOT / "android/app/src/main/cpp/CMakeLists.txt").read_text()
+    hooks = sorted(set(re.findall(r"--wrap=(L_[0-9A-F]{8})", cmake)))
+    if len(hooks) != 10:
+        raise ValueError("check Android CE hook inventory")
+    pattern = re.compile(rb"^void (" + b"|".join(s.encode() for s in hooks) + rb")\(", re.M)
+    owners = {}
+    inputs = {}
+    for unit in [*units, decls]:
+        data = unit.read_bytes()
+        inputs[unit.name] = hashlib.sha256(data).hexdigest()
+        if inputs[unit.name] != manifest["outputs"]["chunks/" + unit.name]:
+            raise ValueError("translation changed: " + unit.name)
+        if unit != decls:
+            for name in pattern.findall(data):
+                if name.decode() in owners:
+                    raise ValueError("duplicate CE hook")
+                owners[name.decode()] = unit
+    if sorted(owners) != hooks:
+        raise ValueError("missing CE hook")
+    objects = out / ("O" + opt)
+    objects.mkdir(exist_ok=True)
+    adapter = objects / "lift_wrap.c"
+    adapter.write_text('#include "cpu.h"\n' + "".join(
+        f"void __wrap_{h}(CPU *);\nvoid {h}(CPU *c) {{ __wrap_{h}(c); }}\n" for h in hooks))
+    units.append(adapter)
+    inputs[adapter.name] = sha(adapter)
+    compiler = subprocess.check_output(["xcrun", "--sdk", "macosx", "--find", "clang"], text=True).strip()
+    sdk = subprocess.check_output(["xcrun", "--sdk", "macosx", "--show-sdk-path"], text=True).strip()
+    sdk_version = subprocess.check_output(["xcrun", "--sdk", "macosx", "--show-sdk-build-version"], text=True).strip()
+    flags = [*FLAGS, "-isysroot", sdk, "-O" + opt]
+    common = [sha(Path(compiler)), sdk_version, os.getenv("MACOSX_DEPLOYMENT_TARGET"), flags, inputs[decls.name],
+              [(x.name, sha(x)) for x in sorted(CORE.glob("*.h"))]]
+    environment = os.environ.copy()
+    for key in ("CPATH", "C_INCLUDE_PATH", "CCC_OVERRIDE_OPTIONS", "DEPENDENCIES_OUTPUT", "COMPILER_PATH"):
+        environment.pop(key, None)
+
+    def compile_unit(unit):
+        args = [compiler, *flags, *(f"-D{h}=__real_{h}" for h in hooks if owners[h] == unit)]
+        key = hashlib.sha256(json.dumps([common, inputs[unit.name], args]).encode()).hexdigest()
+        dest = objects / (unit.stem + ".o")
+        stamp = dest.with_suffix(".key")
+        if stamp.is_file() and dest.is_file() and stamp.read_bytes() == (key + sha(dest)).encode():
+            return dest
+        with tempfile.TemporaryDirectory(dir=objects) as tmp:
+            staged = Path(tmp) / dest.name
+            subprocess.run([*args, "-c", unit, "-o", staged], check=True, env=environment)
+            staged.replace(dest)
+            stamp.write_text(key + sha(dest))
+        return dest
+
+    results = []
+    with ThreadPoolExecutor(jobs) as pool:
+        for i, obj in enumerate(pool.map(compile_unit, units), 1):
+            results.append(obj)
+            if i % 32 == 0:
+                print(i, "of", len(units), flush=True)
+    archive = out / "libgta4lifted.a"
+    receipt = out / "lifted.json"
+    contents = dict(objects={obj.name: sha(obj) for obj in results}, opt=opt,
+                    source=sha(src / "lift.json"), hooks={h: owners[h].name for h in hooks})
+    if receipt.is_file() and archive.is_file():
+        expected = dict(contents, archive=sha(archive))
+        if receipt.read_bytes() == json.dumps(expected, indent=2).encode():
+            print("reused", archive)
+            return
+    with tempfile.TemporaryDirectory(dir=out) as tmp:
+        staged = Path(tmp) / archive.name
+        subprocess.run(["xcrun", "libtool", "-static", "-D", "-o", staged, *results], check=True)
+        symbols = subprocess.check_output(["xcrun", "nm", "-g", staged], text=True)
+        for hook in hooks:
+            for kind, prefix in (("T", ""), ("T", "__real_"), ("U", "__wrap_")):
+                if f" {kind} _{prefix}{hook}\n" not in symbols:
+                    raise ValueError("lost CE hook " + prefix + hook)
+        if generation.checked(src)[0] != manifest:
+            raise ValueError("translation changed during build")
+        proof = Path(tmp) / receipt.name
+        proof.write_text(json.dumps(dict(contents, archive=sha(staged)), indent=2))
+        staged.replace(archive)
+        proof.replace(receipt)
+    print(archive)
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--lift", type=Path, required=True)
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--opt", default="1", choices=["0", "1"])
+    p.add_argument("--jobs", default=4, type=int, choices=range(1, 5))
+    a = p.parse_args()
+    build(a.lift.resolve(), a.out.resolve(), a.jobs, a.opt)

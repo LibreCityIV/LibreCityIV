@@ -1,0 +1,7 @@
+requested_algo,keep,extent,samples_per_mode,differing_bytes,sampled_median_ms,subpass_median_ms,local_median_ms
+prefer_sysmem,0,2040x1540,8,0,3.1374215,3.1133855,3.1527605
+prefer_sysmem,1,2040x1540,8,0,3.1338800,3.1274215,3.1507030
+bandwidth,0,2040x1540,8,0,3.2751565,3.2806510,3.3031250
+bandwidth,1,2040x1540,8,0,3.1291410,3.2127865,3.1443230
+prefer_gmem,0,2040x1540,8,0,3.2812500,3.2914325,3.2850520
+prefer_gmem,1,2040x1540,8,0,3.2344530,3.2163800,3.2358075

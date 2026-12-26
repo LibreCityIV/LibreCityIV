@@ -1,0 +1,38 @@
+{
+  "layer_kind": "SurfaceView",
+  "missing": [
+    "SurfaceFrame",
+    "game_display_DrawLayer"
+  ],
+  "trace": {
+    "display_frames": 2744,
+    "target_surface_frames": 0,
+    "target_latches": 2634,
+    "target_display_draws": null,
+    "target_draws_excluded": {
+      "RegionSampling": 876,
+      "ScreenCapture": 5
+    },
+    "display_client_samples": 2742,
+    "display_client_active": 0
+  },
+  "scope": "latency",
+  "latency_samples": 2455,
+  "max_display_skew_ns": 105,
+  "matched": 2455,
+  "target_token_matches": 2455,
+  "target_latch_matches": 2455,
+  "target_surface_matches": null,
+  "display_gpu_yes": 0,
+  "display_gpu_no": 2455,
+  "display_gpu_unknown": 0,
+  "display_client_samples": 2455,
+  "display_client_active": 0,
+  "game_draws": null,
+  "game_draws_with_client_active": null,
+  "stuffing": 34,
+  "hwc_snapshot": {
+    "composition": "DEVICE",
+    "force_client": false
+  }
+}

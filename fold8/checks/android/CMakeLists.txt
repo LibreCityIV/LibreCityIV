@@ -1,0 +1,41 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(fold8_link_check LANGUAGES C CXX)
+
+# No archive from a previous game build can enter this test.
+set(GTA4_LINK_LIFTED_ARCHIVE OFF CACHE BOOL "" FORCE)
+set(GTA4_LINK_RUNTIME ON CACHE BOOL "" FORCE)
+set(GTA4_ENABLE_THINLTO ON CACHE BOOL "" FORCE)
+if(NOT BACKENDS)
+    foreach(dep IN ITEMS DXVK_NATIVE SDL2 OPENAL FFMPEG ZLIB_NG)
+        set(GTA4_ENABLE_${dep} OFF CACHE BOOL "" FORCE)
+    endforeach()
+endif()
+add_subdirectory("${SOURCE}/android/app/src/main/cpp" android EXCLUDE_FROM_ALL)
+
+if(BACKENDS)
+    # Keep the table in a separate non-LTO translation unit so its zero count
+    # cannot optimize away the dispatcher's accesses at link time.
+    target_sources(gta4recomp PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/table.c")
+    set_source_files_properties(table.c TARGET_DIRECTORY gta4recomp PROPERTIES COMPILE_OPTIONS -fno-lto)
+    target_link_options(gta4recomp PRIVATE -Wl,--no-undefined,--error-limit=0)
+else()
+    get_target_property(components gta4_runtime SOURCES)
+    if(EXISTS "${SOURCE}/cmake/Runtime.cmake")
+        include("${SOURCE}/cmake/Runtime.cmake")
+        # A missing object in the actual Android list must fail this probe.
+        foreach(src IN LISTS GTA4_RUNTIME_PROBE_SOURCES)
+            if(NOT src IN_LIST components)
+                message(FATAL_ERROR "Android runtime missing ${src}")
+            endif()
+        endforeach()
+        set(components ${GTA4_RUNTIME_PROBE_SOURCES})
+    else()
+        # The three --compare revisions predate the shared source inventory.
+        list(FILTER components INCLUDE REGEX "/runtime/(core|native_overrides|vcomp)/[^/]+$")
+    endif()
+    set_property(TARGET gta4_runtime PROPERTY SOURCES "${components}")
+    add_library(fold8check SHARED table.c)
+    target_compile_definitions(fold8check PRIVATE FORCE_REGISTRATION)
+    target_link_libraries(fold8check PRIVATE gta4_runtime)
+    target_link_options(fold8check PRIVATE -flto=thin -Wl,--no-undefined,--error-limit=0)
+endif()

@@ -1,0 +1,5 @@
+run,algorithm,group,frames,passes,full,four,loads,stores,discards,copies,inline_tries,active,eligible,no_m10,layout,inlined
+capture,PREFER_SYSMEM,all,3810,103738,33451,2807,118459,149804,0,0,0,0,0,0,0,0
+capture,PREFER_SYSMEM,four_each,1770,69960,21788,1770,79123,100219,0,0,0,0,0,0,0,0
+band,BANDWIDTH,all,3810,103655,33541,2842,118387,149643,0,0,0,0,0,0,0,0
+band,BANDWIDTH,four_each,1350,52909,16415,1350,60476,76075,0,0,0,0,0,0,0,0

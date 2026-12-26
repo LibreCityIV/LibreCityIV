@@ -1,0 +1,13 @@
+{
+  "first": 2286,
+  "last": 3395,
+  "intervals": 1109,
+  "duration_ns": 36966807954,
+  "main_samples": 15354,
+  "resolved_guest": 14738,
+  "rollover_samples": 0,
+  "over_50ms": 0,
+  "with_rollover": 0,
+  "over_50ms_with_rollover": 0,
+  "events": []
+}

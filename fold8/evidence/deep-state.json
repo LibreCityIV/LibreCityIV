@@ -1,0 +1,178 @@
+{
+  "event": "cpu-clock:u",
+  "library_sha256": "701af6fe92df22f5224a18e6fd200800ee41dc5474febb93d7e31cd77e46c581",
+  "build_id": "4c91b94c4effe79aeac2af8f125d849b249bea10",
+  "process_samples": 87222,
+  "lifted_samples": 61843,
+  "selected_worker_samples": 11654,
+  "selected_process_pct": 13.3613,
+  "state_process_pct": 5.8666,
+  "sites": {
+    "total": 14533,
+    "state": 4759,
+    "state_pct": 32.7462,
+    "loads": 2144,
+    "stores": 2615,
+    "gpr": 1628,
+    "eip_flags": 738,
+    "fpu_and_segments": 38,
+    "xmm": 2355,
+    "fp_arithmetic_compare": 1121,
+    "sync_opcode": 0
+  },
+  "samples": {
+    "total": 11654,
+    "state": 5117,
+    "state_pct": 43.9077,
+    "loads": 3557,
+    "stores": 1560,
+    "gpr": 1992,
+    "eip_flags": 433,
+    "fpu_and_segments": 39,
+    "xmm": 2653,
+    "fp_arithmetic_compare": 538,
+    "sync_opcode": 0
+  },
+  "functions": {
+    "L_0101FE90": {
+      "sites": {
+        "total": 1325,
+        "state": 418,
+        "state_pct": 31.5472,
+        "loads": 160,
+        "stores": 258,
+        "gpr": 205,
+        "eip_flags": 77,
+        "fpu_and_segments": 3,
+        "xmm": 133,
+        "fp_arithmetic_compare": 74,
+        "sync_opcode": 0
+      },
+      "samples": {
+        "total": 1820,
+        "state": 917,
+        "state_pct": 50.3846,
+        "loads": 592,
+        "stores": 325,
+        "gpr": 673,
+        "eip_flags": 110,
+        "fpu_and_segments": 0,
+        "xmm": 134,
+        "fp_arithmetic_compare": 19,
+        "sync_opcode": 0
+      }
+    },
+    "L_01153270": {
+      "sites": {
+        "total": 2172,
+        "state": 727,
+        "state_pct": 33.4715,
+        "loads": 377,
+        "stores": 350,
+        "gpr": 311,
+        "eip_flags": 75,
+        "fpu_and_segments": 3,
+        "xmm": 338,
+        "fp_arithmetic_compare": 126,
+        "sync_opcode": 0
+      },
+      "samples": {
+        "total": 3738,
+        "state": 1540,
+        "state_pct": 41.1985,
+        "loads": 1071,
+        "stores": 469,
+        "gpr": 590,
+        "eip_flags": 101,
+        "fpu_and_segments": 2,
+        "xmm": 847,
+        "fp_arithmetic_compare": 161,
+        "sync_opcode": 0
+      }
+    },
+    "L_01199040": {
+      "sites": {
+        "total": 4826,
+        "state": 1632,
+        "state_pct": 33.8168,
+        "loads": 708,
+        "stores": 924,
+        "gpr": 541,
+        "eip_flags": 291,
+        "fpu_and_segments": 3,
+        "xmm": 797,
+        "fp_arithmetic_compare": 343,
+        "sync_opcode": 0
+      },
+      "samples": {
+        "total": 2870,
+        "state": 1202,
+        "state_pct": 41.8815,
+        "loads": 834,
+        "stores": 368,
+        "gpr": 313,
+        "eip_flags": 84,
+        "fpu_and_segments": 0,
+        "xmm": 805,
+        "fp_arithmetic_compare": 159,
+        "sync_opcode": 0
+      }
+    },
+    "L_0123DB80": {
+      "sites": {
+        "total": 3816,
+        "state": 1224,
+        "state_pct": 32.0755,
+        "loads": 546,
+        "stores": 678,
+        "gpr": 253,
+        "eip_flags": 203,
+        "fpu_and_segments": 5,
+        "xmm": 763,
+        "fp_arithmetic_compare": 396,
+        "sync_opcode": 0
+      },
+      "samples": {
+        "total": 1950,
+        "state": 877,
+        "state_pct": 44.9744,
+        "loads": 644,
+        "stores": 233,
+        "gpr": 133,
+        "eip_flags": 109,
+        "fpu_and_segments": 1,
+        "xmm": 634,
+        "fp_arithmetic_compare": 137,
+        "sync_opcode": 0
+      }
+    },
+    "L_0123F600": {
+      "sites": {
+        "total": 2394,
+        "state": 758,
+        "state_pct": 31.6625,
+        "loads": 353,
+        "stores": 405,
+        "gpr": 318,
+        "eip_flags": 92,
+        "fpu_and_segments": 24,
+        "xmm": 324,
+        "fp_arithmetic_compare": 182,
+        "sync_opcode": 0
+      },
+      "samples": {
+        "total": 1276,
+        "state": 581,
+        "state_pct": 45.5329,
+        "loads": 416,
+        "stores": 165,
+        "gpr": 283,
+        "eip_flags": 29,
+        "fpu_and_segments": 36,
+        "xmm": 233,
+        "fp_arithmetic_compare": 62,
+        "sync_opcode": 0
+      }
+    }
+  }
+}

@@ -1,0 +1,28 @@
+ripples arm=0 age=0 vertices=0
+ripples arm=1 age=0 vertices=18
+ripples arm=1 age=403 vertices=6
+ripples arm=1 age=607 vertices=0
+ripples arm=2 age=0 vertices=0
+getup shoulder=1 enabled=1 clip=5d casts=19 probes=2
+getup shoulder=1 enabled=0 clip=5c casts=0 probes=0
+gust arm=0 min=0.000000 max=0.000000 samples=65536 z=-25
+dry arm=0 ms=1000 y=0.0000000 pass=0
+dry arm=0 ms=5000 y=0.0000000 pass=0
+dry arm=0 ms=15000 y=0.0000000 pass=0
+dry arm=0 ms=30000 y=0.0000000 pass=0
+dry arm=0 ms=90000 y=0.0000000 pass=0
+dry arm=0 first_pass_off_ms=100
+gust arm=1 min=1.115175 max=4.016954 samples=65536 z=-25
+dry arm=1 ms=1000 y=0.3624205 pass=1
+dry arm=1 ms=5000 y=0.2491239 pass=1
+dry arm=1 ms=15000 y=0.1113980 pass=1
+dry arm=1 ms=30000 y=0.0431407 pass=1
+dry arm=1 ms=90000 y=0.0020316 pass=0
+dry arm=1 first_pass_off_ms=71900
+gust arm=2 min=0.000000 max=0.000000 samples=65536 z=-25
+dry arm=2 ms=1000 y=0.0000000 pass=0
+dry arm=2 ms=5000 y=0.0000000 pass=0
+dry arm=2 ms=15000 y=0.0000000 pass=0
+dry arm=2 ms=30000 y=0.0000000 pass=0
+dry arm=2 ms=90000 y=0.0000000 pass=0
+dry arm=2 first_pass_off_ms=100

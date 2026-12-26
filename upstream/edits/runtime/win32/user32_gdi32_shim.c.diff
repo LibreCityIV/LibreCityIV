@@ -1,0 +1,85 @@
+a7 3
+#if defined(GTA4_MAC_VISUAL) && defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
+#define _DARWIN_C_SOURCE 1 /* O_NOFOLLOW for the scene directory. */
+#endif
+a13 1
+#include "../host/fold8_host.h"
+a21 6
+#if defined(GTA4_FOLD8_CE) && defined(__ANDROID__)
+#include <android/log.h>
+#endif
+#if defined(GTA4_FOLD8_CE) && (defined(__ANDROID__) || defined(GTA4_MAC_VISUAL))
+#include "fold8_teleport.h"
+#endif
+a76 31
+#ifdef GTA4_FOLD8_CE
+/* CE dispatches every message without testing WM_QUIT. Only WM_CLOSE
+ * addressed to the game's actual window reaches its exit handler. */
+static int g_close_pending = 0;
+
+void gta4_user32_request_close(void) {
+    pthread_mutex_lock(&g_msg_lock);
+    g_close_pending = 1;
+    pthread_mutex_unlock(&g_msg_lock);
+}
+
+/* The caller holds g_msg_lock. Window operations release g_u32_wnd_lock
+ * before queueing messages. Never call guest code while holding either. */
+static void queue_pending_close_locked(void) {
+    if (!g_close_pending || g_msg_cnt == GTA4_MSG_QUEUE_CAP) return;
+    uint32_t hwnd = 0;
+    pthread_mutex_lock(&g_u32_wnd_lock);
+    for (int i = 0; i < GTA4_MAX_HWNDS; ++i) {
+        const wnd_obj_t *w = &g_hwnds[i];
+        if (!w->used || !w->wndproc || w->parent) continue;
+        if (!hwnd || w->hwnd == g_focus_hwnd) hwnd = w->hwnd;
+    }
+    pthread_mutex_unlock(&g_u32_wnd_lock);
+    if (!hwnd) return; /* Stop may have been pressed before CreateWindowExA. */
+    const uint32_t tail = (g_msg_head + g_msg_cnt) % GTA4_MSG_QUEUE_CAP;
+    g_msg_q[tail] = (gta4_win_msg_t){hwnd, 0x0010u /* WM_CLOSE */, 0, 0};
+    ++g_msg_cnt;
+    g_close_pending = 0;
+}
+#endif
+
+d102 1
+a102 1
+    uint32_t w = GTA4_DEFAULT_WIDTH, h = GTA4_DEFAULT_HEIGHT;
+d108 2
+a109 2
+        if (w < 640u) w = GTA4_DEFAULT_WIDTH;
+        if (h < 480u) h = GTA4_DEFAULT_HEIGHT;
+a546 7
+#elif defined(GTA4_FOLD8_CE)
+    const gta4_fold8_adapter gpu = gta4_fold8_get_adapter();
+    snprintf((char *)GTA4_PTR(dd_va + 36u), 128, "%.127s", gpu.name[0] ? gpu.name : "Android");
+    wr32(dd_va + 164u, 0x00000005u);
+    if (gpu.vendor)
+        snprintf((char *)GTA4_PTR(dd_va + 168u), 128, "PCI\\VEN_%04X&DEV_%04X", gpu.vendor, gpu.device);
+    else wr8(dd_va + 168u, 0u);
+a596 4
+#if defined(GTA4_FOLD8_CE) && (defined(__ANDROID__) || defined(GTA4_MAC_VISUAL))
+    if (!gta4_win32_is_shutting_down()) fold_teleport_poll(c, now_ms);
+#endif
+
+a597 3
+#ifdef GTA4_FOLD8_CE
+    queue_pending_close_locked();
+#endif
+a680 4
+#if defined(GTA4_FOLD8_CE) && defined(__ANDROID__)
+        if (wndproc && msg == 0x0010u)
+            __android_log_write(ANDROID_LOG_INFO, "GTA4Fold8", "WM_CLOSE dispatch");
+#endif
+a1106 3
+#if defined(GTA4_FOLD8_CE) && (defined(__ANDROID__) || defined(GTA4_MAC_VISUAL))
+    fold_teleport_reset();
+#endif
+a1123 3
+#ifdef GTA4_FOLD8_CE
+    g_close_pending    = 0;
+#endif
+d1160 1
+a1160 1
+        case 116: val = gta4_display_hz(); break; /* VREFRESH */

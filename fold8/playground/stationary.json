@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "title": "Дождь у эстакады без ходьбы",
+  "scene": {
+    "location": "overpass",
+    "weather": "rain",
+    "time": "14:49",
+    "heading": 87.07727
+  },
+  "variant": "original",
+  "steps": [
+    { "op": "wait", "frames": 90 },
+    { "op": "capture", "frames": 3 },
+    { "op": "wait", "frames": 90 },
+    { "op": "capture", "frames": 3 }
+  ]
+}

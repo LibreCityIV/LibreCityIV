@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "title": "Туман на улице",
+  "scene": {
+    "location": "overpass",
+    "weather": "saved",
+    "time": "saved",
+    "heading": 87.07727
+  },
+  "variant": "fog",
+  "steps": [
+    {
+      "op": "wait",
+      "frames": 90
+    },
+    {
+      "op": "capture",
+      "frames": 3
+    },
+    {
+      "op": "walk",
+      "ms": 1250
+    },
+    {
+      "op": "wait",
+      "frames": 90
+    },
+    {
+      "op": "capture",
+      "frames": 3
+    }
+  ]
+}

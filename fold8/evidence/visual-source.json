@@ -1,0 +1,125 @@
+{
+  "exe_sha256": "9432ec0c4cf02234f027f4a216ae2d640237ae1d6fb3ee6180d423d7a5574c7e",
+  "wpfl_sha256": "2e236c64e8a570254c12d013d970935217ec54f55382d5db9a9d1536fcdab3a6",
+  "code": {
+    "slots": {
+      "25": "0024C550",
+      "12": "0024D3D0",
+      "14": "00250200",
+      "29": "0024C3B0",
+      "30": "0024C4E0"
+    },
+    "init": "0024C5DD",
+    "update": "0024EFFC",
+    "ordinary_call": "0025039C",
+    "pack_call": "002510FE",
+    "pack": "00236440",
+    "declaration": "00D0ED20",
+    "layout": {
+      "stride": 108,
+      "texcoord0": 28,
+      "texcoord2_z": 68
+    },
+    "phase_stores": 6,
+    "uv": {
+      "2": {
+        "rva": "00D0F9C0",
+        "inset_fraction": 0.0078125,
+        "accepted": 3,
+        "transitions": 3,
+        "inexact": 0,
+        "max_error": 0.0
+      },
+      "7": {
+        "rva": "00D0F2E0",
+        "inset_fraction": 0.0078125,
+        "accepted": 48,
+        "transitions": 48,
+        "inexact": 20,
+        "max_error": 1.4901161193847656e-08
+      }
+    },
+    "technique": {
+      "name_offset": 1664,
+      "index_offset": 1672,
+      "index_base": 1,
+      "record_bytes": 16,
+      "hash": "0000BA60",
+      "inline": "0024A4A0",
+      "skip": "0024A525",
+      "helper": "00022910",
+      "indirect_calls": [
+        "0024A540",
+        "0024A5BC",
+        "00022922"
+      ],
+      "stores_29": [
+        "0024A56E",
+        "0024A5EE"
+      ],
+      "stores_30": [
+        "0024C50C",
+        "0024C53C"
+      ],
+      "draw": "0024A440",
+      "select": "0002EB70",
+      "pass_count": "0002EBC4"
+    }
+  },
+  "core": {
+    "total": 240,
+    "bit12": 103,
+    "ordinary": 215,
+    "ordinary_bit12": 99,
+    "bit12_and_bit21": 97,
+    "selected": {
+      "fog": {
+        "flags": "07086188",
+        "ordinary": true,
+        "bit12": false,
+        "bit21": false,
+        "frames": [
+          0,
+          3,
+          3,
+          2,
+          2
+        ],
+        "start_pairs": 12,
+        "equal_start": []
+      },
+      "ped_breath": {
+        "flags": "47E05280",
+        "ordinary": true,
+        "bit12": true,
+        "bit21": true,
+        "frames": [
+          1,
+          8,
+          48,
+          7,
+          7
+        ],
+        "start_pairs": 8,
+        "equal_start": [
+          8
+        ]
+      },
+      "veh_exhaust_car_smoke": {
+        "flags": "47884300",
+        "ordinary": true,
+        "bit12": false,
+        "bit21": false,
+        "frames": [
+          0,
+          3,
+          0,
+          2,
+          2
+        ],
+        "start_pairs": 4,
+        "equal_start": []
+      }
+    }
+  }
+}

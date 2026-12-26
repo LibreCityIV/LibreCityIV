@@ -1,0 +1,870 @@
+d1 6
+a6 1
+// Fold8 CE Android lifecycle, input, display and telemetry.
+a8 1
+#include "session.h"
+d17 1
+a28 1
+#include <optional>
+a42 1
+#include "guest_runtime.h"
+a43 1
+#include "fold8_host.h"
+a75 23
+#include "frame_times.h"
+#include "fold8_window.h"
+#ifdef GTA4_IV_WEATHER
+#include "iv_weather.h"
+#include "iv_ripples.h"
+#endif
+#ifdef GTA4_IV_GETUP
+#include "ce_getup.h"
+#endif
+#ifdef GTA4_FOLD8_CE
+#include "fold8_adpf.h"
+#endif
+
+#if defined(GTA4_FOLD8_CE) && defined(GTA4_ENABLE_DXVK_NATIVE)
+extern "C" int gta4_dxvk_window_api_v1(void);
+extern "C" void gta4_fold_start(const char *files);
+extern "C" int gta4_fold_profiler_start(int fd);
+extern "C" void gta4_fold_profiler_pause(int paused);
+extern "C" void gta4_fold_profiler_flush(void);
+extern "C" void gta4_fold_profiler_stop(void);
+extern "C" void gta4_fold_action(const char *op, uint32_t first, uint32_t second);
+#endif
+
+d79 9
+a87 1
+FoldWindow g_window;
+d89 4
+a92 2
+std::atomic<uint32_t> g_refresh_millihz{0};
+
+d99 2
+d106 1
+d111 1
+d119 1
+d121 23
+d158 4
+a161 2
+FrameTimes g_frame_times;
+gta4::Session g_session;
+a162 23
+void StopSurfaceWaits() {
+    g_window.stop(true);
+}
+
+void RevokeWindow() {
+    auto *old = static_cast<ANativeWindow *>(g_window.revoke(
+        std::chrono::milliseconds(1500), [](uint32_t pending) {
+            GTA4_JNI_LOGE("Surface retirement timed out: %u active users", pending);
+            g_session.surfaceTimeout([] {
+                StopSurfaceWaits();
+#ifdef GTA4_LINK_RUNTIME
+                gta4_win32_wake_for_shutdown();
+#endif
+            });
+        }));
+    if (!old) return;
+#if defined(GTA4_LINK_RUNTIME) && defined(GTA4_ENABLE_DXVK_NATIVE)
+    gta4_dxvk_wait_idle_for_surface_loss();
+    gta4_dxvk_notify_surface_changed(g_window.generation());
+#endif
+    ANativeWindow_release(old);
+}
+
+d169 53
+d223 17
+a239 7
+    // Resolve the Android 11 API lazily for the API 29 build.
+    using SetRate = int32_t (*)(ANativeWindow *, float, int8_t);
+    static const auto set_rate = reinterpret_cast<SetRate>(
+        dlsym(RTLD_DEFAULT, "ANativeWindow_setFrameRate"));
+    if (win && set_rate) {
+        const int32_t rc = set_rate(win, 60.0f, 0);
+        if (rc) GTA4_JNI_LOGW("Initial 60 Hz request failed (%d)", rc);
+d241 1
+d244 20
+d273 5
+a277 1
+bool OwnsActivity(JNIEnv *env, jobject thiz) {
+d279 14
+a292 1
+    return g_activity_ref && env->IsSameObject(g_activity_ref, thiz);
+a295 8
+struct RumbleAttachment {
+    JNIEnv *env = nullptr;
+    JavaVM *attached = nullptr;
+    ~RumbleAttachment() {
+        if (attached) attached->DetachCurrentThread();
+    }
+};
+
+d303 11
+a313 3
+    thread_local RumbleAttachment thread;
+    if (!thread.env) {
+        const jint rc = jvm->GetEnv(reinterpret_cast<void **>(&thread.env), JNI_VERSION_1_6);
+d318 4
+a321 2
+            if (jvm->AttachCurrentThread(&thread.env, &args) != JNI_OK) return;
+            thread.attached = jvm;
+d323 1
+a323 1
+            return;
+d326 10
+a335 8
+    JNIEnv *env = thread.env;
+    jobject act;
+    jmethodID mid;
+    {
+        std::lock_guard<std::mutex> lk(g_jni_cb_mutex);
+        if (!g_activity_ref || !g_mid_on_rumble) return;
+        act = env->NewLocalRef(g_activity_ref);
+        mid = g_mid_on_rumble;
+a336 8
+    // The Activity may be replaced while Java posts to the main looper.
+    if (act) {
+        env->CallVoidMethod(act, mid, static_cast<jlong>(g_session.current()),
+            static_cast<jint>(0), static_cast<jint>(ev->left_motor),
+            static_cast<jint>(ev->right_motor), static_cast<jint>(ev->duration_ms));
+        env->DeleteLocalRef(act);
+    }
+    if (env->ExceptionCheck()) env->ExceptionClear();
+d340 1
+a340 3
+#ifdef GTA4_FOLD8_CE
+void           gta4_user32_request_close(void);
+#endif
+d350 9
+a387 1
+#ifdef GTA4_FOLD8_CE
+a391 22
+#ifdef GTA4_IV_WEATHER
+// Respect the same writable and update overlays as IV. A replacement
+// lighting effect can repurpose ReflectionParams or change pass indices.
+bool StockWeatherShader(const char *shader, off_t length, uint64_t expected) {
+    char path[1024]{};
+    if (gta4_win32_resolve_path(shader,
+                                path, sizeof(path), 0)) return false;
+    struct stat st{};
+    if (stat(path, &st) || !S_ISREG(st.st_mode) || st.st_size != length) return false;
+    FILE *file = fopen(path, "rb");
+    if (!file) return false;
+    uint64_t hash = UINT64_C(14695981039346656037);
+    uint8_t bytes[4096];
+    while (size_t n = fread(bytes, 1, sizeof(bytes), file)) {
+        for (size_t i = 0; i < n; ++i) hash = (hash ^ bytes[i]) * UINT64_C(1099511628211);
+    }
+    const bool match = feof(file) && !ferror(file) && hash == expected;
+    fclose(file);
+    return match;
+}
+#endif
+#endif
+d422 21
+d485 7
+a491 3
+// Android identifies the process as app_process64, so DXVK misses the GTAIV.exe profile.
+constexpr char kDxvkConfig[] =
+    "d3d9.deferSurfaceCreation = True; d3d9.maxFrameRate = 30; d3d9.supportDFFormats = False";
+d493 8
+a500 13
+#if defined(GTA4_FOLD8_CE) && defined(GTA4_ENABLE_DXVK_NATIVE)
+// Presence is only a startup observation. A nonempty directory does not
+// establish that this particular scene was already compiled.
+const char *CacheContents(const char *variable) {
+    const char *path = getenv(variable);
+    DIR *dir = path ? opendir(path) : nullptr;
+    if (!dir) return "unknown";
+    const char *state = "empty";
+    errno = 0;
+    while (dirent *entry = readdir(dir)) {
+        if (strcmp(entry->d_name, ".") && strcmp(entry->d_name, "..")) {
+            state = "nonempty";
+            break;
+d503 1
+a503 3
+    if (errno) state = "unknown";
+    closedir(dir);
+    return state;
+d506 38
+a543 12
+struct FoldProfileSession {
+    explicit FoldProfileSession(const std::string &dir, int episode, bool run_guest) {
+        auto requested = [&](const char *name) {
+            return access(JoinPath(dir, name).c_str(), F_OK) == 0;
+        };
+        if (!run_guest || episode || dir.empty() || !FileExists(JoinPath(dir, "fold-profiler"))) return;
+        const auto file = JoinPath(dir, "fold-profiler-" + std::to_string(getpid()) +
+                                  "-" + std::to_string(MonotonicNowNs()) + ".csv");
+        const int fd = open(file.c_str(), O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0600);
+        if (fd < 0) {
+            GTA4_JNI_LOGW("FoldProfiler open failed (%d)", errno);
+            return;
+d545 1
+a545 20
+        if (dprintf(fd, "# version=1\n# dxvk_sha256=%s\n# dxvk_config=%s\n"
+                    "# turnip=%d\n# refresh_millihz=%u\n# default_size=%ux%u\n"
+                    "# dxvk_shader_cache=%s\n# dxvk_state_cache=%s\n# mesa_cache=%s\n"
+                    "# watch_requested=%d\n# capture_at_start=%d\n# batch_requested=%d\n"
+                    "# trace_files=%d\n# stream_wait=%d\n# adpf_requested=%d\n",
+                    FOLD_DXVK_SHA, getenv("DXVK_CONFIG") ? getenv("DXVK_CONFIG") : "unset",
+                    gta4_android_is_using_turnip(), g_refresh_millihz.load(),
+                    GTA4_DEFAULT_WIDTH, GTA4_DEFAULT_HEIGHT,
+                    CacheContents("DXVK_SHADER_CACHE_PATH"), CacheContents("DXVK_STATE_CACHE_PATH"),
+                    CacheContents("MESA_SHADER_CACHE_DIR"), requested("fold-watch"),
+                    requested("fold-capture"), requested("fold-batch"), !!getenv("GTA4_TRACE_FILES"),
+                    !FileExists(JoinPath(dir, "fold-stream-off")),
+                    FileExists(JoinPath(dir, "fold-adpf"))) < 0) {
+            close(fd);
+        } else if (gta4_fold_profiler_start(fd)) {  // Takes ownership in all cases.
+            gta4_fold_profiler_pause(g_app_paused.load());
+            return;
+        }
+        unlink(file.c_str());
+        GTA4_JNI_LOGW("FoldProfiler unavailable");
+a546 3
+    ~FoldProfileSession() { gta4_fold_profiler_stop(); }
+};
+#endif
+d548 10
+d626 77
+d783 49
+d851 1
+a851 1
+               g_session.active()) {
+d856 1
+a856 1
+                           !g_session.active();
+d860 1
+a860 1
+                !g_session.active()) {
+a862 3
+#if defined(GTA4_FOLD8_CE) && defined(GTA4_ENABLE_DXVK_NATIVE)
+            gta4_fold_profiler_flush();
+#endif
+d869 1
+a869 1
+            g_frame_times.read(&fps, &p99_ms);
+d871 2
+d885 2
+a886 2
+                "[FOLD8_TELEM] frame=%u fps=%.2f p99_ms=%.2f watts=%.3f usb_w=%.3f batt_w=%.3f "
+                "cpu7_mhz=%d kgsl_mhz=%d kgsl_busy=%d",
+d888 1
+a888 1
+                cpu7_mhz, kgsl_mhz, kgsl_busy);
+d890 14
+a916 41
+// Activity attachment, surface callbacks and commands are serialized by
+// Android's main looper. Only the rumble worker reads the reference off it.
+JNIEXPORT void JNICALL
+Java_com_gta4recomp_MainActivity_nativeAttachActivity(JNIEnv *env, jobject thiz) {
+    if (OwnsActivity(env, thiz)) return;
+    jclass cls = env->GetObjectClass(thiz);
+    if (!cls) return;
+    jmethodID mid = env->GetMethodID(cls, "onNativeRumble", "(JIIII)V");
+    env->DeleteLocalRef(cls);
+    if (!mid) return;
+    jobject ref = env->NewGlobalRef(thiz);
+    if (!ref) return;
+    RevokeWindow();
+    std::lock_guard<std::mutex> lock(g_jni_cb_mutex);
+    if (g_activity_ref) env->DeleteGlobalRef(g_activity_ref);
+    g_activity_ref = ref;
+    g_mid_on_rumble = mid;
+}
+
+JNIEXPORT void JNICALL
+Java_com_gta4recomp_MainActivity_nativeDetachActivity(JNIEnv *env, jobject thiz) {
+    if (!OwnsActivity(env, thiz)) return;
+    RevokeWindow();
+    std::lock_guard<std::mutex> lock(g_jni_cb_mutex);
+    env->DeleteGlobalRef(g_activity_ref);
+    g_activity_ref = nullptr;
+    g_mid_on_rumble = nullptr;
+}
+
+JNIEXPORT jlong JNICALL
+Java_com_gta4recomp_MainActivity_nativeSessionId(JNIEnv *env, jobject thiz) {
+    return OwnsActivity(env, thiz) ? static_cast<jlong>(g_session.current()) : -1;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_gta4recomp_MainActivity_nativeIsStopping(JNIEnv *env, jobject thiz) {
+    const auto phase = g_session.phase();
+    return OwnsActivity(env, thiz) && (phase == gta4::Session::Phase::Closing ||
+           phase == gta4::Session::Phase::Draining) ? JNI_TRUE : JNI_FALSE;
+}
+
+d920 5
+a924 1
+    return static_cast<ANativeWindow *>(g_window.view());
+a927 10
+void *gta4_android_acquire_window_v1(uint32_t *generation) {
+    return generation ? g_window.borrow(generation) : nullptr;
+}
+
+__attribute__((visibility("default")))
+void gta4_android_release_window_v1(void *window) {
+    if (window) g_window.release(window);
+}
+
+__attribute__((visibility("default")))
+a928 4
+#ifdef GTA4_FOLD8_CE
+    uint32_t w = GTA4_DEFAULT_WIDTH;
+    uint32_t h = GTA4_DEFAULT_HEIGHT;
+#else
+d931 9
+a939 9
+#endif
+    uint32_t generation;
+    if (auto *window = static_cast<ANativeWindow *>(g_window.borrow(&generation))) {
+        const int32_t nw = ANativeWindow_getWidth(window);
+        const int32_t nh = ANativeWindow_getHeight(window);
+        g_window.release(window);
+        if (nw > 0 && nh > 0) {
+            w = static_cast<uint32_t>(nw);
+            h = static_cast<uint32_t>(nh);
+d948 1
+a948 1
+    return g_session.active() ? 1 : 0;
+a951 18
+uint32_t gta4_android_get_refresh_millihz(void) {
+    return g_refresh_millihz.load(std::memory_order_relaxed);
+}
+
+JNIEXPORT jint JNICALL
+Java_com_gta4recomp_MainActivity_nativeFoldHost(
+    JNIEnv *env, jobject thiz, jlong total, jlong available, jlong threshold, jint milliHz) {
+    if (!OwnsActivity(env, thiz)) return 0;
+#ifdef GTA4_FOLD8_CE
+    if (total > 0 && available >= 0 && available <= total && threshold >= 0)
+        gta4_fold8_memory(total, available, threshold);
+    if (milliHz > 0 && g_refresh_millihz.exchange(milliHz) != uint32_t(milliHz))
+        GTA4_JNI_LOGI("Fold8 display: %d mHz", milliHz);
+#endif
+    return static_cast<jint>(g_present_tick_counter.load(std::memory_order_relaxed));
+}
+
+__attribute__((visibility("default")))
+d953 1
+a953 1
+    return g_window.generation();
+d958 10
+a967 1
+    return g_window.wait(timeout_ms);
+d972 4
+a975 1
+    if (!g_window.beginPresent([] {
+d977 1
+a977 1
+            if (gta4_win32_is_shutting_down()) return false;
+d979 7
+a985 2
+            return g_session.active();
+        })) return 0;
+d1008 6
+a1013 1
+    g_window.release();
+d1017 1
+a1017 1
+        g_frame_times.record(now - prev_end);
+d1028 7
+a1034 1
+    jstring jInternalDataDir) {
+d1036 3
+a1038 2
+    if (!OwnsActivity(env, thiz)) return env->NewStringUTF("DRIVER_ERR: inactive Activity");
+    if (g_session.active()) {
+d1044 13
+a1056 4
+    const auto internal_dir = JStringToStd(env, jInternalDataDir);
+    const auto hook_dir = JStringToStd(env, jHookLibDir);
+    if (setenv("GTA4_FOLD8_TURNIP", "1", 1) != 0)
+        return env->NewStringUTF("DRIVER_ERR: Cannot enforce Mesa Turnip");
+d1059 1
+a1059 1
+        g_internal_data_dir = internal_dir;
+d1062 20
+a1081 2
+    const auto error = gta4::android::LoadBundledTurnip(hook_dir, internal_dir);
+    const std::string msg = error.empty() ? "TURNIP_OK: Mesa Turnip 27" : "DRIVER_ERR: " + error;
+d1088 84
+d1173 6
+a1178 2
+    JNIEnv *env,
+    jobject thiz,
+d1183 8
+a1190 4
+    jint microHudMode) {
+    if (!OwnsActivity(env, thiz)) return;
+    const int clamped_scale = GTA4_UI_SCALE_ORIGINAL;
+    const int clamped_glyph = GTA4_GLYPH_MODE_ORIG;
+d1195 1
+d1203 8
+a1210 1
+    gta4_rp6_set_hw_retro_swap(0);
+d1215 1
+a1215 1
+    gta4_input_set_hw_retro_mode(0);
+d1223 2
+a1224 2
+    (void)userSwap;
+    (void)gyroEnabled; (void)gyroSens;
+d1228 1
+a1228 1
+// 4. Serialize replacement and destruction on the main looper.
+d1235 2
+a1236 1
+    if (!OwnsActivity(env, thiz) || !jSurface) {
+d1242 22
+a1263 1
+    RevokeWindow();
+d1265 2
+a1266 3
+    if (!new_win) {
+        GTA4_JNI_LOGE("nativeResumeSurface: invalid Surface");
+        return;
+a1267 4
+    ApplyNativeWindowFrameRate(new_win);
+    const uint32_t notify_gen = g_window.publish(new_win);
+    GTA4_JNI_LOGI("nativeResumeSurface: attached ANativeWindow %dx%d (gen=%u)",
+                  ANativeWindow_getWidth(new_win), ANativeWindow_getHeight(new_win), notify_gen);
+d1269 16
+d1289 4
+a1292 6
+    g_session.withGuest([] {
+        if (!g_app_paused.load(std::memory_order_acquire)) {
+            gta4_audio_set_paused(0);
+            gta4_bink_set_paused(0);
+        }
+    });
+d1294 2
+d1304 2
+a1305 3
+    JNIEnv *env,
+    jobject thiz) {
+    if (!OwnsActivity(env, thiz)) return;
+d1307 5
+a1311 1
+    RevokeWindow();
+d1313 24
+a1336 7
+    if (g_session.phase() == gta4::Session::Phase::Closing) StopSurfaceWaits();
+#ifdef GTA4_LINK_RUNTIME
+    g_session.withGuest([] {
+        gta4_audio_set_paused(1);
+        gta4_bink_set_paused(1);
+#ifdef GTA4_ENABLE_SDL2
+        gta4_input_release_held_controls();
+d1338 3
+a1340 3
+    });
+#endif
+}
+a1341 7
+static void ApplyPause(bool paused) {
+#ifdef GTA4_FOLD8_CE
+    gta4_sched_adpf_pause(paused);
+#endif
+#if defined(GTA4_FOLD8_CE) && defined(GTA4_ENABLE_DXVK_NATIVE)
+    gta4_fold_profiler_pause(paused);
+#endif
+d1343 2
+a1344 4
+    gta4_win32_set_app_paused(paused ? 1 : 0);
+    gta4_fixes_set_paused(paused ? 1 : 0);
+    gta4_audio_set_paused(paused ? 1 : 0);
+    gta4_bink_set_paused(paused ? 1 : 0);
+d1346 1
+a1346 1
+    if (paused) gta4_input_release_held_controls();
+d1353 2
+a1354 2
+    JNIEnv *env,
+    jobject thiz,
+d1356 1
+a1356 1
+    if (!OwnsActivity(env, thiz)) return;
+a1360 5
+    if (paused && g_session.phase() == gta4::Session::Phase::Closing) {
+        StopSurfaceWaits();
+        return;
+    }
+    g_window.pause(paused);
+d1362 3
+a1364 1
+    g_session.withGuest([&] { ApplyPause(paused); });
+d1366 12
+d1381 1
+d1423 1
+a1423 1
+        g_session.active() ? 1 : 0);
+d1437 1
+a1437 1
+// 6. Micro-HUD telemetry snapshot: FPS | P99 | Watt | CPU7 MHz | Mem MiB | Prime% | Violators
+d1445 1
+a1445 1
+    g_frame_times.read(&fps, &p99_ms);
+d1447 1
+d1458 3
+a1460 5
+    g_session.withGuest([&] {
+        gta4_heap_get_stats(&hst);
+        gta4_stream_get_stats(&sst);
+        gta4_sched_get_stats(&sch);
+    });
+d1476 2
+a1477 2
+                  "%.1f\t%.1f\t%.1f\t%d\t%.0f\t%.1f\t%llu",
+                  fps, p99_ms, watts, cpu7_mhz, mem_mb, prime_pct,
+a1552 31
+static void ForceGuestExit() {
+    StopSurfaceWaits();
+#ifdef GTA4_FOLD8_CE
+    GTA4_JNI_LOGW("WM_CLOSE timeout: requesting guest shutdown");
+#else
+    GTA4_JNI_LOGW("WM_QUIT timeout: requesting guest shutdown");
+#endif
+#ifdef GTA4_LINK_RUNTIME
+    gta4_win32_wake_for_shutdown();
+#endif
+}
+
+static void PublishSession(const gta4::SessionResult &result) {
+    if (result.failure) SetStatus(std::string("ERROR: ") + result.failure);
+    else if (result.surfaceFailed) SetStatus("ERROR: surface retirement timeout");
+    else if (result.sectionFailed) SetStatus("ERROR: guest critical section unavailable");
+    else if (result.hostError) SetStatus("ERROR: host error " + std::to_string(result.hostError));
+    else if (result.exitCode) SetStatus("ERROR: guest exit " + std::to_string(result.exitCode));
+    else if (result.profileFailed) SetStatus("ERROR: PGO publication failed");
+    else if (result.cancelled) SetStatus("Launch cancelled");
+    else if (result.forced || result.slowWorkers) SetStatus("Stopped after timeout");
+    else if (result.entered) SetStatus("Stopped cleanly");
+    else SetStatus("Dry-run complete (GTA4_LINK_RUNTIME=OFF)");
+    GTA4_JNI_LOGI("Session %llu: stage=%s source=%d exit=%u host=%d cancelled=%d forced=%d "
+                  "slow_workers=%d section_failed=%d surface_failed=%d profile_failed=%d",
+                  (unsigned long long)result.id, result.failure ? result.failure : "finished",
+                  result.exitSource, result.exitCode, result.hostError, result.cancelled, result.forced,
+                  result.slowWorkers, result.sectionFailed, result.surfaceFailed, result.profileFailed);
+    GTA4_JNI_LOGI("Game thread teardown complete");
+}
+
+d1561 4
+a1564 1
+    jbyteArray jVerifiedExe) {
+d1566 1
+a1566 1
+    if (!OwnsActivity(env, thiz) || g_session.active()) return JNI_FALSE;
+d1568 2
+a1569 5
+    std::vector<uint8_t> verified;
+#ifdef GTA4_FOLD8_CE
+#ifdef GTA4_ENABLE_DXVK_NATIVE
+    if (gta4_dxvk_window_api_v1() != 1) {
+        SetStatus("ERROR: incompatible DXVK window API");
+a1571 21
+#endif
+    if (!gta4_android_is_using_turnip() || !gta4_android_get_vk_instance_proc_addr()) {
+        SetStatus("ERROR: Mesa Turnip unavailable");
+        return JNI_FALSE;
+    }
+    if (!jVerifiedExe || env->GetArrayLength(jVerifiedExe) != 17425752) {
+        SetStatus("ERROR: verified CE executable missing");
+        GTA4_JNI_LOGE("Fold8: verified CE executable missing");
+        return JNI_FALSE;
+    }
+    // Copy before returning to ART. Never reopen the external file after hashing.
+    verified.resize(env->GetArrayLength(jVerifiedExe));
+    env->GetByteArrayRegion(jVerifiedExe, 0, static_cast<jsize>(verified.size()),
+                            reinterpret_cast<jbyte *>(verified.data()));
+    if (env->ExceptionCheck()) return JNI_FALSE;
+#else
+    if (jVerifiedExe) {
+        SetStatus("ERROR: Fold8 launcher requires the CE runtime");
+        return JNI_FALSE;
+    }
+#endif
+d1577 4
+a1581 5
+    if (env->ExceptionCheck()) return JNI_FALSE;
+    if (game_dir.empty() || internal_dir.empty() || !DirExists(game_dir) || !EnsureDir(internal_dir)) {
+        SetStatus("ERROR: runtime directories unavailable");
+        return JNI_FALSE;
+    }
+d1589 1
+d1591 8
+a1598 2
+    g_window.stop(false);
+    g_window.pause(false);
+a1599 3
+#ifdef GTA4_FOLD8_CE
+    gta4_sched_adpf_pause(0);
+#endif
+d1606 1
+a1606 1
+    g_frame_times.reset();
+d1611 9
+d1621 6
+a1626 10
+#ifdef GTA4_FOLD8_CE
+    // Let Turnip expose all compatible coherent host-visible memory types.
+    setenv("GTA4_ALLOW_HOST_CACHED_VK_MEM", "1", 1);
+    if (episode == 0) setenv("GTA4_FOLD_FILES", internal_dir.c_str(), 1);
+    else unsetenv("GTA4_FOLD_FILES");
+    if (FileExists(JoinPath(internal_dir, "trace-files"))) {
+        setenv("GTA4_TRACE_FILES", "1", 1);
+    } else {
+        unsetenv("GTA4_TRACE_FILES");
+    }
+a1627 2
+    setenv("DXVK_CONFIG", kDxvkConfig, 1);
+    GTA4_JNI_LOGI("DXVK_CONFIG: %s", kDxvkConfig);
+d1657 1
+d1662 1
+a1662 2
+    const bool started = g_session.start([game_dir, internal_dir, docs_dir, episode,
+            verified = std::move(verified)](gta4::SessionResult &result) mutable {
+d1664 1
+d1667 3
+a1669 3
+        GTA4_JNI_LOGI("Game thread started (dir=%s, ep=%d, turnip=%d)",
+                      game_dir.c_str(), episode, gta4_android_is_using_turnip());
+
+d1673 37
+a1709 25
+#ifdef GTA4_FOLD8_CE
+        auto marker = [&](const char *name) {
+            return !episode && !internal_dir.empty() && FileExists(JoinPath(internal_dir, name));
+        };
+        const bool wait_enabled = !episode && !marker("fold-stream-off");
+        const bool wait_trace = marker("fold-profiler");
+        const bool adpf_requested = marker("fold-adpf");
+#ifdef GTA4_ENABLE_DXVK_NATIVE
+        std::optional<FoldProfileSession> profiler;
+#endif
+#endif
+        gta4::GuestHooks hooks{};
+        hooks.configure = [&] {
+#ifdef GTA4_FOLD8_CE
+            gta4_stream_wait_configure(wait_enabled, wait_trace);
+            fold8_adpf::configure(adpf_requested ? fold8_adpf::load() : fold8_adpf::Api{});
+            GTA4_JNI_LOGI("FoldStream enabled=%d trace=%d FoldADPF requested=%d available=%d",
+                          wait_enabled, wait_trace, adpf_requested, fold8_adpf::api.complete());
+#endif
+            const std::string writable_dir = JoinPath(internal_dir, "gta4_writable");
+            const std::string save_dir = JoinPath(docs_dir, "Rockstar Games/GTA IV/Profiles/F0000001");
+            if (!EnsureDir(writable_dir) || !EnsureDir(save_dir) || game_dir.size() >= 1024 ||
+                writable_dir.size() >= 1024 || save_dir.size() >= 1024) return false;
+            gta4_win32_set_save_override_dir(save_dir.c_str());
+            gta4_win32_set_app_paused(g_app_paused.load());
+d1718 3
+a1720 3
+            char cmdline[1024];
+            uint32_t width, height;
+            gta4_android_get_window_size(&width, &height);
+d1722 29
+a1750 7
+                          "\"C:\\GTAIV\\GTAIV.exe\" -rglLanguage=ru-RU -width %u -height %u "
+                          "-windowed %s", width, height, ep_arg);
+            gta4_win32_set_command_line(cmdline);
+            GTA4_JNI_LOGI("Fold8: memory ready, private profile F0000001, cmdline=%s", cmdline);
+            gta4_win32_set_ui_scale(static_cast<gta4_ui_scale_mode_t>(g_ui_scale_mode.load()));
+            return true;
+        };
+d1752 26
+a1777 2
+        hooks.startServices = [&] {
+            StartTelemetryThread();
+d1779 30
+a1808 23
+            gta4_d3d9_set_benchmark_auto_exit(0u);
+            gta4_d3d9_set_pre_exit_hook(OnPreExitExtractBenchmark);
+            WireAndroidPlatformHooks();
+#ifdef GTA4_FOLD8_CE
+            gta4_sched_attach_adpf_threads(nullptr, 0, GTA4_ADPF_TARGET_30HZ_NS);
+#else
+            gta4_sched_attach_adpf_threads(nullptr, 0, GTA4_ADPF_TARGET_60HZ_NS);
+#endif
+            gta4_rp6_set_glyph_mode(g_glyph_mode.load(std::memory_order_acquire));
+            if (gta4_rumble_start_worker(AndroidRumbleWorkerHandler, nullptr) != 0)
+                GTA4_JNI_LOGW("Controller vibration unavailable");
+            return true;
+        };
+        hooks.load = [&](gta4_pe_info_t &pe_info) {
+#ifdef GTA4_FOLD8_CE
+            GTA4_JNI_LOGI("Fold8: loading verified PE (%zu bytes)", verified.size());
+            const int load_result = gta4_pe_load_from_memory(verified.data(), verified.size(), &pe_info);
+            std::vector<uint8_t>().swap(verified);
+#else
+            const std::string exe_path = JoinPath(game_dir, "GTAIV.exe");
+            const int load_result = gta4_pe_load(exe_path.c_str(), &pe_info);
+#endif
+            if (load_result != 0) return load_result;
+d1813 37
+a1849 8
+#if defined(GTA4_IV_WEATHER) || defined(GTA4_IV_GETUP)
+            auto iv_enabled = [&](const char *name) {
+                struct stat st{};
+                return !episode && !internal_dir.empty() && pe_info.image_base == GTA4_IMAGE_BASE &&
+                       pe_info.entry_point_va == GTA4_IMAGE_BASE + GTA4_ENTRY_POINT_RVA &&
+                       lstat(JoinPath(internal_dir, name).c_str(), &st) == 0 &&
+                       S_ISREG(st.st_mode) && st.st_uid == getuid() && st.st_nlink == 1 && st.st_size == 0;
+            };
+d1851 10
+a1860 64
+#ifdef GTA4_IV_WEATHER
+            const bool ripples = iv_enabled("iv-contact-ripples") && StockWeatherShader(
+                "common/shaders/win32_30_nv8/deferred_lighting.fxc", 107962, UINT64_C(0x02ead8b1096d6d5f));
+            const bool gusts = iv_enabled("iv-rain-gusts") && StockWeatherShader(
+                "common/shaders/win32_30_nv8/gpuptfx_update.fxc", 24983, UINT64_C(0x6bbb4e474eb80684));
+            gta4_weather_start(0, gusts);
+            gta4_ripples_start(ripples);
+#endif
+#ifdef GTA4_IV_GETUP
+            gta4_getup_start(0); // Pass 953 observes the original choice.
+#endif
+            return load_result;
+        };
+        hooks.beforeEntry = [&](uint32_t bottom, uint32_t top, uint32_t tib) {
+#if defined(GTA4_FOLD8_CE) && defined(GTA4_ENABLE_DXVK_NATIVE)
+            gta4_fold_start(episode == 0 ? internal_dir.c_str() : nullptr);
+            profiler.emplace(internal_dir, episode, true);
+#endif
+            GTA4_JNI_LOGI("TLS attach: stack=%08X..%08X TIB=%08X", bottom, top, tib);
+        };
+        hooks.dispatching = [](uint32_t entry) {
+            g_session.withGuest([] {
+                ApplyPause(g_app_paused.load());
+                SetStatus("Running: executing lifted ARM64 GTAIV.exe...");
+            });
+            GTA4_JNI_LOGI("Dispatching guest entry %08X", entry);
+        };
+        hooks.draining = [] {
+            StopSurfaceWaits();
+            GTA4_JNI_LOGI("Guest returned, starting teardown");
+        };
+        hooks.waiting = [](uint32_t count) {
+            SetStatus("Stopping: waiting for guest workers: " + std::to_string(count));
+            GTA4_JNI_LOGW("Guest workers still active: %u, deferring teardown", count);
+        };
+        hooks.stopServices = [&](bool entered) {
+            StopTelemetryThread();
+            gta4_rumble_stop_worker();
+#if defined(GTA4_FOLD8_CE) && defined(GTA4_ENABLE_DXVK_NATIVE)
+            profiler.reset();
+#endif
+            if (entered) {
+                gta4_d3d9_print_stats();
+                ExtractAndLogBenchmarkResults(docs_dir, game_dir);
+            }
+#ifdef GTA4_FOLD8_CE
+            if (adpf_requested) {
+                gta4_sched_stats_t stats{};
+                gta4_sched_get_stats(&stats);
+                GTA4_JNI_LOGI("FoldADPF active=%d reports=%llu", stats.adpf_active,
+                              (unsigned long long)stats.adpf_reports);
+            }
+            if (wait_trace) {
+                gta4_stream_wait_stats_t stats{};
+                gta4_stream_wait_get_stats(&stats);
+                GTA4_JNI_LOGI("FoldStream enabled=%d waits=%llu timeouts=%llu failed=%llu "
+                              "skipped=%llu wait_ns=%llu sleep_ns=%llu", wait_enabled,
+                              (unsigned long long)stats.waits, (unsigned long long)stats.timeouts,
+                              (unsigned long long)stats.failures, (unsigned long long)stats.skipped_sleeps,
+                              (unsigned long long)stats.wait_ns, (unsigned long long)stats.sleep_ns);
+            }
+#endif
+        };
+        gta4::runGuest(g_session, result, internal_dir.c_str(), hooks);
+d1863 1
+d1865 6
+a1870 3
+    }, ForceGuestExit, PublishSession);
+    if (!started) SetStatus("ERROR: cannot start game thread");
+    return started ? JNI_TRUE : JNI_FALSE;
+d1875 3
+a1877 14
+    JNIEnv *env,
+    jobject thiz,
+    jboolean destroyingActivity) {
+    if (!OwnsActivity(env, thiz)) return;
+    const auto id = g_session.current();
+    if (!id) return;
+    // Foreground stop keeps the display available for WM_CLOSE. Destruction
+    // revokes display waits immediately; the supervisor joins off the UI.
+    if (destroyingActivity == JNI_TRUE) StopSurfaceWaits();
+    g_session.close(id, [] {
+        if (!g_window.view()) StopSurfaceWaits();
+        g_app_paused.store(false, std::memory_order_release);
+        g_window.pause(false);
+        SetStatus("Stopping (flushing saves & caches)...");
+d1879 9
+d1889 45
+a1933 7
+        gta4_win32_set_app_paused(0);
+        gta4_fixes_set_paused(0);
+        gta4_audio_set_paused(0);
+#ifdef GTA4_FOLD8_CE
+        gta4_bink_set_paused(0);
+        GTA4_JNI_LOGI("WM_CLOSE requested");
+        gta4_user32_request_close();
+d1935 1
+a1935 2
+        GTA4_JNI_LOGI("WM_QUIT requested");
+        gta4_user32_enqueue_message(0, 0x0012u /* WM_QUIT */, 0, 0);
+d1937 2
+a1938 2
+#endif
+    });
+d1943 1
+a1943 1
+    return g_session.active() ? JNI_TRUE : JNI_FALSE;
+d1954 1
+a1954 2
+    JNIEnv *env, jobject thiz, jboolean enabled) {
+    if (!OwnsActivity(env, thiz)) return;
+d1961 1
+a1961 5
+    JNIEnv *env, jobject thiz, jint padIdx, jint btnIdx, jboolean down) {
+    if (!OwnsActivity(env, thiz)) return;
+#if defined(GTA4_FOLD8_CE) && defined(GTA4_ENABLE_DXVK_NATIVE)
+    gta4_fold_action("input.button", (uint32_t(padIdx) << 16) | (btnIdx & 0xffff), down);
+#endif
+d1972 1
+a1972 7
+    JNIEnv *env, jobject thiz, jint padIdx, jint axisIdx, jfloat value) {
+    if (!OwnsActivity(env, thiz)) return;
+#if defined(GTA4_FOLD8_CE) && defined(GTA4_ENABLE_DXVK_NATIVE)
+    uint32_t raw;
+    std::memcpy(&raw, &value, sizeof(raw));
+    gta4_fold_action("input.axis", (uint32_t(padIdx) << 16) | (axisIdx & 0xffff), raw);
+#endif
+d1988 1
+a1988 2
+    JNIEnv *env, jobject thiz, jint padIdx, jint povHundredthsDeg) {
+    if (!OwnsActivity(env, thiz)) return;
+d1998 1
+a1998 2
+    JNIEnv *env, jobject thiz, jint padIdx, jboolean connected) {
+    if (!OwnsActivity(env, thiz)) return;
+d2008 1
+a2008 5
+    JNIEnv *env, jobject thiz, jint dikCode, jboolean down) {
+    if (!OwnsActivity(env, thiz)) return;
+#if defined(GTA4_FOLD8_CE) && defined(GTA4_ENABLE_DXVK_NATIVE)
+    gta4_fold_action("input.key", uint32_t(dikCode), down);
+#endif
+d2018 1
+a2018 2
+    JNIEnv *env, jobject thiz, jint voltageMv, jint currentUa, jint plugged) {
+    if (!OwnsActivity(env, thiz)) return;
+d2026 1
+a2026 1
+    JNIEnv *env, jobject thiz,
+a2027 1
+    if (!OwnsActivity(env, thiz)) return;

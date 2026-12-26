@@ -1,0 +1,225 @@
+{
+  "train1": {
+    "build": "gen",
+    "apk_sha256": "1784fbb9e1f3d9bf32506e9f86acec0deba70ec4970d788806da5e2f22c824b3",
+    "started_msk": "09:05:49",
+    "released_msk": "09:11:06",
+    "skin_min": 37.9,
+    "skin_peak": 37.9,
+    "status_peak": 0,
+    "clean_exit": true,
+    "owner_checks_before_and_after": 18,
+    "resume_new_layer_same_pid": true,
+    "shadow_gate": {
+      "match": true,
+      "frames": [
+        2577,
+        2769,
+        2985
+      ],
+      "passes": 12,
+      "pixels_per_format": 12582912,
+      "totals": {
+        "draws": 4355,
+        "groups": 533,
+        "saved": 2190,
+        "r32_nonempty_a": 6543134,
+        "r32_nonempty_b": 6543134,
+        "z24_nonempty_a": 4797875,
+        "z24_nonempty_b": 4797875,
+        "r32_diff": 0,
+        "z24_diff": 0,
+        "r32_invalid_a": 0,
+        "r32_invalid_b": 0
+      },
+      "min_r32_nonempty": 126239,
+      "min_z24_nonempty": 126239,
+      "stencil_diff": 0,
+      "csv_sha256": "4a5bf2a3bf3827ec51409c5e2accdb9ec3aeeee45feaab1d1686167d2c4eb9fe"
+    }
+  },
+  "offgate": {
+    "build": "off",
+    "apk_sha256": "ba54bf67573e42e40ae1a02629b372ba6165005a261ad75d77ff5bfa4ccd1a4c",
+    "started_msk": "09:11:08",
+    "released_msk": "09:13:49",
+    "skin_min": 37.9,
+    "skin_peak": 38.6,
+    "status_peak": 0,
+    "clean_exit": true,
+    "owner_checks_before_and_after": 18,
+    "resume_new_layer_same_pid": true,
+    "shadow_gate": {
+      "match": true,
+      "frames": [
+        2681,
+        2921,
+        3137
+      ],
+      "passes": 12,
+      "pixels_per_format": 12582912,
+      "totals": {
+        "draws": 4170,
+        "groups": 525,
+        "saved": 2116,
+        "r32_nonempty_a": 6489087,
+        "r32_nonempty_b": 6489087,
+        "z24_nonempty_a": 4740496,
+        "z24_nonempty_b": 4740496,
+        "r32_diff": 0,
+        "z24_diff": 0,
+        "r32_invalid_a": 0,
+        "r32_invalid_b": 0
+      },
+      "min_r32_nonempty": 130190,
+      "min_z24_nonempty": 130190,
+      "stencil_diff": 0,
+      "csv_sha256": "9297b146444bd185885d294763f8c53abe83f4618233aaf88f481c08c90c7c83"
+    }
+  },
+  "control": {
+    "build": "off",
+    "apk_sha256": "ba54bf67573e42e40ae1a02629b372ba6165005a261ad75d77ff5bfa4ccd1a4c",
+    "started_msk": "09:13:50",
+    "released_msk": "09:16:47",
+    "skin_min": 37.9,
+    "skin_peak": 38.5,
+    "status_peak": 0,
+    "clean_exit": false,
+    "owner_checks_before_and_after": 18,
+    "failed": "no new displays in windows 36-42, WM_CLOSE timeout",
+    "last_telemetry_frame": 4413
+  },
+  "usegate": {
+    "build": "use",
+    "apk_sha256": "90ae528f4b33c0f30625e453070c044fbb459d40b24ad7108c2715e1bb60e16e",
+    "started_msk": "09:17:01",
+    "released_msk": "09:19:36",
+    "skin_min": 37.9,
+    "skin_peak": 38.9,
+    "status_peak": 0,
+    "clean_exit": true,
+    "owner_checks_before_and_after": 18,
+    "resume_new_layer_same_pid": true,
+    "shadow_gate": {
+      "match": true,
+      "frames": [
+        2529,
+        2769,
+        2993
+      ],
+      "passes": 12,
+      "pixels_per_format": 12582912,
+      "totals": {
+        "draws": 4222,
+        "groups": 531,
+        "saved": 2188,
+        "r32_nonempty_a": 6459844,
+        "r32_nonempty_b": 6459844,
+        "z24_nonempty_a": 4715584,
+        "z24_nonempty_b": 4715584,
+        "r32_diff": 0,
+        "z24_diff": 0,
+        "r32_invalid_a": 0,
+        "r32_invalid_b": 0
+      },
+      "min_r32_nonempty": 109388,
+      "min_z24_nonempty": 109388,
+      "stencil_diff": 0,
+      "csv_sha256": "c41d13b4f34e3c7aeba165a286f5fe8515bed9806c1cc24b5097de97fd5db342"
+    }
+  },
+  "tuned": {
+    "build": "use",
+    "apk_sha256": "90ae528f4b33c0f30625e453070c044fbb459d40b24ad7108c2715e1bb60e16e",
+    "started_msk": "09:19:38",
+    "released_msk": "09:22:36",
+    "skin_min": 37.9,
+    "skin_peak": 39.1,
+    "status_peak": 0,
+    "clean_exit": true,
+    "owner_checks_before_and_after": 18
+  },
+  "gpufirst": {
+    "build": "use",
+    "apk_sha256": "90ae528f4b33c0f30625e453070c044fbb459d40b24ad7108c2715e1bb60e16e",
+    "started_msk": "09:22:38",
+    "released_msk": "09:25:20",
+    "skin_min": 37.9,
+    "skin_peak": 39.1,
+    "status_peak": 0,
+    "clean_exit": true,
+    "owner_checks_before_and_after": 18,
+    "files_sha256": {
+      "fold-gpu-time": "2b18ba0425911a961d020c656fb4b144897b817d01db25063f2e21df1c835a86",
+      "fold-profiler": "f1e3726872e54c0788aca618009f9c9fc06e96bd55c24129b2a285616ab66e94",
+      "fold-gpu-phases": "1219f0c8b6f421f6f1be6fd40cb2da9f70ca299b0a6cbb8e3b6d48eda5be9c16",
+      "fold-perf": "4884c77cea55f37aac5058726c07171ad87d11380b5cd5bbbf7f89db4303b268"
+    }
+  },
+  "altgate": {
+    "build": "alt",
+    "apk_sha256": "cfd1a088c1f09dfb7417d42306c26da92a25de74c7e6a1fd9ce399655aa4f9f6",
+    "started_msk": "09:25:21",
+    "released_msk": "09:27:55",
+    "skin_min": 37.9,
+    "skin_peak": 40.0,
+    "status_peak": 1,
+    "clean_exit": true,
+    "owner_checks_before_and_after": 18,
+    "resume_new_layer_same_pid": true,
+    "shadow_gate": {
+      "match": true,
+      "frames": [
+        2457,
+        2689,
+        2889
+      ],
+      "passes": 12,
+      "pixels_per_format": 12582912,
+      "totals": {
+        "draws": 4298,
+        "groups": 542,
+        "saved": 2152,
+        "r32_nonempty_a": 6556138,
+        "r32_nonempty_b": 6556138,
+        "z24_nonempty_a": 4842620,
+        "z24_nonempty_b": 4842620,
+        "r32_diff": 0,
+        "z24_diff": 0,
+        "r32_invalid_a": 0,
+        "r32_invalid_b": 0
+      },
+      "min_r32_nonempty": 132361,
+      "min_z24_nonempty": 132361,
+      "stencil_diff": 0,
+      "csv_sha256": "907f2b6a54ee44db9cd07972783cbe518be9ef63abc6c12857b774efc7010ed6"
+    }
+  },
+  "finalwalk": {
+    "build": "alt",
+    "apk_sha256": "cfd1a088c1f09dfb7417d42306c26da92a25de74c7e6a1fd9ce399655aa4f9f6",
+    "started_msk": "09:27:56",
+    "released_msk": "09:30:54",
+    "skin_min": 37.8,
+    "skin_peak": 40.0,
+    "status_peak": 1,
+    "clean_exit": true,
+    "owner_checks_before_and_after": 18
+  },
+  "plainabba": {
+    "build": "use",
+    "apk_sha256": "90ae528f4b33c0f30625e453070c044fbb459d40b24ad7108c2715e1bb60e16e",
+    "started_msk": "09:30:55",
+    "released_msk": "09:33:27",
+    "skin_min": 37.9,
+    "skin_peak": 40.0,
+    "status_peak": 1,
+    "clean_exit": true,
+    "owner_checks_before_and_after": 18,
+    "files_sha256": {
+      "fold-perf": "84a0daad15bb59a24215c74eba8572f82d0cb151cc521be1e03056da1e94fcf9",
+      "fold-profiler": "6de4a1d104da00fe77e68a1775fde9b17a026e70c3f6fefe63b13d6549fd752d"
+    }
+  }
+}

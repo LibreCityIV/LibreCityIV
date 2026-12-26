@@ -1,0 +1,63 @@
+--- a/src/dxvk/dxvk_presenter.cpp
++++ b/src/dxvk/dxvk_presenter.cpp
+@@ -1037,4 +1037,12 @@
+     swapInfo.imageSharingMode       = VK_SHARING_MODE_EXCLUSIVE;
+     swapInfo.preTransform           = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
++    Logger::info(str::format("FoldRotate transform=", uint32_t(caps.surfaceCapabilities.currentTransform),
++          " size=", imageExtent.width, "x", imageExtent.height));
++    if (imageExtent.width != 2040 || imageExtent.height != 1540 ||
++        caps.surfaceCapabilities.currentTransform != VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR)
++      return VK_ERROR_INITIALIZATION_FAILED;
++    swapInfo.preTransform = caps.surfaceCapabilities.currentTransform;
++    std::swap(swapInfo.imageExtent.width, swapInfo.imageExtent.height);
++
+     swapInfo.compositeAlpha         = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+     swapInfo.presentMode            = m_presentMode;
+@@ -1750,10 +1758,18 @@
+
+     if (status != VK_SUCCESS) {
++      static thread_local unsigned calibCount = 0;
++      if (!(calibCount++ % 300u)) Logger::info(str::format("FoldCalibration error=", int(status), " count=", domains.size()));
+       m_timingDomains->lastCalibration = dxvk::high_resolution_clock::time_point();
+       return false;
+     }
+
+-    for (size_t i = 0u; i < domains.size(); i++)
++    static thread_local unsigned calibReports = 0;
++    for (size_t i = 0u; i < domains.size(); i++) {
++      if (calibReports < 6u)
++        Logger::info(str::format("FoldCalibrated type=", int(domains[i].timeDomain), " id=", domains[i].timeDomainId, " ns=", timestamps[i]));
+       domains[i].referenceTime = timestamps[i];
++    }
++    calibReports++;
++
+
+     // Remember when we last calibrated everything so that we can periodically
+--- a/src/dxvk/dxvk_swapchain_blitter.cpp
++++ b/src/dxvk/dxvk_swapchain_blitter.cpp
+@@ -53,4 +53,8 @@
+         srcView->image()->info().extent.width,
+         srcView->image()->info().extent.height };
++    }
++
++    if (dstView->image()->info().extent.width == 1540 && dstView->image()->info().extent.height == 2040) {
++      dstRect = VkRect2D { {0, 0}, {1540, 2040} };
+     }
+
+@@ -294,5 +298,6 @@
+     key.dstFormat = dstView->info().format;
+     key.needsGamma = m_gammaView != nullptr;
+-    key.needsBlit = dstRect.extent != srcRect.extent;
++    key.needsBlit = dstRect.extent != srcRect.extent &&
++      !(dstExtent.width == 1540 && dstExtent.height == 2040 && srcRect.extent.width == 2040 && srcRect.extent.height == 1540);
+     key.compositeHud = composite && m_hudSrv;
+     key.compositeCursor = composite && m_cursorView;
+--- a/src/dxvk/shaders/dxvk_present_frag.frag
++++ b/src/dxvk/shaders/dxvk_present_frag.frag
+@@ -10,4 +10,6 @@
+   ivec2 coord = ivec2(gl_FragCoord.xy) + src_offset - dst_offset;
+
++  if (src_extent.x == 2040 && src_extent.y == 1540)
++    coord = ivec2(coord.y, 1539 - coord.x);
+   o_color = input_to_sc_rgb(texelFetch(s_image, coord, 0));
+   o_color = composite_image(o_color);

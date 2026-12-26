@@ -1,0 +1,12 @@
+a11 1
+#include "../runtime/composition/registry.h"
+d28 1
+d137 1
+a137 1
+    const char *prefixes[] = { ".", "..", "../.." };
+d156 1
+a156 4
+    if (gta4_register_all_shims() != 0) {
+        fprintf(stderr, "gta4_register_all_shims failed\n");
+        return 1;
+    }

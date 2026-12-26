@@ -1,0 +1,27 @@
+d14 3
+a16 9
+option(GTA4_MAC_VISUAL "Standalone ARM64 CE visual benchmark for macOS" OFF)
+if(GTA4_MAC_VISUAL)
+    include(cmake/MacVisual.cmake)
+    return()
+endif()
+
+option(GTA4_BUILD_HOST_PC "Build native host checks" ON)
+option(GTA4_LINK_LIFTED   "Include optional native NEON comparison test when its archive is available" ON)
+option(GTA4_ENABLE_DXVK   "Enable dxvk-native D3D9 Vulkan backend for native host tests" ON)
+d55 3
+d96 35
+d132 1
+d138 8
+a145 3
+include(cmake/Runtime.cmake)
+gta4_runtime_sources(GTA4_RUNTIME_SOURCES FALSE "${_GTA4_DXVK_ACTIVE}")
+add_library(gta4_runtime STATIC ${GTA4_RUNTIME_SOURCES})
+d147 5
+a153 1
+    "${CMAKE_CURRENT_SOURCE_DIR}/runtime/composition"
+d176 4
+d251 2
+d382 36
+d420 15
+d459 13

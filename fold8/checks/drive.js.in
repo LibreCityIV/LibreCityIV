@@ -1,0 +1,243 @@
+// GTA IV CE 1.2.0.59. One isolated offline test, disarmed until staged.
+// One prepared start, then only native GTA IV pathfinding. No car resets.
+(function () {
+    const run="__RUN__", expires=__EXPIRES__;
+    const duration=190000;
+    const home={x:892.438,y:-499.805,z:19.429};
+    const startNode={x:954.375,y:-634.25,z:13.28125};
+    let p=null,id=null,model=null,car=null,timeHeld=false,weatherHeld=false,task=false;
+    let t0=null,slot=0,leg=0,placed_ms=null,lastClock=0,lastSample=null,hidden=false;
+    let seq=0, goal=0;
+    const errors=[];
+    function check(ok,why) { if(!ok) throw new Error(why); }
+    function distance(a,b) { return Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z); }
+    function note(phase,data) {
+        const epoch_ms=Date.now();
+        log("IVTEST "+JSON.stringify({run,phase,epoch_ms,seq:++seq,placed_ms,scene:"native1",slot,leg,
+            elapsed_ms:t0===null?null:epoch_ms-t0,data}));
+    }
+    function live() {
+        const now=Date.now();
+        check(now>=lastClock && now<expires,"clock or expiry");lastClock=now;
+        check(native("GET_CURRENT_EPISODE")===0 && !native("GET_MISSION_FLAG") &&
+            !native("IS_PAUSE_MENU_ACTIVE") && native("DOES_CHAR_EXIST",p) &&
+            !native("IS_CHAR_DEAD",p) && !native("IS_CHAR_IN_WATER",p) &&
+            !native("IS_WANTED_LEVEL_GREATER",id,0),"player or campaign changed");
+    }
+    function onFoot() {
+        live();
+        check(native("IS_CHAR_ON_FOOT",p),"not on foot");
+    }
+    function driving() {
+        live();
+        check(native("DOES_VEHICLE_EXIST",car) && !native("IS_CAR_DEAD",car) &&
+            native("IS_CHAR_IN_CAR",p,car) && native("GET_DRIVER_OF_CAR",car)===p &&
+            !native("IS_CAR_IN_WATER",car) && !native("IS_CAR_ON_FIRE",car),"vehicle or driver changed");
+    }
+    function clean(label,fn) {
+        try { fn(); } catch(e) {errors.push(label+" "+String(e));}
+    }
+    function release() {
+        if(hidden) clean("fade",function(){ native("DO_SCREEN_FADE_IN_UNHACKED",350); });
+        if(task) clean("driver",function(){
+            if(!native("GET_MISSION_FLAG") && native("DOES_CHAR_EXIST",p) &&
+               !native("IS_CHAR_DEAD",p) && native("DOES_VEHICLE_EXIST",car) &&
+               native("IS_CHAR_IN_CAR",p,car) && native("GET_DRIVER_OF_CAR",car)===p)
+                native("CLEAR_CHAR_TASKS",p);
+        });
+        if(timeHeld) clean("time",function(){native("RELEASE_TIME_OF_DAY");});
+        if(weatherHeld) clean("weather",function(){native("RELEASE_WEATHER");});
+        if(car!==null) clean("car",function(){
+            if(native("DOES_VEHICLE_EXIST",car))native("MARK_CAR_AS_NO_LONGER_NEEDED",car);
+        });
+        if(model!==null)clean("model",function(){native("MARK_MODEL_AS_NO_LONGER_NEEDED",model);});
+        if(errors.length) note("release_error",errors);
+        note("released",errors.length===0);
+    }
+    // Points are on through streets, beyond junctions. Change destinations before the braking zone.
+    const goals = [
+    [1115.75, -568.375, 12.59375],
+    [1191.875, -358.375, 20.0625],
+    [1265.875, 61.875, 36.75],
+    [1340.75, 106.75, 30.484375],
+    [1467.75, 349.5, 10.328125],
+    [1335.625, 603.375, 34.546875],
+    [1494.875, 445.375, 28.015625],
+    [1570.75, 711.0, 27.0],
+    [1710.25, 864.625, 15.09375],
+    [1546.875, 840.0, 15.515625],
+    [1371.5, 898.125, 12.90625],
+    [1212.125, 703.375, 36.078125],
+    [1131.375, 624.125, 37.828125],
+    [1075.25, 900.125, 30.65625],
+    [1001.875, 762.125, 27.0625],
+    [842.125, 811.0, 8.8125],
+    [952.5, 552.25, 21.3125],
+    [1299.625, 459.5, 24.828125],
+    [1438.5, 355.625, 17.203125],
+    [1149.75, 355.0, 26.765625],
+    [1098.0, 52.75, 33.046875],
+    [973.75, -122.875, 23.0625],
+    [942.75, -303.5, 17.75],
+    [842.0, -8.625, 24.921875],
+    [943.0, 220.0, 26.96875],
+    [982.875, 446.875, 15.0],
+    [812.75, 218.875, 5.1875],
+    [748.125, 14.625, 4.765625],
+    [776.0, -247.25, 5.015625],
+    [912.0, -381.5, 16.015625]
+];
+    function readyNear(x,y,z) {
+        return !native("IS_AREA_OCCUPIED",x-1.6,y-3.0,z-1,x+1.6,y+3.0,z+2.0,false,true,true,false,false);
+    }
+    function preparation() {
+        for(let i=0;i<60 && !native("HAS_MODEL_LOADED",model);i++)wait(100);
+        onFoot();
+        check(native("HAS_MODEL_LOADED",model),"Sultan not loaded");
+        check(distance(native("GET_CHAR_COORDINATES",p),home)<6,"player moved");
+        hidden=true;
+        native("DO_SCREEN_FADE_OUT_UNHACKED",350);
+        for(let i=0;i<25 && !native("IS_SCREEN_FADED_OUT");i++)wait(50);
+        check(native("IS_SCREEN_FADED_OUT"),"fade");
+        const x=startNode.x+2.65,y=startNode.y,z=startNode.z;
+        native("REQUEST_COLLISION_AT_POSN",x,y,z);
+        native("LOAD_SCENE",x,y,z);
+        wait(320);
+        onFoot();
+        const q=native("GET_NTH_CLOSEST_CAR_NODE_WITH_HEADING",startNode.x,startNode.y,z,1);
+        check(q && Math.hypot(q.pResX-startNode.x,q.pResY-y)<5 && Math.abs(q.pResZ-z)<1.5,"start road unavailable");
+        const door={x:x-2.25,y:y-6.75,z:z+1.05};
+        check(!native("IS_AREA_OCCUPIED",door.x-.55,door.y-.55,z-.6,door.x+.55,door.y+.55,z+2,false,true,true,false,false),"approach occupied");
+        native("SET_CHAR_COORDINATES_NO_OFFSET",p,door.x,door.y,door.z);
+        native("SET_CHAR_HEADING",p,338);
+        native("SET_CAM_BEHIND_PED",p);
+        wait(360);
+        for(let i=0;i<45 && (native("IS_INTERIOR_SCENE") || native("IS_CHAR_WAITING_FOR_WORLD_COLLISION",p));i++)wait(100);
+        onFoot();
+        check(!native("IS_INTERIOR_SCENE") && !native("IS_CHAR_WAITING_FOR_WORLD_COLLISION",p) &&
+            distance(native("GET_CHAR_COORDINATES",p),door)<1.8,"street not ready");
+        // Try nearby spaces only after street traffic has streamed in.
+        let at=null;
+        for(let i=0;i<24 && !at;i++){
+            for(const dy of [0,6.5,13]){
+                if(readyNear(x,y+dy,z)){at={x,y:y+dy,z};break;}
+            }
+            if(!at)wait(170);
+        }
+        check(at,"lane occupied");
+        note("door",{door,at});
+        car=native("CREATE_CAR",model,at.x,at.y,at.z+.55);
+        check(native("DOES_VEHICLE_EXIST",car),"spawn failed");
+        native("SET_CAR_HEADING",car,0); // One alignment of the empty vehicle only.
+        native("SET_CAR_ON_GROUND_PROPERLY",car);
+        let stable=0;
+        for(let i=0;i<60 && stable<6;i++) {
+            wait(100);
+            onFoot();
+            check(native("DOES_VEHICLE_EXIST",car) && !native("IS_CAR_DEAD",car),"car gone");
+            const state=sample();
+            stable=state.wheels && !state.streaming && state.speed<.22 && Math.abs(state.roll)<8 &&
+                Math.abs(state.pitch)<12 && Math.abs(state.pos.z-at.z)<1.5 ? stable+1:0;
+        }
+        check(stable===6,"unsettled vehicle");
+        check(!native("GET_DRIVER_OF_CAR",car),"seat occupied");
+        note("parked",sample());
+        native("DO_SCREEN_FADE_IN_UNHACKED",500);
+        wait(850);
+        check(native("IS_SCREEN_FADED_IN"),"street hidden");
+        hidden=false;
+        onFoot();
+        check(native("IS_PLAYER_CONTROL_ON",id),"controls");
+        task=true;
+        native("TASK_ENTER_CAR_AS_DRIVER",p,car,14500);
+        const until=Date.now()+15500;
+        let seated=0;
+        while(Date.now()<until && seated<10){
+            wait(100);live();
+            check(native("DOES_VEHICLE_EXIST",car) && !native("IS_CAR_DEAD",car),"vehicle");
+            const ok=native("IS_CHAR_SITTING_IN_CAR",p,car) && native("GET_DRIVER_OF_CAR",car)===p;
+            seated=ok && native("IS_VEHICLE_ON_ALL_WHEELS",car) &&
+                !native("IS_CAR_WAITING_FOR_WORLD_COLLISION",car) && native("GET_CAR_SPEED",car)<.3 ? seated+1:0;
+        }
+        check(seated===10,"driver did not settle");
+        driving();note("seat",sample());
+    }
+    function sample() {
+        const pos=native("GET_CAR_COORDINATES",car),speed=native("GET_CAR_SPEED",car);
+        check(Number.isFinite(distance(pos,startNode)) && Number.isFinite(speed),"position");
+        return {pos,speed,car,heading:native("GET_CAR_HEADING",car),health:native("GET_CAR_HEALTH",car),
+            signal:!!native("IS_CAR_STOPPED_AT_TRAFFIC_LIGHTS",car),
+            streaming:!!native("IS_CAR_WAITING_FOR_WORLD_COLLISION",car),
+            wheels:!!native("IS_VEHICLE_ON_ALL_WHEELS",car),roll:native("GET_CAR_ROLL",car),
+            pitch:native("GET_CAR_PITCH",car),air:!!native("IS_CAR_IN_AIR_PROPER",car)};
+    }
+    function assign(why) {
+        driving();
+        const pt=goals[goal];
+        leg++;placed_ms=Date.now();
+        native("TASK_CAR_DRIVE_TO_COORD_NOT_AGAINST_TRAFFIC",p,car,pt[0],pt[1],pt[2],14.0,0,model,1,4.0,0);
+        note("destination",{goal,pt,why});
+    }
+    try {
+        const v=CLEO.hostVersion;
+        check([v.major,v.minor,v.patch,v.build].join(".")==="1.2.0.59" &&
+            expires>Date.now()+duration+15000,"inactive");
+        for(let i=0;i<120;i++) {
+            wait(200);
+            check(native("GET_CURRENT_EPISODE")===0 && !native("GET_MISSION_FLAG"),"campaign");
+            if(native("IS_PAUSE_MENU_ACTIVE") || !native("IS_SCREEN_FADED_IN"))continue;
+            id=native("GET_PLAYER_ID");
+            if(!native("IS_PLAYER_PLAYING",id) || !native("IS_PLAYER_CONTROL_ON",id))continue;
+            const candidate=native("GET_PLAYER_CHAR",id);
+            if(!native("DOES_CHAR_EXIST",candidate) || !native("IS_CHAR_ON_FOOT",candidate) ||
+                native("IS_CHAR_WAITING_FOR_WORLD_COLLISION",candidate))continue;
+            if(native("IS_INTERIOR_SCENE") && distance(native("GET_CHAR_COORDINATES",candidate),home)<.80){p=candidate;break;}
+        }
+        check(p!==null,"apartment");
+        note("loaded",native("GET_CHAR_COORDINATES",p));
+        wait(1500);
+        for(let j=0;j<20&&!native("IS_PLAYER_CONTROL_ON",id);j++)wait(100);
+        onFoot();
+        check(native("IS_INTERIOR_SCENE") && distance(native("GET_CHAR_COORDINATES",p),home)<6,"apartment changed");
+        model=native("GET_HASH_KEY","SULTAN");
+        native("REQUEST_MODEL",model);
+        native("FORCE_TIME_OF_DAY",14,49);timeHeld=true;
+        native("FORCE_WEATHER_NOW",0);weatherHeld=true;
+        native("SET_RANDOM_SEED",128752);
+        preparation();
+        slot=1;
+        t0=Date.now();lastSample=t0;
+        note("start",sample());assign("start");
+        let stationary=null,retries=0,streamWait=0,prev=null,signalSince=null;
+        while(Date.now()-t0<duration){
+            wait(240);
+            driving();
+            const now=Date.now(),state=sample();
+            state.gap_ms=now-lastSample;lastSample=now;
+            state.goal=goal;
+            state.distance= Math.hypot(state.pos.x-goals[goal][0],state.pos.y-goals[goal][1]);
+            if(state.speed<.65){
+                if(!stationary || distance(state.pos,stationary.pos)>2)stationary={pos:state.pos,since:now};
+            }else stationary=null;
+            state.idle_ms=stationary ? now-stationary.since:0;
+            if(state.signal)signalSince=now;
+            state.step=prev ? distance(prev.pos,state.pos):0;
+            note("drive",state);
+            if(prev)check(state.step<5+Math.max(prev.speed,state.speed)*state.gap_ms*.0015,"unexpected discontinuity");
+            prev=state;
+            streamWait=state.streaming ? streamWait+state.gap_ms:0;
+            check(streamWait<2500 && Math.abs(state.roll)<60 && !native("IS_CAR_UPSIDEDOWN",car),"unstable car");
+            if(state.distance<23 && now-placed_ms>1800){
+                goal=(goal+1)%goals.length;retries=0;
+                if(goal===0)slot++;
+                assign("next");
+            }else if(state.idle_ms>26000 && !state.signal && (!signalSince || now-signalSince>12000)){
+                check(retries<2,"road blocked");
+                retries++;stationary=null;assign("retry");
+            }
+        }
+        driving();
+        note("done",sample());
+    } catch(e) { note("fail",String(e)); }
+    finally { release(); }
+})();

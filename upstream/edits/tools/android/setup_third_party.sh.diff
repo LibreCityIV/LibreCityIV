@@ -1,0 +1,10 @@
+d4 1
+a4 1
+# Prepares clean third-party source trees on local storage (/tmp/gta4_deps_build)
+d11 1
+a11 1
+DW8_THIRD_PARTY="${GTA4_DW8_THIRD_PARTY:-${REPO_ROOT}/build/cache/third_party}"
+d48 1
+a48 1
+# Helper: download URL to local path
+d59 10

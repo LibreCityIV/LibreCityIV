@@ -1,0 +1,874 @@
+{
+  "ARM64": {
+    "displays": 2146,
+    "seconds": 73.649824659,
+    "min_core_coverage": 1.0,
+    "max_core_coverage": 1.0,
+    "groups": {
+      "app": {
+        "cpu_s": 224.3308,
+        "core_equivalents": 3.04591,
+        "ms_per_display": 104.53439,
+        "estimated_mcycles_per_display": 105.04519,
+        "mean_mhz": 1004.886
+      },
+      "sf": {
+        "cpu_s": 12.1671,
+        "core_equivalents": 0.1652,
+        "ms_per_display": 5.66967,
+        "estimated_mcycles_per_display": 5.70707,
+        "mean_mhz": 1006.596
+      },
+      "trace": {
+        "cpu_s": 1.72725,
+        "core_equivalents": 0.02345,
+        "ms_per_display": 0.80487,
+        "estimated_mcycles_per_display": 0.80903,
+        "mean_mhz": 1005.167
+      },
+      "other": {
+        "cpu_s": 38.61834,
+        "core_equivalents": 0.52435,
+        "ms_per_display": 17.9955,
+        "estimated_mcycles_per_display": 18.08199,
+        "mean_mhz": 1004.806
+      },
+      "idle": {
+        "cpu_s": 312.35511,
+        "core_equivalents": 4.24108,
+        "ms_per_display": 145.55224,
+        "estimated_mcycles_per_display": 139.12212,
+        "mean_mhz": 955.823
+      },
+      "device_busy": {
+        "cpu_s": 276.84349,
+        "core_equivalents": 3.75892,
+        "ms_per_display": 129.00442,
+        "estimated_mcycles_per_display": 129.64327,
+        "mean_mhz": 1004.952
+      },
+      "app_cpu_0_5": {
+        "cpu_s": 218.83334,
+        "core_equivalents": 2.97127,
+        "ms_per_display": 101.97266,
+        "estimated_mcycles_per_display": 102.57534,
+        "mean_mhz": 1005.91
+      },
+      "app_cpu_6_7": {
+        "cpu_s": 5.49747,
+        "core_equivalents": 0.07464,
+        "ms_per_display": 2.56173,
+        "estimated_mcycles_per_display": 2.46984,
+        "mean_mhz": 964.133
+      },
+      "game": {
+        "cpu_s": 224.3308,
+        "core_equivalents": 3.04591,
+        "ms_per_display": 104.53439,
+        "estimated_mcycles_per_display": 105.04519,
+        "mean_mhz": 1004.886
+      },
+      "app_other_processes": {
+        "cpu_s": 0.0,
+        "core_equivalents": 0.0,
+        "ms_per_display": 0.0,
+        "estimated_mcycles_per_display": 0.0,
+        "mean_mhz": null
+      },
+      "game_busiest_thread": {
+        "cpu_s": 54.58802,
+        "core_equivalents": 0.74118,
+        "ms_per_display": 25.4371,
+        "estimated_mcycles_per_display": 25.55719,
+        "mean_mhz": 1004.721
+      },
+      "game_dxvk_named": {
+        "cpu_s": 28.74638,
+        "core_equivalents": 0.39031,
+        "ms_per_display": 13.39533,
+        "estimated_mcycles_per_display": 13.46419,
+        "mean_mhz": 1005.141
+      },
+      "game_rest": {
+        "cpu_s": 195.58442,
+        "core_equivalents": 2.6556,
+        "ms_per_display": 91.13906,
+        "estimated_mcycles_per_display": 91.581,
+        "mean_mhz": 1004.849
+      },
+      "GTA4_Main": {
+        "cpu_s": 54.58802,
+        "core_equivalents": 0.74118,
+        "ms_per_display": 25.4371,
+        "estimated_mcycles_per_display": 25.55719,
+        "mean_mhz": 1004.721
+      },
+      "GTA4_Render": {
+        "cpu_s": 36.92655,
+        "core_equivalents": 0.50138,
+        "ms_per_display": 17.20716,
+        "estimated_mcycles_per_display": 17.25422,
+        "mean_mhz": 1002.735
+      },
+      "dxvk-frame": {
+        "cpu_s": 8.96568,
+        "core_equivalents": 0.12173,
+        "ms_per_display": 4.17786,
+        "estimated_mcycles_per_display": 4.19569,
+        "mean_mhz": 1004.269
+      },
+      "dxvk-cs": {
+        "cpu_s": 15.06707,
+        "core_equivalents": 0.20458,
+        "ms_per_display": 7.021,
+        "estimated_mcycles_per_display": 7.05944,
+        "mean_mhz": 1005.475
+      },
+      "dxvk-submit": {
+        "cpu_s": 2.82447,
+        "core_equivalents": 0.03835,
+        "ms_per_display": 1.31616,
+        "estimated_mcycles_per_display": 1.32385,
+        "mean_mhz": 1005.848
+      }
+    },
+    "limits": [
+      {
+        "cores": "0-5",
+        "max_khz_at_boundaries": {
+          "998400": 41,
+          "1113600": 2
+        }
+      },
+      {
+        "cores": "6-7",
+        "max_khz_at_boundaries": {
+          "1017600": 41,
+          "1132800": 2
+        }
+      }
+    ],
+    "common_998400_khz_90pct": {
+      "displays": 1028,
+      "seconds": 35.008270299,
+      "min_core_coverage": 1.0,
+      "max_core_coverage": 1.0,
+      "groups": {
+        "app": {
+          "cpu_s": 105.10857,
+          "core_equivalents": 3.00239,
+          "ms_per_display": 102.24569,
+          "estimated_mcycles_per_display": 101.90336,
+          "mean_mhz": 996.652
+        },
+        "game_dxvk_named": {
+          "cpu_s": 13.8922,
+          "core_equivalents": 0.39683,
+          "ms_per_display": 13.51381,
+          "estimated_mcycles_per_display": 13.47891,
+          "mean_mhz": 997.418
+        },
+        "game_rest": {
+          "cpu_s": 91.21637,
+          "core_equivalents": 2.60557,
+          "ms_per_display": 88.73188,
+          "estimated_mcycles_per_display": 88.42445,
+          "mean_mhz": 996.535
+        }
+      },
+      "window_numbers": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        8,
+        10,
+        11,
+        12,
+        13,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42
+      ],
+      "over_49_9_ms": 30,
+      "target_pct": 87.64591
+    },
+    "common_998400_khz_95pct": {
+      "displays": 1028,
+      "seconds": 35.008270299,
+      "min_core_coverage": 1.0,
+      "max_core_coverage": 1.0,
+      "groups": {
+        "app": {
+          "cpu_s": 105.10857,
+          "core_equivalents": 3.00239,
+          "ms_per_display": 102.24569,
+          "estimated_mcycles_per_display": 101.90336,
+          "mean_mhz": 996.652
+        },
+        "game_dxvk_named": {
+          "cpu_s": 13.8922,
+          "core_equivalents": 0.39683,
+          "ms_per_display": 13.51381,
+          "estimated_mcycles_per_display": 13.47891,
+          "mean_mhz": 997.418
+        },
+        "game_rest": {
+          "cpu_s": 91.21637,
+          "core_equivalents": 2.60557,
+          "ms_per_display": 88.73188,
+          "estimated_mcycles_per_display": 88.42445,
+          "mean_mhz": 996.535
+        }
+      },
+      "window_numbers": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        8,
+        10,
+        11,
+        12,
+        13,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42
+      ],
+      "over_49_9_ms": 30,
+      "target_pct": 87.64591
+    },
+    "common_998400_khz_99pct": {
+      "displays": 829,
+      "seconds": 28.058315145,
+      "min_core_coverage": 1.0,
+      "max_core_coverage": 1.0,
+      "groups": {
+        "app": {
+          "cpu_s": 84.35611,
+          "core_equivalents": 3.00646,
+          "ms_per_display": 101.75647,
+          "estimated_mcycles_per_display": 101.45079,
+          "mean_mhz": 996.996
+        },
+        "game_dxvk_named": {
+          "cpu_s": 11.35941,
+          "core_equivalents": 0.40485,
+          "ms_per_display": 13.70254,
+          "estimated_mcycles_per_display": 13.67101,
+          "mean_mhz": 997.699
+        },
+        "game_rest": {
+          "cpu_s": 72.99671,
+          "core_equivalents": 2.60161,
+          "ms_per_display": 88.05393,
+          "estimated_mcycles_per_display": 87.77977,
+          "mean_mhz": 996.887
+        }
+      },
+      "window_numbers": [
+        3,
+        6,
+        8,
+        10,
+        11,
+        12,
+        13,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        41,
+        42
+      ],
+      "over_49_9_ms": 18,
+      "target_pct": 90.7117
+    },
+    "common_998400_khz_100pct": {
+      "displays": 264,
+      "seconds": 8.800000516,
+      "min_core_coverage": 1.0,
+      "max_core_coverage": 1.0,
+      "groups": {
+        "app": {
+          "cpu_s": 26.65643,
+          "core_equivalents": 3.02914,
+          "ms_per_display": 100.97131,
+          "estimated_mcycles_per_display": 100.75316,
+          "mean_mhz": 997.839
+        },
+        "sf": {
+          "cpu_s": 1.47906,
+          "core_equivalents": 0.16808,
+          "ms_per_display": 5.60251,
+          "estimated_mcycles_per_display": 5.59354,
+          "mean_mhz": 998.4
+        },
+        "trace": {
+          "cpu_s": 0.19909,
+          "core_equivalents": 0.02262,
+          "ms_per_display": 0.75413,
+          "estimated_mcycles_per_display": 0.75292,
+          "mean_mhz": 998.4
+        },
+        "other": {
+          "cpu_s": 4.37942,
+          "core_equivalents": 0.49766,
+          "ms_per_display": 16.58872,
+          "estimated_mcycles_per_display": 16.55172,
+          "mean_mhz": 997.77
+        },
+        "idle": {
+          "cpu_s": 37.686,
+          "core_equivalents": 4.2825,
+          "ms_per_display": 142.75002,
+          "estimated_mcycles_per_display": 135.55222,
+          "mean_mhz": 949.578
+        },
+        "device_busy": {
+          "cpu_s": 32.714,
+          "core_equivalents": 3.7175,
+          "ms_per_display": 123.91667,
+          "estimated_mcycles_per_display": 123.65134,
+          "mean_mhz": 997.859
+        },
+        "app_cpu_0_5": {
+          "cpu_s": 26.34929,
+          "core_equivalents": 2.99424,
+          "ms_per_display": 99.80792,
+          "estimated_mcycles_per_display": 99.64823,
+          "mean_mhz": 998.4
+        },
+        "app_cpu_6_7": {
+          "cpu_s": 0.30713,
+          "core_equivalents": 0.0349,
+          "ms_per_display": 1.16339,
+          "estimated_mcycles_per_display": 1.10492,
+          "mean_mhz": 949.748
+        },
+        "game": {
+          "cpu_s": 26.65643,
+          "core_equivalents": 3.02914,
+          "ms_per_display": 100.97131,
+          "estimated_mcycles_per_display": 100.75316,
+          "mean_mhz": 997.839
+        },
+        "app_other_processes": {
+          "cpu_s": 0.0,
+          "core_equivalents": 0.0,
+          "ms_per_display": 0.0,
+          "estimated_mcycles_per_display": 0.0,
+          "mean_mhz": null
+        },
+        "game_busiest_thread": {
+          "cpu_s": 6.42672,
+          "core_equivalents": 0.73031,
+          "ms_per_display": 24.34362,
+          "estimated_mcycles_per_display": 24.3023,
+          "mean_mhz": 998.303
+        },
+        "game_dxvk_named": {
+          "cpu_s": 3.9853,
+          "core_equivalents": 0.45288,
+          "ms_per_display": 15.09584,
+          "estimated_mcycles_per_display": 15.07007,
+          "mean_mhz": 998.293
+        },
+        "game_rest": {
+          "cpu_s": 22.67112,
+          "core_equivalents": 2.57626,
+          "ms_per_display": 85.87547,
+          "estimated_mcycles_per_display": 85.68308,
+          "mean_mhz": 997.76
+        },
+        "GTA4_Main": {
+          "cpu_s": 6.42672,
+          "core_equivalents": 0.73031,
+          "ms_per_display": 24.34362,
+          "estimated_mcycles_per_display": 24.3023,
+          "mean_mhz": 998.303
+        },
+        "GTA4_Render": {
+          "cpu_s": 4.52578,
+          "core_equivalents": 0.51429,
+          "ms_per_display": 17.14312,
+          "estimated_mcycles_per_display": 17.06538,
+          "mean_mhz": 995.465
+        },
+        "dxvk-frame": {
+          "cpu_s": 1.58458,
+          "core_equivalents": 0.18007,
+          "ms_per_display": 6.00221,
+          "estimated_mcycles_per_display": 5.9926,
+          "mean_mhz": 998.4
+        },
+        "dxvk-cs": {
+          "cpu_s": 1.84658,
+          "core_equivalents": 0.20984,
+          "ms_per_display": 6.99461,
+          "estimated_mcycles_per_display": 6.9818,
+          "mean_mhz": 998.169
+        },
+        "dxvk-submit": {
+          "cpu_s": 0.34117,
+          "core_equivalents": 0.03877,
+          "ms_per_display": 1.29232,
+          "estimated_mcycles_per_display": 1.29025,
+          "mean_mhz": 998.4
+        }
+      },
+      "window_numbers": [
+        10,
+        33,
+        35,
+        36,
+        42
+      ],
+      "over_49_9_ms": 1,
+      "target_pct": 95.83333
+    }
+  },
+  "Winlator": {
+    "displays": 2214,
+    "seconds": 73.799898253,
+    "min_core_coverage": 1.0,
+    "max_core_coverage": 1.0,
+    "groups": {
+      "app": {
+        "cpu_s": 243.78751,
+        "core_equivalents": 3.30336,
+        "ms_per_display": 110.11179,
+        "estimated_mcycles_per_display": 119.2032,
+        "mean_mhz": 1082.565
+      },
+      "sf": {
+        "cpu_s": 13.33788,
+        "core_equivalents": 0.18073,
+        "ms_per_display": 6.02434,
+        "estimated_mcycles_per_display": 6.51616,
+        "mean_mhz": 1081.64
+      },
+      "trace": {
+        "cpu_s": 1.71561,
+        "core_equivalents": 0.02325,
+        "ms_per_display": 0.77489,
+        "estimated_mcycles_per_display": 0.83833,
+        "mean_mhz": 1081.862
+      },
+      "other": {
+        "cpu_s": 41.70064,
+        "core_equivalents": 0.56505,
+        "ms_per_display": 18.83498,
+        "estimated_mcycles_per_display": 20.47898,
+        "mean_mhz": 1087.284
+      },
+      "idle": {
+        "cpu_s": 289.85755,
+        "core_equivalents": 3.92761,
+        "ms_per_display": 130.9203,
+        "estimated_mcycles_per_display": 133.32095,
+        "mean_mhz": 1018.337
+      },
+      "device_busy": {
+        "cpu_s": 300.54164,
+        "core_equivalents": 4.07239,
+        "ms_per_display": 135.746,
+        "estimated_mcycles_per_display": 147.03666,
+        "mean_mhz": 1083.175
+      },
+      "app_cpu_0_5": {
+        "cpu_s": 243.78652,
+        "core_equivalents": 3.30334,
+        "ms_per_display": 110.11135,
+        "estimated_mcycles_per_display": 119.20278,
+        "mean_mhz": 1082.566
+      },
+      "app_cpu_6_7": {
+        "cpu_s": 0.00098,
+        "core_equivalents": 1e-05,
+        "ms_per_display": 0.00044,
+        "estimated_mcycles_per_display": 0.00042,
+        "mean_mhz": 933.466
+      },
+      "game": {
+        "cpu_s": 237.65001,
+        "core_equivalents": 3.22019,
+        "ms_per_display": 107.33966,
+        "estimated_mcycles_per_display": 116.21273,
+        "mean_mhz": 1082.663
+      },
+      "app_other_processes": {
+        "cpu_s": 6.1375,
+        "core_equivalents": 0.08316,
+        "ms_per_display": 2.77213,
+        "estimated_mcycles_per_display": 2.99047,
+        "mean_mhz": 1078.761
+      },
+      "game_busiest_thread": {
+        "cpu_s": 45.52643,
+        "core_equivalents": 0.61689,
+        "ms_per_display": 20.56298,
+        "estimated_mcycles_per_display": 22.16711,
+        "mean_mhz": 1078.011
+      },
+      "game_dxvk_named": {
+        "cpu_s": 71.45422,
+        "core_equivalents": 0.96822,
+        "ms_per_display": 32.27381,
+        "estimated_mcycles_per_display": 35.04096,
+        "mean_mhz": 1085.74
+      },
+      "game_rest": {
+        "cpu_s": 166.19579,
+        "core_equivalents": 2.25198,
+        "ms_per_display": 75.06585,
+        "estimated_mcycles_per_display": 81.17177,
+        "mean_mhz": 1081.341
+      },
+      "dxvk-frame": {
+        "cpu_s": 20.84747,
+        "core_equivalents": 0.28249,
+        "ms_per_display": 9.4162,
+        "estimated_mcycles_per_display": 10.39002,
+        "mean_mhz": 1103.42
+      },
+      "dxvk-cs": {
+        "cpu_s": 45.52643,
+        "core_equivalents": 0.61689,
+        "ms_per_display": 20.56298,
+        "estimated_mcycles_per_display": 22.16711,
+        "mean_mhz": 1078.011
+      },
+      "dxvk-submit": {
+        "cpu_s": 1.96493,
+        "core_equivalents": 0.02663,
+        "ms_per_display": 0.8875,
+        "estimated_mcycles_per_display": 0.95739,
+        "mean_mhz": 1078.739
+      }
+    },
+    "limits": [
+      {
+        "cores": "0-5",
+        "max_khz_at_boundaries": {
+          "998400": 38,
+          "1113600": 2,
+          "1555200": 2,
+          "1785600": 1
+        }
+      },
+      {
+        "cores": "6-7",
+        "max_khz_at_boundaries": {
+          "1017600": 38,
+          "1132800": 2,
+          "1497600": 2,
+          "1747200": 1
+        }
+      }
+    ],
+    "common_998400_khz_90pct": {
+      "displays": 1055,
+      "seconds": 35.166601342,
+      "min_core_coverage": 1.0,
+      "max_core_coverage": 1.0,
+      "groups": {
+        "app": {
+          "cpu_s": 120.47304,
+          "core_equivalents": 3.42578,
+          "ms_per_display": 114.19245,
+          "estimated_mcycles_per_display": 114.00973,
+          "mean_mhz": 998.4
+        },
+        "game_dxvk_named": {
+          "cpu_s": 35.32424,
+          "core_equivalents": 1.00448,
+          "ms_per_display": 33.48269,
+          "estimated_mcycles_per_display": 33.42912,
+          "mean_mhz": 998.4
+        },
+        "game_rest": {
+          "cpu_s": 82.05743,
+          "core_equivalents": 2.33339,
+          "ms_per_display": 77.77955,
+          "estimated_mcycles_per_display": 77.65511,
+          "mean_mhz": 998.4
+        }
+      },
+      "window_numbers": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        8,
+        10,
+        11,
+        12,
+        13,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42
+      ],
+      "over_49_9_ms": 5,
+      "target_pct": 98.48341
+    },
+    "common_998400_khz_95pct": {
+      "displays": 1055,
+      "seconds": 35.166601342,
+      "min_core_coverage": 1.0,
+      "max_core_coverage": 1.0,
+      "groups": {
+        "app": {
+          "cpu_s": 120.47304,
+          "core_equivalents": 3.42578,
+          "ms_per_display": 114.19245,
+          "estimated_mcycles_per_display": 114.00973,
+          "mean_mhz": 998.4
+        },
+        "game_dxvk_named": {
+          "cpu_s": 35.32424,
+          "core_equivalents": 1.00448,
+          "ms_per_display": 33.48269,
+          "estimated_mcycles_per_display": 33.42912,
+          "mean_mhz": 998.4
+        },
+        "game_rest": {
+          "cpu_s": 82.05743,
+          "core_equivalents": 2.33339,
+          "ms_per_display": 77.77955,
+          "estimated_mcycles_per_display": 77.65511,
+          "mean_mhz": 998.4
+        }
+      },
+      "window_numbers": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        8,
+        10,
+        11,
+        12,
+        13,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42
+      ],
+      "over_49_9_ms": 5,
+      "target_pct": 98.48341
+    },
+    "common_998400_khz_99pct": {
+      "displays": 843,
+      "seconds": 28.099979001,
+      "min_core_coverage": 1.0,
+      "max_core_coverage": 1.0,
+      "groups": {
+        "app": {
+          "cpu_s": 96.14193,
+          "core_equivalents": 3.42142,
+          "ms_per_display": 114.04737,
+          "estimated_mcycles_per_display": 113.86487,
+          "mean_mhz": 998.4
+        },
+        "game_dxvk_named": {
+          "cpu_s": 28.23514,
+          "core_equivalents": 1.00481,
+          "ms_per_display": 33.49364,
+          "estimated_mcycles_per_display": 33.44005,
+          "mean_mhz": 998.4
+        },
+        "game_rest": {
+          "cpu_s": 65.42665,
+          "core_equivalents": 2.32835,
+          "ms_per_display": 77.61168,
+          "estimated_mcycles_per_display": 77.4875,
+          "mean_mhz": 998.4
+        }
+      },
+      "window_numbers": [
+        3,
+        6,
+        8,
+        10,
+        11,
+        12,
+        13,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        41,
+        42
+      ],
+      "over_49_9_ms": 2,
+      "target_pct": 99.16963
+    },
+    "common_998400_khz_100pct": {
+      "displays": 263,
+      "seconds": 8.766644528,
+      "min_core_coverage": 1.0,
+      "max_core_coverage": 1.0,
+      "groups": {
+        "app": {
+          "cpu_s": 29.98799,
+          "core_equivalents": 3.42069,
+          "ms_per_display": 114.02277,
+          "estimated_mcycles_per_display": 113.84034,
+          "mean_mhz": 998.4
+        },
+        "sf": {
+          "cpu_s": 1.64157,
+          "core_equivalents": 0.18725,
+          "ms_per_display": 6.24172,
+          "estimated_mcycles_per_display": 6.23173,
+          "mean_mhz": 998.4
+        },
+        "trace": {
+          "cpu_s": 0.22003,
+          "core_equivalents": 0.0251,
+          "ms_per_display": 0.83661,
+          "estimated_mcycles_per_display": 0.83527,
+          "mean_mhz": 998.4
+        },
+        "other": {
+          "cpu_s": 5.04547,
+          "core_equivalents": 0.57553,
+          "ms_per_display": 19.18431,
+          "estimated_mcycles_per_display": 19.12795,
+          "mean_mhz": 997.062
+        },
+        "idle": {
+          "cpu_s": 33.23809,
+          "core_equivalents": 3.79143,
+          "ms_per_display": 126.38058,
+          "estimated_mcycles_per_display": 118.93121,
+          "mean_mhz": 941.056
+        },
+        "device_busy": {
+          "cpu_s": 36.89506,
+          "core_equivalents": 4.20857,
+          "ms_per_display": 140.28541,
+          "estimated_mcycles_per_display": 140.03529,
+          "mean_mhz": 998.217
+        },
+        "app_cpu_0_5": {
+          "cpu_s": 29.98799,
+          "core_equivalents": 3.42069,
+          "ms_per_display": 114.02277,
+          "estimated_mcycles_per_display": 113.84034,
+          "mean_mhz": 998.4
+        },
+        "app_cpu_6_7": {
+          "cpu_s": 0.0,
+          "core_equivalents": 0.0,
+          "ms_per_display": 0.0,
+          "estimated_mcycles_per_display": 0.0,
+          "mean_mhz": null
+        },
+        "game": {
+          "cpu_s": 29.22559,
+          "core_equivalents": 3.33373,
+          "ms_per_display": 111.12392,
+          "estimated_mcycles_per_display": 110.94612,
+          "mean_mhz": 998.4
+        },
+        "app_other_processes": {
+          "cpu_s": 0.7624,
+          "core_equivalents": 0.08697,
+          "ms_per_display": 2.89886,
+          "estimated_mcycles_per_display": 2.89422,
+          "mean_mhz": 998.4
+        },
+        "game_busiest_thread": {
+          "cpu_s": 5.63475,
+          "core_equivalents": 0.64275,
+          "ms_per_display": 21.42491,
+          "estimated_mcycles_per_display": 21.39063,
+          "mean_mhz": 998.4
+        },
+        "game_dxvk_named": {
+          "cpu_s": 8.73589,
+          "core_equivalents": 0.99649,
+          "ms_per_display": 33.2163,
+          "estimated_mcycles_per_display": 33.16315,
+          "mean_mhz": 998.4
+        },
+        "game_rest": {
+          "cpu_s": 20.4897,
+          "core_equivalents": 2.33723,
+          "ms_per_display": 77.90762,
+          "estimated_mcycles_per_display": 77.78297,
+          "mean_mhz": 998.4
+        },
+        "dxvk-frame": {
+          "cpu_s": 2.4813,
+          "core_equivalents": 0.28304,
+          "ms_per_display": 9.43459,
+          "estimated_mcycles_per_display": 9.41949,
+          "mean_mhz": 998.4
+        },
+        "dxvk-cs": {
+          "cpu_s": 5.63475,
+          "core_equivalents": 0.64275,
+          "ms_per_display": 21.42491,
+          "estimated_mcycles_per_display": 21.39063,
+          "mean_mhz": 998.4
+        },
+        "dxvk-submit": {
+          "cpu_s": 0.25544,
+          "core_equivalents": 0.02914,
+          "ms_per_display": 0.97124,
+          "estimated_mcycles_per_display": 0.96969,
+          "mean_mhz": 998.4
+        }
+      },
+      "window_numbers": [
+        10,
+        33,
+        35,
+        36,
+        42
+      ],
+      "over_49_9_ms": 2,
+      "target_pct": 98.09886
+    }
+  }
+}

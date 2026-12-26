@@ -1,0 +1,449 @@
+{
+  "intervals": 2146,
+  "coverage_ns_per_thread": 73638835128,
+  "other_intervals": 323,
+  "regular_1ms": {
+    "n": 1744,
+    "queue_gap": {
+      "mean_ms": 33.816947,
+      "median_ms": 33.530651,
+      "p95_ms": 37.87974,
+      "max_ms": 65.33125
+    },
+    "threads": {
+      "GTA4_Main": {
+        "running": {
+          "mean_ms": 25.082007,
+          "median_ms": 25.198048,
+          "p95_ms": 28.417346,
+          "max_ms": 49.445102
+        },
+        "runnable": {
+          "mean_ms": 0.873833,
+          "median_ms": 0.432526,
+          "p95_ms": 3.309167,
+          "max_ms": 7.118021
+        },
+        "sleeping": {
+          "mean_ms": 7.861107,
+          "median_ms": 7.676744,
+          "p95_ms": 10.561303,
+          "max_ms": 15.630418
+        },
+        "blocked_total_ns": 0,
+        "running_pct": 74.1699,
+        "runnable_pct": 2.584,
+        "preempted_pct": 0.0141,
+        "runnable_total_ge_2ms": 199,
+        "runnable_single_ge_2ms": 116,
+        "longest_runnable_ms": 5.198854
+      },
+      "GTA4_Render": {
+        "running": {
+          "mean_ms": 17.11339,
+          "median_ms": 17.171354,
+          "p95_ms": 18.661823,
+          "max_ms": 33.817033
+        },
+        "runnable": {
+          "mean_ms": 0.32572,
+          "median_ms": 0.1176305,
+          "p95_ms": 1.905626,
+          "max_ms": 4.889791
+        },
+        "sleeping": {
+          "mean_ms": 16.377837,
+          "median_ms": 16.1880465,
+          "p95_ms": 19.9125,
+          "max_ms": 33.32526
+        },
+        "blocked_total_ns": 0,
+        "running_pct": 50.606,
+        "runnable_pct": 0.9632,
+        "preempted_pct": 0.0234,
+        "runnable_total_ge_2ms": 65,
+        "runnable_single_ge_2ms": 48,
+        "longest_runnable_ms": 4.783854
+      },
+      "dxvk-submit": {
+        "running": {
+          "mean_ms": 1.303542,
+          "median_ms": 1.2816155,
+          "p95_ms": 1.532498,
+          "max_ms": 4.083905
+        },
+        "runnable": {
+          "mean_ms": 0.940881,
+          "median_ms": 0.681069,
+          "p95_ms": 2.728802,
+          "max_ms": 9.802865
+        },
+        "sleeping": {
+          "mean_ms": 31.572514,
+          "median_ms": 31.532422,
+          "p95_ms": 35.45005,
+          "max_ms": 61.120621
+        },
+        "blocked_total_ns": 17500,
+        "running_pct": 3.8547,
+        "runnable_pct": 2.7823,
+        "preempted_pct": 0.856,
+        "runnable_total_ge_2ms": 153,
+        "runnable_single_ge_2ms": 56,
+        "longest_runnable_ms": 9.712709
+      },
+      "dxvk-cs": {
+        "running": {
+          "mean_ms": 6.976,
+          "median_ms": 6.935549,
+          "p95_ms": 7.682711,
+          "max_ms": 13.924063
+        },
+        "runnable": {
+          "mean_ms": 2.09201,
+          "median_ms": 1.776276,
+          "p95_ms": 4.60026,
+          "max_ms": 8.73927
+        },
+        "sleeping": {
+          "mean_ms": 24.748928,
+          "median_ms": 24.7605205,
+          "p95_ms": 28.630681,
+          "max_ms": 47.480001
+        },
+        "blocked_total_ns": 13438,
+        "running_pct": 20.6287,
+        "runnable_pct": 6.1863,
+        "preempted_pct": 0.1216,
+        "runnable_total_ge_2ms": 731,
+        "runnable_single_ge_2ms": 97,
+        "longest_runnable_ms": 5.436146
+      },
+      "dxvk-frame": {
+        "running": {
+          "mean_ms": 4.562779,
+          "median_ms": 6.754061,
+          "p95_ms": 7.611875,
+          "max_ms": 14.795625
+        },
+        "runnable": {
+          "mean_ms": 0.251467,
+          "median_ms": 0.0813025,
+          "p95_ms": 1.203751,
+          "max_ms": 6.591561
+        },
+        "sleeping": {
+          "mean_ms": 29.002701,
+          "median_ms": 26.642604,
+          "p95_ms": 36.703281,
+          "max_ms": 58.853228
+        },
+        "blocked_total_ns": 0,
+        "running_pct": 13.4926,
+        "runnable_pct": 0.7436,
+        "preempted_pct": 0.0289,
+        "runnable_total_ge_2ms": 34,
+        "runnable_single_ge_2ms": 17,
+        "longest_runnable_ms": 6.418437
+      }
+    },
+    "any_main_render_submit_single_ge_2ms": 216,
+    "replaced_rows": 6
+  },
+  "request_only": {
+    "n": 42,
+    "queue_gap": {
+      "mean_ms": 37.58829,
+      "median_ms": 36.8705205,
+      "p95_ms": 42.082083,
+      "max_ms": 48.172396
+    },
+    "threads": {
+      "GTA4_Main": {
+        "running": {
+          "mean_ms": 27.843622,
+          "median_ms": 27.445624,
+          "p95_ms": 31.979894,
+          "max_ms": 33.58885
+        },
+        "runnable": {
+          "mean_ms": 1.065101,
+          "median_ms": 0.6415625,
+          "p95_ms": 2.883075,
+          "max_ms": 5.56651
+        },
+        "sleeping": {
+          "mean_ms": 8.679567,
+          "median_ms": 8.4762495,
+          "p95_ms": 10.442501,
+          "max_ms": 11.700471
+        },
+        "blocked_total_ns": 0,
+        "running_pct": 74.0753,
+        "runnable_pct": 2.8336,
+        "preempted_pct": 0.0144,
+        "runnable_total_ge_2ms": 7,
+        "runnable_single_ge_2ms": 3,
+        "longest_runnable_ms": 4.001927
+      },
+      "GTA4_Render": {
+        "running": {
+          "mean_ms": 17.49389,
+          "median_ms": 17.7,
+          "p95_ms": 19.006823,
+          "max_ms": 21.034948
+        },
+        "runnable": {
+          "mean_ms": 0.444432,
+          "median_ms": 0.072344,
+          "p95_ms": 1.853698,
+          "max_ms": 4.146302
+        },
+        "sleeping": {
+          "mean_ms": 19.649968,
+          "median_ms": 18.947943,
+          "p95_ms": 24.945104,
+          "max_ms": 27.118542
+        },
+        "blocked_total_ns": 0,
+        "running_pct": 46.5408,
+        "runnable_pct": 1.1824,
+        "preempted_pct": 0.0035,
+        "runnable_total_ge_2ms": 2,
+        "runnable_single_ge_2ms": 2,
+        "longest_runnable_ms": 2.313333
+      },
+      "dxvk-submit": {
+        "running": {
+          "mean_ms": 1.380108,
+          "median_ms": 1.3573445,
+          "p95_ms": 1.609739,
+          "max_ms": 1.715677
+        },
+        "runnable": {
+          "mean_ms": 0.86982,
+          "median_ms": 0.6113035,
+          "p95_ms": 1.965312,
+          "max_ms": 5.714686
+        },
+        "sleeping": {
+          "mean_ms": 35.338362,
+          "median_ms": 34.8255225,
+          "p95_ms": 40.050988,
+          "max_ms": 46.355625
+        },
+        "blocked_total_ns": 0,
+        "running_pct": 3.6716,
+        "runnable_pct": 2.3141,
+        "preempted_pct": 0.5478,
+        "runnable_total_ge_2ms": 2,
+        "runnable_single_ge_2ms": 2,
+        "longest_runnable_ms": 5.452657
+      },
+      "dxvk-cs": {
+        "running": {
+          "mean_ms": 7.154543,
+          "median_ms": 7.083645,
+          "p95_ms": 8.010574,
+          "max_ms": 8.650155
+        },
+        "runnable": {
+          "mean_ms": 1.932772,
+          "median_ms": 1.55664,
+          "p95_ms": 3.891927,
+          "max_ms": 8.065467
+        },
+        "sleeping": {
+          "mean_ms": 28.500975,
+          "median_ms": 28.09857,
+          "p95_ms": 33.439635,
+          "max_ms": 36.300105
+        },
+        "blocked_total_ns": 0,
+        "running_pct": 19.034,
+        "runnable_pct": 5.142,
+        "preempted_pct": 0.2626,
+        "runnable_total_ge_2ms": 15,
+        "runnable_single_ge_2ms": 4,
+        "longest_runnable_ms": 3.633541
+      },
+      "dxvk-frame": {
+        "running": {
+          "mean_ms": 1.439566,
+          "median_ms": 0.0962765,
+          "p95_ms": 7.554271,
+          "max_ms": 11.177916
+        },
+        "runnable": {
+          "mean_ms": 0.265563,
+          "median_ms": 0.145105,
+          "p95_ms": 1.004427,
+          "max_ms": 2.730053
+        },
+        "sleeping": {
+          "mean_ms": 35.883161,
+          "median_ms": 35.9189845,
+          "p95_ms": 41.247864,
+          "max_ms": 48.034479
+        },
+        "blocked_total_ns": 0,
+        "running_pct": 3.8298,
+        "runnable_pct": 0.7065,
+        "preempted_pct": 0.0452,
+        "runnable_total_ge_2ms": 1,
+        "runnable_single_ge_2ms": 0,
+        "longest_runnable_ms": 1.815261
+      }
+    },
+    "any_main_render_submit_single_ge_2ms": 7,
+    "replaced_rows": 0
+  },
+  "both_late": {
+    "n": 37,
+    "queue_gap": {
+      "mean_ms": 39.735317,
+      "median_ms": 39.050156,
+      "p95_ms": 45.524688,
+      "max_ms": 54.351927
+    },
+    "threads": {
+      "GTA4_Main": {
+        "running": {
+          "mean_ms": 28.893715,
+          "median_ms": 28.548439,
+          "p95_ms": 33.863023,
+          "max_ms": 34.484016
+        },
+        "runnable": {
+          "mean_ms": 1.736259,
+          "median_ms": 0.657343,
+          "p95_ms": 5.706718,
+          "max_ms": 17.10104
+        },
+        "sleeping": {
+          "mean_ms": 9.105342,
+          "median_ms": 9.070104,
+          "p95_ms": 11.749741,
+          "max_ms": 13.276252
+        },
+        "blocked_total_ns": 0,
+        "running_pct": 72.7155,
+        "runnable_pct": 4.3696,
+        "preempted_pct": 0.0,
+        "runnable_total_ge_2ms": 8,
+        "runnable_single_ge_2ms": 4,
+        "longest_runnable_ms": 13.550468
+      },
+      "GTA4_Render": {
+        "running": {
+          "mean_ms": 17.588154,
+          "median_ms": 17.717031,
+          "p95_ms": 19.53026,
+          "max_ms": 19.929948
+        },
+        "runnable": {
+          "mean_ms": 0.945397,
+          "median_ms": 0.137344,
+          "p95_ms": 6.171563,
+          "max_ms": 8.054948
+        },
+        "sleeping": {
+          "mean_ms": 21.201765,
+          "median_ms": 20.759687,
+          "p95_ms": 27.350623,
+          "max_ms": 30.997292
+        },
+        "blocked_total_ns": 0,
+        "running_pct": 44.2633,
+        "runnable_pct": 2.3792,
+        "preempted_pct": 0.0899,
+        "runnable_total_ge_2ms": 4,
+        "runnable_single_ge_2ms": 3,
+        "longest_runnable_ms": 7.602292
+      },
+      "dxvk-submit": {
+        "running": {
+          "mean_ms": 1.409565,
+          "median_ms": 1.383543,
+          "p95_ms": 1.714426,
+          "max_ms": 1.806614
+        },
+        "runnable": {
+          "mean_ms": 1.165082,
+          "median_ms": 0.879218,
+          "p95_ms": 3.320519,
+          "max_ms": 3.39901
+        },
+        "sleeping": {
+          "mean_ms": 37.16067,
+          "median_ms": 36.504685,
+          "p95_ms": 42.93328,
+          "max_ms": 52.655471
+        },
+        "blocked_total_ns": 0,
+        "running_pct": 3.5474,
+        "runnable_pct": 2.9321,
+        "preempted_pct": 1.0289,
+        "runnable_total_ge_2ms": 7,
+        "runnable_single_ge_2ms": 4,
+        "longest_runnable_ms": 2.639167
+      },
+      "dxvk-cs": {
+        "running": {
+          "mean_ms": 7.347761,
+          "median_ms": 7.254843,
+          "p95_ms": 8.3312,
+          "max_ms": 8.790576
+        },
+        "runnable": {
+          "mean_ms": 2.218973,
+          "median_ms": 1.802658,
+          "p95_ms": 6.537865,
+          "max_ms": 7.039373
+        },
+        "sleeping": {
+          "mean_ms": 30.168318,
+          "median_ms": 29.388748,
+          "p95_ms": 35.585364,
+          "max_ms": 45.638333
+        },
+        "blocked_total_ns": 9791,
+        "running_pct": 18.4918,
+        "runnable_pct": 5.5844,
+        "preempted_pct": 0.2273,
+        "runnable_total_ge_2ms": 17,
+        "runnable_single_ge_2ms": 4,
+        "longest_runnable_ms": 2.815052
+      },
+      "dxvk-frame": {
+        "running": {
+          "mean_ms": 2.101402,
+          "median_ms": 0.099114,
+          "p95_ms": 9.672187,
+          "max_ms": 11.912864
+        },
+        "runnable": {
+          "mean_ms": 0.548419,
+          "median_ms": 0.143958,
+          "p95_ms": 2.821511,
+          "max_ms": 5.419893
+        },
+        "sleeping": {
+          "mean_ms": 37.085495,
+          "median_ms": 36.847187,
+          "p95_ms": 45.295574,
+          "max_ms": 52.162656
+        },
+        "blocked_total_ns": 0,
+        "running_pct": 5.2885,
+        "runnable_pct": 1.3802,
+        "preempted_pct": 0.0371,
+        "runnable_total_ge_2ms": 3,
+        "runnable_single_ge_2ms": 3,
+        "longest_runnable_ms": 2.821511
+      }
+    },
+    "any_main_render_submit_single_ge_2ms": 9,
+    "replaced_rows": 0
+  }
+}

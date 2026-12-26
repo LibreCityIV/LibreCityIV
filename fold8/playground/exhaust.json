@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "title": "Выхлоп у дороги",
+  "scene": {
+    "location": "overpass",
+    "weather": "saved",
+    "time": "saved",
+    "heading": 87.07727
+  },
+  "variant": "exhaust",
+  "steps": [
+    {
+      "op": "wait",
+      "frames": 180
+    },
+    {
+      "op": "capture",
+      "frames": 3
+    },
+    {
+      "op": "wait",
+      "frames": 60
+    },
+    {
+      "op": "capture",
+      "frames": 3
+    }
+  ]
+}

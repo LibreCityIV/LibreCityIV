@@ -1,0 +1,42 @@
+Read-only local .text aggregate consistency check, Capstone 5.0.7
+Published metadata e5e53dec5d92afdb71127cd19687c65622f50520
+Local file SHA256 9432ec0c4cf02234f027f4a216ae2d640237ae1d6fb3ee6180d423d7a5574c7e
+Local file and product version (VS_FIXEDFILEINFO) 1.2.0.59 and 1.2.0.59
+Listed ranges fully decodable up to given end 51011 / 51011
+Overlap in bytes 0 Decoded bytes counting overlaps 10298432 Raw span sum 10298432
+Local range total instruction count vs published discovery count 2826977 2826979
+Distinct mnemonic names 265 265
+Direct, indirect call counts vs published 153220 33713 153220 33713
+Direct call sites targeting a published function start 153220 of 153220 next instruction 0 out of text 0
+Published top 30 frequencies vs local range counts
+mov 693056 693057 1
+push 331399 331399 0
+movss 245352 245352 0
+call 186933 186933 0
+je 113399 113399 0
+cmp 110168 110168 0
+pop 108916 108916 0
+test 108203 108203 0
+lea 89235 89236 1
+add 87565 87565 0
+mulss 78510 78510 0
+ret 75061 75061 0
+jne 57170 57172 2
+xor 51890 51889 -1
+addss 48579 48579 0
+jmp 48107 48105 -2
+movaps 36927 36927 0
+sub 27997 27997 0
+subss 24988 24988 0
+movzx 24474 24474 0
+and 23128 23128 0
+comiss 19209 19209 0
+inc 19192 19192 0
+or 17614 17614 0
+movq 13202 13202 0
+jbe 13052 13052 0
+xorps 10944 10944 0
+dec 10045 10045 0
+ja 9754 9754 0
+jl 9540 9540 0
+Comparison uses published ranges, no local function discovery, no comparison of bytes or operands against the original reference executable, no execution.

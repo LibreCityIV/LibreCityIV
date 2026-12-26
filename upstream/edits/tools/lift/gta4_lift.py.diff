@@ -1,0 +1,469 @@
+a28 1
+from collections.abc import Mapping
+a39 5
+if __package__:
+    from . import lift_inputs
+else:
+    import lift_inputs
+
+d42 11
+a52 5
+# The Fold8 entry point supplies a fresh, verified base module before this
+# driver runs. Legacy callers and standalone selftests select their own once.
+if "lift32_cpu" not in globals():
+    generating = __name__ == "__main__" and not {"--selftest", "-h", "--help"}.intersection(sys.argv)
+    lift32_cpu = lift_inputs.standalone_cpu(required=generating)
+a53 7
+_jumps = lift_inputs.helper("jump_tables")
+_registers = lift_inputs.helper("registers")
+SCAN_LIMIT, resolve_jumptable, scan_limit = _jumps.SCAN_LIMIT, _jumps.resolve_jumptable, _jumps.scan_limit
+RegisterPlan, skip_reason, leaf_clobbers = _registers.RegisterPlan, _registers.skip_reason, _registers.leaf_clobbers
+lower_sse = lift_inputs.helper("ordered_sse").lower_sse
+lower_addresses = lift_inputs.helper("guest_address").lower_addresses
+
+d55 13
+a67 5
+Lifter = lift32_cpu.Lifter
+R8H, R8L, R16, R32 = lift32_cpu.R8H, lift32_cpu.R8L, lift32_cpu.R16, lift32_cpu.R32
+REP_PREFIXES, STRING_OPS = lift32_cpu.REP_PREFIXES, lift32_cpu.STRING_OPS
+load_bounds = lift32_cpu.load_bounds
+reg_read, reg_write = lift32_cpu.reg_read, lift32_cpu.reg_write
+d69 1
+a69 1
+DEFAULT_PE = os.environ.get("GTA4_PE_PATH") or None
+d74 3
+a76 3
+DEFAULT_TEXT_START = lift_inputs.TEXT_START
+DEFAULT_TEXT_END = lift_inputs.TEXT_END
+DEFAULT_NUM_CHUNKS = lift_inputs.CHUNK_COUNT
+a261 4
+        self.promote_registers = False
+        self.ordered_sse = False
+        self.register_clobbers = {}
+        self.register_stats = collections.Counter()
+a263 2
+        self.code_lo = DEFAULT_TEXT_START
+        self.code_hi = DEFAULT_TEXT_END
+d331 1
+a331 7
+            return [f"sse_roundps_c(c, &c->xmm[{self._xi(d)}], {self._xm(insn, s)}, 0x{imm:02X}u);"]
+        if m in ("cvtss2si", "cvtsd2si"):
+            single = m == "cvtss2si"
+            val = self._ss(insn, s) if single else self._sd(insn, s)
+            return [self.dst_write(insn, d, f"sse_cvt_i32(c, {val}, {int(single)})")]
+        if m == "cvtps2dq":
+            return [f"c->xmm[{self._xi(d)}] = sse_cvtps2dq(c, {self._xm(insn, s)});"]
+a343 9
+        if m in ("sqrtss", "sqrtsd"):
+            read, fn = (self._ss, "sse_sqrtf") if m == "sqrtss" else (self._sd, "sse_sqrtd")
+            return [f"{read(insn, d)} = {fn}({read(insn, s)});"]
+        if m in ("sqrtps", "sqrtpd"):
+            lane, n, fn = ("f32", 4, "sse_sqrtf") if m == "sqrtps" else ("f64", 2, "sse_sqrtd")
+            sets = " ".join(f"c->xmm[{self._xi(d)}].{lane}[{i}] = {fn}(_s.{lane}[{i}]);"
+                            for i in range(n))
+            return [f"{{ XMM _s = {self._xm(insn, s)}; {sets} }}"]
+
+d411 1
+a411 22
+        m = insn.mnemonic
+        if m in ("fnstcw", "fstcw", "fldcw", "fist", "fistp", "fisttp"):
+            op = insn.operands[0]
+            addr = self.addr_expr(insn, op)
+            if m == "fldcw":
+                return [f"cpu_set_fcw(c, rd16({addr}));"]
+            if m in ("fnstcw", "fstcw"):
+                return [f"wr16({addr}, cpu_get_fcw(c));"]
+            bits = op.size * 8
+            if m == "fisttp":
+                return [f"wri{bits}_trunc({addr}, *fst(c, 0)); fpop(c);"]
+            pop = " fpop(c);" if m == "fistp" else ""
+            return [f"wri{bits}_c(c, {addr}, *fst(c, 0));{pop}"]
+        if m == "frndint":
+            return ["*fst(c, 0) = fpu_rndint(c, *fst(c, 0));"]
+        if m == "fprem1":
+            # The pinned base lifter routes both remainder operations to FPREM.
+            return ["*fst(c, 0) = fprem1_op(c, *fst(c, 0), *fst(c, 1));"]
+        if m in ("fsin", "fcos", "fptan"):
+            # The CRT branches on C2 and reduces large inputs with FPREM1.
+            return [f"op_{m}(c);"]
+        if m == "fxam":
+a512 2
+        if m == "lock xchg":
+            return (0, 0)
+d597 4
+a600 4
+            if len(ops) == 1 or (len(ops) > 1 and ops[1].type == X86_OP_IMM):
+                count = 1 if len(ops) == 1 else ops[1].imm & 31
+                if count:
+                    return (0, SHIFT_FLAGS | F_OF if count == 1 else SHIFT_FLAGS)
+d1164 1
+a1164 2
+            # CL may be 0 (preserve OF) or 1 (define OF).
+            needed = live_after & (SHIFT_FLAGS | F_OF)
+a1203 16
+        # Memory XCHG is implicitly locked. Capture the effective address and
+        # input before replacing a register that may also be the base/index.
+        if m in ("xchg", "lock xchg") and any(op.type == X86_OP_MEM for op in ops):
+            mem, reg = ops if ops[0].type == X86_OP_MEM else reversed(ops)
+            if (reg.type != X86_OP_REG or reg.size != 4 or mem.size != 4
+                    or insn.addr_size != 4 or self.seg_name(mem) == "gs"):
+                raise NotImplementedError(f"Unsupported memory XCHG at {ea:#x}: {insn.op_str}")
+            addr = (f"c->fs_base + {self.seg_off(insn, mem)}" if self.seg_name(mem) == "fs"
+                    else self.addr_expr(insn, mem))
+            dst = self.src(insn, reg)
+            return [f"{{ uint32_t _a = {addr}, _v = {dst}; {dst} = atomic_xchg32(_a, _v); }}"]
+
+        if m == "stmxcsr":
+            return [self.wr(insn, ops[0], "cpu_get_mxcsr(c)")]
+        if m == "ldmxcsr":
+            return [f"cpu_set_mxcsr(c, {self.rd(insn, ops[0])});"]
+d1292 2
+a1293 1
+    def resolve_jumptable(self, table_va, jump_va=None):
+d1295 17
+a1311 3
+            return []
+        return resolve_jumptable(table_va, self.code_lo, self.code_hi,
+                                 self.reloc_vas or None, self.read_va, jump_va)
+a1312 17
+    def _expand_capped_switch(self, block_ranges, cfg_jts):
+        # The published CFG predates recovery of long switches. Only fill a
+        # gap covered exactly by the additional verified mov/ret leaves.
+        for jump, old in cfg_jts.items():
+            if len(old) != SCAN_LIMIT:
+                continue
+            table = int.from_bytes(self.read_va(jump + 3, 4), "little")
+            if scan_limit(self.read_va, jump, table) == SCAN_LIMIT:
+                continue
+            full = self.resolve_jumptable(table, jump)
+            if (len(block_ranges) != 2 or full[:SCAN_LIMIT] != old
+                    or full[SCAN_LIMIT:] != list(range(block_ranges[0][1], block_ranges[1][0], 6))
+                    or full[-1] + 6 != block_ranges[1][0]):
+                raise ValueError(f"stale CFG at {jump:#x}, re-export the graph")
+            return [(block_ranges[0][0], block_ranges[1][1])], {**cfg_jts, jump: full}
+        return block_ranges, cfg_jts
+
+a1314 2
+        if cfg_jts and self.reloc_vas:
+            block_ranges, cfg_jts = self._expand_capped_switch(block_ranges, cfg_jts)
+d1351 1
+a1351 1
+                            tgts = self.resolve_jumptable(d, ins.address) if (op.mem.index and op.mem.scale == 4 and self.in_image(d)) else []
+d1388 1
+a1388 1
+                            tgts = self.resolve_jumptable(d, ins.address)
+a1394 14
+    def _sqrtps_after_load(self, prev, ins):
+        # A legacy MOVSS from memory clears the upper lanes. A register copy
+        # preserves them, so it cannot use this simplification.
+        if prev.mnemonic != "movss" or prev.address + prev.size != ins.address:
+            return None
+        dst, src = ins.operands
+        reg, mem = prev.operands
+        if (mem.type != X86_OP_MEM or not self._is_xmm(reg) or
+                not self._is_xmm(dst) or not self._is_xmm(src) or
+                reg.reg != dst.reg or src.reg != dst.reg):
+            return None
+        x = self._xi(dst)
+        return [f"c->xmm[{x}].f32[0] = sse_sqrtf(c->xmm[{x}].f32[0]);"]
+
+a1396 2
+            if self.promote_registers:
+                self.register_stats["crt"] += 1
+a1426 13
+        n = len(insns)
+        # Don't expand tiny wrappers. Compute both the register set and the
+        # synchronization points in the same pass as instruction selection.
+        plan = None
+        precise = self.promote_registers == "precise"
+        if self.promote_registers:
+            reason = skip_reason(insns, experimental_fp=self.promote_registers == "experimental-fp",
+                                 ordered_sse=precise)
+            if reason:
+                self.register_stats[reason] += 1
+            else:
+                plan = RegisterPlan(local_flags=precise)
+        body = []
+d1429 1
+a1429 1
+                body.append(f"    goto L_{start:08X};")
+d1431 1
+a1431 1
+                body.append(f"    dispatch_jmp(c, 0x{start:08X}u); return;")
+d1433 1
+d1438 1
+a1438 1
+                body.append(f"L_{ins.address:08X}:")
+d1442 1
+a1442 1
+                lines = self._emit_lahf_fusion(insns, i, f_info, live_after)
+d1444 2
+a1445 1
+                comment = f"/* {ins.address:08X}: [fused] {desc} */"
+d1449 2
+a1450 8
+                optimized = None
+                if self.ordered_sse or self.promote_registers == "precise":
+                    optimized = lower_sse(self, ins)
+                if (ins.mnemonic == "sqrtps" and i and ins.address != start
+                        and ins.address not in labels):
+                    optimized = self._sqrtps_after_load(insns[i - 1], ins)
+                lines = optimized or self.translate_opt(ins, labels, live_after[i])
+                comment = f"/* {ins.address:08X}: {ins.mnemonic} {ins.op_str} */"
+a1454 14
+            # Use decoded control flow even for exits like INT3 that emit
+            # only a comment. A jump table's local arms share live locals.
+            local = None
+            clobbers = None
+            if plan:
+                boundary = _is_noreturn_insn(last_ins) or _base_mnemonic(last_ins) == "call"
+                local = plan.instruction(lines, boundary=boundary)
+                if (precise and last_ins.mnemonic == "call" and last_ins.operands
+                        and last_ins.operands[0].type == X86_OP_IMM):
+                    target = last_ins.operands[0].imm & 0xFFFFFFFF
+                    if target != last_ins.address + last_ins.size:
+                        clobbers = self.register_clobbers.get(target)
+            falls_through = _can_fall_through(last_ins)
+            body.append((lines, local, comment, falls_through, clobbers))
+d1456 1
+a1456 1
+            if (next_i == n or nxt != insns[next_i].address) and falls_through:
+d1458 1
+a1458 1
+                    body.append(f"    goto L_{nxt:08X};")
+d1461 1
+a1461 1
+                        body.append("    /* extent ends mid-function: fall through */")
+d1463 2
+a1464 2
+                        body.append("    /* VA gap: fall through */")
+                    body.append(([f"dispatch_jmp(c, 0x{nxt:08X}u); return;"], None, None, False, None))
+a1467 33
+        if plan and not plan.worthwhile(n):
+            self.register_stats["sparse"] += 1
+            plan = None
+        if plan:
+            self.register_stats["promoted"] += 1
+            init, save, load = plan.transfers()
+            out.extend(init)
+            if precise:
+                # Never share an address base across a label or a CPU barrier.
+                first = 0
+                for pos in range(len(body) + 1):
+                    if pos < len(body) and not isinstance(body[pos], str) and body[pos][1] is not None:
+                        continue
+                    if pos - first >= 6:
+                        group = lower_addresses([entry[1] for entry in body[first:pos]])
+                        for k, lowered in enumerate(group, first):
+                            body[k] = (body[k][0], lowered, *body[k][2:])
+                    first = pos + 1
+        for item in body:
+            if isinstance(item, str):
+                out.append(item)
+                continue
+            lines, local, comment, resume, clobbers = item
+            if plan and local is None:
+                out.extend(save)
+            for line in local if plan and local is not None else lines:
+                out.append(f"    {line:<60} {comment}" if comment else f"    {line}")
+            if plan and local is None and resume:
+                reloads = load if clobbers is None else plan.transfers(clobbers)[2]
+                if len(reloads) < len(load):
+                    self.register_stats["sparse_reload_calls"] += 1
+                    self.register_stats["omitted_reloads"] += len(load) - len(reloads)
+                out.extend(reloads)
+a1591 1
+    lifter.register_clobbers.clear()
+a1601 5
+        if (lifter.promote_registers == "precise" and fn_va not in CRT_DIRECT_OVERRIDES
+                and fn_va not in NATIVE_DIRECT_OVERRIDES):
+            mask = leaf_clobbers(fn_va, insns)
+            if mask is not None:
+                lifter.register_clobbers[fn_va] = mask
+a2064 30
+class ReplayIR(Mapping):
+    """Keep lengths and re-decode CFG blocks per pass on memory-constrained hosts."""
+
+    def __init__(self, decode):
+        self.decode = decode
+        self.counts = {}
+        self.extra = {}
+
+    def __iter__(self):
+        return iter(self.counts)
+
+    def __len__(self):
+        return len(self.counts)
+
+    def __contains__(self, va):
+        return va in self.counts
+
+    def __getitem__(self, va):
+        if va in self.extra:
+            return self.extra[va]
+        if va not in self.counts:
+            raise KeyError(va)
+        return self.decode(va)
+
+    def __setitem__(self, va, ir):
+        # Closure and override entries have no corresponding CFG decode.
+        self.extra[va] = ir
+        self.counts[va] = len(ir[0])
+
+
+d2068 1
+a2068 2
+        ((max(1, ir_map.counts[va] if isinstance(ir_map, ReplayIR) else len(ir_map[va][0])), va)
+         for va in ir_map),
+a2173 2
+        '#include "lifted_flags.h"',
+        '#include "lifted_sse.h"',
+a2197 9
+        if lf.promote_registers:
+            # Include live XMM copies and enough real arithmetic to exercise
+            # allocation, even for the short LAHF fusion tests.
+            prefix = b"".join(rng.choice(snippets_arith) for _ in range(14))
+            if lf.promote_registers == "precise":
+                # Leave room for full-state barriers at variable shifts and ADC.
+                simple = ("01d8", "29d8", "21d8", "31d8", "40", "49", "89c6", "89df", "89d5")
+                prefix += bytes.fromhex("".join(rng.choice(simple) for _ in range(60)))
+            code = prefix + bytes.fromhex("0f28d0 0f28d9") + code
+a2212 2
+        if lf.promote_registers:
+            assert "/* local guest registers */" in opt_code
+d2238 1
+a2238 1
+            memcpy(&b, &a, sizeof(a));
+d2241 3
+a2243 1
+            if (memcmp(&a, &b, offsetof(CPU, ic)) != 0) {{
+d2310 1
+a2310 7
+    assert "sse_roundps_c(c, &c->xmm[0], c->xmm[0], 0x00u);" in out, out
+    for raw, helper in (("0fae10", "cpu_set_mxcsr(c, rd32("), ("0fae18", "cpu_get_mxcsr(c)"),
+                        ("f30f2dc1", "sse_cvt_i32(c, c->xmm[1].f32[0], 1)"),
+                        ("f20f2dc1", "sse_cvt_i32(c, c->xmm[1].f64[0], 0)"),
+                        ("660f5bc1", "sse_cvtps2dq(c,"), ("660f3a08c104", "sse_roundps_c(c,")):
+        text = lift(bytes.fromhex(raw + " c3"))
+        assert helper in text, text
+a2330 40
+    for raw, roots in (
+        ("f30f1010 0f51d2", 1),       # movss xmm2,[eax]; sqrtps xmm2,xmm2
+        ("f30f10d1 0f51d2", 4),       # register source preserves upper lanes
+        ("f30f1010 0f51c2", 4),       # different destination
+        ("f30f1010 0f51d0", 4),       # different source
+        ("f30f1010 0f5110", 4),       # SQRTPS reads a full memory vector
+        ("7404 f30f1010 0f51d2", 4),  # branch bypasses MOVSS
+    ):
+        out = lift(bytes.fromhex(raw + " c3"))
+        assert out.count("sse_sqrtf(") == roots, out
+
+    for raw, fn, lanes in (("f30f51c1", "sse_sqrtf", 1), ("f20f51c1", "sse_sqrtd", 1),
+                           ("f20f5100", "sse_sqrtd", 1), ("660f51c1", "sse_sqrtd", 2)):
+        out = lift(bytes.fromhex(raw + " c3"))
+        assert out.count(fn + "(") == lanes, out
+
+    # SETO consumes only OF. A variable shift may also leave it unchanged.
+    for raw in ("d1e0", "d3e0"):
+        out = lf.lift_function(bytes.fromhex(raw + " 0f90c1 c3"), 0x00D91000, ret_live_out=0)
+        assert "op_shl(c," in out, out
+
+    # Explicit LOCK and implicit locking, including [eax] with eax as source.
+    for raw in ("8701", "f08701", "8700"):
+        out = lift(bytes.fromhex(raw + "c3"))
+        assert out.count("atomic_xchg32(") == 1 and "wr32(" not in out, out
+    assert "atomic_xchg" not in lift(bytes.fromhex("87d8c3"))
+
+    for raw, helper, pop in (
+        ("d938", "cpu_get_fcw", False), ("d928", "cpu_set_fcw", False),
+        ("d9fc", "fpu_rndint", False), ("df10", "wri16_c", False),
+        ("db10", "wri32_c", False), ("df18", "wri16_c", True),
+        ("db18", "wri32_c", True), ("df38", "wri64_c", True),
+        ("df08", "wri16_trunc", True), ("db08", "wri32_trunc", True),
+        ("dd08", "wri64_trunc", True),
+        ("d9f8", "fprem_op", False), ("d9f5", "fprem1_op", False),
+        ("d9fe", "op_fsin", False), ("d9ff", "op_fcos", False), ("d9f2", "op_fptan", False),
+    ):
+        out = lift(bytes.fromhex(raw + "c3"))
+        assert helper + "(" in out and ("fpop(c)" in out) == pop, out
+
+a2332 6
+    if __package__:
+        from . import registers_test
+    else:
+        import registers_test
+    registers_test.run()
+    registers_test.run("precise")
+d2336 1
+a2336 5
+    lf.promote_registers = True
+    _run_dce_fuzz_equivalence(lf)
+    lf.promote_registers = "precise"
+    _run_dce_fuzz_equivalence(lf)
+    print("[OK] gta4_lift.py selftest: opcodes, fusion, IC, non-contiguous CFG, 36,000 randomized checks passed!")
+a2367 15
+    def replay_blocks(va):
+        return lf.disasm_function_blocks_ir(
+            [(0x00D92000, 0x00D92006), (0x00D93000, 0x00D9300A)], va
+        )
+
+    replay = ReplayIR(replay_blocks)
+    replay.counts[0x00D93000] = len(insns_a)
+    replay[0x00D93100] = ([], 0x00D93100, set(), {})
+    cached = {0x00D93000: (insns_a, end_a, labels_a, jts_a), 0x00D93100: replay[0x00D93100]}
+    assert pack_weighted_chunks(replay, 2) == pack_weighted_chunks(cached, 2)
+    assert solve_interproc_eflags(lf, cached, set(), set()) == solve_interproc_eflags(lf, replay, set(), set())
+    insns, end, labels, tables = replay[0x00D93000]
+    assert insns is not insns_a
+    assert lf.emit_function_ir(0x00D93000, end, insns, labels, tables, ret_live_out=0) == c_a
+
+d2534 2
+a2535 3
+    ap = argparse.ArgumentParser(description="Chunked x86-32 -> C lifter for GTAIV.exe", allow_abbrev=False)
+    ap.add_argument("--pcrecomp", type=Path, required=True, help="Root of pinned pcrecomp e3a44f0")
+    ap.add_argument("--pe", default=DEFAULT_PE, required=not DEFAULT_PE, help="Path to GTAIV.exe")
+a2542 5
+    ap.add_argument("--low-memory", action="store_true", help="Re-decode CFG blocks instead of retaining Capstone objects")
+    modes = ap.add_mutually_exclusive_group()
+    modes.add_argument("--ordered-sse", action="store_true", help="Preserve Intel NaN selection on SIMD arithmetic")
+    modes.add_argument("--promote-registers", nargs="?", const="on", choices=("on", "experimental-fp", "precise"),
+                       help="Local registers. precise includes ordered SSE and local flags. experimental-fp may change NaNs")
+d2545 1
+a2545 4
+    lift(args, pefile.PE(args.pe, fast_load=True))
+
+
+def lift(args, pe):
+a2580 3
+    mode = lift_inputs.lowering(getattr(args, "promote_registers", None), getattr(args, "ordered_sse", False))
+    lifter.promote_registers = mode["promote_registers"]
+    lifter.ordered_sse = mode["ordered_sse"]
+d2586 1
+a2586 10
+    def decode_cfg(va):
+        entry = cfg_funcs[f"0x{va:08X}"]
+        blocks = [(int(s, 16), int(e, 16)) for s, e in entry["blocks"]]
+        cfg_jts = {
+            int(jva, 16): [int(t, 16) for t in jinfo["targets"]]
+            for jva, jinfo in entry.get("jumptables", {}).items()
+        }
+        return lifter.disasm_function_blocks_ir(blocks, va, cfg_jts=cfg_jts)
+
+    ir_map = ReplayIR(decode_cfg) if args.low_memory else {}
+d2599 6
+a2604 1
+            ir = decode_cfg(va)
+d2612 1
+a2612 4
+        if args.low_memory and cfg_entry is not None:
+            ir_map.counts[va] = len(ir[0])
+        else:
+            ir_map[va] = ir
+a2694 1
+    header = lift_inputs.chunk_header(**mode)
+d2696 8
+a2703 1
+        parts = [header]
+a2737 2
+    if lifter.promote_registers:
+        print(f"[*] Guest register promotion: {dict(lifter.register_stats)}", file=sys.stderr)

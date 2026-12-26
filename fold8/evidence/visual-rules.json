@@ -1,0 +1,182 @@
+{
+  "draw_soft": 240,
+  "blends": {
+    "0": 238,
+    "7": 2
+  },
+  "zero_rate": 99,
+  "draws": [
+    {
+      "run": "A",
+      "frame": 1812,
+      "draw": 2809,
+      "gSoftness": 0.03999999910593033,
+      "hybrid": 0.0,
+      "candidates": [
+        "fog"
+      ]
+    },
+    {
+      "run": "A",
+      "frame": 1812,
+      "draw": 2812,
+      "gSoftness": 30.0,
+      "hybrid": 0.0,
+      "candidates": [
+        "ped_breath"
+      ]
+    },
+    {
+      "run": "B",
+      "frame": 1917,
+      "draw": 2833,
+      "gSoftness": 4.0,
+      "hybrid": 0.0,
+      "candidates": [
+        "veh_exhaust_car_smoke"
+      ]
+    },
+    {
+      "run": "B",
+      "frame": 1917,
+      "draw": 2834,
+      "gSoftness": 0.03999999910593033,
+      "hybrid": 0.0,
+      "candidates": [
+        "fog"
+      ]
+    },
+    {
+      "run": "B",
+      "frame": 1917,
+      "draw": 2836,
+      "gSoftness": 4.0,
+      "hybrid": 0.0,
+      "candidates": [
+        "veh_exhaust_car_smoke"
+      ]
+    },
+    {
+      "run": "C",
+      "frame": 1945,
+      "draw": 2821,
+      "gSoftness": 0.03999999910593033,
+      "hybrid": 0.0,
+      "candidates": [
+        "fog"
+      ]
+    },
+    {
+      "run": "D",
+      "frame": 1866,
+      "draw": 2803,
+      "gSoftness": 0.03999999910593033,
+      "hybrid": 0.0,
+      "candidates": [
+        "fog"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "name": "veh_exhaust_car_smoke",
+      "texture": "cig_smoke_sheet",
+      "blend": 0,
+      "effects": [
+        "veh_exhaust_car"
+      ],
+      "frames": [
+        0,
+        3,
+        0,
+        2,
+        2
+      ],
+      "rates": [
+        [
+          12.0,
+          40.0
+        ],
+        [
+          9.0,
+          34.0
+        ]
+      ]
+    },
+    {
+      "name": "fog",
+      "texture": "smoke_new_plumes",
+      "blend": 0,
+      "effects": [
+        "fog"
+      ],
+      "frames": [
+        0,
+        3,
+        3,
+        2,
+        2
+      ],
+      "rates": [
+        [
+          0.20000000298023224,
+          0.5
+        ]
+      ]
+    },
+    {
+      "name": "ped_breath",
+      "texture": "steam_anim",
+      "blend": 0,
+      "effects": [
+        "ped_breath"
+      ],
+      "frames": [
+        1,
+        8,
+        48,
+        7,
+        7
+      ],
+      "rates": [
+        [
+          12.0,
+          40.0
+        ],
+        [
+          9.0,
+          34.0
+        ]
+      ]
+    }
+  ],
+  "older": {
+    "entity": {
+      "draw_soft": 42,
+      "min_different_of_8": {
+        "veh_exhaust_car_smoke": 5,
+        "fog": 5,
+        "ped_breath": 7
+      }
+    },
+    "script": {
+      "draw_soft": 5,
+      "min_different_of_8": {
+        "veh_exhaust_car_smoke": 5,
+        "fog": 5,
+        "ped_breath": 6
+      }
+    }
+  },
+  "trial": {
+    "path": "pc/data/effects/gta_core.wpfl",
+    "source_sha256": "2e236c64e8a570254c12d013d970935217ec54f55382d5db9a9d1536fcdab3a6",
+    "sha256": "50d4f728e619387559bb37e7e7cc3631eb384064f7184bf4870486fe6ca3755f",
+    "bytes": 2231771,
+    "rule": "veh_exhaust_car_smoke",
+    "field": "gSoftness",
+    "offset": 6027456,
+    "old": 4,
+    "new": 1
+  }
+}

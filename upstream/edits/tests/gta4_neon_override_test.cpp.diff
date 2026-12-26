@@ -1,0 +1,6 @@
+d130 3
+a132 1
+                std::getenv("GTA4_PE_PATH")
+d1631 1
+a1631 1
+    if (gta4_dispatch_init() != 0) return 1;

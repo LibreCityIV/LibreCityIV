@@ -1,0 +1,353 @@
+a14 4
+#include "../runtime/composition/registry.h"
+#ifdef GTA4_FOLD8_CE
+#include "../runtime/composition/guest_entry.h"
+#endif
+a17 3
+#include <sched.h>
+#include <sys/stat.h>
+#include <setjmp.h>
+a22 1
+#include <unistd.h>
+d27 6
+d97 3
+a99 287
+#ifdef GTA4_FOLD8_CE
+static uint32_t sections[2];
+static int contending, entered_after_stop, owner_finished;
+
+static void owner_return(CPU *c) {
+    call_k32(c, "EnterCriticalSection", sections, 1);
+    call_k32(c, "EnterCriticalSection", sections + 1, 1);
+    /* Win32 permits leaving nested sections out of order. */
+    call_k32(c, "LeaveCriticalSection", sections, 1);
+    if (!call_k32(c, "TryEnterCriticalSection", sections + 1, 1)) abort();
+    __atomic_store_n(&owner_finished, 1, __ATOMIC_RELEASE);
+    /* Return with two outstanding entries before shutdown was requested. */
+}
+
+static void contender(CPU *c) {
+    __atomic_store_n(&contending, 1, __ATOMIC_RELEASE);
+    call_k32(c, "EnterCriticalSection", sections + 1, 1);
+    __atomic_store_n(&entered_after_stop, 1, __ATOMIC_RELEASE);
+    call_k32(c, "LeaveCriticalSection", sections + 1, 1);
+}
+
+static void check_main_stopped(CPU *cpu, const char *entry) {
+    const uint32_t esp = cpu->esp;
+    jmp_buf jb;
+    if (setjmp(jb) == 0) {
+        gta4_win32_set_main_exit_jmpbuf(&jb, 1);
+        call_k32(cpu, "InitializeCriticalSection", sections, 1);
+        gta4_win32_request_process_exit(0);
+        /* Even an immediate acquisition can race the shutdown request. */
+        call_k32(cpu, entry, sections, 1);
+        CHECK(0, "Main guest resumed after shutdown in %s", entry);
+    } else {
+        CHECK(gta4_win32_is_shutting_down(), "Main guest stopped in %s", entry);
+    }
+    gta4_win32_set_main_exit_jmpbuf(NULL, 0);
+    cpu->esp = esp;
+    gta4_win32_shutdown();
+}
+
+static void check_section_limit(CPU *cpu) {
+    uint32_t va = gta4_heap_alloc(4097u * 24u, 1);
+    if (!va) abort();
+    for (unsigned i = 0; i < 4096; ++i, va += 24u)
+        call_k32(cpu, "InitializeCriticalSection", &va, 1);
+    uint32_t args[2] = { va, 0 };
+    const uint32_t esp = cpu->esp;
+    CHECK(!call_k32(cpu, "InitializeCriticalSectionAndSpinCount", args, 2) && cpu->esp == esp,
+          "Reported a full section table to the caller");
+    jmp_buf jb;
+    if (setjmp(jb) == 0) {
+        gta4_win32_set_main_exit_jmpbuf(&jb, 1);
+        call_k32(cpu, "EnterCriticalSection", &va, 1);
+        CHECK(0, "Main guest resumed without obtaining a lock");
+    } else {
+        CHECK(gta4_win32_is_shutting_down() && gta4_win32_section_failed(),
+              "Stopped safely at the section limit");
+    }
+    gta4_win32_set_main_exit_jmpbuf(NULL, 0);
+    cpu->esp = esp;
+    gta4_win32_shutdown();
+    CHECK(!gta4_win32_section_failed(), "Cleared section failure for next launch");
+}
+
+static void check_sections(CPU *cpu) {
+    const uint32_t owner_va = 0x0EF01080, contender_va = 0x0EF010A0;
+    gta4_dispatch_register_override(owner_va, owner_return);
+    gta4_dispatch_register_override(contender_va, contender);
+    for (int i = 0; i < 2; ++i) sections[i] = gta4_heap_alloc(24, 1);
+    for (int pass = 0; pass < 2; ++pass) {
+        __atomic_store_n(&owner_finished, 0, __ATOMIC_RELEASE);
+        __atomic_store_n(&contending, 0, __ATOMIC_RELEASE);
+        for (int i = 0; i < 2; ++i)
+            call_k32(cpu, "InitializeCriticalSection", sections + i, 1);
+        uint32_t args[6] = { 0, 0, owner_va, 0, 0, 0 };
+        uint32_t owner = call_k32(cpu, "CreateThread", args, 6);
+        CHECK(owner && gta4_win32_wait_for_guests(1000) &&
+              __atomic_load_n(&owner_finished, __ATOMIC_ACQUIRE),
+              "Worker returned before stop (session %d)", pass);
+        CHECK(call_k32(cpu, "TryEnterCriticalSection", sections, 1) &&
+              call_k32(cpu, "TryEnterCriticalSection", sections + 1, 1),
+              "Worker relinquished both sections and every recursive entry");
+        if (g_failures) exit(1);
+        call_k32(cpu, "LeaveCriticalSection", sections, 1);
+        call_k32(cpu, "EnterCriticalSection", sections + 1, 1);
+        args[2] = contender_va;
+        CHECK(call_k32(cpu, "CreateThread", args, 6), "Created contender");
+        uint64_t start = now_ms();
+        while (!__atomic_load_n(&contending, __ATOMIC_ACQUIRE) && now_ms() - start < 1000)
+            sched_yield();
+        CHECK(__atomic_load_n(&contending, __ATOMIC_ACQUIRE) && !gta4_win32_wait_for_guests(20),
+              "Contender blocked on main guest's critical section");
+        gta4_win32_set_app_paused(1);
+        /* First session returns without ExitProcess. In the second the
+         * owner is still inside the section when escalation starts. */
+        if (!pass) gta4_win32_set_main_exit_jmpbuf(NULL, 0);
+        gta4_win32_request_process_exit(0);
+        CHECK(gta4_win32_wait_for_guests(1000) && !gta4_win32_is_app_paused() &&
+              !__atomic_load_n(&entered_after_stop, __ATOMIC_ACQUIRE),
+              "Stopped while paused without entering abandoned guest code");
+        if (g_failures) exit(1);
+        if (pass) gta4_win32_set_main_exit_jmpbuf(NULL, 0);
+        gta4_win32_shutdown();
+        CHECK(!gta4_win32_is_shutting_down() && gta4_wait_handle(owner, 0) == GTA4_WAIT_FAILED,
+              "Guest and handle tables reset before restart");
+    }
+    check_main_stopped(cpu, "EnterCriticalSection");
+    check_main_stopped(cpu, "TryEnterCriticalSection");
+    check_section_limit(cpu);
+}
+
+static int contents(const char *path, const char *expected) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    char bytes[32];
+    size_t n = fread(bytes, 1, sizeof(bytes), f);
+    fclose(f);
+    return n == strlen(expected) && !memcmp(bytes, expected, n);
+}
+
+static void check_interrupted_save(CPU *cpu) {
+    char dir[] = "/tmp/fold8-shutdown-XXXXXX";
+    if (!mkdtemp(dir)) abort();
+    gta4_win32_set_game_dir(dir);
+    gta4_win32_set_writable_base_dir(dir);
+    char slot[128], backup[128], pending[128];
+    snprintf(slot, sizeof(slot), "%s/SGTA400", dir);
+    snprintf(backup, sizeof(backup), "%s/SGTA400.bak", dir);
+    snprintf(pending, sizeof(pending), "%s/SGTA400.tmp", dir);
+
+    uint32_t name = gta4_heap_alloc(16u, 1), buf = gta4_heap_alloc(32u, 1);
+    strcpy((char *)GTA4_PTR(name), "SGTA400");
+    const char *versions[] = { "prior", "complete", "par" };
+    for (unsigned i = 0; i < 3; ++i) {
+        uint32_t open_args[] = {name, 0x40000000u, 0, 0, 2, 0, 0};
+        uint32_t h = call_k32(cpu, "CreateFileA", open_args, 7);
+        strcpy((char *)GTA4_PTR(buf), versions[i]);
+        uint32_t write_args[] = {h, buf, (uint32_t)strlen(versions[i]), 0, 0};
+        CHECK(h && h != UINT32_MAX && call_k32(cpu, "WriteFile", write_args, 5),
+              "Synthetic save version %u written", i);
+        if (i < 2) {
+            CHECK(call_k32(cpu, "CloseHandle", &h, 1) && contents(slot, versions[i]) &&
+                  !call_k32(cpu, "CloseHandle", &h, 1), "Close commits once");
+        }
+    }
+    CHECK(contents(pending, "par"), "Interrupted writer has an uncommitted transaction");
+    uint32_t reader_args[] = {name, 0x80000000u, 0, 0, 3, 0, 0};
+    uint32_t writer_args[] = {name, 0x40000000u, 0, 0, 2, 0, 0};
+    for (unsigned attempt = 0; attempt < 2; ++attempt) {
+        CHECK(call_k32(cpu, "GetFileAttributesA", &name, 1) == 0x80 &&
+              gta4_atomic_recover_file(slot) == 0 && contents(pending, "par"),
+              "Queries ignored the live temporary file");
+        uint32_t reader = call_k32(cpu, "CreateFileA", reader_args, 7);
+        uint32_t read_args[] = {reader, buf, 8, 0, 0};
+        CHECK(reader != UINT32_MAX && call_k32(cpu, "ReadFile", read_args, 5) &&
+              !memcmp(GTA4_PTR(buf), "complete", 8) && call_k32(cpu, "CloseHandle", &reader, 1),
+              "Reader saw only committed bytes");
+        CHECK(call_k32(cpu, "CreateFileA", writer_args, 7) == UINT32_MAX &&
+              call_k32(cpu, "GetLastError", NULL, 0) == GTA4_ERROR_SHARING_VIOLATION &&
+              gta4_atomic_write_file(slot, "bad", 3) < 0 && contents(pending, "par"),
+              "Second writer rejected without truncating the in-flight save");
+    }
+    gta4_win32_request_process_exit(0);
+    gta4_win32_shutdown();
+    CHECK(contents(slot, "complete") && contents(backup, "prior") && access(pending, F_OK) != 0,
+          "Shutdown preserved the last committed save and its backup");
+    char stage[160];
+    snprintf(stage, sizeof(stage), "%s.bak.tmp", slot);
+    for (int fault = 0; fault < 2; ++fault) {
+        uint32_t writer = call_k32(cpu, "CreateFileA", writer_args, 7);
+        if (fault) {
+            if (mkdir(stage, 0700)) abort();
+        } else if (unlink(pending)) abort();
+        CHECK(writer != UINT32_MAX && !call_k32(cpu, "CloseHandle", &writer, 1) &&
+              call_k32(cpu, "GetLastError", NULL, 0) == GTA4_ERROR_WRITE_FAULT &&
+              contents(slot, "complete") && contents(backup, "prior") && access(pending, F_OK) != 0,
+              "Publication failure %d preserved both committed versions", fault);
+        if (fault && rmdir(stage)) abort();
+    }
+    writer_args[4] = 3; /* OPEN_EXISTING starts at offset zero. */
+    uint32_t writer = call_k32(cpu, "CreateFileA", writer_args, 7);
+    strcpy((char *)GTA4_PTR(buf), "C");
+    uint32_t patch[] = {writer, buf, 1, 0, 0};
+    CHECK(writer != UINT32_MAX && call_k32(cpu, "WriteFile", patch, 5) &&
+          call_k32(cpu, "CloseHandle", &writer, 1) &&
+          contents(slot, "Complete") && contents(backup, "complete") && access(pending, F_OK) != 0,
+          "Successful retry changed the first byte and rotated the backup");
+    CHECK(!unlink(slot) && gta4_atomic_recover_file(slot) == 1 &&
+          contents(slot, "complete") && contents(backup, "complete") && access(pending, F_OK) != 0,
+          "Recovery restored the missing save from its intact backup");
+    unlink(slot);
+    unlink(backup);
+    unlink(pending);
+    rmdir(dir);
+}
+
+/* Simulate guest code returning from a slow host call after the main guest
+ * has gone away. ExitProcess must terminate this worker, never the test. */
+static int delayed_entered, delayed_release;
+static void worker_delayed_exit(CPU *c) {
+    __atomic_store_n(&delayed_entered, 1, __ATOMIC_RELEASE);
+    while (!__atomic_load_n(&delayed_release, __ATOMIC_ACQUIRE)) {
+        struct timespec step = { 0, 1000000L };
+        nanosleep(&step, NULL);
+    }
+    const uint32_t arg = 37;
+    call_k32(c, "ExitProcess", &arg, 1);
+    abort();
+}
+
+static uint32_t main_exit_code;
+static void main_exit(CPU *cpu) {
+    call_k32(cpu, "ExitProcess", &main_exit_code, 1);
+    abort();
+}
+static void faulting_guest(CPU *cpu) {
+    dispatch(cpu, 0xDEADF00Du);
+    abort();
+}
+static void main_return(CPU *cpu) { cpu->eax = 37; }
+static int admit(void *context) { return context != NULL; }
+
+static void check_process_result(CPU *cpu) {
+    const uint32_t entry = 0x0EF01080u, original_stack = cpu->esp;
+    CHECK(gta4_dispatch_register_override(entry, main_exit) == 0, "Registered main exit probe");
+    cpu->eip = entry;
+    CHECK(gta4_guest_run(cpu, admit, NULL, NULL) == GTA4_GUEST_CANCELLED,
+          "Cancel before TLS leaves the guest untouched");
+    for (unsigned i = 0; i < 2; ++i) {
+        main_exit_code = i ? 0 : 37;
+        cpu->eip = entry;
+        cpu->esp = original_stack;
+        CHECK(gta4_guest_run(cpu, admit, NULL, cpu) == GTA4_GUEST_EXITED, "C entry caught ExitProcess");
+        gta4_win32_request_process_exit(0);
+        gta4_win32_request_process_exit(8);
+        gta4_win32_wake_for_shutdown();
+        const gta4_exit_result_t r = gta4_win32_exit_result();
+        CHECK(r.source == GTA4_EXIT_MAIN && r.guest_code == main_exit_code && r.host_error == 8,
+              "Host wakeup preserves explicit main exit code %u", main_exit_code);
+        gta4_win32_shutdown();
+        CHECK(gta4_win32_exit_result().source == GTA4_EXIT_NONE && !gta4_win32_exit_result().host_error,
+              "No exit result leaks into the next run");
+    }
+    cpu->esp = original_stack;
+    cpu->eip = entry + 64;
+    CHECK(!gta4_dispatch_register_override(cpu->eip, faulting_guest), "Registered fault probe");
+    CHECK(gta4_guest_run(cpu, admit, NULL, cpu) == GTA4_GUEST_HOST_ERROR &&
+          gta4_win32_exit_result().source == GTA4_EXIT_NONE && gta4_win32_exit_result().host_error,
+          "Unknown target aborts guest without inventing ExitProcess");
+    gta4_win32_shutdown();
+    uint32_t worker[] = {0, 0, entry + 64, 0, 0, 0};
+    CHECK(call_k32(cpu, "CreateThread", worker, 6) && gta4_win32_wait_for_guests(2000) &&
+          gta4_win32_exit_result().source == GTA4_EXIT_NONE && gta4_win32_exit_result().host_error,
+          "Worker fault drained without a main guest jump buffer");
+    gta4_win32_shutdown();
+    cpu->esp = original_stack;
+    cpu->eip = entry + 32;
+    CHECK(gta4_guest_run(cpu, admit, NULL, cpu) == GTA4_GUEST_MISSING_ENTRY, "Missing entry rejected");
+    gta4_dispatch_register_override(cpu->eip, main_return);
+    CHECK(gta4_guest_run(cpu, admit, NULL, cpu) == GTA4_GUEST_RETURNED &&
+          gta4_win32_exit_result().source == GTA4_EXIT_NONE, "Natural return is distinct from ExitProcess(0)");
+    gta4_win32_shutdown();
+    cpu->esp = original_stack;
+}
+#endif
+
+/* Optional host comparison with and without GTA4_FOLD8_CE. Keep import
+ * resolution, initialization and allocator setup outside the timed loop. */
+static void bench_sections(CPU *cpu) {
+    uint32_t cs = gta4_heap_alloc(24, 1), enter = 0, leave = 0;
+    call_k32(cpu, "InitializeCriticalSection", &cs, 1);
+    if (!gta4_resolve_import("KERNEL32.dll", "EnterCriticalSection", &enter) ||
+        !gta4_resolve_import("KERNEL32.dll", "LeaveCriticalSection", &leave)) abort();
+    const unsigned pairs = 2000000;
+    struct timespec begin, end;
+    clock_gettime(CLOCK_MONOTONIC, &begin);
+    for (unsigned i = 0; i < pairs; ++i) {
+        call_stdcall(cpu, enter, &cs, 1);
+        call_stdcall(cpu, leave, &cs, 1);
+    }
+    clock_gettime(CLOCK_MONOTONIC, &end);
+    double ns = (end.tv_sec - begin.tv_sec) * 1e9 + end.tv_nsec - begin.tv_nsec;
+    printf("%.4f\n", ns / pairs);
+    call_k32(cpu, "DeleteCriticalSection", &cs, 1);
+}
+
+int main(int argc, char **argv) {
+    if (gta4_mem_init() != 0 || gta4_tls_init() != 0) return 1;
+d101 2
+a102 1
+    if (gta4_sched_init() != 0 || gta4_dispatch_init() != 0) return 1;
+a103 1
+    if (gta4_dispatch_registration_failed()) return 1;
+a108 9
+    if (argc == 2 && !strcmp(argv[1], "--bench")) {
+        bench_sections(&cpu);
+        gta4_win32_shutdown();
+        gta4_sched_shutdown();
+        gta4_dispatch_shutdown();
+        gta4_tls_shutdown();
+        gta4_mem_shutdown();
+        return 0;
+    }
+a153 13
+#ifdef GTA4_FOLD8_CE
+    const uint32_t delayed_va = 0x0EF01060u;
+    gta4_dispatch_register_override(delayed_va, worker_delayed_exit);
+    uint32_t delayed_args[6] = { 0u, 0u, delayed_va, 0u, 0u, 0u };
+    CHECK(call_k32(&cpu, "CreateThread", delayed_args, 6), "Created delayed worker");
+    wait_start = now_ms();
+    while (!__atomic_load_n(&delayed_entered, __ATOMIC_ACQUIRE) && now_ms() - wait_start < 2000u) {
+        struct timespec step = { 0, 1000000L };
+        nanosleep(&step, NULL);
+    }
+    CHECK(__atomic_load_n(&delayed_entered, __ATOMIC_ACQUIRE), "Delayed worker entered host call");
+    gta4_win32_set_main_exit_jmpbuf(NULL, 0);
+#endif
+a156 12
+#ifdef GTA4_FOLD8_CE
+    CHECK(!gta4_win32_wait_for_guests(0) && !gta4_win32_wait_for_guests(10),
+          "Pending worker prevents teardown after timeout");
+    CHECK(!call_k32(&cpu, "CreateThread", delayed_args, 6), "Rejected new worker during shutdown");
+    __atomic_store_n(&delayed_release, 1, __ATOMIC_RELEASE);
+    CHECK(gta4_win32_wait_for_guests(2000) && gta4_win32_wait_for_guests(0),
+          "Worker ExitProcess drained the guest without exiting the host");
+    gta4_win32_request_process_exit(0);
+    const gta4_exit_result_t result = gta4_win32_exit_result();
+    CHECK(!gta4_win32_guest_count() && result.source == GTA4_EXIT_WORKER &&
+          result.guest_code == 37 && !result.host_error, "Delayed worker exit 37 survives wakeups");
+#endif
+a157 3
+#ifdef GTA4_FOLD8_CE
+    CHECK(!gta4_win32_is_shutting_down(), "Shutdown state cleared after all workers left");
+#endif
+a168 5
+#ifdef GTA4_FOLD8_CE
+    check_process_result(&cpu);
+    check_sections(&cpu);
+    check_interrupted_save(&cpu);
+#endif

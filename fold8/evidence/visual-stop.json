@@ -1,0 +1,62 @@
+{
+  "sha256": "0fa4ed766ba70db2a6c691692efd1571000a51cec278414748156094dd348865",
+  "runs": [
+    {
+      "arm": "A",
+      "variant": "original",
+      "arrival": 1479,
+      "capture": [
+        [
+          2109,
+          2110,
+          2111
+        ]
+      ],
+      "walk_relative": [
+        [
+          471,
+          509
+        ]
+      ],
+      "capture_relative": [
+        630
+      ],
+      "working_z": -25,
+      "rain_deltas": [
+        4,
+        30,
+        90,
+        180,
+        300
+      ],
+      "motion": {
+        "first": 1478,
+        "last": 2078,
+        "logged_samples": 601,
+        "changes": [
+          {
+            "frame": 1989,
+            "clips": [
+              "WStop_L"
+            ]
+          },
+          {
+            "frame": 2040,
+            "clips": []
+          }
+        ],
+        "releases": [
+          {
+            "release": 1988,
+            "status": "observed",
+            "onset": 1989,
+            "clips": [
+              "WStop_L"
+            ],
+            "frame_difference": 1
+          }
+        ]
+      }
+    }
+  ]
+}

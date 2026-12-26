@@ -1,0 +1,105 @@
+{
+  "first": 2390,
+  "last": 3500,
+  "intervals": 1110,
+  "duration_ns": 36999662798,
+  "main_samples": 19448,
+  "resolved_guest": 18785,
+  "rollover_samples": 305,
+  "over_50ms": 13,
+  "with_rollover": 13,
+  "over_50ms_with_rollover": 13,
+  "events": [
+    {
+      "frame": 2428,
+      "gap_ns": 61577864,
+      "samples": 23,
+      "first_offset_ns": 13402447,
+      "last_offset_ns": 41968229
+    },
+    {
+      "frame": 2513,
+      "gap_ns": 59374635,
+      "samples": 24,
+      "first_offset_ns": 14464427,
+      "last_offset_ns": 43249896
+    },
+    {
+      "frame": 2598,
+      "gap_ns": 61389479,
+      "samples": 21,
+      "first_offset_ns": 15802656,
+      "last_offset_ns": 43531615
+    },
+    {
+      "frame": 2684,
+      "gap_ns": 63169792,
+      "samples": 24,
+      "first_offset_ns": 13567292,
+      "last_offset_ns": 42030729
+    },
+    {
+      "frame": 2770,
+      "gap_ns": 56685521,
+      "samples": 24,
+      "first_offset_ns": 12727969,
+      "last_offset_ns": 41532969
+    },
+    {
+      "frame": 2857,
+      "gap_ns": 60537708,
+      "samples": 24,
+      "first_offset_ns": 12047916,
+      "last_offset_ns": 40934062
+    },
+    {
+      "frame": 2943,
+      "gap_ns": 58329167,
+      "samples": 23,
+      "first_offset_ns": 13379844,
+      "last_offset_ns": 40914011
+    },
+    {
+      "frame": 3028,
+      "gap_ns": 62005208,
+      "samples": 24,
+      "first_offset_ns": 13693281,
+      "last_offset_ns": 42479010
+    },
+    {
+      "frame": 3113,
+      "gap_ns": 64836927,
+      "samples": 24,
+      "first_offset_ns": 12566510,
+      "last_offset_ns": 41352031
+    },
+    {
+      "frame": 3197,
+      "gap_ns": 63194427,
+      "samples": 23,
+      "first_offset_ns": 13202396,
+      "last_offset_ns": 40736250
+    },
+    {
+      "frame": 3282,
+      "gap_ns": 61718021,
+      "samples": 24,
+      "first_offset_ns": 13459479,
+      "last_offset_ns": 43275677
+    },
+    {
+      "frame": 3365,
+      "gap_ns": 63249739,
+      "samples": 24,
+      "first_offset_ns": 14240625,
+      "last_offset_ns": 43026510
+    },
+    {
+      "frame": 3448,
+      "gap_ns": 61032969,
+      "samples": 23,
+      "first_offset_ns": 14352864,
+      "last_offset_ns": 42702916
+    }
+  ]
+}

@@ -1,0 +1,121 @@
+{
+  "playground": [
+    {
+      "arm": "A",
+      "release": 2081,
+      "window": [
+        2069,
+        2141
+      ],
+      "sensor": 0,
+      "captures": 0
+    },
+    {
+      "arm": "B",
+      "release": 2382,
+      "window": [
+        2370,
+        2442
+      ],
+      "sensor": 0,
+      "captures": 0
+    },
+    {
+      "arm": "A2",
+      "release": 2623,
+      "window": [
+        2611,
+        2683
+      ],
+      "sensor": 0,
+      "captures": 0
+    }
+  ],
+  "stop": [
+    {
+      "arm": "A",
+      "release": 1988,
+      "window": [
+        1976,
+        2048
+      ],
+      "sensor": 73,
+      "captures": 0
+    }
+  ],
+  "synthetic_m_s": [
+    {
+      "hz": 30,
+      "raw": 0,
+      "release": 0.0,
+      "reset": 0.6
+    },
+    {
+      "hz": 60,
+      "raw": 0,
+      "release": 0.0,
+      "reset": 1.2
+    },
+    {
+      "hz": 120,
+      "raw": 0,
+      "release": 0.0,
+      "reset": 2.4
+    }
+  ],
+  "ce": {
+    "sha256": "9432ec0c4cf02234f027f4a216ae2d640237ae1d6fb3ee6180d423d7a5574c7e",
+    "wrappers": {
+      "GET_PED_BONE_POSITION": {
+        "native": "43475BB3",
+        "handler_rva": "0079F460",
+        "vector_callback_rva": "007A75B0",
+        "first_call_rva": "0079DAB0"
+      },
+      "IS_PED_RAGDOLL": {
+        "native": "3E251ADE",
+        "handler_rva": "007A0230",
+        "first_call_rva": "007A9E20"
+      },
+      "GET_CHAR_ANIM_CURRENT_TIME": {
+        "native": "555D3B8C",
+        "handler_rva": "0079EC90",
+        "first_call_rva": "007A65B0"
+      },
+      "IS_CHAR_PLAYING_ANIM": {
+        "native": "673E4CD2",
+        "handler_rva": "0079FCC0",
+        "first_call_rva": "007A8F50"
+      },
+      "CREATE_NM_MESSAGE": {
+        "native": "22AA010C",
+        "handler_rva": "0079E7D0",
+        "first_call_rva": "007A5880"
+      },
+      "SEND_NM_MESSAGE": {
+        "native": "75AC2519",
+        "handler_rva": "007A0DE0",
+        "first_call_rva": "007AAF00"
+      },
+      "GET_CHAR_VELOCITY": {
+        "native": "3B977FD4",
+        "handler_rva": "0079F090",
+        "first_call_rva": "007A6D70"
+      },
+      "GET_CHAR_HEIGHT_ABOVE_GROUND": {
+        "native": "79973C5A",
+        "handler_rva": "0079EE70",
+        "first_call_rva": "007A6A70"
+      }
+    },
+    "literals": [
+      "bodyBalance",
+      "braceForImpact",
+      "catchFall",
+      "rollDownStairs",
+      "stayUpright",
+      "highFall",
+      "fallOverWall"
+    ]
+  }
+}

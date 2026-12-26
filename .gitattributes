@@ -1,3 +1,4 @@
 * text=auto eol=lf
+*.diff text eol=lf -whitespace linguist-generated=true
+*.csv text eol=lf
 *.tsv text eol=lf
-*.svg text eol=lf

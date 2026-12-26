@@ -1,0 +1,55 @@
+a28 4
+#ifdef GTA4_FOLD8_CE
+#include "fold8_ce.h"
+#endif
+
+a30 6
+#ifdef GTA4_FOLD8_CE
+    if (fsize != CE_FILE_SIZE) {
+        fprintf(stderr, "[pe_loader] CE: unexpected input size %zu\n", fsize);
+        return -1;
+    }
+#endif
+a86 17
+#ifdef GTA4_FOLD8_CE
+    ce_layout ce = {0};
+    if (image_base != CE_DISK_BASE || size_of_image != GTA4_IMAGE_SIZE ||
+        size_of_headers != 1024u || entry_rva != GTA4_ENTRY_POINT_RVA ||
+        num_sections != 9 || opt_hdr_size != 224 || num_data_dirs != 16 ||
+        pe_off + 24u + opt_hdr_size + 40u * num_sections > size_of_headers ||
+        get_u32(opt + 32) != 4096u || !(get_u16(coff + 18) & 0x20u) ||
+        import_dir_size != 22 * 20 || tls_dir_size != 24 || loadcfg_dir_size != 64 ||
+        ce_sections(&ce, buf, opt) != 0) {
+        fprintf(stderr, "[pe_loader] CE: unexpected PE32 layout\n");
+        return -1;
+    }
+    /* Native dispatch, TLS and system services use the published addresses.
+     * Relocate the guest copy once, leaving g_image_delta at zero. */
+    image_base = GTA4_IMAGE_BASE;
+#endif
+
+a174 16
+#ifdef GTA4_FOLD8_CE
+    if (ce_relocate(&ce) != 0) {
+        fprintf(stderr, "[pe_loader] CE: invalid HIGHLOW relocations\n");
+        return -1;
+    }
+    wr32(image_base + pe_off + 24 + 28, image_base);
+    if (ce_tls_and_seh(&ce, tls_dir_rva, loadcfg_dir_rva) != 0) {
+        fprintf(stderr, "[pe_loader] CE: invalid TLS or SafeSEH directory\n");
+        return -1;
+    }
+    if (ce_imports(&ce, opt, import_dir_rva) != 0) {
+        fprintf(stderr, "[pe_loader] CE: invalid imports or IAT\n");
+        return -1;
+    }
+#endif
+
+a277 7
+#ifdef GTA4_FOLD8_CE
+    if (fsize_l != CE_FILE_SIZE) {
+        fprintf(stderr, "[pe_loader] CE: unexpected input size %ld\n", fsize_l);
+        fclose(fp);
+        return -1;
+    }
+#endif

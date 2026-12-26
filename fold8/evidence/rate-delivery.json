@@ -1,0 +1,48 @@
+{
+  "clock_spread_ns": 52,
+  "display_frames": 2305,
+  "gfx_window_shorter": false,
+  "queue_span_ns": 72303120649,
+  "present": {
+    "count": 2169,
+    "max_ns": 45684531,
+    "over_49_9_ms": 0
+  },
+  "queue": {
+    "count": 2169,
+    "max_ns": 46336250,
+    "over_49_9_ms": 0
+  },
+  "latch": {
+    "count": 2169,
+    "max_ns": 50139948,
+    "over_49_9_ms": 1
+  },
+  "max_paired_set_gap_ns": null,
+  "votes_hz": {
+    "60.00": 2304
+  },
+  "next_interval_hz": {
+    "60": {
+      "buffers": 2168,
+      "latched": 2168,
+      "replaced": 0
+    },
+    "59": {
+      "buffers": 2,
+      "latched": 2,
+      "replaced": 0
+    }
+  },
+  "latch_gaps": [
+    {
+      "first": 2174,
+      "last": 2175,
+      "replaced": 0,
+      "present_ns": 45684531,
+      "queue_ns": 46336250,
+      "set_ns": 50148125,
+      "latch_ns": 50139948
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "title": "Остановка под дождём по отпусканию W",
+  "scene": {
+    "location": "overpass",
+    "weather": "rain",
+    "time": "14:49",
+    "heading": 87.07727
+  },
+  "variant": "original",
+  "steps": [
+    { "op": "walk", "ms": 1250, "capture_on_release": 3 },
+    { "op": "wait", "frames": 120 }
+  ]
+}

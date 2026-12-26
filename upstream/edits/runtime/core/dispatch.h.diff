@@ -1,0 +1,20 @@
+d4 3
+a6 2
+ * Central lifted-function dispatcher (sorted/hashed table + per-thread
+ * Inline Cache), native override registration and IAT/COM thunk router.
+a50 2
+/* Install before guest entry. Remains valid through worker drainage. */
+void gta4_dispatch_set_fault_handler(void (*handler)(void));
+d52 1
+d54 1
+a54 8
+/* Before the first guest call, the startup thread may claim the registration
+ * pass once per successful init. Failures in the registration primitives
+ * remain visible even when a void registrar discarded the return value. */
+int gta4_dispatch_claim_registration(void);
+int gta4_dispatch_registration_failed(void);
+
+/* Override a nonzero VA before dispatch starts. Replacing an existing entry
+ * also works in a full table; registering a new key then returns -1. */
+d59 4
+d79 19

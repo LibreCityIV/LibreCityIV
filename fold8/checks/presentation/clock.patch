@@ -1,0 +1,37 @@
+--- a/src/dxvk/dxvk_presenter.cpp
++++ b/src/dxvk/dxvk_presenter.cpp
+@@ -1,2 +1,3 @@
++#include <cstdio>
+ #include <algorithm>
+
+@@ -335,3 +336,30 @@
+         } else if (m_timingMode.absoluteTiming && frameTargetTime.presentTimeLocal) {
+           timingInfo.targetTime = frameTargetTime.presentTimeLocal;
++          // Diagnostic on the single Fold8 CE swapchain. Only touch the WSI target.
++          static thread_local int mode = 0;
++          static thread_local int64_t shift = 0;
++          const auto now = int64_t(dxvk::high_resolution_clock::get_counter());
++          const auto host = int64_t(frameTargetTime.presentTimeHost);
++          const auto local = int64_t(frameTargetTime.presentTimeLocal);
++          const auto oldMode = mode;
++          if (!(frameId % 8)) {
++            auto f = std::fopen("/data/user/0/com.gta4recomp.fold8/files/fold-clock-test", "r");
++            const int c = f ? std::fgetc(f) : EOF;
++            if (f) std::fclose(f);
++            mode = (c >= '1' && c <= '3') ? c-'0' : 0;
++          }
++          if (mode != oldMode)
++            shift = mode == 2 ? now + 30000000 - host : mode == 3 ? now + 39000000 - host : mode == 1 ? now + 21000000 - host : 0;
++          if (mode && !m_timingMode.reference.presentTimeLocal && local > 0 &&
++              local < now - 1000000000 && host > now - 50000000 && host < now + 200000000 &&
++              host + shift > 0 && host + shift < now + 70000000)
++            timingInfo.targetTime = uint64_t(host + shift);
++          if (frameId < 14 || !(frameId % 90) || mode != oldMode) {
++            Logger::info(str::format("FoldClock id=", frameId, " m=", mode, " now=", now,
++              " host=", host, " local=", local, " out=", timingInfo.targetTime,
++              " ref=", m_timingMode.reference.frameId, "/", m_timingMode.reference.presentTimeLocal,
++              " last=", m_timingMode.lastReport.frameId, "/", m_timingMode.lastReport.presentTimeLocal,
++              "/", m_timingMode.lastReport.presentTimeHost, " domain=", timingInfo.timeDomainId,
++              " monotonic=", int(hasTimeDomain(dxvk::high_resolution_clock::get_vk_time_domain()))));
++          }
+           timingInfo.targetTimeDomainPresentStage = m_timingMode.presentStage;

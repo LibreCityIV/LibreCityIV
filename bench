@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+python="${GTA4_BENCH_PYTHON:-$root/build/bench-env/bin/python3}"
+[ -x "$python" ] || python=python3
+exec "$python" -B "$root/tools/macos/bench.py" "$@"

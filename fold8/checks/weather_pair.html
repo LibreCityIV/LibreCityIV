@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<title>GTA IV · Погода на Fold8</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;padding:24px;max-width:1320px;background:#11191b;color:#eff4ee;
+ font:16px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+h1{font-size:clamp(28px,4vw,43px);line-height:1.13;letter-spacing:-.04em;margin:5px 0}
+h2{font-size:18px;margin:18px 0 5px}
+small{font-size:12px;letter-spacing:.13em;color:#9ebeb8}
+p{margin:7px 0 14px;max-width:95ch;color:#bacac8}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.tools{margin:15px 0}
+button,select{cursor:pointer;border:none;border-radius:8px;background:#243638;color:inherit;
+ font:inherit;font-weight:600;padding:9px 13px}
+button:hover,select:hover{background:#324a4d}
+button[aria-pressed=true]{color:#102821;background:#84dcc0}
+button:disabled{opacity:.5;cursor:wait}
+#hold{touch-action:none;user-select:none}
+#warning{color:#ffc579}
+:focus-visible{outline:2px solid white;outline-offset:3px}
+.values{color:#8ce4c5;font-weight:650;margin-bottom:8px}
+.values:last-child{color:#ffc579}
+canvas{display:block;width:100%;border-radius:8px;margin-top:8px;background:#0a1012}
+figure{margin:0}
+.bright .values canvas{filter:brightness(3)}
+#angle{width:152px;height:110px;float:right;margin:0 10px 0 16px}
+#angle[hidden]{display:none}
+@media(max-width:700px){#angle{width:112px;height:82px}}
+
+figcaption,.note{font-size:14px;color:#b8c7c7}
+.foot{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:22px;border-top:1px solid #334743;
+ margin-top:24px;padding-top:20px}
+.foot h2{margin-top:0}
+#nav{position:relative;cursor:crosshair;align-self:start}
+#nav img{display:block;width:100%;border-radius:5px}
+#box{position:absolute;border:2px solid #ffc579;pointer-events:none}
+#summary{font-size:19px;color:#edf4ee;font-weight:600}
+@media(max-width:760px){body{padding:12px;font-size:14px}.grid{gap:7px}.foot{display:block}
+ button,select{padding:8px}.row{gap:5px}#nav{max-width:340px}}
+</style>
+<header>
+ <canvas id="angle" width="304" height="220" aria-label="Схема измеренных углов от вертикали" hidden></canvas>
+ <small>GTA IV　/　FOLD8　/　953</small>
+ <h1 id="title"></h1><p id="lead"></p>
+</header>
+<div class="tools row">
+ <div class="row" id="pairs" role="group" aria-label="Последовательные пары"></div>
+ <div class="row">
+  <select id="frame" aria-label="Кадр каждой фазы">
+   <option>Кадр 1</option><option selected>Кадр 2</option><option>Кадр 3</option>
+  </select>
+  <button id="light" hidden aria-pressed="true">Свет ×3</button>
+  <button id="hold" disabled>Удерживать A</button>
+  <button id="blink" disabled aria-pressed="false">Чередовать</button>
+  <button id="focus">Крупно</button><button id="full">Весь кадр</button>
+ </div>
+</div>
+<p id="warning" role="status" hidden></p>
+<div class="grid" aria-live="polite">
+ <div class="values"><div class="row"><span id="a"></span><span id="v0"></span></div>
+  <canvas id="raw0" aria-label="Исходный кадр без эффекта"></canvas></div>
+ <div class="values"><div class="row"><span id="b"></span><span id="v1"></span></div>
+  <canvas id="raw1" aria-label="Исходный кадр с эффектом"></canvas></div>
+</div>
+<h2 id="diag"></h2>
+<p class="note" id="legend"></p>
+<div class="grid">
+ <figure><figcaption id="cap0"></figcaption><canvas id="map0"></canvas></figure>
+ <figure><figcaption id="cap1"></figcaption><canvas id="map1"></canvas></figure>
+</div>
+<div class="foot">
+ <div><h2>Как читать сравнение</h2><p id="summary"></p><p id="method"></p>
+  <p class="note" id="timing"></p>
+  <p class="note">В одном процессе режим менялся каждые 2,4 с. В каждой фазе взяты три кадра подряд.
+   Это разные моменты игры. «Чередовать» меняет правую половину каждые 0,7 с. Цвета исходные при выключенном осветлении. Снизу показаны диагностические карты.
+   Нажмите на миниатюру, чтобы перенести область просмотра. Кнопка «Крупно» вернёт исходный фрагмент.
+   При перемещении измерения остаются прежними.</p></div>
+ <div id="nav"><img id="preview" alt="Место фрагмента на кадре A"><div id="box"></div></div>
+</div>
+<script>
+const report=/*REPORT*/, images=/*IMAGES*/;
+const el=id=>document.getElementById(id), rain=report.mode==="gusts";
+const fmt=(v,sign=false)=>v===null?(rain?"мало полос":"пропуск"):(sign&&v>0?"+":"")+
+  v.toLocaleString("ru-RU",{minimumFractionDigits:1,maximumFractionDigits:2})+(rain?"°":"");
+const text=(id,s)=>el(id).textContent=s;
+text("title",rain?"Наклон полос дождя":"Асфальт после дождя");
+text("lead",rain?
+ "Сравните наклон полос у дверной рамы. Справа порыв отклоняет дождь сильнее. На схеме показан угол от вертикали. Осветление ×3 можно отключить.":
+ "Посмотрите на границу белой разметки и асфальта. Удерживайте кнопку A, затем отпустите её. Справа включится затухающее отражение.");
+text("diag",rain?"Подсветка светлых следов":"Карта изменений яркости");
+text("legend",rain?
+ "Для каждого пикселя показан избыток яркости над медианой трёх кадров той же фазы, усиленный в 12 раз. Видны и другие движущиеся объекты.":
+ "Чем светлее точка, тем больше разница между кадрами. Модуль разницы усилен в 8 раз. Движение объектов и смена света тоже дают след.");
+text("method",rain?
+ "Углы измерены от вертикали по всей полосе фасадов в верхней четверти кадра. Крупный план дверей взят ниже. Цифры у кадров показывают медианные углы, на кнопках — разницу медиан трёх кадров B и A. Положение отдельных капель меняется.":
+ "У кадров показана средняя яркость исходного участка дороги от 0 до 255. На кнопках — разница медиан трёх кадров B и A. Дорога постепенно подсыхает. Пары с движением пропускаются, если более 5% пикселей меняются хотя бы на 8 уровней за три кадра одной фазы. Этот пробный порог выбран после просмотра.");
+let timer;
+if(rain){
+ el("angle").hidden=false;
+ el("light").hidden=false;
+ document.body.classList.add("bright");
+ el("light").onclick=()=>el("light").setAttribute("aria-pressed",document.body.classList.toggle("bright"));
+}
+function angles(a,b){
+ if(!rain)return;
+ const ctx=el("angle").getContext("2d");ctx.clearRect(0,0,304,220);
+ for(const [deg,color] of [[0,"#809594"],[a,"#84dcc0"],[b,"#ffc579"]]){
+  if(deg===null)continue;
+  const x=56+157*Math.tan(deg*Math.PI/180);
+  ctx.strokeStyle=color;ctx.beginPath();ctx.moveTo(56,24);ctx.lineTo(x,181);
+  ctx.lineWidth=deg===0?2:6;ctx.stroke();
+  if(deg){ctx.fillStyle=color;ctx.font="bold 26px system-ui";ctx.fillText(fmt(deg),x+10,deg===a?209:151);}
+ }
+}
+const deltas=report.delta_b_minus_a;
+text("summary","Изменение B − A по парам　"+deltas.map(v=>fmt(v,true)).join("　/　")+
+  ". Размах трёх A　"+fmt(report.control_range)+".");
+let i=Math.max(0,2*deltas.findIndex(v=>v!==null)),area=report.zoom,generation=0;
+const full=[0,0,2040,1540];
+const buttons=deltas.map((d,k)=>{
+ const b=document.createElement("button");
+ b.textContent="Пара "+(k+1)+"　"+fmt(d,true);
+ b.onclick=()=>{i=2*k;show()};
+ el("pairs").append(b);return b;
+});
+function pixels(img,canvas=document.createElement("canvas")){
+ const [x,y,w,h]=area;
+ canvas.width=w;canvas.height=h;
+ const ctx=canvas.getContext("2d");
+ ctx.drawImage(img,x,y,w,h,0,0,w,h);
+ return ctx.getImageData(0,0,w,h).data;
+}
+function highlight(node,arr){
+ const [,,w,h]=area;
+ node.width=w;node.height=h;
+ const ctx=node.getContext("2d"), out=ctx.createImageData(w,h);
+ const gray=(p,n)=>.299*p[n]+.587*p[n+1]+.114*p[n+2];
+ for(let n=0;n<out.data.length;n+=4){
+  const a=gray(arr[0],n),b=gray(arr[1],n);
+  const val=rain?12*Math.max(0,a-Math.max(b,gray(arr[2],n))):8*Math.abs(a-b);
+  out.data[n]=out.data[n+1]=out.data[n+2]=val;out.data[n+3]=255;
+ }
+ ctx.putImageData(out,0,0);
+}
+async function show(){
+ clearInterval(timer);el("blink").disabled=true;el("blink").setAttribute("aria-pressed",false);
+ el("hold").disabled=true;
+ const ticket=++generation,j=el("frame").selectedIndex,next=i===4?2:i+2;
+ const load=(p,k)=>new Promise((resolve,reject)=>{
+  const img=new Image();img.onload=()=>resolve(img);img.onerror=reject;img.src=images[p][k];
+ });
+ const extra=rain?[0,1,2].filter(k=>k!==j):[];
+ const [a,b,...rest]=await Promise.all([load(i,j),load(i+1,j),...(rain?
+  [i,i+1].flatMap(p=>extra.map(k=>load(p,k))):[load(next,j)])]);
+ if(ticket!==generation)return;
+ buttons.forEach((v,k)=>v.setAttribute("aria-pressed",2*k===i));
+ el("focus").setAttribute("aria-pressed",area===report.zoom);
+ el("full").setAttribute("aria-pressed",area===full);
+ const label="A"+(i/2+1),enabled="B"+(i/2+1);
+ if(report.audit){
+  const stamp=p=>"№ "+(p.first+j)+" · запрос через "+(p.elapsed_ms/1000).toFixed(3).replace(".",",")+" с";
+  text("timing",label+"  "+stamp(report.audit.phases[i])+"　　 "+enabled+"  "+stamp(report.audit.phases[i+1])+
+   (rain?" после начала серии.":" после смены погоды."));
+ }
+ el("warning").hidden=deltas[i/2]!==null;
+ text("warning",rain?"Слишком мало полос для измерения всей пары.":
+  "Эта пара исключена из сравнения. В области дороги обнаружено движение.");
+ text("a",label+" · Выключено");text("b",enabled+" · Включено");
+ text("v0",fmt(report.phases[i].frames[j]));text("v1",fmt(report.phases[i+1].frames[j]));
+ text("cap0",rain?label+" · Штатный дождь":label+" и A"+(next/2+1)+" · Два контроля, интервал 4,8 с");
+ text("cap1",rain?enabled+" · Порыв":label+" и "+enabled+" · Переключение, интервал 2,4 с");
+ const pa=pixels(a,el("raw0")),pb=pixels(b,el("raw1"));
+ angles(report.phases[i].frames[j],report.phases[i+1].frames[j]);
+ const hold=el("hold");
+ const replace=on=>{
+  el("raw1").getContext("2d").drawImage(on?a:b,...area,0,0,area[2],area[3]);
+  text("b",on?label+" · Выключено":enabled+" · Включено");
+  text("v1",fmt(report.phases[on?i:i+1].frames[j]));
+ };
+ const stop=()=>{clearInterval(timer);el("blink").setAttribute("aria-pressed",false)};
+ el("blink").disabled=false;
+ el("blink").onclick=()=>{
+  if(el("blink").getAttribute("aria-pressed")==="true"){stop();replace(false);return}
+  let on=true;el("blink").setAttribute("aria-pressed",true);replace(true);
+  timer=setInterval(()=>{on=!on;replace(on)},700);
+ };
+ hold.onpointerdown=e=>{stop();hold.setPointerCapture(e.pointerId);replace(true)};
+ hold.onkeydown=e=>{if(e.key===" "||e.key==="Enter"){e.preventDefault();stop();replace(true)}};
+ hold.onlostpointercapture=hold.onkeyup=hold.onblur=()=>replace(false);
+ hold.disabled=false;
+ highlight(el("map0"),rain?[pa,pixels(rest[0]),pixels(rest[1])]:[pa,pixels(rest[0])]);
+ highlight(el("map1"),rain?[pb,pixels(rest[2]),pixels(rest[3])]:[pa,pb]);
+ el("preview").src=a.src;
+ const [x,y,w,h]=area;
+ Object.assign(el("box").style,{left:x/20.4+"%",top:y/15.4+"%",width:w/20.4+"%",height:h/15.4+"%"});
+}
+el("frame").onchange=show;
+el("full").onclick=()=>{area=full;show()};
+el("focus").onclick=()=>{area=report.zoom;show()};
+el("nav").onclick=e=>{
+ const r=el("nav").getBoundingClientRect(),[,,w,h]=report.zoom;
+ const pos=(u,n,b)=>Math.max(0,Math.min(n-b,Math.round(n*u-b/2)));
+ area=[pos((e.clientX-r.left)/r.width,2040,w),pos((e.clientY-r.top)/r.height,1540,h),w,h];show();
+};
+show();
+</script>
+</html>

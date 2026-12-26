@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "title": "Дождь под эстакадой",
+  "scene": {
+    "location": "overpass",
+    "weather": "rain",
+    "time": "14:49",
+    "heading": 87.07727
+  },
+  "variant": "rain",
+  "steps": [
+    {
+      "op": "wait",
+      "frames": 90
+    },
+    {
+      "op": "capture",
+      "frames": 3
+    },
+    {
+      "op": "walk",
+      "ms": 1250
+    },
+    {
+      "op": "wait",
+      "frames": 45
+    },
+    {
+      "op": "capture",
+      "frames": 3
+    }
+  ]
+}

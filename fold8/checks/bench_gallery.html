@@ -1,0 +1,53 @@
+<!doctype html><html lang="ru"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GTA IV · Проверка эффектов</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0e1518;color:white;font:16px/1.35 system-ui}
+header{display:flex;justify-content:space-between;padding:15px 2vw 12px;align-items:center;gap:12px}
+h1{font-size:clamp(16px,2vw,24px);margin:0;font-weight:650;letter-spacing:-.03em}
+a{color:#a5f2d5;text-decoration:none}a:hover{text-decoration:underline}
+nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));gap:7px;padding:0 2vw 13px}
+button{color:#ecf3f5;text-align:left;background:#1a252a;border:1px solid #2d404a;border-radius:8px;
+font:inherit;padding:12px;cursor:pointer;transition:background .12s}
+button:hover{background:#243236}button[aria-pressed=true]{border-color:#94edd4;background:#15372e}
+span,small{display:block;color:#aabdc3;font-size:12px}b{display:block;font-size:16px;color:#99f5d6;margin:6px 0}
+strong{font-size:17px;font-weight:600}small{margin-top:5px;font-size:11px}
+iframe{width:100%;display:block;border:none;border-top:1px solid #28383e;height:calc(100dvh - 212px);min-height:570px}
+dialog{background:#121c22;color:white;border:1px solid #536a71;border-radius:12px;padding:12px;width:min(95vw,1100px)}
+dialog::backdrop{background:#000c}video{display:block;width:100%;max-height:70vh;margin-top:8px}
+#close{float:right}#watch{padding:5px 12px;color:#a5f2d5;margin-right:16px}
+@media(max-width:1110px){nav{display:flex;overflow:auto}button{flex:0 0 202px}iframe{height:calc(100dvh - 180px)}}
+</style>
+<body><header><h1>GTA IV　/　Fold8　·　Проверка эффектов</h1>
+<div><button hidden id="watch">▶ Сцена на Fold</button><a id="full" target="_blank" rel="noopener">Открыть отдельно ↗</a></div></header>
+<dialog id="dialog"><button id="close">Закрыть</button><strong id="film"></strong>
+<span>Запись экрана с обычной скоростью. Для оценки различий используйте сравнение кадров.</span>
+<video id="movie" controls muted loop playsinline></video></dialog>
+<nav id="panels" aria-label="Сценарии"></nav>
+<iframe id="view" title="Сравнение"></iframe>
+<script>
+const pages=__DATA__,buttons=pages.map((p,i)=>{
+const b=document.createElement("button");
+for(const [tag,k] of [["strong","title"],["span","tag"],["b","metric"],["span","line"],["small","note"]]){
+ const node=document.createElement(tag);node.textContent=p[k];b.append(node);
+}
+b.onclick=()=>location.hash=p.key;
+document.getElementById("panels").append(b);return b});
+const box=document.getElementById("dialog"),video=document.getElementById("movie"),watch=document.getElementById("watch");
+document.getElementById("close").onclick=()=>box.close();
+box.onclose=()=>video.pause();
+function activate(){
+const i=Math.max(0,pages.findIndex(p=>p.key===location.hash.slice(1))),p=pages[i];
+if(box.open)box.close();
+watch.hidden=!p.movie;watch.onclick=()=>{
+ document.getElementById("film").textContent=p.title+" · рабочая запись";
+ video.src=p.key+".mp4";box.showModal();video.play();
+};
+buttons.forEach((b,k)=>b.setAttribute("aria-pressed",i===k));
+const f=document.getElementById("view");f.title=p.title;f.src=p.key+".html";
+document.getElementById("full").href=f.src;
+buttons[i].scrollIntoView({block:"nearest",inline:"nearest"});
+f.style.height=Math.max(560,window.innerHeight-f.offsetTop)+"px";
+}
+window.onhashchange=activate;activate();
+</script></body></html>

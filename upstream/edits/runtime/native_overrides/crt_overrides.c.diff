@@ -1,0 +1,38 @@
+d4 2
+a5 2
+ * Native CRT memory, string and sort overrides and master
+ * gta4_register_native_overrides() dispatcher registration.
+a28 23
+/* These entry points are also called directly by generated code. */
+void gta4_crt_native_memmove(CPU *c) {
+    uint32_t dst = GTA4_ARG(c, 0);
+    uint32_t src = GTA4_ARG(c, 1);
+    uint32_t len = GTA4_ARG(c, 2);
+    if (len && dst && src) memmove(GTA4_PTR(dst), GTA4_PTR(src), len);
+    GTA4_RET_CDECL(c, dst);
+}
+
+extern void gta4_rage_bump_sampler_shadow_epoch(void);
+
+void gta4_crt_native_memset(CPU *c) {
+    uint32_t dst = GTA4_ARG(c, 0);
+    uint32_t val = GTA4_ARG(c, 1);
+    uint32_t len = GTA4_ARG(c, 2);
+    if (GTA4_UNLIKELY(dst == 0x024DBC70u && len == 0x3A80u && (val & 0xFFu) == 0xCDu)) {
+        gta4_rage_bump_sampler_shadow_epoch();
+    } else if (len && dst) {
+        memset(GTA4_PTR(dst), (int)(val & 0xFFu), len);
+    }
+    GTA4_RET_CDECL(c, dst);
+}
+
+d229 1
+a229 1
+    /* The separate memcpy address was only enabled with a full lifted table. */
+a230 2
+    if (g_gta4_lifted_count > 16u)
+        gta4_dispatch_register_override(0x0178CB90u, gta4_crt_native_memmove);
+a300 1
+#ifndef GTA4_FOLD8_CE
+a310 1
+#endif

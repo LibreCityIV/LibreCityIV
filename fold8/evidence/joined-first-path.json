@@ -1,0 +1,124 @@
+{
+  "phases": [
+    "loaded",
+    "door",
+    "parked",
+    "seat",
+    "start",
+    "drive",
+    "done"
+  ],
+  "winlator_released": true,
+  "duration_s": 190.0,
+  "moving_mps": 0.65,
+  "long_stop_s": 5.0,
+  "radius_m": 15,
+  "arm": {
+    "seconds": 190.0,
+    "distance_m": 853.99,
+    "max_gap_ms": 279,
+    "mean_kmh": 16.18,
+    "moving_s": 150.046,
+    "stopped_s": 39.954,
+    "signal_s": 19.436,
+    "goals_reached": 2,
+    "goals_s": [
+      50.33,
+      90.081
+    ],
+    "stops": [
+      {
+        "start_s": 93.459,
+        "duration_s": 9.593,
+        "signal_s": 9.06
+      }
+    ]
+  },
+  "winlator": {
+    "seconds": 190.0,
+    "distance_m": 823.99,
+    "max_gap_ms": 357,
+    "mean_kmh": 15.61,
+    "moving_s": 137.491,
+    "stopped_s": 52.509,
+    "signal_s": 34.732,
+    "goals_reached": 2,
+    "goals_s": [
+      34.94,
+      118.618
+    ],
+    "stops": [
+      {
+        "start_s": 15.249,
+        "duration_s": 6.638,
+        "signal_s": 6.402
+      },
+      {
+        "start_s": 58.805,
+        "duration_s": 16.702,
+        "signal_s": 12.151
+      },
+      {
+        "start_s": 124.206,
+        "duration_s": 11.413,
+        "signal_s": 10.876
+      }
+    ]
+  },
+  "common": {
+    "complete": false,
+    "max_separation_m": 1.89,
+    "arm": {
+      "seconds": 183.634,
+      "distance_m": 824.05,
+      "max_gap_ms": 279,
+      "mean_kmh": 16.15,
+      "moving_s": 144.322,
+      "stopped_s": 39.312,
+      "signal_s": 19.436,
+      "goals_reached": 2,
+      "goals_s": [
+        50.33,
+        90.081
+      ],
+      "stops": [
+        {
+          "start_s": 93.459,
+          "duration_s": 9.593,
+          "signal_s": 9.06
+        }
+      ]
+    },
+    "winlator": {
+      "seconds": 190.0,
+      "distance_m": 823.99,
+      "max_gap_ms": 357,
+      "mean_kmh": 15.61,
+      "moving_s": 137.491,
+      "stopped_s": 52.509,
+      "signal_s": 34.732,
+      "goals_reached": 2,
+      "goals_s": [
+        34.94,
+        118.618
+      ],
+      "stops": [
+        {
+          "start_s": 15.249,
+          "duration_s": 6.638,
+          "signal_s": 6.402
+        },
+        {
+          "start_s": 58.805,
+          "duration_s": 16.702,
+          "signal_s": 12.151
+        },
+        {
+          "start_s": 124.206,
+          "duration_s": 11.413,
+          "signal_s": 10.876
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,35 @@
+d94 1
+a94 1
+#if defined(__ANDROID__) && !defined(GTA4_FOLD8_CE)
+a98 1
+#ifndef GTA4_FOLD8_CE
+a100 1
+#endif
+a102 3
+#ifdef GTA4_FOLD8_CE
+    cfg->target_fps                 = 0; // DXVK owns the 30 FPS limit.
+#else
+a103 1
+#endif
+a112 1
+#ifndef GTA4_FOLD8_CE
+a137 1
+#endif
+a180 1
+#ifndef GTA4_FOLD8_CE
+a204 1
+#endif
+a253 3
+#ifdef GTA4_FOLD8_CE
+    (void)preset_mode;
+#else
+a267 1
+#endif
+a308 1
+#ifndef GTA4_FOLD8_CE
+a351 1
+#endif
+a396 1
+#ifndef GTA4_FOLD8_CE
+a418 1
+#endif

@@ -1,0 +1,12 @@
+arm64 b'1.3.1.zlib-ng' reference 1.2.12
+GTAIV.EFLC.FusionFix.img 73fe6cb3e12f50a5021eed7dc43d73bba0ad42840f23cb00237fb1eaabd18299
+Total entries 420
+IV/GTAIV.FusionFix.img 713f58cd9141ca9f44385a6e6a3735261c0bf65d178094ed383c02b055851f57
+Total entries 84
+coronas.wtd 4b042258f76e47ea79b626781d0173b7ab6c62861b99a36e70525bb2185b01e8
+stipple.wtd 14f1f6c4b34e39c99523d68db896cdbd215cea25eec304c16d664f1ad7cff92f
+432 resources 112651301 input bytes 329098240 output bytes per pass
+(4096, 65536) input/output chunk sizes, calls 28152
+(1021, 4093) input/output chunk sizes, calls 134912
+(65536, 4096) input/output chunk sizes, calls 81273
+Positive passes 1296 negative cases rejected by harness 1296

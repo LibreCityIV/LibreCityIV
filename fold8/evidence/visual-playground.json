@@ -1,0 +1,146 @@
+{
+  "sha256": "f93fe9b61ceaeeeb5174c619c2db66f36f5da40872575d59c7ecb2b0efc84bd6",
+  "runs": [
+    {
+      "arm": "A",
+      "variant": "original",
+      "arrival": 1442,
+      "capture": [
+        [
+          2004,
+          2005,
+          2006
+        ],
+        [
+          2193,
+          2194,
+          2195
+        ]
+      ],
+      "walk_relative": [
+        [
+          599,
+          639
+        ]
+      ],
+      "capture_relative": [
+        562,
+        751
+      ],
+      "working_z": -25,
+      "rain_deltas": [
+        4,
+        30,
+        90,
+        180,
+        300
+      ],
+      "motion": {
+        "first": 1441,
+        "last": 2041,
+        "logged_samples": 601,
+        "changes": [],
+        "releases": [
+          {
+            "release": 2081,
+            "status": "unobserved"
+          }
+        ]
+      }
+    },
+    {
+      "arm": "B",
+      "variant": "rain",
+      "arrival": 1713,
+      "capture": [
+        [
+          2303,
+          2304,
+          2305
+        ],
+        [
+          2486,
+          2487,
+          2488
+        ]
+      ],
+      "walk_relative": [
+        [
+          632,
+          669
+        ]
+      ],
+      "capture_relative": [
+        590,
+        773
+      ],
+      "working_z": -20,
+      "rain_deltas": [
+        4,
+        30,
+        90,
+        180,
+        300
+      ],
+      "motion": {
+        "first": 1712,
+        "last": 2312,
+        "logged_samples": 601,
+        "changes": [],
+        "releases": [
+          {
+            "release": 2382,
+            "status": "unobserved"
+          }
+        ]
+      }
+    },
+    {
+      "arm": "A2",
+      "variant": "original",
+      "arrival": 1931,
+      "capture": [
+        [
+          2544,
+          2545,
+          2546
+        ],
+        [
+          2744,
+          2745,
+          2746
+        ]
+      ],
+      "walk_relative": [
+        [
+          654,
+          692
+        ]
+      ],
+      "capture_relative": [
+        613,
+        813
+      ],
+      "working_z": -25,
+      "rain_deltas": [
+        4,
+        30,
+        90,
+        180,
+        300
+      ],
+      "motion": {
+        "first": 1930,
+        "last": 2530,
+        "logged_samples": 601,
+        "changes": [],
+        "releases": [
+          {
+            "release": 2623,
+            "status": "unobserved"
+          }
+        ]
+      }
+    }
+  ]
+}

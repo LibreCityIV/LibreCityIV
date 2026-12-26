@@ -1,0 +1,797 @@
+{
+  "scope": "diagnostic_fold8",
+  "runs": [
+    {
+      "id": "road1",
+      "job": "road-film",
+      "apk": "9f9b0a6e0e69dc3962bb78f6c90bbcb1abe7687c4c3a2064b8788d51d3607b56",
+      "recipe_sha256": "32f5ddf601621de5bcf6b0470eca9b6802bb942cd048c9222b317137052b28e9",
+      "start": "02:22:20",
+      "end": "02:25:02",
+      "seconds": 162,
+      "max_status": 0,
+      "max_temperature": 37.9,
+      "trace_files": 14,
+      "trace_bytes": 110972928,
+      "clean_stop": true,
+      "profile_verified": 11,
+      "baseline_verified": 18,
+      "apk_restored": true,
+      "released": true,
+      "status": "verified",
+      "gate": [
+        2128,
+        2129,
+        2130
+      ],
+      "wet_fx": 33,
+      "film": {
+        "arm": "drying",
+        "camera": "pass953_view",
+        "photos": 6,
+        "order": "BA",
+        "phases": [
+          {
+            "stage": 7,
+            "enabled": 1,
+            "start_ms": 229953,
+            "end_ms": 243958,
+            "anchors": [
+              {
+                "slot": 0,
+                "first": 2425,
+                "elapsed_ms": 264,
+                "wet": 0.0,
+                "sample_ms": 298,
+                "reflection": 0.4615441
+              },
+              {
+                "slot": 1,
+                "first": 2524,
+                "elapsed_ms": 3528,
+                "wet": 0.0,
+                "sample_ms": 3462,
+                "reflection": 0.3442269
+              },
+              {
+                "slot": 2,
+                "first": 2775,
+                "elapsed_ms": 11800,
+                "wet": 0.0,
+                "sample_ms": 11768,
+                "reflection": 0.1745349
+              }
+            ],
+            "samples": 106,
+            "light_samples": 106,
+            "first_reflection": 0.4734023,
+            "last": 0.1493599,
+            "fitted_film": 0.999999,
+            "fitted_retained": 0.899826,
+            "max_residual": 1.69e-07
+          },
+          {
+            "stage": 6,
+            "enabled": 0,
+            "start_ms": 252391,
+            "end_ms": 266448,
+            "anchors": [
+              {
+                "slot": 3,
+                "first": 3106,
+                "elapsed_ms": 263,
+                "wet": 0.0,
+                "sample_ms": 297,
+                "reflection": 0.0
+              },
+              {
+                "slot": 4,
+                "first": 3205,
+                "elapsed_ms": 3521,
+                "wet": 0.0,
+                "sample_ms": 3586,
+                "reflection": 0.0
+              },
+              {
+                "slot": 5,
+                "first": 3458,
+                "elapsed_ms": 11855,
+                "wet": 0.0,
+                "sample_ms": 11889,
+                "reflection": 0.0
+              }
+            ],
+            "samples": 107,
+            "light_samples": 106,
+            "first_reflection": 0.0,
+            "last": 0.0
+          }
+        ]
+      }
+    },
+    {
+      "id": "rain1",
+      "job": "rain-film",
+      "apk": "9f9b0a6e0e69dc3962bb78f6c90bbcb1abe7687c4c3a2064b8788d51d3607b56",
+      "recipe_sha256": "e2775c9d81b02058f69fd902633faa4f0b08e6a0c2f1ffcc800cf5635688e834",
+      "start": "02:25:05",
+      "end": "02:27:14",
+      "seconds": 129,
+      "max_status": 0,
+      "max_temperature": 37.9,
+      "trace_files": 14,
+      "trace_bytes": 111121920,
+      "clean_stop": true,
+      "profile_verified": 11,
+      "baseline_verified": 18,
+      "apk_restored": true,
+      "released": true,
+      "status": "verified",
+      "gate": [
+        2020,
+        2021,
+        2022
+      ],
+      "wet_fx": 33,
+      "film": {
+        "arm": "gusts",
+        "camera": "pass953_view",
+        "photos": 6,
+        "order": "AB",
+        "phases": [
+          {
+            "stage": 6,
+            "enabled": 0,
+            "start_ms": 221771,
+            "end_ms": 228404,
+            "anchors": [
+              {
+                "slot": 0,
+                "first": 2098,
+                "elapsed_ms": 262,
+                "wet": 1.0,
+                "sample_ms": 293,
+                "delta_xy": 0.0
+              },
+              {
+                "slot": 1,
+                "first": 2168,
+                "elapsed_ms": 2561,
+                "wet": 1.0,
+                "sample_ms": 2561,
+                "delta_xy": 0.0
+              },
+              {
+                "slot": 2,
+                "first": 2265,
+                "elapsed_ms": 5746,
+                "wet": 1.0,
+                "sample_ms": 5746,
+                "delta_xy": 0.0
+              }
+            ],
+            "samples": 50,
+            "peak_delta_xy": 0.0,
+            "peak_ms": null
+          },
+          {
+            "stage": 7,
+            "enabled": 1,
+            "start_ms": 229651,
+            "end_ms": 236259,
+            "anchors": [
+              {
+                "slot": 3,
+                "first": 2338,
+                "elapsed_ms": 264,
+                "wet": 1.0,
+                "sample_ms": 264,
+                "delta_xy": 0.0
+              },
+              {
+                "slot": 4,
+                "first": 2407,
+                "elapsed_ms": 2527,
+                "wet": 1.0,
+                "sample_ms": 2495,
+                "delta_xy": 4.233629
+              },
+              {
+                "slot": 5,
+                "first": 2504,
+                "elapsed_ms": 5718,
+                "wet": 1.0,
+                "sample_ms": 5686,
+                "delta_xy": 0.0
+              }
+            ],
+            "samples": 49,
+            "peak_delta_xy": 4.233629,
+            "peak_ms": 2495
+          }
+        ]
+      }
+    },
+    {
+      "id": "water1",
+      "job": "walk-film",
+      "status": "not_started",
+      "reason": "local-lock-busy"
+    },
+    {
+      "id": "water2",
+      "job": "walk-film",
+      "apk": "9edbbeb6324ecb204d4d1e29e3dfe43bee6e831abf7308e1acda2c9716321e9f",
+      "recipe_sha256": "c0a9826d1b11fc8b0d3759d525efa497f73955cb804207c0c92a61bfadd1abe6",
+      "start": "02:30:01",
+      "end": "02:31:53",
+      "seconds": 112,
+      "max_status": 0,
+      "max_temperature": 37.9,
+      "trace_files": 20,
+      "trace_bytes": 112237056,
+      "clean_stop": true,
+      "profile_verified": 11,
+      "baseline_verified": 18,
+      "apk_restored": true,
+      "released": true,
+      "status": "failed",
+      "rt0": [
+        {
+          "frame": "2083",
+          "draw": "4395",
+          "rgb": "4266",
+          "max_rgb": "2.2880859",
+          "low": "1.3603516",
+          "high": "12.007812",
+          "pair": "1",
+          "raw": "1",
+          "status": "ok"
+        },
+        {
+          "frame": "2084",
+          "draw": "4395",
+          "rgb": "7053",
+          "max_rgb": "1.78125",
+          "low": "1.3603516",
+          "high": "11.9375",
+          "pair": "1",
+          "raw": "1",
+          "status": "ok"
+        },
+        {
+          "frame": "2085",
+          "draw": "4395",
+          "rgb": "9383",
+          "max_rgb": "1.3710938",
+          "low": "1.3603516",
+          "high": "11.78125",
+          "pair": "1",
+          "raw": "1",
+          "status": "ok"
+        }
+      ],
+      "reason": "FAIL tracking-start",
+      "sites": []
+    },
+    {
+      "id": "water3",
+      "job": "walk-film",
+      "apk": "f80b6add42208e666fb02075258180c9ace4dc7ddabdde569d9a9be9cedf032f",
+      "recipe_sha256": "03b94202088eeb29150ffb49d6bebe27b9c4539ff5d326aa6599ddd976682f81",
+      "start": "02:37:31",
+      "end": "02:40:27",
+      "seconds": 176,
+      "max_status": 0,
+      "max_temperature": 37.9,
+      "trace_files": 50,
+      "trace_bytes": 321308672,
+      "clean_stop": true,
+      "profile_verified": 11,
+      "baseline_verified": 18,
+      "apk_restored": true,
+      "released": true,
+      "status": "failed",
+      "rt0": [
+        {
+          "frame": "2126",
+          "draw": "4423",
+          "rgb": "3270",
+          "max_rgb": "2.5703125",
+          "low": "1.2773438",
+          "high": "11.960938",
+          "pair": "1",
+          "raw": "1",
+          "status": "ok"
+        },
+        {
+          "frame": "2127",
+          "draw": "4423",
+          "rgb": "5952",
+          "max_rgb": "1.6542969",
+          "low": "1.2773438",
+          "high": "11.898438",
+          "pair": "1",
+          "raw": "1",
+          "status": "ok"
+        },
+        {
+          "frame": "2128",
+          "draw": "4423",
+          "rgb": "8425",
+          "max_rgb": "1.2910156",
+          "low": "1.2773438",
+          "high": "11.960938",
+          "pair": "1",
+          "raw": "1",
+          "status": "ok"
+        },
+        {
+          "frame": "2539",
+          "draw": "1409",
+          "rgb": "2610",
+          "max_rgb": "1.8691406",
+          "low": "0.62646484",
+          "high": "4.4140625",
+          "pair": "1",
+          "raw": "1",
+          "status": "ok"
+        },
+        {
+          "frame": "2540",
+          "draw": "1409",
+          "rgb": "6164",
+          "max_rgb": "2.1220703",
+          "low": "0.10717773",
+          "high": "4.7265625",
+          "pair": "1",
+          "raw": "1",
+          "status": "ok"
+        },
+        {
+          "frame": "2541",
+          "draw": "1409",
+          "rgb": "11106",
+          "max_rgb": "2.7773438",
+          "low": "0.097106934",
+          "high": "5.3671875",
+          "pair": "1",
+          "raw": "1",
+          "status": "ok"
+        }
+      ],
+      "reason": "FAIL docks-missed",
+      "sites": [
+        21,
+        22
+      ]
+    },
+    {
+      "id": "water5",
+      "job": "walk-film",
+      "apk": "e1fcfff66d625dd437dad06ca7cdcab6b6bc65c51be194b0764859a9f755c3fc",
+      "recipe_sha256": "c83d30cef9337429e96efe9dd23299207b033a8f99336c6b82fd5feac70b614a",
+      "start": "02:41:19",
+      "end": "02:44:19",
+      "seconds": 180,
+      "max_status": 0,
+      "max_temperature": 37.9,
+      "trace_files": 50,
+      "trace_bytes": 321041920,
+      "clean_stop": true,
+      "profile_verified": 11,
+      "baseline_verified": 18,
+      "apk_restored": true,
+      "released": true,
+      "status": "verified",
+      "rt0": [
+        {
+          "frame": "1986",
+          "draw": "4389",
+          "rgb": "4305",
+          "max_rgb": "2.1679688",
+          "low": "1.2294922",
+          "high": "11.992188",
+          "pair": "1",
+          "raw": "1",
+          "status": "ok"
+        },
+        {
+          "frame": "1987",
+          "draw": "4389",
+          "rgb": "5755",
+          "max_rgb": "2.1679688",
+          "low": "1.2294922",
+          "high": "11.757812",
+          "pair": "1",
+          "raw": "1",
+          "status": "ok"
+        },
+        {
+          "frame": "1988",
+          "draw": "4388",
+          "rgb": "7365",
+          "max_rgb": "1.2050781",
+          "low": "1.2294922",
+          "high": "11.921875",
+          "pair": "1",
+          "raw": "1",
+          "status": "ok"
+        },
+        {
+          "frame": "2397",
+          "draw": "1411",
+          "rgb": "2086",
+          "max_rgb": "1.9003906",
+          "low": "0.58496094",
+          "high": "3.8828125",
+          "pair": "1",
+          "raw": "1",
+          "status": "ok"
+        },
+        {
+          "frame": "2398",
+          "draw": "1411",
+          "rgb": "6272",
+          "max_rgb": "2.2866211",
+          "low": "0.10522461",
+          "high": "4.6171875",
+          "pair": "1",
+          "raw": "1",
+          "status": "ok"
+        },
+        {
+          "frame": "2399",
+          "draw": "1411",
+          "rgb": "11183",
+          "max_rgb": "2.421875",
+          "low": "0.12219238",
+          "high": "5.3398438",
+          "pair": "1",
+          "raw": "1",
+          "status": "ok"
+        }
+      ],
+      "gate": [
+        1986,
+        1987,
+        1988
+      ],
+      "wet_fx": 33,
+      "docks": {
+        "sites": [
+          {
+            "site": 21,
+            "material": 97,
+            "offset": 0.0,
+            "breakdown": [
+              {
+                "leg": 1,
+                "ms": 6554,
+                "modes": {
+                  "2": 5
+                },
+                "wet_moving": 5,
+                "outcomes": {
+                  "created": 5
+                },
+                "eligible": 5,
+                "submissions": 79
+              },
+              {
+                "leg": 2,
+                "ms": 6496,
+                "modes": {},
+                "wet_moving": 0,
+                "outcomes": {},
+                "eligible": 0,
+                "submissions": 0
+              },
+              {
+                "leg": 3,
+                "ms": 6509,
+                "modes": {
+                  "2": 6
+                },
+                "wet_moving": 6,
+                "outcomes": {
+                  "created": 6
+                },
+                "eligible": 6,
+                "submissions": 95
+              }
+            ],
+            "steps": 18,
+            "wet_steps": 16,
+            "foot": {
+              "0": 8,
+              "1": 8
+            },
+            "modes": {
+              "2": 11,
+              "1": 5
+            },
+            "outcomes": {
+              "created": 11
+            },
+            "submits": 174,
+            "photos": [
+              {
+                "ms": 527,
+                "file": "shot-0-0.p6",
+                "along": -2.352
+              },
+              {
+                "ms": 1152,
+                "file": "shot-1-0.p6",
+                "along": -1.249
+              },
+              {
+                "ms": 1785,
+                "file": "shot-2-0.p6",
+                "along": -0.131
+              },
+              {
+                "ms": 2377,
+                "file": "shot-3-0.p6",
+                "along": 0.913
+              },
+              {
+                "ms": 3037,
+                "file": "shot-4-0.p6",
+                "along": 2.074
+              }
+            ],
+            "legs": 3,
+            "trigger": "contact",
+            "first": 2397
+          },
+          {
+            "site": 22,
+            "material": 97,
+            "offset": 0.0,
+            "breakdown": [
+              {
+                "leg": 1,
+                "ms": 6541,
+                "modes": {
+                  "2": 6
+                },
+                "wet_moving": 6,
+                "outcomes": {
+                  "created": 6
+                },
+                "eligible": 6,
+                "submissions": 95
+              },
+              {
+                "leg": 2,
+                "ms": 6460,
+                "modes": {},
+                "wet_moving": 0,
+                "outcomes": {},
+                "eligible": 0,
+                "submissions": 0
+              },
+              {
+                "leg": 3,
+                "ms": 6523,
+                "modes": {
+                  "2": 6
+                },
+                "wet_moving": 6,
+                "outcomes": {
+                  "created": 6
+                },
+                "eligible": 6,
+                "submissions": 95
+              }
+            ],
+            "steps": 15,
+            "wet_steps": 15,
+            "foot": {
+              "1": 7,
+              "0": 8
+            },
+            "modes": {
+              "2": 12,
+              "1": 3
+            },
+            "outcomes": {
+              "created": 12
+            },
+            "submits": 190,
+            "photos": [
+              {
+                "ms": 528,
+                "file": "shot-5-0.p6",
+                "along": -2.349
+              },
+              {
+                "ms": 1149,
+                "file": "shot-6-0.p6",
+                "along": -1.256
+              },
+              {
+                "ms": 1773,
+                "file": "shot-7-0.p6",
+                "along": -0.154
+              },
+              {
+                "ms": 2396,
+                "file": "shot-8-0.p6",
+                "along": 0.943
+              },
+              {
+                "ms": 3014,
+                "file": "shot-9-0.p6",
+                "along": 2.033
+              }
+            ],
+            "legs": 3,
+            "trigger": null,
+            "first": null
+          }
+        ],
+        "tracking": {
+          "status": "recorded",
+          "wheels": 1,
+          "outcomes": {
+            "created": 1
+          },
+          "submits": 13
+        }
+      }
+    },
+    {
+      "id": "water6",
+      "job": "walk-base",
+      "apk": "e1fcfff66d625dd437dad06ca7cdcab6b6bc65c51be194b0764859a9f755c3fc",
+      "recipe_sha256": "17441330052c5fda537e4fff7a95a6879508041b147ca4da61b1a1fb19404c93",
+      "start": "02:44:22",
+      "end": "02:46:59",
+      "seconds": 157,
+      "max_status": 0,
+      "max_temperature": 37.9,
+      "trace_files": 21,
+      "trace_bytes": 158292480,
+      "clean_stop": true,
+      "profile_verified": 11,
+      "baseline_verified": 18,
+      "apk_restored": true,
+      "released": true,
+      "status": "failed",
+      "reason": "FAIL docks-no-floor",
+      "sites": [
+        21,
+        22
+      ]
+    },
+    {
+      "id": "water7",
+      "job": "walk-base",
+      "apk": "e1fcfff66d625dd437dad06ca7cdcab6b6bc65c51be194b0764859a9f755c3fc",
+      "recipe_sha256": "882d24cf7a00bcba1188a869c208902a563d90b115548fdc7ca27173bb35b565",
+      "start": "02:47:10",
+      "end": "02:49:49",
+      "seconds": 159,
+      "max_status": 0,
+      "max_temperature": 37.9,
+      "trace_files": 21,
+      "trace_bytes": 158087680,
+      "clean_stop": true,
+      "profile_verified": 11,
+      "baseline_verified": 18,
+      "apk_restored": true,
+      "released": true,
+      "status": "failed",
+      "reason": "FAIL docks-no-floor",
+      "sites": [
+        21,
+        22
+      ]
+    },
+    {
+      "id": "turn1",
+      "job": "wheel-film",
+      "apk": "e1fcfff66d625dd437dad06ca7cdcab6b6bc65c51be194b0764859a9f755c3fc",
+      "recipe_sha256": "73a3aea9edecc2a554aeb2c8aa70940400f7da421beb5fe20d6db66550b1e2e1",
+      "start": "02:50:35",
+      "end": "02:52:30",
+      "seconds": 115,
+      "max_status": 0,
+      "max_temperature": 37.9,
+      "trace_files": 22,
+      "trace_bytes": 131187200,
+      "clean_stop": true,
+      "profile_verified": 11,
+      "baseline_verified": 18,
+      "apk_restored": true,
+      "released": true,
+      "status": "verified",
+      "rt0": [
+        {
+          "frame": "1986",
+          "draw": "4403",
+          "rgb": "3527",
+          "max_rgb": "2.34375",
+          "low": "1.3525391",
+          "high": "11.90625",
+          "pair": "1",
+          "raw": "1",
+          "status": "ok"
+        },
+        {
+          "frame": "1987",
+          "draw": "4403",
+          "rgb": "6252",
+          "max_rgb": "1.8046875",
+          "low": "1.3525391",
+          "high": "11.898438",
+          "pair": "1",
+          "raw": "1",
+          "status": "ok"
+        },
+        {
+          "frame": "1988",
+          "draw": "4403",
+          "rgb": "8758",
+          "max_rgb": "1.2695312",
+          "low": "1.3525391",
+          "high": "11.914062",
+          "pair": "1",
+          "raw": "1",
+          "status": "ok"
+        }
+      ],
+      "gate": [
+        1986,
+        1987,
+        1988
+      ],
+      "wet_fx": 32,
+      "curve": {
+        "status": "recorded",
+        "wheels": 4,
+        "outcomes": {
+          "created": 67,
+          "duplicate": 17
+        },
+        "submits": 46
+      }
+    },
+    {
+      "id": "turn2",
+      "job": "wheel-base",
+      "apk": "e1fcfff66d625dd437dad06ca7cdcab6b6bc65c51be194b0764859a9f755c3fc",
+      "recipe_sha256": "59f1b95f733132bfbcb77549227fd658fff317cf3547805a8de175c908b4a9e1",
+      "start": "02:52:33",
+      "end": "02:54:26",
+      "seconds": 113,
+      "max_status": 0,
+      "max_temperature": 37.9,
+      "trace_files": 10,
+      "trace_bytes": 73387008,
+      "clean_stop": true,
+      "profile_verified": 11,
+      "baseline_verified": 18,
+      "apk_restored": true,
+      "released": true,
+      "status": "verified",
+      "gate": [
+        2054,
+        2055,
+        2056
+      ],
+      "wet_fx": 28,
+      "curve": {
+        "status": "recorded",
+        "wheels": 4,
+        "outcomes": {
+          "off": 82
+        },
+        "submits": 0
+      }
+    }
+  ]
+}

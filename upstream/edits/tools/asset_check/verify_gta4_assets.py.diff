@@ -1,0 +1,8 @@
+a10 1
+import os
+d18 1
+a18 1
+DEFAULT_GAME_DIR = os.environ.get("GTA4_GAME_DIR") or None
+d393 1
+a393 1
+    parser.add_argument("--game-dir", type=Path, default=DEFAULT_GAME_DIR, required=not DEFAULT_GAME_DIR, help="Read-only GTA IV TCE directory")

@@ -1,0 +1,970 @@
+a13 1
+#include "../host/benchmark.h"
+a15 1
+#include "../host/fold8_host.h"
+d69 1
+a69 4
+/* High word: first caller (zero if none). Low word: the complete DWORD.
+ * Publish them together, even if a worker exits while main is unwinding. */
+static uint64_t               g_guest_exit          = 0;
+static int                    g_host_error          = 0;
+d713 1
+a713 1
+    __atomic_store_n(&g_ui_scale, mode, __ATOMIC_RELEASE);
+d725 1
+a725 1
+    return __atomic_load_n(&g_ui_scale, __ATOMIC_ACQUIRE);
+a946 4
+#ifdef GTA4_FOLD8_CE
+    (void)norm_rel;
+    return 0;
+#else
+a957 1
+#endif
+a1138 1
+            if (!w) { errno = EIO; return -1; }
+d1145 3
+a1147 9
+#ifdef GTA4_FOLD8_CE
+/* A claim lasts through the last outstanding I/O reference. Keep this lock
+ * separate from the handle table and never take the table lock under it. */
+typedef struct save_claim {
+    const char *path;
+    struct save_claim *next;
+} save_claim_t;
+static pthread_mutex_t g_save_lock = PTHREAD_MUTEX_INITIALIZER;
+static save_claim_t *g_save_claims;
+a1148 39
+static int save_related(const char *a, const char *b) {
+    size_t n = strlen(a);
+    if (strncasecmp(a, b, n)) return 0;
+    const char *tail = b + n;
+    return !*tail || !strcasecmp(tail, ".tmp") || !strcasecmp(tail, ".bak") ||
+           !strcasecmp(tail, ".bak.tmp");
+}
+
+static int save_claim(save_claim_t *claim, const char *path) {
+    pthread_mutex_lock(&g_save_lock);
+    for (save_claim_t *p = g_save_claims; p; p = p->next) {
+        if (save_related(path, p->path) || save_related(p->path, path)) {
+            pthread_mutex_unlock(&g_save_lock);
+            return 0;
+        }
+    }
+    claim->path = path;
+    claim->next = g_save_claims;
+    g_save_claims = claim;
+    pthread_mutex_unlock(&g_save_lock);
+    return 1;
+}
+
+static void save_release(save_claim_t *claim) {
+    pthread_mutex_lock(&g_save_lock);
+    save_claim_t **link = &g_save_claims;
+    while (*link && *link != claim) link = &(*link)->next;
+    if (*link) *link = claim->next;
+    pthread_mutex_unlock(&g_save_lock);
+}
+#endif
+
+static int open_save_temp(const char *path, int access) {
+    /* Never truncate a stale sidecar in place: it could alias the slot. */
+    if (unlink(path) && errno != ENOENT) return -1;
+    return open(path, access | O_CREAT | O_EXCL | O_NOFOLLOW, 0644);
+}
+
+static int stage_copy(const char *src_path, const char *tmp_dst) {
+d1151 1
+a1151 1
+    int dfd = open_save_temp(tmp_dst, O_WRONLY);
+a1163 7
+    return 0;
+}
+
+static int copy_claimed_file(const char *src_path, const char *dst_path) {
+    char tmp_dst[1060];
+    if (snprintf(tmp_dst, sizeof(tmp_dst), "%s.tmp", dst_path) >= (int)sizeof(tmp_dst)) return -1;
+    if (stage_copy(src_path, tmp_dst)) return -1;
+d1172 1
+a1172 40
+static int copy_file_atomic(const char *src_path, const char *dst_path) {
+#ifdef GTA4_FOLD8_CE
+    save_claim_t claim;
+    if (!save_claim(&claim, dst_path)) return -1;
+#endif
+    int rc = copy_claimed_file(src_path, dst_path);
+#ifdef GTA4_FOLD8_CE
+    save_release(&claim);
+#endif
+    return rc;
+}
+
+/* Preserve the current backup until publication succeeds. A failed stage
+ * leaves both known-good versions in place. The caller owns tmp_path. */
+static int publish_save(const char *target_path, const char *tmp_path) {
+    char bak[1060], staged[1072];
+    if (snprintf(bak, sizeof(bak), "%s.bak", target_path) >= (int)sizeof(bak)) return -1;
+    snprintf(staged, sizeof(staged), "%s.tmp", bak);
+    struct stat st;
+    int exists = lstat(target_path, &st) == 0;
+    if (exists ? !S_ISREG(st.st_mode) : errno != ENOENT) return -1;
+    int rotate = exists && st.st_size > 0;
+    if (rotate) {
+        if (lstat(bak, &st) == 0 ? !S_ISREG(st.st_mode) : errno != ENOENT) return -1;
+        if (stage_copy(target_path, staged)) return -1;
+    }
+    if (rename(tmp_path, target_path) != 0) {
+        if (rotate) unlink(staged);
+        return -1;
+    }
+    if (rotate && rename(staged, bak)) {
+        /* Roll back if backup publication unexpectedly failed. */
+        (void)rename(staged, target_path);
+        return -1;
+    }
+    (void)fsync_parent_dir(target_path);
+    return 0;
+}
+
+static int write_claimed_file(const char *target_path, const void *data, size_t size) {
+d1184 3
+a1186 1
+    if (snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", target_path) >= (int)sizeof(tmp_path)) return -1;
+d1189 2
+a1190 4
+    int out = open_save_temp(tmp_path, O_WRONLY);
+    if (out < 0) return -1;
+    FILE *fp = fdopen(out, "wb");
+    if (!fp) { close(out); unlink(tmp_path); return -1; }
+d1214 8
+a1221 1
+    if (publish_save(target_path, tmp_path)) {
+d1225 1
+d1229 1
+a1229 14
+int gta4_atomic_write_file(const char *target_path, const void *data, size_t size) {
+    if (!target_path || !*target_path) return -1;
+#ifdef GTA4_FOLD8_CE
+    save_claim_t claim;
+    if (!save_claim(&claim, target_path)) return -1;
+#endif
+    int rc = write_claimed_file(target_path, data, size);
+#ifdef GTA4_FOLD8_CE
+    save_release(&claim);
+#endif
+    return rc;
+}
+
+static int recover_claimed_file(const char *target_path) {
+d1251 1
+a1251 1
+        if (copy_claimed_file(bak_path, target_path) == 0) {
+a1258 13
+int gta4_atomic_recover_file(const char *target_path) {
+    if (!target_path || !*target_path || strlen(target_path) + 5 >= 1060) return -1;
+#ifdef GTA4_FOLD8_CE
+    save_claim_t claim;
+    if (!save_claim(&claim, target_path)) return 0;
+#endif
+    int rc = recover_claimed_file(target_path);
+#ifdef GTA4_FOLD8_CE
+    save_release(&claim);
+#endif
+    return rc;
+}
+
+a1296 10
+    pthread_mutex_t mtx;
+    pthread_cond_t cv;
+} wait_group_t;
+
+typedef struct wait_link {
+    wait_group_t *group;
+    struct wait_link *next;
+} wait_link_t;
+
+typedef struct {
+a1297 1
+    wait_link_t *groups; /* protected by this object's mutex */
+a1316 3
+#ifdef GTA4_FOLD8_CE
+            save_claim_t claim;
+#endif
+d1535 3
+a1537 2
+static int file_finalize_before_close_locked(kobj_t *obj) {
+    if (!obj->u.file.is_atomic_save) return 1;
+d1540 1
+a1540 8
+    int ok = !__atomic_load_n(&obj->u.file.write_err, __ATOMIC_ACQUIRE);
+#ifdef GTA4_FOLD8_CE
+    /* A guest commits a save with CloseHandle, even if a final outstanding
+     * reference defers destruction. Shutdown alone can interrupt a writer
+     * between successful WriteFile calls and must preserve both old files. */
+    ok = ok && obj->closed;
+#endif
+    int same_file = 0;
+a1541 4
+        struct stat opened, pending;
+        same_file = !fstat(fd, &opened) && !lstat(obj->u.file.save_tmp, &pending) &&
+                    opened.st_dev == pending.st_dev && opened.st_ino == pending.st_ino;
+        if (!same_file) ok = 0;
+d1546 15
+a1560 6
+    if (ok) ok = publish_save(obj->u.file.save_target, obj->u.file.save_tmp) == 0;
+    if (!ok && same_file) unlink(obj->u.file.save_tmp);
+#ifdef GTA4_FOLD8_CE
+    save_release(&obj->u.file.claim);
+#endif
+    return ok;
+a1573 19
+            /* A concurrent stop walks all in-use slots under this lock.
+             * Publish the wait primitives only after initialization. */
+            kobj_t *obj = &g_htbl[i];
+            if (kind == HOBJ_EVENT) {
+                pthread_mutex_init(&obj->u.event.mtx, NULL);
+                init_monotonic_cond(&obj->u.event.cv);
+            }
+            if (kind == HOBJ_MUTEX) {
+                pthread_mutex_init(&obj->u.mutex.mtx, NULL);
+                init_monotonic_cond(&obj->u.mutex.cv);
+            }
+            if (kind == HOBJ_SEMAPHORE) {
+                pthread_mutex_init(&obj->u.sem.mtx, NULL);
+                init_monotonic_cond(&obj->u.sem.cv);
+            }
+            if (kind == HOBJ_THREAD) {
+                pthread_mutex_init(&obj->u.thread.mtx, NULL);
+                init_monotonic_cond(&obj->u.thread.cv);
+            }
+d1583 2
+a1584 3
+static int kobj_destroy_locked(kobj_t *obj) {
+    if (!obj || !obj->in_use) return 0;
+    int ok = 1;
+d1590 1
+a1590 1
+            ok = file_finalize_before_close_locked(obj);
+a1626 1
+    return ok;
+d1650 1
+a1650 2
+            if (!kobj_destroy_locked(obj))
+                fprintf(stderr, "[VFS] deferred save publication failed\n");
+a1655 10
+/* Called under the object lock. Group waiters always drop the group
+   mutex before reacquiring any object lock. */
+static void notify_wait_groups(kobj_t *obj) {
+    for (wait_link_t *link = obj->groups; link; link = link->next) {
+        pthread_mutex_lock(&link->group->mtx);
+        pthread_cond_signal(&link->group->cv);
+        pthread_mutex_unlock(&link->group->mtx);
+    }
+}
+
+a1663 1
+            notify_wait_groups(obj);
+a1667 1
+            notify_wait_groups(obj);
+a1671 1
+            notify_wait_groups(obj);
+a1675 1
+            notify_wait_groups(obj);
+d1689 1
+a1689 1
+typedef struct cs_entry {
+a1694 5
+#ifdef GTA4_FOLD8_CE
+    /* Only the current owner accesses these links, under its recursive lock. */
+    struct cs_entry *next_held;
+    uint32_t depth;
+#endif
+a1698 2
+#ifdef GTA4_FOLD8_CE
+static int g_cs_failed;
+a1699 5
+int gta4_win32_section_failed(void) {
+    return __atomic_load_n(&g_cs_failed, __ATOMIC_ACQUIRE);
+}
+#endif
+
+d1715 1
+a1715 1
+static cs_entry_t *cs_get_or_create_slow(uint32_t guest_va) {
+d1723 1
+a1723 1
+            return &g_cs_tbl[i];
+d1730 4
+a1733 10
+                int rc = pthread_mutexattr_init(&attr);
+                if (!rc) {
+                    rc = pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
+                    if (!rc) rc = pthread_mutex_init(&g_cs_tbl[i].mtx, &attr);
+                    pthread_mutexattr_destroy(&attr);
+                }
+                if (rc) {
+                    pthread_mutex_unlock(&g_cs_lock);
+                    return NULL;
+                }
+d1746 1
+a1746 1
+            return &g_cs_tbl[i];
+d1753 1
+a1753 1
+static inline cs_entry_t *cs_get_or_create(uint32_t guest_va) {
+d1761 1
+a1761 1
+            return &g_cs_tbl[idx];
+a1766 24
+#ifdef GTA4_FOLD8_CE
+/* A guest can unwind directly from a blocking Win32 call. Walk only the
+ * sections held by this thread, and never unlock another thread's mutex. */
+static _Thread_local cs_entry_t *g_tls_held_cs;
+
+static inline void cs_record_entry(cs_entry_t *cs) {
+    if (!cs->depth++) {
+        cs->next_held = g_tls_held_cs;
+        g_tls_held_cs = cs;
+    }
+}
+
+static void cs_release_owned(void) {
+    while (g_tls_held_cs) {
+        cs_entry_t *cs = g_tls_held_cs;
+        g_tls_held_cs = cs->next_held;
+        cs->next_held = NULL;
+        uint32_t depth = cs->depth;
+        cs->depth = 0;
+        while (depth--) pthread_mutex_unlock(&cs->mtx);
+    }
+}
+#endif
+
+a1917 6
+#ifdef GTA4_FOLD8_CE
+    /* Only the D3D9 backend is available for adapter queries. */
+    if (!strcasecmp(base, "dxgi.dll") || !strcasecmp(base, "dxgi") ||
+        !strcasecmp(base, "ddraw.dll") || !strcasecmp(base, "ddraw") ||
+        !strcasecmp(base, "nvapi.dll") || !strcasecmp(base, "atiadlxx.dll")) return 0u;
+#endif
+a2122 3
+#ifdef GTA4_FOLD8_CE
+    cs_release_owned();
+#endif
+a2141 1
+        notify_wait_groups(obj);
+d2295 1
+a2295 1
+static uint32_t wait_handle_impl(uint32_t handle, uint32_t timeout_ms, int *loader) {
+a2305 6
+    /* Only the CE completion object may replace a poll with a timed wait.
+     * Check the pinned slot so close/reuse cannot race a second lookup. */
+    if (loader && obj->kind != HOBJ_SEMAPHORE && obj->kind != HOBJ_EVENT) {
+        *loader = 0;
+        timeout_ms = 0;
+    }
+a2384 35
+uint32_t gta4_wait_handle(uint32_t handle, uint32_t timeout_ms) {
+    return wait_handle_impl(handle, timeout_ms, NULL);
+}
+
+static pthread_mutex_t *wait_lock(kobj_t *o) {
+    switch (o->kind) {
+        case HOBJ_EVENT:     return &o->u.event.mtx;
+        case HOBJ_MUTEX:     return &o->u.mutex.mtx;
+        case HOBJ_SEMAPHORE: return &o->u.sem.mtx;
+        case HOBJ_THREAD:    return &o->u.thread.mtx;
+        default:             return NULL;
+    }
+}
+
+static int wait_ready(kobj_t *o, uint32_t tid) {
+    if (!o) return 1; /* Same pseudo-handles as gta4_wait_handle. */
+    switch (o->kind) {
+        case HOBJ_EVENT:     return o->u.event.signaled;
+        case HOBJ_MUTEX:     return !o->u.mutex.owner_tid || o->u.mutex.owner_tid == tid;
+        case HOBJ_SEMAPHORE: return o->u.sem.count > 0;
+        case HOBJ_THREAD:    return o->u.thread.exited;
+        default:             return 0;
+    }
+}
+
+static void wait_consume(kobj_t *o, uint32_t tid) {
+    if (!o) return;
+    if (o->kind == HOBJ_EVENT && !o->u.event.manual_reset) o->u.event.signaled = 0;
+    if (o->kind == HOBJ_SEMAPHORE) --o->u.sem.count;
+    if (o->kind == HOBJ_MUTEX) {
+        o->u.mutex.owner_tid = tid;
+        ++o->u.mutex.lock_count;
+    }
+}
+
+d2392 15
+a2406 15
+
+    struct timespec deadline;
+    if (timeout_ms != 0xFFFFFFFFu) make_abs_timeout(&deadline, timeout_ms);
+    kobj_t *objects[64] = {0};
+    pthread_mutex_t *locks[64];
+    uint32_t sorted[64], nlocks = 0, tid = 0, result = GTA4_WAIT_FAILED;
+    wait_group_t group;
+    wait_link_t links[64];
+    int registered = 0, rc = 0;
+
+    /* Pin and validate the entire set before changing any object. Lock only
+       in ascending handle order, but select WaitAny in the caller's order. */
+    for (uint32_t i = 0; i < count; ++i) {
+        for (uint32_t j = 0; j < i; ++j) {
+            if (handles[j] == handles[i]) goto release;
+d2408 1
+a2408 10
+        if (handles[i] == 0xFFFFFFFFu || handles[i] == 0xFFFFFFFEu) continue;
+        kobj_t *o = objects[i] = htbl_acquire(handles[i]);
+        if (!o || !wait_lock(o)) goto release;
+        if (o->kind == HOBJ_MUTEX && !tid) tid = current_tid(gta4_tls_get_current_cpu());
+        uint32_t k = nlocks++;
+        while (k && handles[sorted[k - 1]] > handles[i]) {
+            sorted[k] = sorted[k - 1];
+            --k;
+        }
+        sorted[k] = i;
+a2409 1
+    for (uint32_t i = 0; i < nlocks; ++i) locks[i] = wait_lock(objects[sorted[i]]);
+d2411 1
+d2413 3
+a2415 5
+        for (uint32_t i = 0; i < nlocks; ++i) pthread_mutex_lock(locks[i]);
+        if (gta4_win32_is_shutting_down()) break;
+        if (rc) {
+            if (rc == ETIMEDOUT) result = GTA4_WAIT_TIMEOUT;
+            break;
+d2417 3
+a2419 7
+        uint32_t i;
+        if (wait_all) {
+            for (i = 0; i < count && wait_ready(objects[i], tid); ++i) {}
+            if (i == count) {
+                for (i = 0; i < count; ++i) wait_consume(objects[i], tid);
+                result = GTA4_WAIT_OBJECT_0;
+                break;
+a2420 7
+        } else {
+            for (i = 0; i < count && !wait_ready(objects[i], tid); ++i) {}
+            if (i < count) {
+                wait_consume(objects[i], tid);
+                result = GTA4_WAIT_OBJECT_0 + i;
+                break;
+            }
+d2422 3
+a2424 3
+        if (!timeout_ms) {
+            result = GTA4_WAIT_TIMEOUT;
+            break;
+d2426 2
+a2427 19
+
+        /* Subscribe while holding every object. Take the group's lock before
+           releasing those locks so a notification cannot precede cond_wait. */
+        if (!registered) {
+            pthread_mutex_init(&group.mtx, NULL);
+            init_monotonic_cond(&group.cv);
+            for (i = 0; i < nlocks; ++i) {
+                kobj_t *o = objects[sorted[i]];
+                links[i] = (wait_link_t){ &group, o->groups };
+                o->groups = &links[i];
+            }
+            registered = 1;
+        }
+        pthread_mutex_lock(&group.mtx);
+        for (i = nlocks; i; --i) pthread_mutex_unlock(locks[i - 1]);
+        rc = timeout_ms == 0xFFFFFFFFu
+            ? pthread_cond_wait(&group.cv, &group.mtx)
+            : cond_timedwait_monotonic_abs(&group.cv, &group.mtx, &deadline);
+        pthread_mutex_unlock(&group.mtx);
+a2428 16
+    if (registered) {
+        for (uint32_t i = 0; i < nlocks; ++i) {
+            wait_link_t **p = &objects[sorted[i]]->groups;
+            while (*p != &links[i]) p = &(*p)->next;
+            *p = links[i].next;
+        }
+        pthread_cond_destroy(&group.cv);
+        pthread_mutex_destroy(&group.mtx);
+    }
+    for (uint32_t i = nlocks; i; --i) pthread_mutex_unlock(locks[i - 1]);
+release:
+    for (uint32_t i = 0; i < count; ++i) htbl_release(objects[i]);
+    if (result == GTA4_WAIT_FAILED && gta4_win32_is_shutting_down()) {
+        gta4_win32_maybe_unwind_worker();
+    }
+    return result;
+d2434 2
+a2435 1
+static void win32_unwind_process(uint32_t code) {
+d2443 1
+a2443 3
+    /* A guest worker can call ExitProcess after the main guest has
+     * returned and unregistered its jump buffer. Never exit the host. */
+    if (g_tls_thread_obj || __atomic_load_n(&g_has_main_exit_jmpbuf, __ATOMIC_ACQUIRE)) {
+a2455 21
+void gta4_win32_dispatch_fault(void) {
+    /* Only the calling guest owns its jump buffer or worker resources. */
+    if (!g_tls_main_exit_jmpbuf && !g_tls_thread_obj) return;
+    gta4_win32_request_process_exit(GTA4_ERROR_INVALID_PARAMETER);
+    win32_unwind_process(GTA4_ERROR_INVALID_PARAMETER);
+}
+
+static void win32_handle_process_exit(uint32_t code) {
+    uint64_t none = 0;
+    uint64_t source = g_tls_thread_obj ? GTA4_EXIT_WORKER : GTA4_EXIT_MAIN;
+    __atomic_compare_exchange_n(&g_guest_exit, &none, (source << 32) | code,
+                                0, __ATOMIC_RELEASE, __ATOMIC_RELAXED);
+    win32_unwind_process(code);
+}
+
+gta4_exit_result_t gta4_win32_exit_result(void) {
+    const uint64_t result = __atomic_load_n(&g_guest_exit, __ATOMIC_ACQUIRE);
+    return (gta4_exit_result_t){ (gta4_exit_source_t)(result >> 32), (uint32_t)result,
+        __atomic_load_n(&g_host_error, __ATOMIC_ACQUIRE) };
+}
+
+d2468 2
+a2469 1
+void gta4_win32_wake_for_shutdown(void) {
+a2474 8
+void gta4_win32_request_process_exit(int exit_code) {
+    int none = 0;
+    if (exit_code)
+        __atomic_compare_exchange_n(&g_host_error, &none, exit_code, 0,
+                                    __ATOMIC_RELEASE, __ATOMIC_RELAXED);
+    gta4_win32_wake_for_shutdown();
+}
+
+a2484 8
+#ifdef GTA4_FOLD8_CE
+        /* Dispatch can return without ExitProcess. Publish shutdown before
+         * waking any worker blocked on a section abandoned by the main guest. */
+        if (g_tls_held_cs) {
+            __atomic_store_n(&g_shutting_down, 1, __ATOMIC_SEQ_CST);
+            cs_release_owned();
+        }
+#endif
+a2489 23
+static uint32_t guest_threads_remaining(uint32_t timeout_ms) {
+    active_threads_ensure_cv_init();
+    struct timespec deadline;
+    if (timeout_ms && timeout_ms != UINT32_MAX) make_abs_timeout(&deadline, timeout_ms);
+    pthread_mutex_lock(&g_active_threads_lock);
+    while (timeout_ms && g_active_guest_threads) {
+        int rc = timeout_ms == UINT32_MAX
+            ? pthread_cond_wait(&g_active_threads_cv, &g_active_threads_lock)
+            : cond_timedwait_monotonic_abs(&g_active_threads_cv, &g_active_threads_lock, &deadline);
+        if (rc) break;
+    }
+    uint32_t remaining = g_active_guest_threads;
+    pthread_mutex_unlock(&g_active_threads_lock);
+    return remaining;
+}
+
+int gta4_win32_wait_for_guests(uint32_t timeout_ms) {
+    return guest_threads_remaining(timeout_ms) == 0;
+}
+uint32_t gta4_win32_guest_count(void) {
+    return guest_threads_remaining(0);
+}
+
+d2497 11
+a2507 8
+#ifdef GTA4_FOLD8_CE
+    /* JNI normally drains workers before any subsystem teardown. */
+    cs_release_owned();
+    uint32_t remaining = guest_threads_remaining(UINT32_MAX);
+    if (remaining) return;
+#else
+    uint32_t remaining = guest_threads_remaining(1500u);
+#endif
+a2526 3
+#ifdef GTA4_FOLD8_CE
+        __atomic_store_n(&g_cs_failed, 0, __ATOMIC_RELEASE);
+#endif
+d2567 1
+a2567 2
+    __atomic_store_n(&g_guest_exit, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_host_error, 0, __ATOMIC_RELEASE);
+a3366 54
+#ifdef GTA4_FOLD8_CE
+typedef struct {
+    uint64_t total, available, threshold;
+} fold8_ram;
+
+static pthread_mutex_t fold8_ram_lock = PTHREAD_MUTEX_INITIALIZER;
+static fold8_ram fold8_latest;
+
+void gta4_fold8_memory(uint64_t total, uint64_t available, uint64_t threshold) {
+    if (!total || available > total) return;
+    pthread_mutex_lock(&fold8_ram_lock);
+    fold8_latest = (fold8_ram){total, available, threshold};
+    pthread_mutex_unlock(&fold8_ram_lock);
+}
+
+static int fold8_memory_status(uint32_t va, int extended) {
+    pthread_mutex_lock(&fold8_ram_lock);
+    fold8_ram ram = fold8_latest;
+    pthread_mutex_unlock(&fold8_ram_lock);
+    if (!ram.total) return 0;
+
+    gta4_heap_stats_t heap = {0};
+    gta4_stream_stats_t stream = {0};
+    gta4_heap_get_stats(&heap);
+    gta4_stream_get_stats(&stream);
+    // Both arenas are reserved in the same 32-bit process. Exclude live blocks.
+    uint64_t capacity = (GTA4_HEAP_END - GTA4_HEAP_BASE) +
+                        (uint64_t)(GTA4_STREAM_POOL_END - GTA4_STREAM_POOL_BASE);
+    uint64_t free_va = (uint64_t)(GTA4_HEAP_END - heap.cursor_va) + heap.free_bytes +
+                       (GTA4_STREAM_POOL_END - stream.cursor_va) + stream.free_bytes;
+    if (free_va > capacity) free_va = capacity;
+    uint64_t headroom = ram.available > ram.threshold ? ram.available - ram.threshold : 0;
+    // Android has no Windows page file. Estimate remaining commit without
+    // counting compressed swap as extra RAM or exceeding the guest VA space.
+    uint64_t commit = headroom < free_va ? headroom : free_va;
+    uint64_t fields[] = {ram.total, ram.available, capacity - free_va + commit,
+                         commit, GTA4_MEM_WINDOW_SIZE - GTA4_TIB_BASE, free_va, 0};
+    wr32(va, extended ? 64u : 32u);
+    wr32(va + 4u, (uint32_t)(100u * (ram.total - ram.available) / ram.total));
+    if (extended) {
+        for (unsigned i = 0; i < 7; ++i) wr64(va + 8u + 8u * i, fields[i]);
+    } else {
+        // Preserve the usage ratio when projecting RAM onto a signed DWORD.
+        if (ram.total > INT32_MAX) {
+            fields[0] = INT32_MAX;
+            fields[1] = (uint64_t)((double)INT32_MAX * ram.available / ram.total);
+        }
+        for (unsigned i = 0; i < 6; ++i)
+            wr32(va + 8u + 4u * i, fields[i] > UINT32_MAX ? UINT32_MAX : (uint32_t)fields[i]);
+    }
+    return 1;
+}
+#endif
+
+a3369 6
+#ifdef GTA4_FOLD8_CE
+        if (!fold8_memory_status(va, 0)) {
+            memset(GTA4_PTR(va), 0, 32u);
+            wr32(va, 32u);
+        }
+#else
+a3377 1
+#endif
+a3388 7
+#ifdef GTA4_FOLD8_CE
+    if (!fold8_memory_status(va, 1)) {
+        gta4_set_last_error(c, GTA4_ERROR_NOT_ENOUGH_MEMORY);
+        GTA4_RET_STDCALL(c, 1, 0u);
+        return;
+    }
+#else
+a3397 1
+#endif
+d3624 2
+a3625 3
+    int initialized = cs_get_or_create(va) != NULL;
+    if (!initialized) gta4_set_last_error(c, GTA4_ERROR_NOT_ENOUGH_MEMORY);
+    GTA4_RET_STDCALL(c, 2, initialized);
+a3627 32
+#ifdef GTA4_FOLD8_CE
+/* Check again after recording ownership. The owner may have released
+ * the section because of shutdown while this guest was acquiring it. */
+static inline void cs_check_shutdown(void) {
+    if (GTA4_UNLIKELY(gta4_win32_is_shutting_down())) {
+        if (g_tls_main_exit_jmpbuf)
+            win32_unwind_process(0);
+        gta4_win32_maybe_unwind_worker();
+    }
+}
+
+/* A pair of blocked owners cannot reach Sleep/Wait to observe shutdown.
+ * Only the contended path needs a clock. Android's monotonic mutex timeout
+ * is available from API 28. The macOS CE probe has no timed pthread lock. */
+static int cs_wait_contended(cs_entry_t *cs) {
+    for (;;) {
+        cs_check_shutdown();
+#ifdef __ANDROID__
+        struct timespec deadline;
+        make_abs_timeout(&deadline, 50u);
+        int rc = pthread_mutex_timedlock_monotonic_np(&cs->mtx, &deadline);
+        if (rc != ETIMEDOUT) return rc;
+#else
+        struct timespec delay = { 0, 100000L };
+        nanosleep(&delay, NULL);
+        int rc = pthread_mutex_trylock(&cs->mtx);
+        if (rc != EBUSY) return rc;
+#endif
+    }
+}
+#endif
+
+d3629 2
+a3630 18
+    const uint32_t va = GTA4_ARG(c, 0);
+    cs_entry_t *cs = cs_get_or_create(va);
+#ifdef GTA4_FOLD8_CE
+    int rc = cs ? pthread_mutex_trylock(&cs->mtx) : ENOMEM;
+    if (rc == EBUSY) rc = cs_wait_contended(cs);
+    if (!rc) {
+        cs_record_entry(cs);
+    } else if (va >= 0x10000u) {
+        /* Enter has no failure return. Never resume a guest without mutual
+         * exclusion when the registry or the recursive mutex is exhausted. */
+        fprintf(stderr, "[Win32] EnterCriticalSection(%08x) failed (%d)\n", va, rc);
+        __atomic_store_n(&g_cs_failed, 1, __ATOMIC_RELEASE);
+        gta4_win32_request_process_exit(GTA4_ERROR_NOT_ENOUGH_MEMORY);
+    }
+    cs_check_shutdown();
+#else
+    if (cs) pthread_mutex_lock(&cs->mtx);
+#endif
+d3635 2
+a3636 6
+    cs_entry_t *cs = cs_get_or_create(GTA4_ARG(c, 0));
+    uint32_t got = (cs && pthread_mutex_trylock(&cs->mtx) == 0) ? 1u : 0u;
+#ifdef GTA4_FOLD8_CE
+    if (got) cs_record_entry(cs);
+    cs_check_shutdown();
+#endif
+d3641 2
+a3642 14
+    cs_entry_t *cs = cs_get_or_create(GTA4_ARG(c, 0));
+#ifdef GTA4_FOLD8_CE
+    cs_entry_t **link = &g_tls_held_cs;
+    while (*link && *link != cs) link = &(*link)->next_held;
+    if (*link) {
+        if (!--cs->depth) {
+            *link = cs->next_held;
+            cs->next_held = NULL;
+        }
+        pthread_mutex_unlock(&cs->mtx);
+    }
+#else
+    if (cs) pthread_mutex_unlock(&cs->mtx);
+#endif
+d3826 2
+a3841 1
+    notify_wait_groups(obj);
+a3869 1
+    notify_wait_groups(obj);
+d3893 2
+a3914 1
+            notify_wait_groups(obj);
+d3926 2
+d3944 1
+a3944 1
+    int ok = (rel > 0 && (int64_t)old + rel <= obj->u.sem.max_count);
+a3947 1
+        notify_wait_groups(obj);
+a3954 62
+#ifdef GTA4_FOLD8_CE
+/* CE 1.2.0.59 CLoaderDirect::vtable[11]. The two wrappers each have other
+ * callers. Match both guest return addresses, the timeout and stack depth.
+ * The loader owns the retry counter and consumes exactly one successful wait. */
+static int g_stream_enabled, g_stream_trace;
+static gta4_stream_wait_stats_t g_stream_stats;
+static _Thread_local CPU *g_stream_timeout_cpu;
+static _Thread_local uint32_t g_stream_sleep_sp;
+
+void gta4_stream_wait_configure(int enabled, int trace) {
+    /* Called before launching guest threads. */
+    g_stream_enabled = enabled;
+    g_stream_trace = trace;
+    g_stream_timeout_cpu = NULL;
+    memset(&g_stream_stats, 0, sizeof(g_stream_stats));
+}
+
+void gta4_stream_wait_get_stats(gta4_stream_wait_stats_t *out) {
+#define STREAM_READ(field) out->field = __atomic_load_n(&g_stream_stats.field, __ATOMIC_RELAXED)
+    STREAM_READ(waits);
+    STREAM_READ(timeouts);
+    STREAM_READ(failures);
+    STREAM_READ(skipped_sleeps);
+    STREAM_READ(wait_ns);
+    STREAM_READ(sleep_ns);
+#undef STREAM_READ
+}
+
+static uint64_t stream_now_ns(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+}
+
+static uint32_t stream_wait(CPU *c) {
+    const uint32_t handle = GTA4_ARG(c, 0), ms = GTA4_ARG(c, 1);
+    g_stream_timeout_cpu = NULL;
+    if ((!g_stream_enabled && !g_stream_trace) || ms || !handle ||
+        c->esp > UINT32_MAX - 19u || rd32(c->esp) != 0x00D93CA4u ||
+        rd32(c->esp + 12u) != 0x016EB31Eu || rd32(c->esp + 16u) != handle)
+        return gta4_wait_handle(handle, ms);
+
+    uint64_t start = g_stream_trace ? stream_now_ns() : 0;
+    int loader = 1;
+    uint32_t result = wait_handle_impl(handle, g_stream_enabled ? 10u : 0u, &loader);
+    if (!loader) return result;
+    if (g_stream_trace) {
+        __atomic_fetch_add(&g_stream_stats.wait_ns, stream_now_ns() - start, __ATOMIC_RELAXED);
+        __atomic_fetch_add(&g_stream_stats.waits, 1u, __ATOMIC_RELAXED);
+        if (result == GTA4_WAIT_TIMEOUT)
+            __atomic_fetch_add(&g_stream_stats.timeouts, 1u, __ATOMIC_RELAXED);
+        if (result == GTA4_WAIT_FAILED)
+            __atomic_fetch_add(&g_stream_stats.failures, 1u, __ATOMIC_RELAXED);
+    }
+    if (result == GTA4_WAIT_TIMEOUT) {
+        g_stream_timeout_cpu = c;
+        g_stream_sleep_sp = c->esp + 4u; /* Sleep takes one fewer argument. */
+    }
+    return result;
+}
+#endif
+
+a3955 3
+#ifdef GTA4_FOLD8_CE
+    GTA4_RET_STDCALL(c, 2, stream_wait(c));
+#else
+a3956 1
+#endif
+a3976 13
+#ifdef GTA4_FOLD8_CE
+    int retry = g_stream_timeout_cpu == c && ms == 10u && c->esp == g_stream_sleep_sp &&
+        rd32(c->esp) == 0x00D93EFAu && rd32(c->esp + 8u) == 0x016EB35Cu &&
+        rd32(c->esp + 12u) == ms;
+    g_stream_timeout_cpu = NULL;
+    if (retry && g_stream_enabled) {
+        if (g_stream_trace)
+            __atomic_fetch_add(&g_stream_stats.skipped_sleeps, 1u, __ATOMIC_RELAXED);
+        GTA4_RET_STDCALL_VOID(c, 1);
+        return;
+    }
+    uint64_t sleep_start = retry && g_stream_trace ? stream_now_ns() : 0;
+#endif
+a3990 4
+#ifdef GTA4_FOLD8_CE
+    if (sleep_start)
+        __atomic_fetch_add(&g_stream_stats.sleep_ns, stream_now_ns() - sleep_start, __ATOMIC_RELAXED);
+#endif
+a4003 7
+#ifdef GTA4_FOLD8_CE
+    if (gta4_win32_is_shutting_down()) {
+        gta4_win32_maybe_unwind_worker();
+        GTA4_RET_STDCALL(c, 6, 0u);
+        return;
+    }
+#endif
+d4014 2
+a4042 11
+    /* The early admission check precedes handle and stack setup. Recheck
+     * under the same lock as the drain predicate before publishing a worker. */
+    if (gta4_win32_is_shutting_down()) {
+        pthread_mutex_unlock(&g_active_threads_lock);
+        free(tb);
+        pthread_mutex_lock(&g_htbl_lock);
+        kobj_destroy_locked(obj);
+        pthread_mutex_unlock(&g_htbl_lock);
+        GTA4_RET_STDCALL(c, 6, 0u);
+        return;
+    }
+a4239 1
+    int ok = 1;
+d4271 1
+a4271 1
+        if (obj->ref_cnt == 0u) ok = kobj_destroy_locked(obj);
+d4274 1
+a4274 2
+    if (!ok) gta4_set_last_error(c, GTA4_ERROR_WRITE_FAULT);
+    GTA4_RET_STDCALL(c, 1, (uint32_t)ok);
+a4286 18
+static int open_pending_save(const char *target, const char *pending, int flags) {
+    struct stat st;
+    int exists = lstat(target, &st) == 0;
+    if (!exists && (errno != ENOENT || !(flags & O_CREAT))) return -1;
+    if (exists && (flags & O_EXCL)) { errno = EEXIST; return -1; }
+    if (exists && !S_ISREG(st.st_mode)) { errno = EINVAL; return -1; }
+    int fd = open_save_temp(pending, flags & O_ACCMODE);
+    if (fd < 0 || !exists || (flags & O_TRUNC)) return fd;
+    int src = open(target, O_RDONLY | O_NOFOLLOW);
+    int ok = src >= 0 && !copy_fd_exact(src, fd) && lseek(fd, 0, SEEK_SET) == 0;
+    if (src >= 0) close(src);
+    if (ok) return fd;
+    close(fd);
+    unlink(pending);
+    errno = EIO;
+    return -1;
+}
+
+a4313 4
+        if ((flags & O_TRUNC) && is_critical_save_path(host_path)) {
+            gta4_set_last_error(c, GTA4_ERROR_ACCESS_DENIED);
+            return 0xFFFFFFFFu;
+        }
+d4351 1
+a4351 2
+    kobj_t *obj = NULL;
+    uint32_t h = 0;
+d4353 9
+a4361 4
+        h = htbl_alloc(HOBJ_FILE, &obj);
+        if (!h) {
+            gta4_set_last_error(c, GTA4_ERROR_NOT_ENOUGH_MEMORY);
+            return 0xFFFFFFFFu;
+a4362 14
+        snprintf(obj->u.file.save_target, sizeof(obj->u.file.save_target), "%s", host_path);
+        snprintf(obj->u.file.save_tmp, sizeof(obj->u.file.save_tmp), "%s.tmp", host_path);
+#ifdef GTA4_FOLD8_CE
+        if (!save_claim(&obj->u.file.claim, obj->u.file.save_target)) {
+            errno = EBUSY;
+        } else
+#endif
+        {
+            fd = open_pending_save(host_path, obj->u.file.save_tmp, flags);
+#ifdef GTA4_FOLD8_CE
+            if (fd < 0) save_release(&obj->u.file.claim);
+#endif
+        }
+        obj->u.file.is_atomic_save = fd >= 0;
+d4368 1
+a4368 9
+        int err = errno;
+        if (obj) {
+            pthread_mutex_lock(&g_htbl_lock);
+            kobj_destroy_locked(obj);
+            pthread_mutex_unlock(&g_htbl_lock);
+        }
+        gta4_set_last_error(c, err == ENOENT ? GTA4_ERROR_FILE_NOT_FOUND :
+                               err == EBUSY ? GTA4_ERROR_SHARING_VIOLATION :
+                               err == EEXIST ? GTA4_ERROR_FILE_EXISTS : GTA4_ERROR_ACCESS_DENIED);
+d4377 2
+a4378 1
+    if (!h) h = htbl_alloc(HOBJ_FILE, &obj);
+d4381 1
+d4393 1
+a4393 2
+            if (!atomic_save)
+                snprintf(obj->u.file.save_target, sizeof(obj->u.file.save_target), "%s", host_path);
+d4396 5
+a4454 1
+            notify_wait_groups(ev);
+d4631 1
+a4631 1
+            if (w == 0) { saved_errno = EIO; err = 1; break; }
+d4648 1
+a4648 1
+            if (w == 0) { saved_errno = EIO; err = 1; break; }
+d4680 1
+a4680 5
+        if (fsync(obj->u.file.fd) != 0 && errno != EINVAL) {
+            gta4_set_last_error(c, map_io_errno(errno, 1));
+            __atomic_store_n(&obj->u.file.write_err, 1, __ATOMIC_RELEASE);
+            rc = -1;
+        }
+a4772 4
+    if (!ok) {
+        gta4_set_last_error(c, map_io_errno(errno, 1));
+        __atomic_store_n(&obj->u.file.write_err, 1, __ATOMIC_RELEASE);
+    }

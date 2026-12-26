@@ -1,0 +1,152 @@
+{
+  "join1": {
+    "clock_spread_ns": 52,
+    "display_frames": 1687,
+    "gfx_window_shorter": false,
+    "queue_span_ns": 70202958411,
+    "present": {
+      "count": 2106,
+      "max_ns": 39616198,
+      "over_49_9_ms": 0
+    },
+    "queue": {
+      "count": 2106,
+      "max_ns": 39865573,
+      "over_49_9_ms": 0
+    },
+    "latch": {
+      "count": 1685,
+      "max_ns": 43082864,
+      "over_49_9_ms": 0
+    },
+    "max_paired_set_gap_ns": 376250,
+    "votes_hz": {
+      "0.00": 1686
+    },
+    "next_interval_hz": {
+      "24": {
+        "buffers": 2107,
+        "latched": 1686,
+        "replaced": 421
+      }
+    }
+  },
+  "join2": {
+    "clock_spread_ns": 52,
+    "display_frames": 1810,
+    "gfx_window_shorter": false,
+    "queue_span_ns": 70169446640,
+    "present": {
+      "count": 2105,
+      "max_ns": 40141563,
+      "over_49_9_ms": 0
+    },
+    "queue": {
+      "count": 2105,
+      "max_ns": 40234219,
+      "over_49_9_ms": 0
+    },
+    "latch": {
+      "count": 1808,
+      "max_ns": 66975573,
+      "over_49_9_ms": 35
+    },
+    "max_paired_set_gap_ns": 164219,
+    "votes_hz": {
+      "0.00": 1809
+    },
+    "next_interval_hz": {
+      "30": {
+        "buffers": 797,
+        "latched": 763,
+        "replaced": 34
+      },
+      "24": {
+        "buffers": 1308,
+        "latched": 1046,
+        "replaced": 262
+      }
+    }
+  },
+  "join3": {
+    "clock_spread_ns": 51,
+    "display_frames": 3140,
+    "gfx_window_shorter": true,
+    "queue_span_ns": 65698151329,
+    "present": {
+      "count": 1971,
+      "max_ns": 41027187,
+      "over_49_9_ms": 0
+    },
+    "queue": {
+      "count": 1971,
+      "max_ns": 40971771,
+      "over_49_9_ms": 0
+    },
+    "latch": {
+      "count": 1971,
+      "max_ns": 50490625,
+      "over_49_9_ms": 11
+    },
+    "max_paired_set_gap_ns": null,
+    "votes_hz": {
+      "60.00": 1015,
+      "0.00": 1014
+    },
+    "next_interval_hz": {
+      "60": {
+        "buffers": 957,
+        "latched": 957,
+        "replaced": 0
+      },
+      "59": {
+        "buffers": 2,
+        "latched": 2,
+        "replaced": 0
+      },
+      "30": {
+        "buffers": 1013,
+        "latched": 1013,
+        "replaced": 0
+      }
+    }
+  },
+  "join4": {
+    "clock_spread_ns": 53,
+    "display_frames": 3089,
+    "gfx_window_shorter": false,
+    "queue_span_ns": 102938072877,
+    "present": {
+      "count": 3088,
+      "max_ns": 38748229,
+      "over_49_9_ms": 0
+    },
+    "queue": {
+      "count": 3088,
+      "max_ns": 38822552,
+      "over_49_9_ms": 0
+    },
+    "latch": {
+      "count": 3087,
+      "max_ns": 50041094,
+      "over_49_9_ms": 1
+    },
+    "max_paired_set_gap_ns": null,
+    "votes_hz": {
+      "0.00": 2059,
+      "60.00": 1030
+    },
+    "next_interval_hz": {
+      "30": {
+        "buffers": 2059,
+        "latched": 2059,
+        "replaced": 0
+      },
+      "60": {
+        "buffers": 1029,
+        "latched": 1029,
+        "replaced": 0
+      }
+    }
+  }
+}

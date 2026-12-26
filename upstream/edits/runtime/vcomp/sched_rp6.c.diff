@@ -1,0 +1,136 @@
+a74 4
+#ifdef GTA4_FOLD8_CE
+static int64_t           g_adpf_target_ns          = GTA4_ADPF_TARGET_30HZ_NS;
+static int               g_adpf_paused, g_adpf_discard;
+#else
+a75 1
+#endif
+a294 7
+#ifdef GTA4_FOLD8_CE
+    __atomic_store_n(&g_main_tid, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_render_tid, 0, __ATOMIC_RELEASE);
+    memset(&g_adpf_hooks, 0, sizeof(g_adpf_hooks));
+    g_adpf_target_override_ns = 0;
+    g_adpf_target_ns = GTA4_ADPF_TARGET_30HZ_NS;
+#endif
+a347 3
+#ifdef GTA4_FOLD8_CE
+    return 0;
+#else
+a350 1
+#endif
+a380 5
+#ifdef GTA4_FOLD8_CE
+    /* Reset, CreateDevice and BeginScene may run on a different thread
+     * from Present. Only the frame callback owns Fold8 ADPF membership. */
+    return 0;
+#else
+d387 1
+a387 1
+#elif !defined(GTA4_FOLD8_CE)
+a445 1
+#endif
+a448 5
+#ifdef GTA4_FOLD8_CE
+    (void)tid;
+    (void)role;
+    return 0;
+#else
+a561 1
+#endif
+a568 5
+#ifdef GTA4_FOLD8_CE
+    (void)tid;
+    (void)win32_mask;
+    return 0;
+#else
+a613 1
+#endif
+d625 1
+a625 1
+#if (defined(__linux__) || defined(__ANDROID__)) && !defined(GTA4_FOLD8_CE)
+a703 5
+#ifdef GTA4_FOLD8_CE
+    adpf_close_session_locked();
+    __atomic_store_n(&g_stat_adpf_reps, 0ull, __ATOMIC_RELAXED);
+    g_adpf_discard = 1;
+#endif
+a711 9
+#ifdef GTA4_FOLD8_CE
+void gta4_sched_adpf_pause(int paused) {
+    pthread_mutex_lock(&g_adpf_lock);
+    g_adpf_paused = paused;
+    g_adpf_discard = 1;
+    pthread_mutex_unlock(&g_adpf_lock);
+}
+#endif
+
+a762 17
+#ifdef GTA4_FOLD8_CE
+static void adpf_game_threads_locked(int32_t present_tid, int64_t target) {
+    const int32_t main_tid = __atomic_load_n(&g_main_tid, __ATOMIC_ACQUIRE);
+    if (!g_adpf_hooks.create_session || main_tid <= 0) return;
+    const int count = 1 + (present_tid > 0 && present_tid != main_tid);
+    int changed = count != g_adpf_tid_count || g_adpf_tids[0] != main_tid ||
+                  (count == 2 && g_adpf_tids[1] != present_tid);
+    if (changed) {
+        g_adpf_tid_count = 0;
+        g_adpf_discard = 1;
+        adpf_add_tid_locked(main_tid, 3u);
+        if (count == 2) adpf_add_tid_locked(present_tid, 3u);
+    }
+    adpf_sync_session_locked(changed, target);
+}
+#endif
+
+a763 3
+#ifdef GTA4_FOLD8_CE
+    /* Only the game and Present threads share this frame budget. */
+    if (extra_tids || extra_count) return;
+a764 3
+    adpf_game_threads_locked(0, initial_target_ns);
+#else
+    pthread_mutex_lock(&g_adpf_lock);
+a783 1
+#endif
+a787 3
+#ifdef GTA4_FOLD8_CE
+    (void)tid;
+#else
+a797 1
+#endif
+a810 1
+#ifndef GTA4_FOLD8_CE
+a878 1
+#endif
+a880 1
+#ifndef GTA4_FOLD8_CE
+a894 1
+#endif
+a896 14
+#ifdef GTA4_FOLD8_CE
+    (void)target_fps;
+#ifdef __ANDROID__
+    /* A failed report closes the session until the next game. Never recreate
+     * a failed session on every Present, or send a sample to a stale TID. */
+    if (g_adpf_session && !g_adpf_paused)
+        adpf_game_threads_locked(gettid(), GTA4_ADPF_TARGET_30HZ_NS);
+#endif
+    if (g_adpf_paused || g_adpf_discard || frame_work_ns > 250000000ull) {
+        g_adpf_discard = g_adpf_paused;
+        frame_work_ns = 0;
+    }
+    int64_t desired_ns = GTA4_ADPF_TARGET_30HZ_NS;
+#else
+a899 1
+#endif
+a908 7
+#ifdef GTA4_FOLD8_CE
+            if (g_adpf_hooks.report_actual_work_duration(g_adpf_session, clamped) != 0) {
+                adpf_close_session_locked();
+                pthread_mutex_unlock(&g_adpf_lock);
+                return;
+            }
+#else
+a909 1
+#endif

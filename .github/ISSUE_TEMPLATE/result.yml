@@ -1,0 +1,36 @@
+name: Report a test result
+description: A first run on a new setup, a failure or a reproducible regression. English or Russian.
+title: "[Test] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check existing reports first. Include only sanitized text.
+        Keep game files, screenshots of private data, saves, keys, APKs and full logs local.
+  - type: input
+    id: version
+    attributes:
+      label: Revision and setup
+      description: Git commit, OS and Python version. For a device test include the APK hash prefix, phone model, Android version and driver.
+      placeholder: "git rev-parse --short HEAD, macOS, Python 3.14"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Command or scene
+      description: Give the shortest steps to reproduce. Mention changed settings.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened?
+      description: Expected and observed result, first error or test and skip counts. Remove personal paths and device IDs.
+    validations:
+      required: true
+  - type: textarea
+    id: comparison
+    attributes:
+      label: For timing comparisons
+      description: Include the control, camera, route, warm-up, repeats, interval counts and excluded attempts.

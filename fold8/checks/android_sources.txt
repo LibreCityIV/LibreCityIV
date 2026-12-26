@@ -1,0 +1,15 @@
+DirectXMath fa1409c9fc034a56a6ae5c054210d91b67aca4b4db8ceb2c9b951f11ea339586 https://codeload.github.com/microsoft/DirectXMath/tar.gz/df93130
+SDL2 cc6136dd964854e8846c679703322f3e2a341d27a06a53f8b3f642c26f1b0cfd https://codeload.github.com/libsdl-org/SDL/tar.gz/refs/tags/release-2.30.11
+openal-soft 7e1fecdeb45e7f78722b776c5cf30bd33934b961d7fd2a11e0494e064cc631ce https://codeload.github.com/kcat/openal-soft/tar.gz/refs/tags/1.24.3
+oboe 9d2486b74bd396d9d9112625077d5eb656fd6942392dc25ebf222b184ff4eb61 https://codeload.github.com/google/oboe/tar.gz/refs/tags/1.9.3
+zlib-ng a73343c3093e5cdc50d9377997c3815b878fd110bf6511c2c7759f2afb90f5a3 https://codeload.github.com/zlib-ng/zlib-ng/tar.gz/refs/tags/2.2.4
+ffmpeg 3b624649725ecdc565c903ca6643d41f33bd49239922e45c9b1442c63dca4e38 https://ffmpeg.org/releases/ffmpeg-6.1.2.tar.xz
+libadrenotools ceffce971676d4cfdf348a082df06fc92a1dca6d95bea892a480d63f200961cb https://codeload.github.com/bylaws/libadrenotools/tar.gz/8fae8ce254dfc1344527e05301e43f37dea2df80
+libadrenotools/lib/linkernsbypass da1128c8aa771c4d24766b53a47822d0717baa5c536ca8491220402942b80638 https://codeload.github.com/bylaws/liblinkernsbypass/tar.gz/aa3975893d83ef1bc84c321ec60c65fbf1287887
+dxvk e9fcb38142f6c8e6c3eb8ff6f26cae3dc1dcaae2d5577f42ae98100d085380d1 https://codeload.github.com/doitsujin/dxvk/tar.gz/19ed75f
+dxvk/include/native/directx 9c1b8bbfd2d6c758fac4d93c2808a46bc1eee429fe656b4f21b29e02615aa8aa https://codeload.github.com/Joshua-Ashton/mingw-directx-headers/tar.gz/9df86f2341616ef1888ae59919feaa6d4fad693d
+dxvk/include/vulkan 9044fbb356160e43201dc2094acb44c8a906722a63a35f48fc0f051579db9bb6 https://codeload.github.com/KhronosGroup/Vulkan-Headers/tar.gz/6802bb4733b63ed5efd3adb308a6c885ef180ea1
+dxvk/include/spirv 1b220e3eec1714f0451b0e3652979bd280edf10893f617837b88e6359a804ded https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/04f10f650d514df88b76d25e83db360142c7b174
+dxvk/subprojects/libdisplay-info b5ce21249c1efe5ae16fa8500dc8f62e46c36f8b4b2ac971eeb8ddb0153ce141 https://codeload.github.com/doitsujin/libdisplay-info/tar.gz/e31831929007a7b46c4150a43597a2ba73d0db76
+dxvk/subprojects/dxbc-spirv dd9a0f1500139aceda7fa2703a95baacf5923860cad843efb6b7a3a9b7008e43 https://codeload.github.com/doitsujin/dxbc-spirv/tar.gz/2ecf5bc90a18faf8ed54d2e54f5bb973fdfc445f
+dxvk/subprojects/dxbc-spirv/submodules/spirv_headers 5b6f38b430f1c68c7395c570053403da14eb4cecc7fcb4040e7a5248c2f63874 https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/c8ad050fcb29e42a2f57d9f59e97488f465c436d

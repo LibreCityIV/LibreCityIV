@@ -1,0 +1,39 @@
+d14 2
+a15 1
+source "${SCRIPT_DIR}/build_env.sh"
+d24 1
+d29 1
+a29 1
+OUT_ARM64="${DEPS_ARM64}/ffmpeg"
+a59 1
+if [[ "${ANDROID_ONLY}" != 1 ]]; then
+a92 1
+fi
+a99 16
+prefix="${STAGE_ARM64}"
+destdir="${DESTDIR:-}"
+if [[ "${GTA4_FOLD8_CE:-0}" == 1 ]]; then
+    # FFmpeg embeds the entire configure command in each library. Use
+    # tool names and a stable prefix, staging the result under the build root.
+    export PATH="${TOOLCHAIN_BIN}:$PATH"
+    prefix=/ffmpeg
+    destdir="${STAGE_ARM64%/*}"
+    CC_ARM64="${CC_ARM64##*/}"
+    CXX_ARM64="${CXX_ARM64##*/}"
+    AR_ARM64="${AR_ARM64##*/}"
+    RANLIB_ARM64="${RANLIB_ARM64##*/}"
+    STRIP_ARM64="${STRIP_ARM64##*/}"
+    NM_ARM64="${NM_ARM64##*/}"
+    COMMON_FLAGS+=(--disable-debug)
+fi
+d101 1
+a101 1
+    --prefix="${prefix}" \
+d118 1
+a118 1
+make install DESTDIR="${destdir}"
+a124 4
+if [[ "${ANDROID_ONLY}" == 1 ]]; then
+    verify_arm64_files "${OUT_ARM64}/lib/"{libavcodec,libavformat,libavutil,libswresample,libswscale}.a
+    exit 0
+fi

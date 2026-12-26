@@ -1,0 +1,67 @@
+{
+  "GTAIV.exe": {
+    "bytes": 17425752,
+    "files": 1,
+    "sha256": "b060cda17c587ec30bd58116803a9d77cc71028960db750bc7ddcc657efc3d63"
+  },
+  "TBoGT": {
+    "bytes": 3335593782,
+    "files": 382,
+    "sha256": "1879bc6db0123df88760e4d173a35c51c98b517413a371a369d1bf7a5c045ad7"
+  },
+  "TLAD": {
+    "bytes": 3975584996,
+    "files": 284,
+    "sha256": "eb5b4b494776a932e0544ff8bea2e555f81eea82787f5ca331d85377a2f3d0e5"
+  },
+  "commandline.txt": {
+    "bytes": 142,
+    "files": 1,
+    "sha256": "3c7808d9db6b1166087c3664b82d4820b635dffeb19b1a544ebca0bc80029a76"
+  },
+  "common": {
+    "bytes": 102604856,
+    "files": 3891,
+    "sha256": "d118880b7685682e84a6dd4193c8beb03c28b2030991df3c2c761a3b0e17a220"
+  },
+  "dinput8.dll": {
+    "bytes": 5418336,
+    "files": 1,
+    "sha256": "7eb2ad192f4b7b05858601cd2a5765fcf84340addc82b94849cb3e95800ccff1"
+  },
+  "metadata.dat": {
+    "bytes": 472036,
+    "files": 1,
+    "sha256": "c89208c81391de42a384298d414f48e7325e06227e2fc998e94926a44d398b07"
+  },
+  "movies": {
+    "bytes": 1900133996,
+    "files": 5,
+    "sha256": "d719d1945f774cc3665cd1e1072b80436bac02d0c29f161fa08d038bb5d02698"
+  },
+  "pc": {
+    "bytes": 14311225517,
+    "files": 1120,
+    "sha256": "0383f68dd411a6e49ebffc3a84020a2007926eabc9fc90817f62448a5121e2af"
+  },
+  "pc/data/timecycext.dat": {
+    "bytes": 14545,
+    "files": 1,
+    "sha256": "3fdd1a63e989007dbeb70ea12e19dc5c95d2b362282b632876ba38d2d98b9896"
+  },
+  "plugins": {
+    "bytes": 26915113,
+    "files": 24,
+    "sha256": "f03a8095b669d8cb4f63e305d2a2833095790088de3b0ebe9c8dd2cded2a8881"
+  },
+  "title.rgl": {
+    "bytes": 1104,
+    "files": 1,
+    "sha256": "56a2e37516a99ba6022369650a39ca2f31fc56fdddf12fb9d813e4cf70a13711"
+  },
+  "update": {
+    "bytes": 8094805713,
+    "files": 330,
+    "sha256": "73ddd0091e53dfc103896be35eb19ab8cea4b3266d099398b529a641bbe16d92"
+  }
+}

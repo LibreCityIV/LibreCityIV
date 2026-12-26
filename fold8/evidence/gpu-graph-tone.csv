@@ -1,0 +1,9 @@
+run,scene,frame,tone_pass,draw,vs,ps,dof,plus_one,motion,motion_zero,static_tex,rgb_if_one
+A,flat,1619,19,553,0,12,c79.w,True,c80.x,True,13,s2=HDRSampler@9 s3=BloomSampler@18 s4=AdapLumSampler@16
+A,road,1812,38,2832,0,12,c79.w,True,c80.x,True,13,s2=HDRSampler@28 s3=BloomSampler@37 s4=AdapLumSampler@35
+B,flat,1674,19,553,0,12,c79.w,True,c80.x,True,13,s2=HDRSampler@9 s3=BloomSampler@18 s4=AdapLumSampler@16
+B,road,1917,38,2856,0,12,c79.w,True,c80.x,True,13,s2=HDRSampler@28 s3=BloomSampler@37 s4=AdapLumSampler@35
+C,flat,1686,19,553,0,12,c79.w,True,c80.x,True,13,s2=HDRSampler@9 s3=BloomSampler@18 s4=AdapLumSampler@16
+C,road,1945,38,2843,0,12,c79.w,True,c80.x,True,13,s2=HDRSampler@28 s3=BloomSampler@37 s4=AdapLumSampler@35
+D,flat,1607,19,553,0,12,c79.w,True,c80.x,True,13,s2=HDRSampler@9 s3=BloomSampler@18 s4=AdapLumSampler@16
+D,road,1866,38,2823,0,12,c79.w,True,c80.x,True,13,s2=HDRSampler@28 s3=BloomSampler@37 s4=AdapLumSampler@35

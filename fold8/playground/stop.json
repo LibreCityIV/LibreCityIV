@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "title": "Остановка под дождём",
+  "scene": {
+    "location": "overpass",
+    "weather": "rain",
+    "time": "14:49",
+    "heading": 87.07727
+  },
+  "variant": "original",
+  "steps": [
+    {
+      "op": "walk",
+      "ms": 1250
+    },
+    {
+      "op": "wait",
+      "frames": 48
+    },
+    {
+      "op": "capture",
+      "frames": 3
+    }
+  ]
+}

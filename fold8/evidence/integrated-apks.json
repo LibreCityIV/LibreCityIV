@@ -1,0 +1,139 @@
+{
+  "previous": {
+    "apk_sha256": "c041da70433ff7a6374264a0d6f2b892c35e470f4a56655c39f28c51e3f28142",
+    "build_id": "4c91b94c4effe79aeac2af8f125d849b249bea10",
+    "apk_bytes": 29099152,
+    "guest_symbols": 47333,
+    "guest_bytes": 43888700,
+    "selected_bytes": 98640,
+    "profiled_counters": false,
+    "dxvk_sha256": "34ac6678ccae5abf8244156b75bb0f4150a914163d6b11942382caddbdb6af04",
+    "runtime_sha256": "183f4f015667714000cb1994c68d89ef60fee0ab84187123757b61a656dbe181"
+  },
+  "gen": {
+    "apk_sha256": "1784fbb9e1f3d9bf32506e9f86acec0deba70ec4970d788806da5e2f22c824b3",
+    "build_id": "8551246356c2abf8a24a6acf7f33a7b1dcfee2e7",
+    "apk_bytes": 35374224,
+    "guest_symbols": 47333,
+    "guest_bytes": 54412688,
+    "selected_bytes": 124300,
+    "profiled_counters": true,
+    "archive": "81d2e9ae7df22bb4219e41bcac549687949770259fac18543a7a7d68d0d570bb",
+    "mode": "GEN",
+    "signature": "5040b0ed4f0030168da40ea266bffa193f5b2d27aa64ec56f710bb7b691c2d10",
+    "profile_sha256": null,
+    "dxvk_sha256": "67f20355d77b7f23676d7de7405937307624e92a08529802632748bb57d53cbc",
+    "runtime_sha256": "796d2566d8644f410aae777cb5755041e5cf425ef110425a22565ebd65db25e8"
+  },
+  "off": {
+    "apk_sha256": "ba54bf67573e42e40ae1a02629b372ba6165005a261ad75d77ff5bfa4ccd1a4c",
+    "build_id": "c15714d4ac918a0eb7c6d615e223e18b18d21f3d",
+    "apk_bytes": 29103248,
+    "guest_symbols": 47333,
+    "guest_bytes": 43886348,
+    "selected_bytes": 96288,
+    "profiled_counters": false,
+    "archive": "4ab1e309ff2b52a55431ab3ba12500df19eb434d5215023aaf918dc431194fab",
+    "mode": "OFF",
+    "signature": null,
+    "profile_sha256": null,
+    "dxvk_sha256": "67f20355d77b7f23676d7de7405937307624e92a08529802632748bb57d53cbc",
+    "runtime_sha256": "937cbee4970047f328bae9e5a6c0a3fb0ff3375b93a61318c44acda090de0b37"
+  },
+  "use": {
+    "apk_sha256": "90ae528f4b33c0f30625e453070c044fbb459d40b24ad7108c2715e1bb60e16e",
+    "build_id": "41b3a95036d58b59929433648dbcab3d6232d8c0",
+    "apk_bytes": 29267088,
+    "guest_symbols": 47333,
+    "guest_bytes": 44806468,
+    "selected_bytes": 100992,
+    "profiled_counters": false,
+    "archive": "47bbfbb04103f7a735de6bbb6ed99eaf34cc9f7eb52b4e504141aedd8b6e33b5",
+    "mode": "USE",
+    "signature": "5040b0ed4f0030168da40ea266bffa193f5b2d27aa64ec56f710bb7b691c2d10",
+    "profile_sha256": "3a5ac78f43b9d3fdc3e03b4dd74045c71b3a5a9dd669264e1579c9018c72a2f7",
+    "dxvk_sha256": "67f20355d77b7f23676d7de7405937307624e92a08529802632748bb57d53cbc",
+    "runtime_sha256": "dc9c3b52d71ac0409c47baaa5dd51cf208c5014310e6640826f39f1211facc3d",
+    "dxvk_input_sha256": "0abcc42728cc7fbb0c39f4bcde27ac33bf3fa2ce05db1480c42e8bb6a0602094"
+  },
+  "alt": {
+    "apk_sha256": "cfd1a088c1f09dfb7417d42306c26da92a25de74c7e6a1fd9ce399655aa4f9f6",
+    "build_id": "5a057a686b79231a8b290c58046657ce9a80f027",
+    "apk_bytes": 29267088,
+    "guest_symbols": 47333,
+    "guest_bytes": 44806468,
+    "selected_bytes": 100992,
+    "profiled_counters": false,
+    "archive": "47bbfbb04103f7a735de6bbb6ed99eaf34cc9f7eb52b4e504141aedd8b6e33b5",
+    "mode": "USE",
+    "signature": "5040b0ed4f0030168da40ea266bffa193f5b2d27aa64ec56f710bb7b691c2d10",
+    "profile_sha256": "3a5ac78f43b9d3fdc3e03b4dd74045c71b3a5a9dd669264e1579c9018c72a2f7",
+    "dxvk_sha256": "7a858f6ed4ab6599bfeea98e55cf6341d3da92ea59f85259331614416dc46bb4",
+    "runtime_sha256": "3cb2a862de707d65f212c4893dc5f3d6d34576ae14d78b64731060358dd48fef",
+    "dxvk_input_sha256": "30cbbd76d474bee350db95c53797c522b8c0095dc5aa2c9648ce9a97d792382e"
+  },
+  "use_vs_alt": [
+    "lib/arm64-v8a/libdxvk_d3d9.so",
+    "lib/arm64-v8a/libgta4recomp.so"
+  ],
+  "gen_and_off_vs_use_changed_packaged_files_excluding_signatures_and_hook_build_ids": [
+    "lib/arm64-v8a/libgta4recomp.so"
+  ],
+  "guest_function_sizes_order": [
+    "previous",
+    "off",
+    "use"
+  ],
+  "guest_function_sizes": {
+    "01153270": [
+      8688,
+      8280,
+      8400
+    ],
+    "01199040": [
+      19304,
+      18840,
+      19332
+    ],
+    "0123DB80": [
+      15264,
+      15060,
+      16180
+    ],
+    "0101FE90": [
+      5300,
+      5152,
+      5344
+    ],
+    "0123F600": [
+      9576,
+      9368,
+      9768
+    ],
+    "011FD0A0": [
+      18540,
+      17900,
+      19508
+    ],
+    "0147E600": [
+      2256,
+      2256,
+      2384
+    ],
+    "010F5C80": [
+      3052,
+      3040,
+      3048
+    ],
+    "01459EE0": [
+      9040,
+      8864,
+      9284
+    ],
+    "010D98E0": [
+      7620,
+      7528,
+      7744
+    ]
+  }
+}

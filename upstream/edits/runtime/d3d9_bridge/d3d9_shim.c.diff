@@ -1,0 +1,420 @@
+d10 1
+a10 1
+ *   - Render-thread state cache (g_sc) with ordered cross-thread resource invalidation
+a22 2
+#include "../host/fold8_host.h"
+#include "../host/benchmark.h"
+a24 1
+#include <stddef.h>
+d80 2
+a81 2
+    if (out_w) *out_w = GTA4_DEFAULT_WIDTH;
+    if (out_h) *out_h = GTA4_DEFAULT_HEIGHT;
+a123 1
+#ifndef GTA4_FOLD8_CE
+a142 1
+#endif
+a159 1
+#ifndef GTA4_FOLD8_CE
+a167 1
+#endif
+d347 1
+a347 1
+ * Render-thread state cache and resource invalidation queue
+a350 1
+_Static_assert((GTA4_SC_SCRUB_CAP & (GTA4_SC_SCRUB_CAP - 1u)) == 0, "scrub ring size must be a power of two");
+d355 1
+a397 1
+    int      in_sb_recording; /* Read on other threads; excluded from cache invalidation. */
+d400 5
+d406 1
+a406 3
+/* g_com_fl_mtx serializes publishers. Only the render thread consumes.
+ * Unsigned head - tail stays in [0, CAP], including across UINT32_MAX. */
+static uint32_t                g_sc_scrub_ring[GTA4_SC_SCRUB_CAP];
+d409 2
+a418 3
+#ifdef GTA4_FOLD8_CE
+static uint64_t g_stat_rt0_repeats, g_stat_rt0_cached_rect;
+#endif
+a456 2
+/* Shutdown only, after the render thread and producers have stopped.
+ * Device creation/reset invalidates the cache without resetting live cursors. */
+d458 9
+a466 2
+    g_sc_scrub_head = g_sc_scrub_tail = 0u;
+    g_sc_scrub_overflow = 0;
+a468 7
+static inline void d3d9_sc_invalidate_all_owner(uint32_t dev_va) {
+    uint64_t next_epoch = g_sc.epoch + 1ull;
+    memset(&g_sc, 0, offsetof(gta4_d3d9_state_cache_t, in_sb_recording));
+    g_sc.dev_va = dev_va;
+    g_sc.epoch = next_epoch ? next_epoch : 1ull;
+}
+
+d471 1
+d473 5
+a477 1
+        d3d9_sc_invalidate_all_owner(0u);
+a479 1
+    g_sc.epoch++;
+d511 5
+a515 6
+    uint32_t tail = __atomic_load_n(&g_sc_scrub_tail, __ATOMIC_RELAXED);
+    uint32_t head = __atomic_load_n(&g_sc_scrub_head, __ATOMIC_ACQUIRE);
+    /* An overflow can race the previous drain's release of tail, even
+     * when no new slot was published. Consume it independently of head. */
+    if (__builtin_expect(__atomic_load_n(&g_sc_scrub_overflow, __ATOMIC_ACQUIRE), 0)) {
+        __atomic_exchange_n(&g_sc_scrub_overflow, 0, __ATOMIC_ACQ_REL);
+d517 11
+a527 5
+        d3d9_sc_invalidate_all_owner(0u);
+    } else {
+        if (__builtin_expect(tail == head, 1)) return;
+        for (; tail != head; ++tail)
+            d3d9_sc_scrub_one_on_owner(g_sc_scrub_ring[tail & (GTA4_SC_SCRUB_CAP - 1u)]);
+d529 17
+a545 2
+    /* Only release slots in the snapshot, after the last read. */
+    __atomic_store_n(&g_sc_scrub_tail, head, __ATOMIC_RELEASE);
+d548 1
+a548 1
+/* Caller holds g_com_fl_mtx through publication and return of this VA. */
+d555 4
+a558 3
+    uint32_t head = __atomic_load_n(&g_sc_scrub_head, __ATOMIC_RELAXED);
+    uint32_t tail = __atomic_load_n(&g_sc_scrub_tail, __ATOMIC_ACQUIRE);
+    if (head - tail >= GTA4_SC_SCRUB_CAP) {
+d560 1
+d563 3
+a565 2
+    g_sc_scrub_ring[head & (GTA4_SC_SCRUB_CAP - 1u)] = guest_va;
+    __atomic_store_n(&g_sc_scrub_head, head + 1u, __ATOMIC_RELEASE);
+d568 7
+a574 4
+static inline int d3d9_sc_read_owner(void) {
+    if (__builtin_expect(!is_sc_render_thread(), 0)) return 0;
+    d3d9_sc_drain_scrub_ring();
+    return 1;
+d578 3
+a580 2
+    if (__builtin_expect(!d3d9_sc_read_owner(), 0)) { g_stat_sc_not_rt++; return 0; }
+    if (__builtin_expect(d3d9_sc_is_sb_recording(), 0)) return 0;
+d971 1
+a971 1
+static _Thread_local uint64_t g_last_present_end_cpu_ns = 0;
+a982 1
+static uint32_t        g_bench_warmup_frames = 0u;
+d985 2
+a986 2
+static _Thread_local uint64_t g_prev_bench_wall_ns = 0ull;
+static _Thread_local uint64_t g_last_present_dur_ns = 0ull;
+d988 2
+a989 1
+static uint64_t        g_present_tid = 0; /* Unique thread token, never a stale pthread_t. */
+d1024 1
+d1065 2
+a1066 1
+    return __atomic_load_n(&g_present_tid, __ATOMIC_ACQUIRE) == get_sc_tid();
+a1243 1
+#ifndef GTA4_FOLD8_CE
+a1260 1
+#endif
+a1283 4
+#ifdef GTA4_FOLD8_CE
+    fprintf(stderr, "[d3d9] RT0 repeats=%llu cached_viewport_or_scissor=%llu\n",
+            (unsigned long long)g_stat_rt0_repeats, (unsigned long long)g_stat_rt0_cached_rect);
+#endif
+a1432 3
+    /* A failed backing allocation must not consume a reusable object. */
+    uint32_t buf = backing_bytes ? gta4_heap_alloc(backing_bytes, 1) : 0u;
+    if (backing_bytes && !buf) return 0u;
+a1440 4
+        if (!obj) {
+            if (buf) gta4_heap_free(buf);
+            return 0u;
+        }
+d1443 1
+d1475 1
+a1475 1
+    return vtbl ? alloc_d3d_res(vtbl, 0u, w, h, fmt) : 0u;
+d1488 1
+a1488 2
+    /* No allocator, backend calls or other locks in this critical section.
+     * A later release cannot return its VA ahead of an unpublished scrub. */
+a1489 1
+    d3d9_sc_scrub_destroyed_obj(guest_va);
+a1571 1
+#ifndef GTA4_FOLD8_CE
+a1628 4
+        if (!new_tex) {
+            free(px);
+            return orig_tex_va;
+        }
+a1667 1
+#endif
+a1672 9
+#ifdef GTA4_FOLD8_CE
+#include "fold8_work.h"
+#endif
+#if defined(GTA4_FOLD8_CE) && defined(GTA4_ENABLE_DXVK_NATIVE)
+#include "fold8_present.h"
+extern int gta4_fold_present(uint32_t frame, uint32_t hr, uint32_t draws,
+        uint32_t tex, uint32_t vb, uint32_t ib, uint32_t rt, uint32_t vs, uint32_t ps,
+        uint64_t states, uint64_t hits, uint64_t constants);
+#endif
+d1676 4
+a1679 2
+    const uint64_t tid = get_sc_tid();
+    const int same_thread = __atomic_exchange_n(&g_present_tid, tid, __ATOMIC_ACQ_REL) == tid;
+d1711 1
+a1711 3
+    /* CLOCK_THREAD_CPUTIME_ID has a different origin on every thread. */
+    if (!same_thread && g_frame_csv) g_prev_cpu_ns = 0;
+    if (same_thread && g_last_present_end_cpu_ns != 0ull && t_pre_cpu >= g_last_present_end_cpu_ns) {
+d1733 1
+a1733 1
+                                   uint64_t t_pre_wall, uint64_t t_pre_cpu, int valid) {
+a1734 3
+#ifndef GTA4_FOLD8_CE
+    valid = 1;
+#endif
+d1749 1
+a1749 1
+    g_last_present_end_cpu_ns = valid ? t_post_cpu : 0;
+a1750 3
+#ifdef GTA4_FOLD8_CE
+    uint64_t work_ns = fold_frame_work(&g_last_present_ns, t_pre_wall, t_post_wall, valid);
+#else
+a1752 1
+#endif
+a1754 1
+#ifndef GTA4_FOLD8_CE
+a1762 3
+#endif
+    // A skipped or failed Present must not move the ADPF session to its caller.
+    if (valid) {
+d1768 2
+a1769 2
+        } else if (gta4_sched_on_frame_present) {
+            gta4_sched_on_frame_present();
+d1771 2
+a1772 3
+        } else if (gta4_sched_on_frame_end) {
+            gta4_sched_on_frame_end(work_ns, target_fps);
+        }
+d1777 1
+a1777 2
+        uint64_t cpu_us     = g_prev_cpu_ns && t_post_cpu >= g_prev_cpu_ns
+                            ? (t_post_cpu - g_prev_cpu_ns) / 1000ull : 0;
+d1922 7
+a1928 15
+    const gta4_d3d9_backend_ops_t *be = gta4_be_active_fast();
+#if defined(GTA4_FOLD8_CE) && defined(GTA4_ENABLE_DXVK_NATIVE)
+    fold_sample sample;
+    uint32_t session = fold_begin(&sample);
+#endif
+    if (be) hr = be->sc_present(self, src_rect, dst_rect, hwnd_ovr, dirty, flags, frame);
+    int called = be != NULL;
+#if defined(GTA4_FOLD8_CE) && defined(GTA4_ENABLE_DXVK_NATIVE)
+    if (session) fold_backend_end(&sample);
+    called = gta4_fold_present(frame, hr, fdraws, g_stat_tex, g_stat_vb, g_stat_ib, g_stat_rt,
+                               g_stat_vs, g_stat_ps, g_stat_state_calls, g_stat_state_hits, g_stat_const_writes);
+    if (session) fold_finish(&sample, session, "sc", called, frame, hr, fdraws,
+                             g_stat_state_calls, g_stat_state_hits, g_stat_const_writes);
+#endif
+    d3d9_present_post_hook(frame, fdraws, t_pre_wall, t_pre_cpu, called && hr == GTA4_S_OK);
+d1958 1
+a1958 1
+        wr32(out, alloc_d3d_res(get_surface_vtbl(), 0, w ? w : GTA4_DEFAULT_WIDTH, h ? h : GTA4_DEFAULT_HEIGHT, fmt ? fmt : GTA4_D3DFMT_X8R8G8B8));
+d1985 3
+a1987 3
+        wr32(pmode + 0,  w ? w : GTA4_DEFAULT_WIDTH);
+        wr32(pmode + 4,  h ? h : GTA4_DEFAULT_HEIGHT);
+        wr32(pmode + 8,  gta4_display_hz());
+a2156 1
+#ifndef GTA4_FOLD8_CE
+a2190 1
+#endif
+d2805 1
+a2805 1
+    int sc_ok = d3d9_sc_read_owner() && g_sc.dev_va == dev_va;
+a3314 3
+#ifdef GTA4_FOLD8_CE
+    GTA4_RET_STDCALL(c, 1, 0u);
+#else
+a3315 1
+#endif
+d3340 1
+a3340 1
+    if (pmode) { wr32(pmode + 0, GTA4_DEFAULT_WIDTH); wr32(pmode + 4, GTA4_DEFAULT_HEIGHT); wr32(pmode + 8, gta4_display_hz()); wr32(pmode + 12, GTA4_D3DFMT_X8R8G8B8); }
+d3364 1
+a3364 1
+        wr32(out, alloc_d3d_res(get_swapchain_vtbl(), 0, w ? w : GTA4_DEFAULT_WIDTH, h ? h : GTA4_DEFAULT_HEIGHT, f ? f : GTA4_D3DFMT_X8R8G8B8));
+a3432 1
+#ifndef GTA4_FOLD8_CE
+a3451 1
+#endif
+d3657 1
+a3657 1
+    if (out) wr32(out, alloc_d3d_res(get_surface_vtbl(), 0, GTA4_DEFAULT_WIDTH, GTA4_DEFAULT_HEIGHT, GTA4_D3DFMT_X8R8G8B8));
+d3673 1
+a3673 10
+            int can_skip = (g_sc.rt_valid_mask & mask) && g_sc.rt_va[idx] == surf;
+#ifdef GTA4_FOLD8_CE
+            /* Rebinding RT0 resets viewport and scissor even on the same surface. */
+            if (can_skip && idx == 0u) {
+                g_stat_rt0_repeats++;
+                if (g_sc.vp_valid || g_sc.scissor_valid) g_stat_rt0_cached_rect++;
+                can_skip = 0;
+            }
+#endif
+            if (can_skip) {
+d3715 1
+a3715 1
+    if (out) wr32(out, alloc_d3d_res(get_surface_vtbl(), 0, GTA4_DEFAULT_WIDTH, GTA4_DEFAULT_HEIGHT, GTA4_D3DFMT_X8R8G8B8));
+d3755 1
+a3755 1
+    if (out) wr32(out, alloc_d3d_res(get_surface_vtbl(), 0, GTA4_DEFAULT_WIDTH, GTA4_DEFAULT_HEIGHT, 75));
+d3846 1
+a3846 1
+        wr32(vp + 0, 0); wr32(vp + 4, 0); wr32(vp + 8, GTA4_DEFAULT_WIDTH); wr32(vp + 12, GTA4_DEFAULT_HEIGHT);
+d3974 1
+a3974 2
+        uint32_t sb_va = slot ? alloc_d3d_res(get_user_stateblock_vtbl(), 0u, self, 1u, 0u) : 0u;
+        if (sb_va) {
+d3985 1
+a3993 5
+        if (slot) {
+            pthread_mutex_lock(&g_user_sb_mtx);
+            g_user_sb_slots[slot] = NULL;
+            pthread_mutex_unlock(&g_user_sb_mtx);
+        }
+d4033 1
+a4033 1
+        if (slot >= 0 && d3d9_sc_read_owner() && g_sc.dev_va == self &&
+a4054 1
+#ifndef GTA4_FOLD8_CE
+a4060 1
+#endif
+a4168 1
+#ifndef GTA4_FOLD8_CE
+a4200 1
+#endif
+a4223 1
+#ifndef GTA4_FOLD8_CE
+a4235 1
+#endif
+d4384 1
+a4384 1
+        uint32_t va = (d3d9_sc_read_owner() && g_sc.dev_va == self && g_sc.vdecl_valid) ? g_sc.vdecl_va : 0u;
+d4600 1
+a4600 1
+    if (st < 16u && d3d9_sc_read_owner() && g_sc.dev_va == self &&
+d4686 1
+a4686 1
+        uint32_t va = (d3d9_sc_read_owner() && g_sc.dev_va == self && g_sc.ib_valid) ? g_sc.ib_va : 0u;
+d4774 5
+a4778 8
+    const gta4_d3d9_backend_ops_t *be = gta4_be_active_fast();
+    uint32_t self = 0, src_rect = 0, dst_rect = 0, hwnd_ovr = 0, dirty = 0;
+    if (be) {
+        self = GTA4_ARG(c, 0);
+        src_rect = GTA4_ARG(c, 1);
+        dst_rect = GTA4_ARG(c, 2);
+        hwnd_ovr = GTA4_ARG(c, 3);
+        dirty = GTA4_ARG(c, 4);
+d4780 1
+a4780 14
+#if defined(GTA4_FOLD8_CE) && defined(GTA4_ENABLE_DXVK_NATIVE)
+    fold_sample sample;
+    uint32_t session = fold_begin(&sample);
+#endif
+    if (be) hr = be->dev_present(self, src_rect, dst_rect, hwnd_ovr, dirty, frame);
+    int called = be != NULL;
+#if defined(GTA4_FOLD8_CE) && defined(GTA4_ENABLE_DXVK_NATIVE)
+    if (session) fold_backend_end(&sample);
+    called = gta4_fold_present(frame, hr, fdraws, g_stat_tex, g_stat_vb, g_stat_ib, g_stat_rt,
+                               g_stat_vs, g_stat_ps, g_stat_state_calls, g_stat_state_hits, g_stat_const_writes);
+    if (session) fold_finish(&sample, session, "dev", called, frame, hr, fdraws,
+                             g_stat_state_calls, g_stat_state_hits, g_stat_const_writes);
+#endif
+    d3d9_present_post_hook(frame, fdraws, t_pre_wall, t_pre_cpu, called && hr == GTA4_S_OK);
+a5002 2
+#elif defined(GTA4_FOLD8_CE)
+        snprintf((char *)GTA4_PTR(id_va + 512), 512, "Android");
+a5011 1
+#ifndef GTA4_FOLD8_CE
+a5024 3
+#else
+    uint32_t cnt = 0u;
+#endif
+d5071 1
+a5071 1
+        wr32(pmode + 8,  gta4_display_hz());
+d5084 1
+a5084 1
+    uint32_t dw = GTA4_DEFAULT_WIDTH, dh = GTA4_DEFAULT_HEIGHT;
+d5091 1
+a5091 1
+        wr32(pmode + 0, dw); wr32(pmode + 4, dh); wr32(pmode + 8, gta4_display_hz()); wr32(pmode + 12, GTA4_D3DFMT_X8R8G8B8);
+a5105 1
+#ifndef GTA4_FOLD8_CE
+a5109 1
+#endif
+d5170 1
+a5170 1
+    d3d9_sc_drain_scrub_ring();
+d5186 2
+a5187 2
+    uint32_t w = pp ? rd32(pp + 0) : GTA4_DEFAULT_WIDTH;
+    uint32_t h = pp ? rd32(pp + 4) : GTA4_DEFAULT_HEIGHT;
+d5215 1
+a5215 1
+        wr32(pmode + 12, gta4_display_hz());
+d5223 1
+a5223 1
+    uint32_t dw = GTA4_DEFAULT_WIDTH, dh = GTA4_DEFAULT_HEIGHT;
+d5233 1
+a5233 1
+        wr32(pmode + 12, gta4_display_hz());
+d5252 1
+a5252 1
+    d3d9_sc_drain_scrub_ring();
+d5268 2
+a5269 2
+    uint32_t w = pp ? rd32(pp + 0) : GTA4_DEFAULT_WIDTH;
+    uint32_t h = pp ? rd32(pp + 4) : GTA4_DEFAULT_HEIGHT;
+d5343 1
+a5343 5
+    uint32_t obj = alloc_d3d_res(get_d3d9_vtbl(), 0, GTA4_DEFAULT_WIDTH, GTA4_DEFAULT_HEIGHT, GTA4_D3DFMT_X8R8G8B8);
+    if (!obj) {
+        GTA4_RET_STDCALL(c, 1, 0u);
+        return;
+    }
+d5367 1
+a5367 6
+    uint32_t obj = alloc_d3d_res(get_d3d9ex_vtbl(), 0, GTA4_DEFAULT_WIDTH, GTA4_DEFAULT_HEIGHT, GTA4_D3DFMT_X8R8G8B8);
+    if (!obj) {
+        if (pp_d3d) wr32(pp_d3d, 0u);
+        GTA4_RET_STDCALL(c, 2, GTA4_E_FAIL);
+        return;
+    }
+a5498 1
+    d3d9_sc_reset_scrub_ring();
+d5504 1
+a5507 4
+    g_stat_sc_overflows  = 0;
+#ifdef GTA4_FOLD8_CE
+    g_stat_rt0_repeats = g_stat_rt0_cached_rect = 0;
+#endif
+d5520 1
+a5520 2
+    __atomic_store_n(&g_last_present_ns, 0ull, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_present_tid, 0ull, __ATOMIC_RELEASE);
+a5527 1
+    g_last_present_dur_ns = 0;
+a5538 3
+    free(g_bench_pres_stall);
+    g_bench_pres_stall = NULL;
+    g_bench_warmup_frames = 0;

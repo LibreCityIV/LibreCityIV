@@ -1,0 +1,29 @@
+{
+  "training_build_id": "8551246356c2abf8a24a6acf7f33a7b1dcfee2e7",
+  "profile_sha256": "3a5ac78f43b9d3fdc3e03b4dd74045c71b3a5a9dd669264e1579c9018c72a2f7",
+  "signature": "5040b0ed4f0030168da40ea266bffa193f5b2d27aa64ec56f710bb7b691c2d10",
+  "sessions": [
+    {
+      "functions": 47333,
+      "with_nonzero_counter": 16561,
+      "reviewed_hot_active": 10,
+      "counters": 432247,
+      "nonzero_counters": 83669
+    },
+    {
+      "functions": 47333,
+      "with_nonzero_counter": 17537,
+      "reviewed_hot_active": 10,
+      "counters": 432247,
+      "nonzero_counters": 91551
+    }
+  ],
+  "merged": {
+    "functions": 47333,
+    "with_nonzero_counter": 17746,
+    "reviewed_hot_active": 10,
+    "counters": 432247,
+    "nonzero_counters": 93481
+  },
+  "checked_sum": true
+}

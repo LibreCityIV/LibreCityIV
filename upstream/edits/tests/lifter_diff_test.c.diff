@@ -1,0 +1,12 @@
+d4 1
+a4 1
+ * Cross-architecture (x86_64 & ARM64 NEON) differential &
+a8 1
+#include <setjmp.h>
+a23 1
+static jmp_buf g_fastfail_exit;
+a37 1
+    longjmp(g_fastfail_exit, 1);
+d214 1
+a214 1
+    if (setjmp(g_fastfail_exit) == 0) gta4_fastfail(&c, 5u);

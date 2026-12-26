@@ -1,0 +1,162 @@
+[
+  {
+    "intervals": 5032,
+    "duration_ns": 170415759518,
+    "nominal_period_ns": 33333333,
+    "short_below_ns": 12666667,
+    "large_from_ns": 52333333,
+    "raw_step_counts": {
+      "regular": 4809,
+      "large": 155,
+      "short": 108,
+      "repeat": 9
+    },
+    "long_intervals": {
+      "long_ready_late_request_late": 67,
+      "long_ready_late_request_by_slot": 12,
+      "long_ready_by_slot_request_late": 56,
+      "long_ready_by_slot_request_by_slot": 29
+    },
+    "request_only_late": {
+      "n": 56,
+      "large_step": 56,
+      "large_between_regular_without_replacements": 56,
+      "exact_multiple_of_period": 0,
+      "step_min_median_max_ms": [
+        52.363633,
+        55.381282,
+        73.832292
+      ],
+      "request_lateness_min_median_max_ms": [
+        0.893907,
+        6.091407,
+        19.461303
+      ],
+      "ready_margin_min_median_max_ms": [
+        0.075416,
+        3.581093,
+        17.757759
+      ],
+      "margin_below_2ms": 20,
+      "margin_at_least_8ms": 12,
+      "ready_after_previous_request_plus_period": 53
+    },
+    "both_late": {
+      "n": 67,
+      "large_step": 67,
+      "large_between_regular_without_replacements": 67,
+      "exact_multiple_of_period": 0,
+      "step_min_median_max_ms": [
+        52.504741,
+        56.022501,
+        67.257709
+      ],
+      "request_lateness_min_median_max_ms": [
+        3.00521,
+        9.813282,
+        24.499897
+      ],
+      "ready_margin_min_median_max_ms": [
+        -17.90797,
+        -5.711303,
+        -0.215938
+      ],
+      "margin_below_2ms": 0,
+      "margin_at_least_8ms": 0,
+      "ready_after_previous_request_plus_period": 67
+    },
+    "replaced_rows": 49,
+    "replaced_regular_then_short": 48,
+    "phase_ns": {
+      "raw_step_shift": {
+        "regular": 0,
+        "large": 3887493497,
+        "short": -2530033119,
+        "repeat": -299999997
+      },
+      "raw_net": 1057460381,
+      "replacement_correction": 1633333317,
+      "edge_change": -8365836,
+      "displayed_excess": 2682427862
+    }
+  },
+  {
+    "intervals": 2123,
+    "duration_ns": 71583167838,
+    "nominal_period_ns": 33333333,
+    "short_below_ns": 12666667,
+    "large_from_ns": 52333333,
+    "raw_step_counts": {
+      "regular": 2053,
+      "large": 51,
+      "short": 33
+    },
+    "long_intervals": {
+      "long_ready_late_request_late": 22,
+      "long_ready_late_request_by_slot": 2,
+      "long_ready_by_slot_request_late": 13,
+      "long_ready_by_slot_request_by_slot": 7
+    },
+    "request_only_late": {
+      "n": 13,
+      "large_step": 13,
+      "large_between_regular_without_replacements": 13,
+      "exact_multiple_of_period": 0,
+      "step_min_median_max_ms": [
+        52.399588,
+        54.042605,
+        57.534638
+      ],
+      "request_lateness_min_median_max_ms": [
+        0.726043,
+        3.379271,
+        15.900313
+      ],
+      "ready_margin_min_median_max_ms": [
+        0.055051,
+        2.065208,
+        13.216197
+      ],
+      "margin_below_2ms": 6,
+      "margin_at_least_8ms": 2,
+      "ready_after_previous_request_plus_period": 13
+    },
+    "both_late": {
+      "n": 22,
+      "large_step": 22,
+      "large_between_regular_without_replacements": 22,
+      "exact_multiple_of_period": 0,
+      "step_min_median_max_ms": [
+        52.445346,
+        55.375129,
+        63.425677
+      ],
+      "request_lateness_min_median_max_ms": [
+        3.155052,
+        6.378309,
+        19.647865
+      ],
+      "ready_margin_min_median_max_ms": [
+        -20.969688,
+        -4.506902,
+        -0.357345
+      ],
+      "margin_below_2ms": 0,
+      "margin_at_least_8ms": 0,
+      "ready_after_previous_request_plus_period": 22
+    },
+    "replaced_rows": 14,
+    "replaced_regular_then_short": 14,
+    "phase_ns": {
+      "raw_step_shift": {
+        "regular": 0,
+        "large": 1135007464,
+        "short": -770415936
+      },
+      "raw_net": 364591528,
+      "replacement_correction": 466666662,
+      "edge_change": -14756311,
+      "displayed_excess": 816501879
+    }
+  }
+]

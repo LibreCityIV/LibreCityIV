@@ -1,0 +1,60 @@
+<!doctype html><html lang="ru"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>IV · Движение на Fold8</title>
+<style>
+*{box-sizing:border-box}body{background:#0b0f14;color:#e5e9f1;margin:0;font:16px/1.48 -apple-system,BlinkMacSystemFont,Arial,sans-serif}
+main{width:min(1370px,96%);margin:0 auto;padding:24px 12px 50px}
+header,nav,footer,.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+h1{font-size:clamp(23px,3vw,34px);line-height:1.18;margin:5px 0 15px;letter-spacing:-.03em}
+h2{font-size:21px;margin:0}header{justify-content:space-between}
+.eyebrow{font-size:12px;letter-spacing:.14em;color:#8ce5cf;font-weight:650}
+aside,p{margin:8px 0}aside,footer,small{font-size:14px;color:#aab8ca}
+button,a{font:inherit;color:#c5cfdd;cursor:pointer;background:#171e28;border:1px solid #293444;border-radius:8px;padding:8px 14px;text-decoration:none}
+button:hover,a:hover{border-color:#9bb3c5;color:white}button[aria-pressed=true]{color:#102826;background:#8ce5cf;border-color:#8ce5cf}
+nav{margin:2px 0 14px}video{display:block;width:100%;max-height:62vh;object-fit:contain;background:#090c10}
+.box{overflow:hidden;border-radius:12px;background:#11171f;border:1px solid #253140}
+.row{padding:9px 13px}.row button,.row a{font-size:14px;padding:6px 12px}
+#rate{color:#8ce5cf;font-variant-numeric:tabular-nums;margin-left:auto}
+section{padding:20px 2px 12px;max-width:980px}
+footer{padding-top:16px;border-top:1px solid #293240}
+a[hidden]{display:none}
+@media(max-width:680px){main{width:100%;padding:13px 10px}button,a{padding:6px 10px;font-size:14px}.row{padding:8px}#rate{display:none}video{min-height:180px}}
+</style>
+<main><header><div><div class="eyebrow">GTA IV &nbsp; / &nbsp; FOLD8 &nbsp; / &nbsp; CE 953</div>
+<h1>Что меняется в движении</h1></div><aside>Слева штатная игра · Справа включён один эффект</aside></header>
+<nav id="tabs" aria-label="Сцены"></nav>
+<div class="box">
+<video id="screen" controls loop muted playsinline autoplay preload="auto" aria-label="Два синхронных ракурса"></video>
+<div class="row"><button id="restart">Сначала</button><button id="focus">К моменту</button>
+<button id="half">Замедлить вдвое</button><button id="zoom">Общий план</button>
+<span id="rate"></span><a id="open">MP4 ↗</a></div></div>
+<section aria-live="polite"><h2 id="title"></h2><p id="guide"></p><aside id="detail"></aside></section>
+<footer>Запись экрана Fold8 без масок, коррекции цвета и дорисовки. Масштаб одинаковый для обеих половин. Моменты выровнены по журналу игры и времени Android. Фон, прохожие и частицы могут различаться. Запись экрана и захват кадров влияют на скорость игры.</footer>
+</main>
+<script>
+const data=/*MANIFEST*/;
+const el=k=>document.getElementById(k), v=el("screen");
+let idx=0,wide=false,slow=false,cut;
+const press=(b,active)=>b.setAttribute("aria-pressed",String(active));
+function rate(){
+ v.playbackRate=slow?.5:1;press(el("half"),slow);
+ el("rate").textContent="Скорость ×"+String(+(cut.speed*v.playbackRate).toFixed(3)).replace(".",",");
+}
+function select(i,full=false,point=0){
+ idx=i;wide=full;
+ const s=data[i];cut=full?s.wide:s.video;
+ [...el("tabs").children].forEach((b,j)=>press(b,i===j));
+ el("title").textContent=s.title;el("guide").textContent=s.guide;el("detail").textContent=s.detail;
+ el("zoom").hidden=!s.wide;el("zoom").textContent=full?"Крупный план":"Общий план";
+ el("open").href=cut.name+".mp4";v.poster=cut.name+".jpg";v.src=cut.name+".mp4";
+ v.onloadedmetadata=()=>{rate();v.currentTime=Math.max(0,Math.min(v.duration-.12,point/cut.speed));v.play().catch(()=>{});};
+ history.replaceState(null,"","#"+s.video.name);
+}
+data.forEach((s,i)=>{const b=document.createElement("button");b.textContent=s.tab;b.onclick=()=>select(i);el("tabs").append(b)});
+el("restart").onclick=()=>{v.currentTime=0;v.play()};
+el("focus").onclick=()=>{v.currentTime=data[idx].cue/cut.speed;v.play()};
+el("half").onclick=()=>{slow=!slow;rate()};
+el("zoom").onclick=()=>select(idx,!wide,v.currentTime*cut.speed);
+select(Math.max(0,data.findIndex(s=>"#"+s.video.name===location.hash)));
+</script>
+</html>

@@ -1,0 +1,1989 @@
+{
+  "scope": "diagnostic_fold8",
+  "runs": [
+    {
+      "id": "dry1",
+      "job": "drying",
+      "apk": "bfebee0fd1ad6f4c5387d615ec0f15012988f2d4a1b6949fa8c014028e3153f2",
+      "recipe_sha256": "db65b698b7cf26cb94c86eeda47814e7fedd8b544e4a137871f2b114e60d3d07",
+      "start": "01:20:08",
+      "end": "01:22:15",
+      "seconds": 127,
+      "max_status": 0,
+      "max_temperature": 37.9,
+      "trace_files": 26,
+      "trace_bytes": 223857152,
+      "clean_stop": true,
+      "profile_verified": 11,
+      "baseline_verified": 18,
+      "apk_restored": true,
+      "released": true,
+      "status": "verified",
+      "survey": {
+        "ms": 234479,
+        "polls": 220,
+        "rays": 2670,
+        "cells": 2401,
+        "hits": 1943,
+        "puddles": 0,
+        "walls": 4
+      },
+      "gate": [
+        1960,
+        1961,
+        1962
+      ],
+      "wet_fx": 30,
+      "delta": [
+        null,
+        -8.441,
+        -5.461
+      ],
+      "control_range": 0.396,
+      "rejected_pairs": [
+        1
+      ],
+      "phases": [
+        {
+          "frames": [
+            152.3,
+            152.301,
+            152.304
+          ],
+          "value": 152.301,
+          "facade": 33.542,
+          "unstable_fraction": 0.000922,
+          "unstable": false
+        },
+        {
+          "frames": [
+            75.95,
+            81.056,
+            96.234
+          ],
+          "value": 81.056,
+          "facade": 32.005,
+          "unstable_fraction": 0.96249,
+          "unstable": true
+        },
+        {
+          "frames": [
+            152.513,
+            152.525,
+            152.538
+          ],
+          "value": 152.525,
+          "facade": 32.16,
+          "unstable_fraction": 0.001154,
+          "unstable": false
+        },
+        {
+          "frames": [
+            144.059,
+            144.084,
+            144.136
+          ],
+          "value": 144.084,
+          "facade": 31.018,
+          "unstable_fraction": 6e-06,
+          "unstable": false
+        },
+        {
+          "frames": [
+            152.677,
+            152.697,
+            152.711
+          ],
+          "value": 152.697,
+          "facade": 31.075,
+          "unstable_fraction": 0.001454,
+          "unstable": false
+        },
+        {
+          "frames": [
+            147.219,
+            147.236,
+            147.268
+          ],
+          "value": 147.236,
+          "facade": 30.354,
+          "unstable_fraction": 1.7e-05,
+          "unstable": false
+        }
+      ],
+      "phase_frames": [
+        2032,
+        2106,
+        2178,
+        2251,
+        2324,
+        2398
+      ],
+      "facade_delta": [
+        -1.537,
+        -1.142,
+        -0.721
+      ]
+    },
+    {
+      "id": "rain1",
+      "job": "gusts",
+      "apk": "bfebee0fd1ad6f4c5387d615ec0f15012988f2d4a1b6949fa8c014028e3153f2",
+      "recipe_sha256": "9bcb64478f278e3f907a1b195f7a7a48eb9294d76936fe515bea5fd5a45717b7",
+      "start": "01:22:18",
+      "end": "01:24:27",
+      "seconds": 129,
+      "max_status": 0,
+      "max_temperature": 37.9,
+      "trace_files": 26,
+      "trace_bytes": 224010752,
+      "clean_stop": true,
+      "profile_verified": 11,
+      "baseline_verified": 18,
+      "apk_restored": true,
+      "released": true,
+      "status": "verified",
+      "gate": [
+        1988,
+        1989,
+        1990
+      ],
+      "wet_fx": 33,
+      "delta": [
+        8.291,
+        6.125,
+        6.997
+      ],
+      "control_range": 0.37,
+      "rejected_pairs": [],
+      "phases": [
+        {
+          "frames": [
+            18.186,
+            17.398,
+            18.069
+          ],
+          "streaks": [
+            119,
+            118,
+            131
+          ],
+          "value": 18.069
+        },
+        {
+          "frames": [
+            26.36,
+            27.072,
+            22.703
+          ],
+          "streaks": [
+            39,
+            51,
+            168
+          ],
+          "value": 26.36
+        },
+        {
+          "frames": [
+            18.124,
+            18.212,
+            16.796
+          ],
+          "streaks": [
+            138,
+            119,
+            160
+          ],
+          "value": 18.124
+        },
+        {
+          "frames": [
+            24.249,
+            24.667,
+            23.28
+          ],
+          "streaks": [
+            109,
+            78,
+            122
+          ],
+          "value": 24.249
+        },
+        {
+          "frames": [
+            17.754,
+            18.373,
+            16.606
+          ],
+          "streaks": [
+            88,
+            72,
+            127
+          ],
+          "value": 17.754
+        },
+        {
+          "frames": [
+            24.751,
+            25.959,
+            24.034
+          ],
+          "streaks": [
+            92,
+            67,
+            125
+          ],
+          "value": 24.751
+        }
+      ],
+      "phase_frames": [
+        2060,
+        2133,
+        2207,
+        2281,
+        2354,
+        2426
+      ]
+    },
+    {
+      "id": "tyre1",
+      "job": "wheel",
+      "apk": "bfebee0fd1ad6f4c5387d615ec0f15012988f2d4a1b6949fa8c014028e3153f2",
+      "recipe_sha256": "26c3fc16f2bb5bceb098f9e94ff9396ea552fb6e2b539f5e5f8014b6742adc8b",
+      "start": "01:24:30",
+      "end": "01:26:15",
+      "seconds": 105,
+      "max_status": 0,
+      "max_temperature": 37.9,
+      "trace_files": 11,
+      "trace_bytes": 55596544,
+      "clean_stop": true,
+      "profile_verified": 11,
+      "baseline_verified": 18,
+      "apk_restored": true,
+      "released": true,
+      "status": "verified",
+      "rt0": [
+        {
+          "frame": "2034",
+          "draw": "4422",
+          "rgb": "8639",
+          "max_rgb": "0.69921875",
+          "status": "ok"
+        },
+        {
+          "frame": "2035",
+          "draw": "4422",
+          "rgb": "9661",
+          "max_rgb": "0.43359375",
+          "status": "ok"
+        },
+        {
+          "frame": "2036",
+          "draw": "4422",
+          "rgb": "7599",
+          "max_rgb": "0.23632812",
+          "status": "ok"
+        }
+      ],
+      "gate": [
+        2034,
+        2035,
+        2036
+      ],
+      "wet_fx": 34
+    },
+    {
+      "id": "tyre2",
+      "job": "wheel-off",
+      "apk": "bfebee0fd1ad6f4c5387d615ec0f15012988f2d4a1b6949fa8c014028e3153f2",
+      "recipe_sha256": "dd329d8d52f0e4c10474faf7be1652969e71f045d33b898e521439787a644608",
+      "start": "01:26:25",
+      "end": "01:28:07",
+      "seconds": 102,
+      "max_status": 0,
+      "max_temperature": 37.9,
+      "trace_files": 8,
+      "trace_bytes": 54462464,
+      "clean_stop": true,
+      "profile_verified": 11,
+      "baseline_verified": 18,
+      "apk_restored": true,
+      "released": true,
+      "status": "verified",
+      "gate": [
+        1964,
+        1965,
+        1966
+      ],
+      "wet_fx": 31
+    },
+    {
+      "id": "actor1",
+      "job": "wall",
+      "apk": "0963d64f8eb5ce7f7890e91ebb6ee77338908a624ac907abf5d4bcb33de0fa20",
+      "recipe_sha256": "953ee32a78a3fe4fb38526f36f262886e11de6fa926b10c4ebd8e0e2fc66054d",
+      "start": "01:28:10",
+      "end": "01:30:48",
+      "seconds": 158,
+      "max_status": 0,
+      "max_temperature": 37.9,
+      "trace_files": 23,
+      "trace_bytes": 196149248,
+      "clean_stop": true,
+      "profile_verified": 11,
+      "baseline_verified": 18,
+      "apk_restored": true,
+      "released": true,
+      "status": "verified",
+      "gate": [
+        1964,
+        1965,
+        1966
+      ],
+      "wet_fx": 33,
+      "scene": {
+        "site": [
+          915.051,
+          -579.569,
+          13.13,
+          0.0,
+          1.0
+        ],
+        "camera": [
+          1.25,
+          3.2,
+          1.55
+        ],
+        "poses": [
+          [
+            0.42,
+            180
+          ],
+          [
+            0.36,
+            270
+          ],
+          [
+            0.36,
+            90
+          ],
+          [
+            0.42,
+            0
+          ],
+          [
+            0.32,
+            225
+          ]
+        ]
+      },
+      "poses": [
+        {
+          "gap": 0.42,
+          "heading": 180,
+          "ms": 230492,
+          "samples": 42,
+          "rising": 10,
+          "frames": [
+            {
+              "frame": 2373,
+              "elapsed_ms": 1373,
+              "file": "shot-0-0.p6",
+              "rising": 1
+            },
+            {
+              "frame": 2392,
+              "elapsed_ms": 1994,
+              "file": "shot-1-0.p6",
+              "rising": 1
+            },
+            {
+              "frame": 2411,
+              "elapsed_ms": 2617,
+              "file": "shot-2-0.p6",
+              "rising": 0
+            }
+          ],
+          "stock": [
+            "63"
+          ],
+          "final": [
+            "63"
+          ],
+          "decisions": [
+            {
+              "ms": 231637,
+              "enabled": "1",
+              "eligible": "1",
+              "mode": "2",
+              "speed": "100",
+              "fresh": "1"
+            },
+            {
+              "ms": 231637,
+              "enabled": "1",
+              "group": "4",
+              "stock": "63",
+              "error": "0.10576"
+            },
+            {
+              "ms": 231637,
+              "enabled": "1",
+              "skip": "group-or-count",
+              "count": "7"
+            },
+            {
+              "ms": 231637,
+              "enabled": "1",
+              "final": "63"
+            }
+          ]
+        },
+        {
+          "gap": 0.36,
+          "heading": 270,
+          "ms": 237358,
+          "samples": 42,
+          "rising": 10,
+          "frames": [
+            {
+              "frame": 2583,
+              "elapsed_ms": 1370,
+              "file": "shot-3-0.p6",
+              "rising": 1
+            },
+            {
+              "frame": 2602,
+              "elapsed_ms": 1990,
+              "file": "shot-4-0.p6",
+              "rising": 1
+            },
+            {
+              "frame": 2621,
+              "elapsed_ms": 2613,
+              "file": "shot-5-0.p6",
+              "rising": 0
+            }
+          ],
+          "stock": [
+            "63"
+          ],
+          "final": [
+            "63"
+          ],
+          "decisions": [
+            {
+              "ms": 238467,
+              "enabled": "1",
+              "eligible": "1",
+              "mode": "2",
+              "speed": "100",
+              "fresh": "1"
+            },
+            {
+              "ms": 238467,
+              "enabled": "1",
+              "group": "4",
+              "stock": "63",
+              "error": "0.10927"
+            },
+            {
+              "ms": 238467,
+              "enabled": "1",
+              "skip": "group-or-count",
+              "count": "7"
+            },
+            {
+              "ms": 238467,
+              "enabled": "1",
+              "final": "63"
+            }
+          ]
+        },
+        {
+          "gap": 0.36,
+          "heading": 90,
+          "ms": 244172,
+          "samples": 42,
+          "rising": 17,
+          "frames": [
+            {
+              "frame": 2791,
+              "elapsed_ms": 1381,
+              "file": "shot-6-0.p6",
+              "rising": 0
+            },
+            {
+              "frame": 2810,
+              "elapsed_ms": 2004,
+              "file": "shot-7-0.p6",
+              "rising": 1
+            },
+            {
+              "frame": 2829,
+              "elapsed_ms": 2629,
+              "file": "shot-8-0.p6",
+              "rising": 1
+            }
+          ],
+          "stock": [
+            "5e"
+          ],
+          "final": [
+            "5e"
+          ],
+          "decisions": [
+            {
+              "ms": 245587,
+              "enabled": "1",
+              "eligible": "1",
+              "mode": "2",
+              "speed": "100",
+              "fresh": "1"
+            },
+            {
+              "ms": 245587,
+              "enabled": "1",
+              "group": "3",
+              "stock": "5e",
+              "error": "0.08731"
+            },
+            {
+              "ms": 245587,
+              "enabled": "1",
+              "clip": "5e",
+              "standing": "1",
+              "sweep": "0"
+            },
+            {
+              "ms": 245587,
+              "enabled": "1",
+              "skip": "fit",
+              "candidate": "5c",
+              "error": "0.31753"
+            },
+            {
+              "ms": 245587,
+              "enabled": "1",
+              "skip": "distance",
+              "candidate": "5d"
+            },
+            {
+              "ms": 245587,
+              "enabled": "1",
+              "skip": "exit",
+              "candidate": "5f",
+              "standing": "0"
+            },
+            {
+              "ms": 245587,
+              "enabled": "1",
+              "final": "5e"
+            }
+          ]
+        },
+        {
+          "gap": 0.42,
+          "heading": 0,
+          "ms": 250937,
+          "samples": 43,
+          "rising": 7,
+          "frames": [
+            {
+              "frame": 2997,
+              "elapsed_ms": 1381,
+              "file": "shot-9-0.p6",
+              "rising": 1
+            },
+            {
+              "frame": 3016,
+              "elapsed_ms": 2004,
+              "file": "shot-10-0.p6",
+              "rising": 0
+            },
+            {
+              "frame": 3036,
+              "elapsed_ms": 2662,
+              "file": "shot-11-0.p6",
+              "rising": 0
+            }
+          ],
+          "stock": [
+            "60"
+          ],
+          "final": [
+            "60"
+          ],
+          "decisions": [
+            {
+              "ms": 251990,
+              "enabled": "1",
+              "eligible": "1",
+              "mode": "2",
+              "speed": "100",
+              "fresh": "1"
+            },
+            {
+              "ms": 251990,
+              "enabled": "1",
+              "group": "3",
+              "stock": "60",
+              "error": "0.09851"
+            },
+            {
+              "ms": 251990,
+              "enabled": "1",
+              "skip": "group-or-count",
+              "count": "7"
+            },
+            {
+              "ms": 251990,
+              "enabled": "1",
+              "final": "60"
+            }
+          ]
+        },
+        {
+          "gap": 0.32,
+          "heading": 225,
+          "ms": 257801,
+          "samples": 42,
+          "rising": 7,
+          "frames": [
+            {
+              "frame": 3206,
+              "elapsed_ms": 1381,
+              "file": "shot-12-0.p6",
+              "rising": 1
+            },
+            {
+              "frame": 3225,
+              "elapsed_ms": 2005,
+              "file": "shot-13-0.p6",
+              "rising": 0
+            },
+            {
+              "frame": 3244,
+              "elapsed_ms": 2629,
+              "file": "shot-14-0.p6",
+              "rising": 0
+            }
+          ],
+          "stock": [
+            "60"
+          ],
+          "final": [
+            "60"
+          ],
+          "decisions": [
+            {
+              "ms": 258853,
+              "enabled": "1",
+              "eligible": "1",
+              "mode": "2",
+              "speed": "100",
+              "fresh": "1"
+            },
+            {
+              "ms": 258853,
+              "enabled": "1",
+              "group": "3",
+              "stock": "60",
+              "error": "0.12136"
+            },
+            {
+              "ms": 258853,
+              "enabled": "1",
+              "skip": "group-or-count",
+              "count": "7"
+            },
+            {
+              "ms": 258853,
+              "enabled": "1",
+              "final": "60"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "water1",
+      "job": "step",
+      "apk": "5f8dda7e73a0453ded17223725be393c41a417ca0ef298f757db9cbc7c267d8f",
+      "recipe_sha256": "3f5c93d62a53ed60edd4456cd48d1e4d6998319100fac28f1542a10d2eea9bce",
+      "start": "01:30:57",
+      "end": "01:33:08",
+      "seconds": 131,
+      "max_status": 0,
+      "max_temperature": 37.9,
+      "trace_files": 17,
+      "trace_bytes": 112323584,
+      "clean_stop": true,
+      "profile_verified": 11,
+      "baseline_verified": 18,
+      "apk_restored": true,
+      "released": true,
+      "status": "failed",
+      "rt0": [
+        {
+          "frame": "2003",
+          "draw": "4441",
+          "rgb": "2658",
+          "max_rgb": "0.625",
+          "pair": "1",
+          "status": "ok"
+        },
+        {
+          "frame": "2004",
+          "draw": "4439",
+          "rgb": "4386",
+          "max_rgb": "0.48828125",
+          "pair": "1",
+          "status": "ok"
+        },
+        {
+          "frame": "2005",
+          "draw": "4439",
+          "rgb": "5021",
+          "max_rgb": "0.2421875",
+          "pair": "1",
+          "status": "ok"
+        }
+      ],
+      "reason": "FAIL docks-no-floor",
+      "sites": [
+        11,
+        7
+      ]
+    },
+    {
+      "id": "actor2",
+      "job": "wall",
+      "apk": "0963d64f8eb5ce7f7890e91ebb6ee77338908a624ac907abf5d4bcb33de0fa20",
+      "recipe_sha256": "ec5bc4d251a497a19a51413747e549f3eb3c9dfe27ecfaee5fefc43cbde51295",
+      "start": "01:33:25",
+      "end": "01:35:58",
+      "seconds": 153,
+      "max_status": 0,
+      "max_temperature": 37.9,
+      "trace_files": 23,
+      "trace_bytes": 195920896,
+      "clean_stop": true,
+      "profile_verified": 11,
+      "baseline_verified": 18,
+      "apk_restored": true,
+      "released": true,
+      "status": "verified",
+      "gate": [
+        1881,
+        1882,
+        1883
+      ],
+      "wet_fx": 33,
+      "scene": {
+        "site": [
+          915.051,
+          -579.569,
+          13.13,
+          0.0,
+          1.0
+        ],
+        "camera": [
+          1.25,
+          3.2,
+          1.55
+        ],
+        "poses": [
+          [
+            0.31,
+            90
+          ],
+          [
+            0.4,
+            90
+          ],
+          [
+            0.48,
+            90
+          ],
+          [
+            0.38,
+            70
+          ],
+          [
+            0.38,
+            110
+          ]
+        ]
+      },
+      "poses": [
+        {
+          "gap": 0.31,
+          "heading": 90,
+          "ms": 230598,
+          "samples": 42,
+          "rising": 16,
+          "frames": [
+            {
+              "frame": 2287,
+              "elapsed_ms": 1378,
+              "file": "shot-0-0.p6",
+              "rising": 1
+            },
+            {
+              "frame": 2306,
+              "elapsed_ms": 1996,
+              "file": "shot-1-0.p6",
+              "rising": 1
+            },
+            {
+              "frame": 2325,
+              "elapsed_ms": 2612,
+              "file": "shot-2-0.p6",
+              "rising": 1
+            }
+          ],
+          "stock": [
+            "5e"
+          ],
+          "final": [
+            "5e"
+          ],
+          "decisions": [
+            {
+              "ms": 231976,
+              "enabled": "1",
+              "eligible": "1",
+              "mode": "2",
+              "speed": "100",
+              "fresh": "1"
+            },
+            {
+              "ms": 231976,
+              "enabled": "1",
+              "group": "3",
+              "stock": "5e",
+              "error": "0.09023"
+            },
+            {
+              "ms": 231976,
+              "enabled": "1",
+              "clip": "5e",
+              "standing": "1",
+              "sweep": "0"
+            },
+            {
+              "ms": 231976,
+              "enabled": "1",
+              "skip": "fit",
+              "candidate": "5c",
+              "error": "0.32321"
+            },
+            {
+              "ms": 231976,
+              "enabled": "1",
+              "skip": "distance",
+              "candidate": "5d"
+            },
+            {
+              "ms": 231976,
+              "enabled": "1",
+              "skip": "exit",
+              "candidate": "5f",
+              "standing": "0"
+            },
+            {
+              "ms": 231976,
+              "enabled": "1",
+              "final": "5e"
+            }
+          ]
+        },
+        {
+          "gap": 0.4,
+          "heading": 90,
+          "ms": 237353,
+          "samples": 43,
+          "rising": 17,
+          "frames": [
+            {
+              "frame": 2493,
+              "elapsed_ms": 1371,
+              "file": "shot-3-0.p6",
+              "rising": 0
+            },
+            {
+              "frame": 2512,
+              "elapsed_ms": 1995,
+              "file": "shot-4-0.p6",
+              "rising": 1
+            },
+            {
+              "frame": 2531,
+              "elapsed_ms": 2614,
+              "file": "shot-5-0.p6",
+              "rising": 1
+            }
+          ],
+          "stock": [
+            "5e"
+          ],
+          "final": [
+            "5e"
+          ],
+          "decisions": [
+            {
+              "ms": 238789,
+              "enabled": "1",
+              "eligible": "1",
+              "mode": "2",
+              "speed": "100",
+              "fresh": "1"
+            },
+            {
+              "ms": 238789,
+              "enabled": "1",
+              "group": "3",
+              "stock": "5e",
+              "error": "0.10112"
+            },
+            {
+              "ms": 238789,
+              "enabled": "1",
+              "clip": "5e",
+              "standing": "1",
+              "sweep": "0"
+            },
+            {
+              "ms": 238789,
+              "enabled": "1",
+              "skip": "fit",
+              "candidate": "5c",
+              "error": "0.35477"
+            },
+            {
+              "ms": 238789,
+              "enabled": "1",
+              "skip": "distance",
+              "candidate": "5d"
+            },
+            {
+              "ms": 238789,
+              "enabled": "1",
+              "skip": "exit",
+              "candidate": "5f",
+              "standing": "0"
+            },
+            {
+              "ms": 238789,
+              "enabled": "1",
+              "final": "5e"
+            }
+          ]
+        },
+        {
+          "gap": 0.48,
+          "heading": 90,
+          "ms": 244163,
+          "samples": 43,
+          "rising": 7,
+          "frames": [
+            {
+              "frame": 2701,
+              "elapsed_ms": 1382,
+              "file": "shot-6-0.p6",
+              "rising": 1
+            },
+            {
+              "frame": 2720,
+              "elapsed_ms": 2008,
+              "file": "shot-7-0.p6",
+              "rising": 1
+            },
+            {
+              "frame": 2738,
+              "elapsed_ms": 2602,
+              "file": "shot-8-0.p6",
+              "rising": 0
+            }
+          ],
+          "stock": [
+            "60"
+          ],
+          "final": [
+            "60"
+          ],
+          "decisions": [
+            {
+              "ms": 245480,
+              "enabled": "1",
+              "eligible": "1",
+              "mode": "2",
+              "speed": "100",
+              "fresh": "1"
+            },
+            {
+              "ms": 245480,
+              "enabled": "1",
+              "group": "3",
+              "stock": "60",
+              "error": "0.10729"
+            },
+            {
+              "ms": 245480,
+              "enabled": "1",
+              "skip": "group-or-count",
+              "count": "7"
+            },
+            {
+              "ms": 245480,
+              "enabled": "1",
+              "final": "60"
+            }
+          ]
+        },
+        {
+          "gap": 0.38,
+          "heading": 70,
+          "ms": 250981,
+          "samples": 43,
+          "rising": 6,
+          "frames": [
+            {
+              "frame": 2908,
+              "elapsed_ms": 1378,
+              "file": "shot-9-0.p6",
+              "rising": 1
+            },
+            {
+              "frame": 2927,
+              "elapsed_ms": 2002,
+              "file": "shot-10-0.p6",
+              "rising": 1
+            },
+            {
+              "frame": 2947,
+              "elapsed_ms": 2662,
+              "file": "shot-11-0.p6",
+              "rising": 0
+            }
+          ],
+          "stock": [
+            "60"
+          ],
+          "final": [
+            "60"
+          ],
+          "decisions": [
+            {
+              "ms": 252327,
+              "enabled": "1",
+              "eligible": "1",
+              "mode": "2",
+              "speed": "100",
+              "fresh": "1"
+            },
+            {
+              "ms": 252327,
+              "enabled": "1",
+              "group": "3",
+              "stock": "60",
+              "error": "0.08239"
+            },
+            {
+              "ms": 252327,
+              "enabled": "1",
+              "skip": "group-or-count",
+              "count": "7"
+            },
+            {
+              "ms": 252327,
+              "enabled": "1",
+              "final": "60"
+            }
+          ]
+        },
+        {
+          "gap": 0.38,
+          "heading": 110,
+          "ms": 257788,
+          "samples": 43,
+          "rising": 17,
+          "frames": [
+            {
+              "frame": 3115,
+              "elapsed_ms": 1384,
+              "file": "shot-12-0.p6",
+              "rising": 1
+            },
+            {
+              "frame": 3134,
+              "elapsed_ms": 2007,
+              "file": "shot-13-0.p6",
+              "rising": 1
+            },
+            {
+              "frame": 3154,
+              "elapsed_ms": 2665,
+              "file": "shot-14-0.p6",
+              "rising": 1
+            }
+          ],
+          "stock": [
+            "5e"
+          ],
+          "final": [
+            "5e"
+          ],
+          "decisions": [
+            {
+              "ms": 258908,
+              "enabled": "1",
+              "eligible": "1",
+              "mode": "2",
+              "speed": "100",
+              "fresh": "1"
+            },
+            {
+              "ms": 258908,
+              "enabled": "1",
+              "group": "3",
+              "stock": "5e",
+              "error": "0.10960"
+            },
+            {
+              "ms": 258908,
+              "enabled": "1",
+              "clip": "5e",
+              "standing": "0",
+              "sweep": "-1"
+            },
+            {
+              "ms": 258908,
+              "enabled": "1",
+              "skip": "fit",
+              "candidate": "5c",
+              "error": "0.34144"
+            },
+            {
+              "ms": 258908,
+              "enabled": "1",
+              "skip": "distance",
+              "candidate": "5d"
+            },
+            {
+              "ms": 258908,
+              "enabled": "1",
+              "skip": "exit",
+              "candidate": "5f",
+              "standing": "0"
+            },
+            {
+              "ms": 258908,
+              "enabled": "1",
+              "final": "5e"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "water2",
+      "job": "step",
+      "apk": "37c2317497d875b12ae2aa03db6711a6cb9f16642b5cb757b1d35d717285ae9c",
+      "recipe_sha256": "18f234f39d4020f393e52985c75abf48446f5840ded6ed93965fe4728122f13d",
+      "start": "01:36:15",
+      "end": "01:38:04",
+      "seconds": 109,
+      "max_status": 0,
+      "max_temperature": 37.9,
+      "trace_files": 20,
+      "trace_bytes": 112239616,
+      "clean_stop": true,
+      "profile_verified": 11,
+      "baseline_verified": 18,
+      "apk_restored": true,
+      "released": true,
+      "status": "failed",
+      "rt0": [
+        {
+          "frame": "2012",
+          "draw": "4415",
+          "rgb": "2691",
+          "max_rgb": "0.65234375",
+          "low": "1.3310547",
+          "high": "11.960938",
+          "pair": "1",
+          "raw": "1",
+          "status": "ok"
+        },
+        {
+          "frame": "2013",
+          "draw": "4410",
+          "rgb": "4469",
+          "max_rgb": "0.44726562",
+          "low": "1.3310547",
+          "high": "11.609375",
+          "pair": "1",
+          "raw": "1",
+          "status": "ok"
+        },
+        {
+          "frame": "2014",
+          "draw": "4410",
+          "rgb": "4958",
+          "max_rgb": "0.19140625",
+          "low": "1.3310547",
+          "high": "11.601562",
+          "pair": "1",
+          "raw": "1",
+          "status": "ok"
+        }
+      ],
+      "reason": "FAIL world-changed",
+      "sites": [
+        11
+      ]
+    },
+    {
+      "id": "actor3",
+      "job": "wall-off",
+      "apk": "0963d64f8eb5ce7f7890e91ebb6ee77338908a624ac907abf5d4bcb33de0fa20",
+      "recipe_sha256": "9f53804b90ebb85a88a28d506bdd1b44d4cbe988a6fe2dec981207f01951f642",
+      "start": "01:38:13",
+      "end": "01:40:48",
+      "seconds": 155,
+      "max_status": 0,
+      "max_temperature": 37.9,
+      "trace_files": 23,
+      "trace_bytes": 195779072,
+      "clean_stop": true,
+      "profile_verified": 11,
+      "baseline_verified": 18,
+      "apk_restored": true,
+      "released": true,
+      "status": "verified",
+      "gate": [
+        2041,
+        2042,
+        2043
+      ],
+      "wet_fx": 34,
+      "scene": {
+        "site": [
+          915.051,
+          -579.569,
+          13.13,
+          0.0,
+          1.0
+        ],
+        "camera": [
+          1.25,
+          3.2,
+          1.55
+        ],
+        "poses": [
+          [
+            0.31,
+            90
+          ],
+          [
+            0.4,
+            90
+          ],
+          [
+            0.48,
+            90
+          ],
+          [
+            0.38,
+            70
+          ],
+          [
+            0.38,
+            110
+          ]
+        ]
+      },
+      "poses": [
+        {
+          "gap": 0.31,
+          "heading": 90,
+          "ms": 230832,
+          "samples": 43,
+          "rising": 7,
+          "frames": [
+            {
+              "frame": 2451,
+              "elapsed_ms": 1371,
+              "file": "shot-0-0.p6",
+              "rising": 1
+            },
+            {
+              "frame": 2470,
+              "elapsed_ms": 1990,
+              "file": "shot-1-0.p6",
+              "rising": 0
+            },
+            {
+              "frame": 2489,
+              "elapsed_ms": 2610,
+              "file": "shot-2-0.p6",
+              "rising": 0
+            }
+          ],
+          "stock": [
+            "60"
+          ],
+          "final": [],
+          "decisions": [
+            {
+              "ms": 231583,
+              "enabled": "0",
+              "eligible": "1",
+              "mode": "2",
+              "speed": "100",
+              "fresh": "1"
+            },
+            {
+              "ms": 231583,
+              "enabled": "0",
+              "group": "3",
+              "stock": "60",
+              "error": "0.04957"
+            }
+          ]
+        },
+        {
+          "gap": 0.4,
+          "heading": 90,
+          "ms": 237625,
+          "samples": 42,
+          "rising": 16,
+          "frames": [
+            {
+              "frame": 2659,
+              "elapsed_ms": 1375,
+              "file": "shot-3-0.p6",
+              "rising": 0
+            },
+            {
+              "frame": 2678,
+              "elapsed_ms": 1995,
+              "file": "shot-4-0.p6",
+              "rising": 1
+            },
+            {
+              "frame": 2697,
+              "elapsed_ms": 2616,
+              "file": "shot-5-0.p6",
+              "rising": 1
+            }
+          ],
+          "stock": [
+            "5e"
+          ],
+          "final": [],
+          "decisions": [
+            {
+              "ms": 239034,
+              "enabled": "0",
+              "eligible": "1",
+              "mode": "2",
+              "speed": "100",
+              "fresh": "1"
+            },
+            {
+              "ms": 239034,
+              "enabled": "0",
+              "group": "3",
+              "stock": "5e",
+              "error": "0.09939"
+            }
+          ]
+        },
+        {
+          "gap": 0.48,
+          "heading": 90,
+          "ms": 244444,
+          "samples": 41,
+          "rising": 16,
+          "frames": [
+            {
+              "frame": 2867,
+              "elapsed_ms": 1375,
+              "file": "shot-6-0.p6",
+              "rising": 1
+            },
+            {
+              "frame": 2886,
+              "elapsed_ms": 1997,
+              "file": "shot-7-0.p6",
+              "rising": 1
+            },
+            {
+              "frame": 2905,
+              "elapsed_ms": 2620,
+              "file": "shot-8-0.p6",
+              "rising": 1
+            }
+          ],
+          "stock": [
+            "5e"
+          ],
+          "final": [],
+          "decisions": [
+            {
+              "ms": 245657,
+              "enabled": "0",
+              "eligible": "1",
+              "mode": "2",
+              "speed": "100",
+              "fresh": "1"
+            },
+            {
+              "ms": 245657,
+              "enabled": "0",
+              "group": "3",
+              "stock": "5e",
+              "error": "0.10303"
+            }
+          ]
+        },
+        {
+          "gap": 0.38,
+          "heading": 70,
+          "ms": 251200,
+          "samples": 41,
+          "rising": 7,
+          "frames": [
+            {
+              "frame": 3073,
+              "elapsed_ms": 1385,
+              "file": "shot-9-0.p6",
+              "rising": 1
+            },
+            {
+              "frame": 3092,
+              "elapsed_ms": 2008,
+              "file": "shot-10-0.p6",
+              "rising": 0
+            },
+            {
+              "frame": 3111,
+              "elapsed_ms": 2627,
+              "file": "shot-11-0.p6",
+              "rising": 0
+            }
+          ],
+          "stock": [
+            "60"
+          ],
+          "final": [],
+          "decisions": [
+            {
+              "ms": 252255,
+              "enabled": "0",
+              "eligible": "1",
+              "mode": "2",
+              "speed": "100",
+              "fresh": "1"
+            },
+            {
+              "ms": 252255,
+              "enabled": "0",
+              "group": "3",
+              "stock": "60",
+              "error": "0.08270"
+            }
+          ]
+        },
+        {
+          "gap": 0.38,
+          "heading": 110,
+          "ms": 257962,
+          "samples": 42,
+          "rising": 16,
+          "frames": [
+            {
+              "frame": 3279,
+              "elapsed_ms": 1384,
+              "file": "shot-12-0.p6",
+              "rising": 1
+            },
+            {
+              "frame": 3297,
+              "elapsed_ms": 1976,
+              "file": "shot-13-0.p6",
+              "rising": 1
+            },
+            {
+              "frame": 3318,
+              "elapsed_ms": 2657,
+              "file": "shot-14-0.p6",
+              "rising": 1
+            }
+          ],
+          "stock": [
+            "5e"
+          ],
+          "final": [],
+          "decisions": [
+            {
+              "ms": 259051,
+              "enabled": "0",
+              "eligible": "1",
+              "mode": "2",
+              "speed": "100",
+              "fresh": "1"
+            },
+            {
+              "ms": 259051,
+              "enabled": "0",
+              "group": "3",
+              "stock": "5e",
+              "error": "0.11105"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "water3",
+      "job": "step",
+      "apk": "41a1ed2bd260c3d53c9151e37a66091f3a832c91aa5c32f36fedb7ca1c88ef0c",
+      "recipe_sha256": "0544fde21cc33d0e0fb3936adf3fd2cb54810d602ae29d9758e414a3b27de011",
+      "start": "01:41:03",
+      "end": "01:43:07",
+      "seconds": 124,
+      "max_status": 0,
+      "max_temperature": 37.9,
+      "trace_files": 25,
+      "trace_bytes": 159264256,
+      "clean_stop": true,
+      "profile_verified": 11,
+      "baseline_verified": 18,
+      "apk_restored": true,
+      "released": true,
+      "status": "verified",
+      "rt0": [
+        {
+          "frame": "2110",
+          "draw": "4386",
+          "rgb": "2692",
+          "max_rgb": "0.73828125",
+          "low": "1.4511719",
+          "high": "11.945312",
+          "pair": "1",
+          "raw": "1",
+          "status": "ok"
+        },
+        {
+          "frame": "2111",
+          "draw": "4386",
+          "rgb": "4423",
+          "max_rgb": "0.4140625",
+          "low": "1.4277344",
+          "high": "11.882812",
+          "pair": "1",
+          "raw": "1",
+          "status": "ok"
+        },
+        {
+          "frame": "2112",
+          "draw": "4386",
+          "rgb": "5159",
+          "max_rgb": "0.24804688",
+          "low": "1.1611328",
+          "high": "11.945312",
+          "pair": "1",
+          "raw": "1",
+          "status": "ok"
+        }
+      ],
+      "gate": [
+        2110,
+        2111,
+        2112
+      ],
+      "wet_fx": 34,
+      "docks": {
+        "site": 21,
+        "material": 97,
+        "offset": 0.35,
+        "steps": 5,
+        "wet_steps": 5,
+        "foot": {
+          "1": 4,
+          "0": 1
+        },
+        "modes": {
+          "1": 5
+        },
+        "outcomes": {},
+        "submits": 0,
+        "photos": [
+          {
+            "ms": 526,
+            "file": "shot-0-0.p6",
+            "along": -2.135
+          },
+          {
+            "ms": 955,
+            "file": "shot-1-0.p6",
+            "along": -0.865
+          },
+          {
+            "ms": 1383,
+            "file": "shot-2-0.p6",
+            "along": 0.79
+          },
+          {
+            "ms": 1810,
+            "file": "shot-3-0.p6",
+            "along": 2.275
+          },
+          {
+            "ms": 2237,
+            "file": "shot-4-0.p6",
+            "along": 2.29
+          }
+        ],
+        "legs": 1,
+        "trigger": null,
+        "first": null
+      }
+    },
+    {
+      "id": "water4",
+      "job": "step",
+      "apk": "4441b57a4ad782c5b7628898d63e52bb61d4042b78633feff7d500683eabff2f",
+      "recipe_sha256": "86116e68563fdf9e928dab5190b380f4bb9de5d34702022bc0b6df1973c1663b",
+      "start": "01:44:04",
+      "end": "01:46:20",
+      "seconds": 136,
+      "max_status": 0,
+      "max_temperature": 37.9,
+      "trace_files": 31,
+      "trace_bytes": 196790272,
+      "clean_stop": true,
+      "profile_verified": 11,
+      "baseline_verified": 18,
+      "apk_restored": true,
+      "released": true,
+      "status": "verified",
+      "rt0": [
+        {
+          "frame": "2048",
+          "draw": "4396",
+          "rgb": "2722",
+          "max_rgb": "0.64453125",
+          "low": "1.4238281",
+          "high": "12",
+          "pair": "1",
+          "raw": "1",
+          "status": "ok"
+        },
+        {
+          "frame": "2049",
+          "draw": "4396",
+          "rgb": "3996",
+          "max_rgb": "0.38671875",
+          "low": "1.4238281",
+          "high": "12.007812",
+          "pair": "1",
+          "raw": "1",
+          "status": "ok"
+        },
+        {
+          "frame": "2050",
+          "draw": "4394",
+          "rgb": "4776",
+          "max_rgb": "0.23828125",
+          "low": "1.3125",
+          "high": "11.789062",
+          "pair": "1",
+          "raw": "1",
+          "status": "ok"
+        }
+      ],
+      "gate": [
+        2048,
+        2049,
+        2050
+      ],
+      "wet_fx": 31,
+      "docks": {
+        "site": 21,
+        "material": 97,
+        "offset": 0.35,
+        "steps": 11,
+        "wet_steps": 8,
+        "foot": {
+          "0": 7,
+          "1": 1
+        },
+        "modes": {
+          "1": 3,
+          "2": 1,
+          "3": 4
+        },
+        "outcomes": {
+          "edge": 1,
+          "created": 3
+        },
+        "submits": 56,
+        "photos": [
+          {
+            "ms": 527,
+            "file": "shot-0-0.p6",
+            "along": -2.184
+          },
+          {
+            "ms": 956,
+            "file": "shot-1-0.p6",
+            "along": -0.913
+          },
+          {
+            "ms": 1383,
+            "file": "shot-2-0.p6",
+            "along": 0.74
+          },
+          {
+            "ms": 1808,
+            "file": "shot-3-0.p6",
+            "along": 2.553
+          },
+          {
+            "ms": 2235,
+            "file": "shot-4-0.p6",
+            "along": 2.764
+          }
+        ],
+        "legs": 3,
+        "trigger": "material",
+        "first": 2522
+      }
+    },
+    {
+      "id": "water5",
+      "job": "step",
+      "apk": "bdc2f88d36cf6f4d20603dd152ae3a22adcf2ecb3c4e622f5157b9fe992bd785",
+      "recipe_sha256": "9af7dc013daf666139f87b4f663519f31a78be8d52153736a26dddc0602093f2",
+      "start": "01:47:01",
+      "end": "01:49:21",
+      "seconds": 140,
+      "max_status": 0,
+      "max_temperature": 37.9,
+      "trace_files": 42,
+      "trace_bytes": 254681600,
+      "clean_stop": true,
+      "profile_verified": 11,
+      "baseline_verified": 18,
+      "apk_restored": true,
+      "released": true,
+      "status": "verified",
+      "rt0": [
+        {
+          "frame": "2130",
+          "draw": "4426",
+          "rgb": "1561",
+          "max_rgb": "0.67382812",
+          "low": "1.4121094",
+          "high": "11.976562",
+          "pair": "1",
+          "raw": "1",
+          "status": "ok"
+        },
+        {
+          "frame": "2131",
+          "draw": "4426",
+          "rgb": "1305",
+          "max_rgb": "0.43359375",
+          "low": "1.4179688",
+          "high": "11.90625",
+          "pair": "1",
+          "raw": "1",
+          "status": "ok"
+        },
+        {
+          "frame": "2132",
+          "draw": "4426",
+          "rgb": "673",
+          "max_rgb": "0.36328125",
+          "low": "2.7988281",
+          "high": "7.484375",
+          "pair": "1",
+          "raw": "1",
+          "status": "ok"
+        },
+        {
+          "frame": "2612",
+          "draw": "1388",
+          "rgb": "0",
+          "max_rgb": "0",
+          "low": "0",
+          "high": "0",
+          "pair": "1",
+          "raw": "0",
+          "status": "ok"
+        },
+        {
+          "frame": "2613",
+          "draw": "1374",
+          "rgb": "830",
+          "max_rgb": "1.3808594",
+          "low": "0.18554688",
+          "high": "3.9921875",
+          "pair": "1",
+          "raw": "1",
+          "status": "ok"
+        },
+        {
+          "frame": "2614",
+          "draw": "1374",
+          "rgb": "2865",
+          "max_rgb": "1.0244141",
+          "low": "0.29980469",
+          "high": "3.40625",
+          "pair": "1",
+          "raw": "1",
+          "status": "ok"
+        }
+      ],
+      "gate": [
+        2130,
+        2131,
+        2132
+      ],
+      "wet_fx": 32,
+      "docks": {
+        "site": 21,
+        "material": 97,
+        "offset": 0.35,
+        "steps": 11,
+        "wet_steps": 8,
+        "foot": {
+          "0": 7,
+          "1": 1
+        },
+        "modes": {
+          "1": 3,
+          "2": 1,
+          "3": 4
+        },
+        "outcomes": {
+          "edge": 1,
+          "created": 3
+        },
+        "submits": 56,
+        "photos": [
+          {
+            "ms": 525,
+            "file": "shot-0-0.p6",
+            "along": -2.191
+          },
+          {
+            "ms": 949,
+            "file": "shot-1-0.p6",
+            "along": -0.929
+          },
+          {
+            "ms": 1342,
+            "file": "shot-2-0.p6",
+            "along": 0.58
+          },
+          {
+            "ms": 1770,
+            "file": "shot-3-0.p6",
+            "along": 2.443
+          },
+          {
+            "ms": 2198,
+            "file": "shot-4-0.p6",
+            "along": 2.744
+          }
+        ],
+        "legs": 3,
+        "trigger": "contact",
+        "first": 2612
+      }
+    },
+    {
+      "id": "water6",
+      "job": "step-off",
+      "apk": "bdc2f88d36cf6f4d20603dd152ae3a22adcf2ecb3c4e622f5157b9fe992bd785",
+      "recipe_sha256": "e9b6898316d68046d0e4236a1355ceb7b8b8154a6c8ba72ae1385d2c7e09d16b",
+      "start": "01:49:24",
+      "end": "01:51:38",
+      "seconds": 134,
+      "max_status": 0,
+      "max_temperature": 37.9,
+      "trace_files": 19,
+      "trace_bytes": 138944512,
+      "clean_stop": true,
+      "profile_verified": 11,
+      "baseline_verified": 18,
+      "apk_restored": true,
+      "released": true,
+      "status": "verified",
+      "gate": [
+        2064,
+        2065,
+        2066
+      ],
+      "wet_fx": 33,
+      "docks": {
+        "site": 21,
+        "material": 97,
+        "offset": 0.35,
+        "steps": 11,
+        "wet_steps": 8,
+        "foot": {
+          "0": 6,
+          "1": 2
+        },
+        "modes": {
+          "1": 2,
+          "2": 1,
+          "3": 5
+        },
+        "outcomes": {
+          "off": 5
+        },
+        "submits": 0,
+        "photos": [
+          {
+            "ms": 526,
+            "file": "shot-0-0.p6",
+            "along": -2.184
+          },
+          {
+            "ms": 946,
+            "file": "shot-1-0.p6",
+            "along": -0.939
+          },
+          {
+            "ms": 1373,
+            "file": "shot-2-0.p6",
+            "along": 0.708
+          },
+          {
+            "ms": 1801,
+            "file": "shot-3-0.p6",
+            "along": 2.524
+          },
+          {
+            "ms": 2229,
+            "file": "shot-4-0.p6",
+            "along": 2.734
+          }
+        ],
+        "legs": 3,
+        "trigger": "contact",
+        "first": 2530
+      }
+    }
+  ]
+}

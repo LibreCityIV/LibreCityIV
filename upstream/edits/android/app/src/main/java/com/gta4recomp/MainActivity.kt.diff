@@ -1,0 +1,493 @@
+d4 1
+d24 1
+d31 3
+a33 3
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
+a34 1
+import android.util.Log
+d52 1
+d66 10
+a86 1
+        // Keep the original key so installed Fold8 profiles retain their controls.
+d88 5
+d105 16
+d122 14
+d141 7
+a147 1
+        internalDataDir: String
+d150 1
+d152 1
+a152 1
+    private external fun nativeFoldHost(total: Long, available: Long, threshold: Long, milliHz: Int): Int
+a153 29
+    private val frameRate = FoldFrameRate()
+    private var nextHostSample = 0L
+    private fun sampleFoldHost(force: Boolean = false) {
+        val now = SystemClock.elapsedRealtime()
+        if (!force && now < nextHostSample) return
+        nextHostSample = now + 2000L
+        val info = android.app.ActivityManager.MemoryInfo()
+        getSystemService(android.app.ActivityManager::class.java)?.getMemoryInfo(info)
+        val hz = surfaceView.display?.refreshRate ?: 0f
+        val presents = nativeFoldHost(info.totalMem, info.availMem, info.threshold, (hz * 1000f + 0.5f).toInt())
+        if (force) {
+            frameRate.reset(presents)
+            return
+        }
+        if (Build.VERSION.SDK_INT < 30 || !resumed || !gameRunning || stoppingInProgress) return
+        val surface = activeSurface ?: return
+        if (!surface.isValid) return
+        frameRate.sample(presents, hz) {
+            try {
+                surface.setFrameRate(60f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
+                Log.i("FoldRate", "Requested 60 Hz after Present $presents (observed $hz Hz)")
+                true
+            } catch (e: RuntimeException) {
+                Log.w("FoldRate", "Surface rejected 60 Hz after Present $presents", e)
+                false
+            }
+        }
+    }
+
+d158 4
+a161 1
+        verifiedExe: ByteArray
+d164 1
+a164 5
+    private external fun nativeAttachActivity()
+    private external fun nativeDetachActivity()
+    private external fun nativeSessionId(): Long // -1 for a superseded Activity; 0 for Idle
+    private external fun nativeIsStopping(): Boolean
+    private external fun nativeStopGame(destroyingActivity: Boolean)
+d172 4
+d180 4
+a183 1
+        microHudMode: Int
+d209 1
+d213 7
+a219 1
+    private val engineChecks = mutableMapOf<CheckBox, File>()
+d222 1
+d229 6
+a240 3
+    private var verifyingExe = false
+    private var waitingForSurface = false
+    private var resumed = false
+d242 5
+a246 1
+    private var currentGameDir = ""
+a248 1
+    private var observedSession = 0L
+d256 1
+a256 1
+    private var activeSurfaceFormat: Int? = null
+d261 2
+d342 1
+a342 2
+        check(packageName == Fold8Ce.PACKAGE)
+        nativeAttachActivity()
+d363 1
+a365 1
+        observeExistingSession()
+d380 1
+d390 13
+a402 11
+        return try {
+            val external = getExternalFilesDir(null)
+            Log.i(Fold8Ce.TAG, "uid=${android.os.Process.myUid()} externalFilesDir=$external")
+            val game = Fold8Ce.gameDir(external)
+            logFold8Storage(game.parentFile!!)
+            logFold8Storage(game)
+            logFold8Storage(File(game, "GTAIV.exe"))
+            game.absolutePath
+        } catch (e: Exception) {
+            Log.e(Fold8Ce.TAG, "Cannot access app game directory", e)
+            ""
+d404 5
+d411 3
+a413 2
+    private fun logFold8Storage(file: File) {
+        val path = file.absolutePath
+d415 12
+a426 6
+            val st = Os.stat(path)
+            Log.i(Fold8Ce.TAG, "stat $path uid=${st.st_uid} gid=${st.st_gid} mode=${st.st_mode.toString(8)}")
+            Os.close(Os.open(path, OsConstants.O_RDONLY or OsConstants.O_CLOEXEC or OsConstants.O_NOFOLLOW, 0))
+            Log.i(Fold8Ce.TAG, "open OK $path")
+        } catch (e: ErrnoException) {
+            Log.e(Fold8Ce.TAG, "access $path errno=${e.errno} ${e.message}")
+a430 2
+        resumed = false
+        waitingForSurface = false
+a443 9
+        if (nativeSessionId() < 0L) {
+            nativeAttachActivity()
+            activeSurface?.takeIf { it.isValid }?.let { nativeResumeSurface(it) }
+            observeExistingSession()
+        }
+        frameRate.reset()
+        resumed = true
+        refreshEngineChecks()
+        resumePendingLaunch()
+d447 1
+d473 2
+a474 10
+        val current = nativeSessionId()
+        if (current >= 0L) {
+            releaseHeldControls()
+            if (!isChangingConfigurations && current > 0L && current == observedSession) {
+                nativeStopGame(true)
+            }
+            if (activeSurface != null) nativeSurfaceDestroyed()
+        }
+        nativeDetachActivity()
+        observedSession = 0L
+d503 22
+d526 1
+d556 1
+a556 1
+        nativeSetPadConnected(0, new0 != -1)
+d558 2
+d562 4
+a565 1
+            val p1Name = slot0Dev?.name ?: "None"
+d567 1
+a567 1
+            padStatusText.text = "P1: $p1Name | P2: $p2Name"
+d581 3
+a583 14
+    // The native rumble thread owns no UI state. A queued event can outlive
+    // either its Activity or the session that sent it.
+    @Suppress("unused")
+    fun onNativeRumble(session: Long, padIdx: Int, lowFreq: Int, highFreq: Int, durationMs: Int) {
+        mainHandler.post {
+            if (session > 0 && session == observedSession && session == nativeSessionId() &&
+                resumed && !isDestroyed && !stoppingInProgress && !nativeIsStopping()) {
+                deliverRumble(padIdx, lowFreq, highFreq, durationMs)
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun deliverRumble(padIdx: Int, lowFreq: Int, highFreq: Int, durationMs: Int) {
+d632 7
+a638 1
+            showLauncherOverlay()
+d641 1
+a641 1
+        finish()
+a654 8
+        if (keyCode == KeyEvent.KEYCODE_F10) {
+            if (action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
+                gameRunning && !stoppingInProgress) {
+                Log.i(Fold8Ce.TAG, "F10 stop requested")
+                onStopClicked()
+            }
+            return true
+        }
+d663 1
+a663 1
+                val swap = (::swapAbxyCheck.isInitialized && swapAbxyCheck.isChecked)
+a900 1
+                    sampleFoldHost()
+d907 4
+a910 3
+                    val cpu7 = cols.getOrNull(3) ?: "0"
+                    val mem = cols.getOrNull(4) ?: "0"
+                    val prime = cols.getOrNull(5) ?: "0.0"
+d913 1
+a913 1
+                        "$fps FPS | ${p99}ms P99 | ${watt}W | CPU7 ${cpu7}MHz (${prime}%) | ${mem} MiB"
+d915 1
+a915 1
+                        "$fps FPS | ${p99}ms P99 | ${watt}W"
+a1004 1
+        sampleFoldHost(true)
+a1007 1
+        activeSurfaceFormat = null
+a1008 1
+        resumePendingLaunch()
+d1012 5
+a1016 5
+        val sameFormat = activeSurfaceFormat == null || format == activeSurfaceFormat
+        activeSurfaceFormat = format
+        if (sameFormat && holder.surface === activeSurface &&
+            width == activeSurfaceW && height == activeSurfaceH) return
+        frameRate.reset()
+a1025 1
+        activeSurfaceFormat = null
+d1053 1
+a1053 1
+            text = "GTA IV · Complete Edition · Fold8"
+d1059 1
+a1059 1
+            text = "P1: None | P2: None"
+d1114 38
+a1151 15
+        form.addView(makeSectionHeader("2. 2040 × 1540 · 30 FPS · Mesa Turnip 27"))
+        form.addView(TextView(this).apply {
+            text = "Engine features · GTA IV only · Applied at launch"
+            setTextColor(Color.parseColor("#CFD8DC"))
+            textSize = 12f
+        })
+        form.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(makeEngineCheck("Local rain gusts", "iv-rain-gusts"),
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(makeEngineCheck("Footstep ripples in puddles", "iv-contact-ripples"),
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f))
+        })
+        form.addView(makeSectionHeader("3. Controls & display"))
+d1158 2
+d1162 1
+a1162 1
+        swapAbxyCheck = makeCheckBox("Swap ABXY", false).apply {
+d1165 3
+d1174 1
+a1174 1
+        rumbleCheck = makeCheckBox("Controller vibration", true).apply {
+d1178 1
+d1213 24
+a1236 1
+        form.addView(makeSectionHeader("4. Local game & saves"))
+d1247 1
+d1259 2
+d1265 7
+d1277 1
+a1277 1
+        exportSaveButton = makeButton("Export Save") { launchExportSavePicker() }
+d1297 1
+a1297 1
+            val (fixedW, fixedH) = 2040 to 1540
+d1325 1
+a1325 1
+            text = "— FPS"
+d1357 10
+a1369 2
+        refreshEngineChecks()
+        if (::byogHealthText.isInitialized && !gameRunning) runAssetVerification()
+a1371 52
+    private fun canEditEngineFeatures() = selectedEpisode == 0 && launcherOverlayVisible &&
+        !verifyingExe && !gameRunning && !stoppingInProgress && !nativeIsGameRunning()
+
+    private fun engineFlagSet(file: File): Boolean {
+        val info = try {
+            Os.lstat(file.absolutePath)
+        } catch (e: ErrnoException) {
+            if (e.errno == OsConstants.ENOENT) return false
+            throw e
+        }
+        // Never replace or delete an unexpected file in the app directory.
+        check(OsConstants.S_ISREG(info.st_mode) && info.st_size == 0L &&
+            info.st_nlink == 1L && info.st_uid == android.os.Process.myUid())
+        return true
+    }
+
+    private fun makeEngineCheck(label: String, name: String): CheckBox {
+        val file = File(filesDir, name)
+        return makeCheckBox(label, false).apply {
+            engineChecks[this] = file
+            setOnClickListener {
+                if (canEditEngineFeatures()) {
+                    try {
+                        if (isChecked != engineFlagSet(file)) {
+                            check(if (isChecked) file.createNewFile() else file.delete())
+                        }
+                    } catch (e: Exception) {
+                        Log.e(Fold8Ce.TAG, "Cannot save engine setting $name", e)
+                        statusText.text = "Could not save engine setting. Please try again."
+                    }
+                }
+                refreshEngineChecks()
+            }
+        }
+    }
+
+    private fun refreshEngineChecks() {
+        val editable = canEditEngineFeatures()
+        for ((box, file) in engineChecks) {
+            try {
+                box.isChecked = selectedEpisode == 0 && engineFlagSet(file)
+                box.isEnabled = editable
+            } catch (e: Exception) {
+                Log.e(Fold8Ce.TAG, "Cannot read engine setting ${file.name}", e)
+                box.isChecked = false
+                box.isEnabled = false
+                statusText.text = "Engine setting unavailable."
+            }
+            box.alpha = if (box.isEnabled) 1f else 0.55f
+        }
+    }
+
+d1394 1
+a1394 1
+        if (!::gyroSensSeek.isInitialized) return
+d1397 4
+d1405 4
+a1408 1
+            microHudSpinner.selectedItemPosition
+d1413 10
+d1429 6
+d1437 7
+a1443 1
+            filesDir.absolutePath
+d1451 5
+a1455 3
+        val res = when {
+            dir.isEmpty() -> "MISSING: App storage unavailable"
+            else -> Fold8Ce.checkAssets(File(dir), selectedEpisode)
+d1457 1
+a1457 1
+        if (!res.startsWith("OK:")) Log.e(Fold8Ce.TAG, res)
+a1465 7
+    private fun resumePendingLaunch() {
+        if (waitingForSurface && resumed && activeSurface?.isValid == true) {
+            waitingForSurface = false
+            surfaceView.post { onLaunchClicked() }
+        }
+    }
+
+a1466 1
+        if (verifyingExe || isFinishing || isDestroyed || nativeSessionId() < 0L) return
+d1478 5
+a1482 3
+        if (!resumed || activeSurface?.isValid != true) {
+            waitingForSurface = true
+            statusText.text = "Waiting for display…"
+a1484 1
+        persistPrefs()
+a1487 26
+        verifyingExe = true
+        updateActionButtonsEnabled()
+        statusText.text = "Checking GTAIV.exe SHA-256…"
+        Thread({
+            val result = runCatching { Fold8Ce.verifiedExe(getExternalFilesDir(null)) }
+            mainHandler.post {
+                if (isFinishing || isDestroyed) return@post
+                verifyingExe = false
+                updateActionButtonsEnabled()
+                if (nativeSessionId() != 0L) return@post
+                if (!resumed || activeSurface?.isValid != true) {
+                    statusText.text = "Launch cancelled. Return to the game and retry."
+                    return@post
+                }
+                val bytes = result.getOrElse {
+                    Log.e(Fold8Ce.TAG, "CE verification failed", it)
+                    statusText.text = "Cannot launch: ${it.message}"
+                    return@post
+                }
+                Log.i(Fold8Ce.TAG, "Verified GTAIV.exe SHA-256=${Fold8Ce.SHA256}")
+                launchVerified(bytes)
+            }
+        }, "Fold8Verify").start()
+    }
+
+    private fun launchVerified(verifiedExe: ByteArray) {
+a1489 4
+        if (!drvResult.startsWith("TURNIP_OK:")) {
+            statusText.text = "Fold8 requires Mesa Turnip"
+            return
+        }
+d1496 1
+a1496 7
+            if (!resumed || isFinishing || isDestroyed || nativeSessionId() != 0L ||
+                activeSurface?.isValid != true) {
+                launcherOverlayVisible = true
+                setGameFullscreenMode(false)
+                return@post
+            }
+            sampleFoldHost(true)
+d1501 4
+a1504 1
+                verifiedExe
+a1506 2
+                frameRate.reset(0)
+                observedSession = nativeSessionId()
+d1513 1
+a1513 1
+                pollGameLifecycle(observedSession)
+d1517 1
+a1517 1
+                statusText.text = "Failed to start — ${nativeGetRuntimeStatus()}"
+d1522 3
+a1524 23
+    private fun observeExistingSession() {
+        val id = nativeSessionId()
+        if (id < 0L) return
+        observedSession = id
+        gameRunning = id != 0L
+        stoppingInProgress = gameRunning && nativeIsStopping()
+        launcherOverlayVisible = !gameRunning || stoppingInProgress
+        updateActionButtonsEnabled()
+        if (gameRunning) {
+            statusText.text = nativeGetRuntimeStatus()
+            setGameFullscreenMode(!stoppingInProgress)
+            pollGameLifecycle(id)
+        }
+    }
+
+    private fun pollGameLifecycle(id: Long) {
+        if (isDestroyed || !gameRunning || observedSession != id) return
+        val current = nativeSessionId()
+        if (current < 0L) return
+        if (current == 0L) {
+            val status = nativeGetRuntimeStatus()
+            if (stoppingInProgress) Log.i(Fold8Ce.TAG, "STOP_COMPLETE $status")
+            statusText.text = if (stoppingInProgress) "Stopped — $status" else "Exited — $status"
+a1526 1
+            observedSession = 0L
+d1531 1
+d1535 1
+a1535 7
+        if (current != id) return
+        if (nativeIsStopping()) {
+            stoppingInProgress = true
+            updateActionButtonsEnabled()
+            statusText.text = nativeGetRuntimeStatus()
+        }
+        mainHandler.postDelayed({ pollGameLifecycle(id) }, if (stoppingInProgress) 100L else 500L)
+a1538 2
+        if (!gameRunning || stoppingInProgress || nativeSessionId() != observedSession) return
+        stoppingInProgress = true
+d1542 13
+a1554 2
+        updateActionButtonsEnabled()
+        launchButton.text = "STOPPING..."
+d1557 14
+d1572 2
+a1573 2
+        val idle = !verifyingExe && !gameRunning && !stoppingInProgress
+        refreshEngineChecks()
+d1576 1
+a1576 2
+        launchButton.isEnabled = !verifyingExe && !stoppingInProgress
+        stopButton.isEnabled = !stoppingInProgress
+d1579 21
+d1601 15
+d1633 1
+a1633 1
+            statusText.text = "No SGTA4* save found yet to export"
+a1647 1
+        if (gameRunning || stoppingInProgress || verifyingExe) return
+d1649 19
+d1674 1
+a1674 1
+        File(filesDir, Fold8Ce.PROFILE)
+d1724 60
+d1786 3
+d1791 9
+d1806 27
+d1839 6
+d1847 1
+d1852 4
+d1863 4
+d1868 6
+a1873 1
+        microHudSpinner.setSelection(p.getInt("microHud", 0))
+d1875 2
+a1876 1
+        gyroCheck.isChecked = p.getBoolean("gyroEnabled", false)
+d1881 12

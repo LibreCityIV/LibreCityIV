@@ -1,0 +1,30 @@
+name: Propose a scene improvement
+description: Describe one moment in Liberty City and what should stay true to IV. English or Russian.
+title: "[Scene] "
+body:
+  - type: textarea
+    id: where
+    attributes:
+      label: Where can someone see it?
+      description: Location, campaign, time, weather, camera and player action. Say which version you observed.
+    validations:
+      required: true
+  - type: textarea
+    id: change
+    attributes:
+      label: What happens now and what would you change?
+      description: Describe the specific detail and how to check it in motion. Ideas without code are welcome.
+    validations:
+      required: true
+  - type: textarea
+    id: preserve
+    attributes:
+      label: What must stay the same?
+      description: Consider the mood, reactions, timing, controls and mission behavior. Should the change be optional?
+    validations:
+      required: true
+  - type: input
+    id: credit
+    attributes:
+      label: Related project or mod
+      description: Link the original author and terms if relevant. Do not upload archives or game files.

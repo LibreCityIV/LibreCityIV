@@ -1,0 +1,142 @@
+{
+  "takes": [
+    {
+      "status": "cinematic",
+      "recording": 953,
+      "samples": 146,
+      "trigger_frame": 2009,
+      "capture": {
+        "frame": 2008,
+        "game_ms": 219497,
+        "play_ms": 4115,
+        "speed": 10.247,
+        "distance_m": 1.0487,
+        "xyz": [
+          910.3214,
+          -554.8425,
+          13.7666
+        ],
+        "wet": 7
+      },
+      "captured_frames": [
+        2010,
+        2011,
+        2012
+      ],
+      "image_size": [
+        2040,
+        1540
+      ],
+      "wet_events": 30,
+      "wet_status": "observed",
+      "ripple_validated": false,
+      "history_sha256": "94f577ab90dcc5b49b5616d79c039bf6123495f8f9316208c86a47695a050de1"
+    },
+    {
+      "status": "cinematic",
+      "recording": 953,
+      "samples": 146,
+      "trigger_frame": 1894,
+      "capture": {
+        "frame": 1893,
+        "game_ms": 218052,
+        "play_ms": 4112,
+        "speed": 10.281,
+        "distance_m": 1.0856,
+        "xyz": [
+          910.2938,
+          -554.8669,
+          13.7687
+        ],
+        "wet": 7
+      },
+      "captured_frames": [
+        1895,
+        1896,
+        1897
+      ],
+      "image_size": [
+        2040,
+        1540
+      ],
+      "wet_events": 33,
+      "wet_status": "observed",
+      "ripple_validated": false,
+      "history_sha256": "62f8ec88dd5dd39ad326f87c01f60f545afd1a72e17febf294bbba6268d351c9"
+    }
+  ],
+  "trigger_delta_ms": 3,
+  "position_delta_m": 0.0369,
+  "speed_delta_mps": 0.034,
+  "upper_half": [
+    {
+      "frames": [
+        2010,
+        1895
+      ],
+      "status": "drift",
+      "tracks": 296,
+      "cells": 8,
+      "median_px": 0.101,
+      "p90_px": 9.051
+    },
+    {
+      "frames": [
+        2011,
+        1896
+      ],
+      "status": "drift",
+      "tracks": 284,
+      "cells": 8,
+      "median_px": 0.088,
+      "p90_px": 7.053
+    },
+    {
+      "frames": [
+        2012,
+        1897
+      ],
+      "status": "drift",
+      "tracks": 291,
+      "cells": 8,
+      "median_px": 0.102,
+      "p90_px": 4.704
+    }
+  ],
+  "upper_quarter_exploratory": [
+    {
+      "frames": [
+        2010,
+        1895
+      ],
+      "status": "within_budget",
+      "tracks": 238,
+      "cells": 7,
+      "median_px": 0.096,
+      "p90_px": 0.697
+    },
+    {
+      "frames": [
+        2011,
+        1896
+      ],
+      "status": "within_budget",
+      "tracks": 251,
+      "cells": 7,
+      "median_px": 0.112,
+      "p90_px": 0.946
+    },
+    {
+      "frames": [
+        2012,
+        1897
+      ],
+      "status": "within_budget",
+      "tracks": 252,
+      "cells": 8,
+      "median_px": 0.137,
+      "p90_px": 0.961
+    }
+  ],
+  "p90_limit_px": 2
+}

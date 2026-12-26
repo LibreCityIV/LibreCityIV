@@ -1,0 +1,4 @@
+mode,n,fps,p95_ms,p99_ms,slow50,slow100,max_ms,map_draws,candidate_draws,merged_from,merged_to,saved,saved_pct,nonempty_exact,blank,different,errors
+audit,616,25.7165,58.3334,66.6667,134,1,145.532031,1422094,809973,294200,38721,255479,17.96,139,200,0,0
+control,719,30.0,33.3334,33.3335,0,0,37.5,,,,,,,,,,
+fast,719,30.0,33.3334,33.3334,0,0,37.500053,1669081,963276,690971,84210,606761,36.35,6,18,0,0

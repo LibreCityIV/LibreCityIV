@@ -1,0 +1,374 @@
+a49 365
+def patch_fold8(src: Path) -> None:
+    """Keep the other Android targets on their existing driver policy."""
+    guard = 'std::getenv("GTA4_FOLD8_TURNIP")'
+    patch_file(src / "vulkan/vulkan_loader.cpp", "Fold8 missing Vulkan hook", [
+        ("#include <tuple>", "#include <tuple>\n#include <cstdlib>"),
+        ("    static const std::array dllNames = {", f"""#if defined(__ANDROID__)
+    if ({guard}) {{
+      Logger::err("Fold8 missing Vulkan hook");
+      return {{ }};
+    }}
+#endif
+    static const std::array dllNames = {{"""),
+    ])
+    patch_file(src / "dxvk/dxvk_instance.cpp", "Fold8 requires Mesa Turnip", [
+        ('      if (filter.testAdapter(*adapter)) {', """#if defined(__ANDROID__)
+      if (env::getEnvVar("GTA4_FOLD8_TURNIP") == "1" &&
+          adapter->info().driverId != VK_DRIVER_ID_MESA_TURNIP) {
+        Logger::err("Fold8 requires Mesa Turnip");
+        continue;
+      }
+#endif
+      if (filter.testAdapter(*adapter)) {"""),
+    ])
+    patch_file(src / "d3d9/d3d9_device.cpp", "Fold8 texture budget", [
+        ("#include <cfloat>", "#include <cfloat>\n#include <cstdlib>"),
+        ("    return UINT(memory) & range;", f"""#if defined(__ANDROID__)
+    // Fold8 texture budget. The driver reports usage including resources
+    // already tracked by D3D9. Clamp the two estimates, never subtract twice.
+    static const bool fold8 = {guard} != nullptr;
+    if (fold8 && m_dxvkDevice->features().extMemoryBudget) {{
+      const auto heaps = m_dxvkDevice->adapter()->getMemoryHeapInfo();
+      VkDeviceSize largest = 0, remaining = 0;
+      for (uint32_t i = 0; i < heaps.heapCount; ++i) {{
+        const auto& h = heaps.heaps[i];
+        if (!(h.heapFlags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) || h.heapSize <= largest)
+          continue;
+        largest = h.heapSize;
+        const auto budget = std::min(h.memoryBudget, h.heapSize);
+        remaining = budget - std::min(budget, h.memoryAllocated);
+      }}
+      if (largest)
+        memory = int64_t(std::min<VkDeviceSize>(VkDeviceSize(memory), remaining));
+      static const bool logged = (Logger::info(str::format("Fold8 texture budget (MiB): ",
+        remaining >> 20, ", D3D9: ", memory >> 20)), true);
+      (void)logged;
+    }} else if (fold8) {{
+      static const bool warned = (Logger::warn("Fold8 texture budget unavailable"), true);
+      (void)warned;
+    }}
+#endif
+    return UINT(memory) & range;"""),
+    ])
+    monitor = src / "wsi/sdl2/wsi_monitor_sdl2.cpp"
+    dims = "  static void gta4GetAndroidDisplayDims(uint32_t* outW, uint32_t* outH) {"
+    mode = "    pMode->refreshRate  = WsiRational{ 60000, 1000 };"
+    patch_file(monitor, "gta4AndroidRefreshMilliHz", [
+        (dims, """  static uint32_t gta4AndroidRefreshMilliHz() {
+    using Rate = uint32_t(*)();
+    static auto rate = [] {
+      auto h = dlopen("libgta4recomp.so", RTLD_NOLOAD | RTLD_LAZY);
+      return reinterpret_cast<Rate>(dlsym(h ? h : RTLD_DEFAULT, "gta4_android_get_refresh_millihz"));
+    }();
+    const uint32_t value = rate ? rate() : 0u;
+    return value ? value : 60000u;
+  }
+
+""" + dims),
+        *[(mode, mode.replace("60000", "gta4AndroidRefreshMilliHz()"))] * 3,
+    ])
+    patch_file(src / "dxvk/dxvk_presenter.cpp", "Fold8 Android refresh", [
+        ("    if (info.isVariableRefresh) {\n      // Note that VRR", """#if defined(__ANDROID__)
+    // Fold8 Android refresh is authoritative for a fixed-rate display when
+    // Vulkan reports a different period. Leave variable timing untouched.
+    using Rate = uint32_t(*)();
+    static auto rate = reinterpret_cast<Rate>(gta4PresenterSym("gta4_android_get_refresh_millihz"));
+    const uint32_t mhz = rate ? rate() : 0u;
+    if (mhz && !info.isVariableRefresh) {
+      const uint64_t ns = 1000000000000ull / mhz;
+      if (info.refreshIntervalNs < ns - ns / 100 || info.refreshIntervalNs > ns + ns / 100) {
+        Logger::info(str::format("Fold8 Android refresh (mHz): ", mhz,
+          ", Vulkan interval (ns): ", info.refreshIntervalNs));
+        info.refreshIntervalNs = ns;
+      }
+    }
+#endif
+    if (info.isVariableRefresh) {
+      // Note that VRR"""),
+    ])
+
+
+def patch_fold8_clock(src: Path) -> None:
+    presenter = src / "dxvk/dxvk_presenter.cpp"
+    previous = presenter.read_text()
+    if "Fold8 display clock" in previous and "Fold8 display clock v2" not in previous:
+        raise RuntimeError("Rebuild from clean DXVK sources to replace an older Fold8 clock")
+    target = src / "dxvk/fold8_clock.h"
+    data = Path(__file__).with_name(target.name).read_bytes()
+    if not target.is_file() or target.read_bytes() != data:
+        target.write_bytes(data)
+    patch_file(src / "dxvk/dxvk_presenter.h", "m_foldClock", [
+        ("#include <functional>", """#include <functional>
+#if defined(__ANDROID__)
+#include "fold8_clock.h"
+#endif"""),
+        ("    PresenterTimingInfo                     m_timingMode = { };", """    PresenterTimingInfo                     m_timingMode = { };
+#if defined(__ANDROID__)
+    FoldPresentClock                        m_foldClock;
+#endif"""),
+    ])
+    patch_file(presenter, "Fold8 display clock v2", [
+        ("#include <algorithm>", "#include <algorithm>\n#include <cstdlib>"),
+        ("    m_timingMode.reference = PresenterTimingFeedback();", """    m_timingMode.reference = PresenterTimingFeedback();
+#if defined(__ANDROID__)
+    m_foldClock.resetPhase(); // Fold8 display clock v2
+#endif"""),
+        ("    m_timingMode = PresenterTimingInfo();", """    m_timingMode = PresenterTimingInfo();
+#if defined(__ANDROID__)
+    m_foldClock = { };
+#endif"""),
+        ("    // Calibrate all known time domains at once", """#if defined(__ANDROID__)
+    const auto foldNow = uint64_t(dxvk::high_resolution_clock::get_counter());
+    if (m_foldClock.retryAfter > foldNow)
+      return false;
+#endif
+
+    // Calibrate all known time domains at once"""),
+        ("      m_timingDomains->lastCalibration = dxvk::high_resolution_clock::time_point();", """#if defined(__ANDROID__)
+      if (std::getenv("GTA4_FOLD8_TURNIP")) {
+        if (!m_foldClock.retryAfter)
+          Logger::warn(str::format("Fold8 display clock: calibration failed ", int(status)));
+        m_foldClock.retryAfter = foldNow + 1000000000ull;
+      }
+#endif
+      m_timingDomains->lastCalibration = dxvk::high_resolution_clock::time_point();"""),
+        ("    // Remember when we last calibrated everything", """#if defined(__ANDROID__)
+    m_foldClock.retryAfter = 0;
+#endif
+    // Remember when we last calibrated everything"""),
+        ("""      updateTimingDomains();
+
+      if (!recalibrateTimeDomains())
+        return commitTimingFeedback(feedback, true);""", """#if defined(__ANDROID__)
+      // The old report and retry timer belong to the previous clock domain.
+      if (std::getenv("GTA4_FOLD8_TURNIP")) {
+        m_foldClock = { };
+        m_timingMode.lastReport = { };
+        m_timingDomains.reset();
+      }
+#endif
+      updateTimingDomains();
+
+      if (!recalibrateTimeDomains()) {
+#if defined(__ANDROID__)
+        if (std::getenv("GTA4_FOLD8_TURNIP"))
+          updateTimingMode();
+#endif
+        return commitTimingFeedback(feedback, true);
+      }"""),
+        ("      if (!m_timingMode.reference.frameId || updateReference)", """#if defined(__ANDROID__)
+      // Take the first complete, calibrated report after a transient fault.
+      if (feedback.presentTimeLocal && !m_timingMode.reference.presentTimeLocal &&
+          std::getenv("GTA4_FOLD8_TURNIP"))
+        updateReference = true;
+#endif
+      if (!m_timingMode.reference.frameId || updateReference)"""),
+        ("""          timingInfo.targetTime = frameTargetTime.presentTimeLocal;
+          timingInfo.targetTimeDomainPresentStage = m_timingMode.presentStage;
+
+          if (m_timingDisplayInfo && !m_timingDisplayInfo->isVariableRefresh)""", """          timingInfo.targetTime = frameTargetTime.presentTimeLocal;
+#if defined(__ANDROID__)
+          if (std::getenv("GTA4_FOLD8_TURNIP")) {
+            // A valid host limiter reference can have local time zero. Adding
+            // the frame delta to it would submit deadlines near boot time.
+            const auto& last = m_timingMode.lastReport;
+            const auto now = uint64_t(dxvk::high_resolution_clock::get_counter());
+            if (!m_timingMode.reference.presentTimeLocal) {
+              const bool started = !m_foldClock.id;
+              timingInfo.targetTime = m_foldClock.deadline(frameId, now, m_timingMode.frameIntervalNs,
+                m_timingMode.timeDomainId, last.frameId, last.presentTimeLocal);
+              if (started && timingInfo.targetTime)
+                Logger::info(str::format("Fold8 display clock: local fallback at frame ", frameId));
+            } else {
+              m_foldClock.resetPhase();
+              if (frameTargetTime.presentTimeHost <= now) {
+                // Pause without a surface change. Resume from fresh feedback.
+                m_timingMode.reference = { };
+                m_timingMode.lastReport = { };
+                timingInfo.targetTime = 0;
+              }
+            }
+          }
+#endif
+          if (timingInfo.targetTime)
+            timingInfo.targetTimeDomainPresentStage = m_timingMode.presentStage;
+
+          if (timingInfo.targetTime && m_timingDisplayInfo && !m_timingDisplayInfo->isVariableRefresh)"""),
+    ])
+
+
+def patch_android_skipped_present(src: Path) -> None:
+    """A synthetic SURFACE_LOST is not a failed call to vkQueuePresentKHR."""
+    patch_file(src / "dxvk/dxvk_presenter.h", "m_androidDrainGraphics", [
+        ("    uint32_t                    m_androidSurfaceGen = 0u;", """    uint32_t                    m_androidSurfaceGen = 0u;
+    bool                        m_androidDrainGraphics = false;"""),
+    ])
+    patch_file(src / "dxvk/dxvk_presenter.cpp", "m_androidDrainGraphics", [
+        ("""      m_dirtySurface = true;
+    }
+#else
+    VkResult status = m_vkd->vkQueuePresentKHR(""", """      m_dirtySurface = true;
+      // The graphics submission still owns the render-finished semaphore.
+      // No presentation was enqueued, so its present fence cannot signal.
+      m_androidDrainGraphics = true;
+    }
+#else
+    VkResult status = m_vkd->vkQueuePresentKHR("""),
+        ("""        currSync.fenceSignaled &= status != VK_ERROR_PRESENT_TIMING_QUEUE_FULL_EXT;""",
+         """        currSync.fenceSignaled &= status != VK_ERROR_PRESENT_TIMING_QUEUE_FULL_EXT;
+#if defined(__ANDROID__)
+      if (m_androidDrainGraphics)
+        currSync.fenceSignaled = false;
+#endif"""),
+        ("""    if (!m_hasSwapchainMaintenance1)
+      m_device->waitForIdle();""",
+         """    bool drainGraphics = !m_hasSwapchainMaintenance1;
+#if defined(__ANDROID__)
+    // Outside the submission lock, before destroying any swapchain sync.
+    drainGraphics |= std::exchange(m_androidDrainGraphics, false);
+#endif
+    if (drainGraphics)
+      m_device->waitForIdle();"""),
+    ])
+
+
+def patch_android_acquire(src: Path) -> None:
+    """Upgrade the v2 Android paths in both clean and previously patched trees."""
+    signature = "  VkResult Presenter::acquireNextImage(PresenterSync& sync, Rc<DxvkImage>& image) {"
+    wait = """      PresenterSync sync = m_semaphores.at(m_frameIndex);
+
+      waitForSwapchainFence(sync);"""
+    acquire = """      m_acquireStatus = gta4AcquireNextImageAndroid(
+        m_vkd, m_swapchain, sync.acquire, &m_imageIndex);"""
+    patch_file(src / "dxvk/dxvk_presenter.cpp", "Fold8 acquire v3", [
+        ("""      VkResult vr = vkd->vkAcquireNextImageKHR(
+        vkd->device(), swapchain, kAcquireSliceNs,
+        semaphore, VK_NULL_HANDLE, pImageIndex);
+      if (vr == VK_SUBOPTIMAL_KHR)
+        return VK_SUCCESS;
+      if (vr != VK_TIMEOUT)
+        return vr;""", """      uint32_t index = 0u;
+      VkResult vr = vkd->vkAcquireNextImageKHR(
+        vkd->device(), swapchain, kAcquireSliceNs,
+        semaphore, VK_NULL_HANDLE, &index);
+      if (vr == VK_SUCCESS || vr == VK_SUBOPTIMAL_KHR) {
+        *pImageIndex = index;
+        return VK_SUCCESS;
+      }
+      if (vr != VK_TIMEOUT)
+        return vr;"""),
+        ("""    return VK_NOT_READY;
+  }
+#endif""", """    Logger::info("Fold8 acquire v3: timed out waiting for a swapchain image");
+    return VK_NOT_READY;
+  }
+#endif"""),
+        (signature, signature + """
+#if defined(__ANDROID__)
+    sync = { };
+    image = nullptr;
+#endif"""),
+        (wait, """#if defined(__ANDROID__)
+      // A timeout may leave this same frame slot in use on the next call.
+      // Record the fence reset on the slot itself, including for teardown.
+      PresenterSync& sync = m_semaphores.at(m_frameIndex);
+      waitForSwapchainFence(sync);
+#else
+""" + wait + """
+#endif"""),
+        # Existing chain: retry on the next frame without a second 40-slice wait.
+        # Fresh chain: DXVK's negative-error check alone accepts VK_NOT_READY.
+        *[(acquire + "\n#else", acquire + """
+      if (m_acquireStatus == VK_NOT_READY)
+        return VK_NOT_READY;
+#else""")] * 2,
+    ])
+
+
+def patch_android_window(src: Path) -> None:
+    """Pin the host window and its generation across synchronous and queued WSI calls."""
+    marker = "struct Fold8WindowRef {"
+    ref = """  struct Fold8WindowRef {
+    using Acquire = void*(*)(uint32_t*);
+    using Release = void(*)(void*);
+    uint32_t generation = 0;
+    void* window = nullptr;
+
+    static Acquire acquire() {
+      static auto fn = reinterpret_cast<Acquire>(lookup("gta4_android_acquire_window_v1"));
+      return fn;
+    }
+    static Release release() {
+      static auto fn = reinterpret_cast<Release>(lookup("gta4_android_release_window_v1"));
+      return fn;
+    }
+    Fold8WindowRef() {
+      if (acquire() && release())
+        window = acquire()(&generation);
+    }
+    Fold8WindowRef(const Fold8WindowRef&) = delete;
+    Fold8WindowRef& operator=(const Fold8WindowRef&) = delete;
+    ~Fold8WindowRef() {
+      if (window) release()(window);
+    }
+  };
+
+"""
+    api = """  extern "C" __attribute__((visibility("default"))) int gta4_dxvk_window_api_v1() {
+    return Fold8WindowRef::acquire() && Fold8WindowRef::release();
+  }
+
+"""
+    getter = "  static ANativeWindow* gta4GetAndroidNativeWindow() {"
+    handle = ("""      static void* s_gta4 = nullptr;
+      if (!s_gta4) s_gta4 = dlopen("libgta4recomp.so", RTLD_NOLOAD | RTLD_LAZY);
+      if (!s_gta4) s_gta4 = dlopen("libgta4recomp.so", RTLD_LAZY);""",
+              """      static void* const s_gta4 = [] {
+        void* h = dlopen("libgta4recomp.so", RTLD_NOLOAD | RTLD_LAZY);
+        return h ? h : dlopen("libgta4recomp.so", RTLD_LAZY);
+      }();""")
+    patch_file(src / "d3d9/d3d9.sym", "gta4_dxvk_window_api_v1;", [
+        ("    Direct3DCreate9;", "    gta4_dxvk_window_api_v1;\n    Direct3DCreate9;"),
+    ])
+    patch_file(src / "wsi/sdl2/wsi_window_sdl2.cpp", marker, [
+        handle, (getter, ref.replace("lookup(", "gta4AndroidWindowSym(") + getter),
+        ("    if (ANativeWindow* nativeWin = gta4GetAndroidNativeWindow()) {",
+         """    Fold8WindowRef use;
+    if (ANativeWindow* nativeWin = static_cast<ANativeWindow*>(use.window)) {"""),
+    ])
+    # Both acquireNextImage and recreateSwapChain must keep the old generation
+    # pinned. Only a successful createSurface can bind a new one to a presenter.
+    generation = [
+        ("    if (!gta4GetAndroidNativeWindow()) {",
+         "    Fold8WindowRef use;\n    if (!use.window) {"),
+        ("    const uint32_t curGen = gta4GetAndroidSurfaceGeneration();",
+         "    const uint32_t curGen = use.generation;"),
+        ("      m_androidSurfaceGen = curGen;\n", ""),
+    ]
+    patch_file(src / "dxvk/dxvk_presenter.cpp", marker, [
+        handle, (getter, ref.replace("lookup(", "gta4PresenterSym(") + api + getter),
+        ('    if (!fn) fn = reinterpret_cast<PfnGetWin>(gta4PresenterSym("gta4_android_get_native_window"));\n', ""),
+        ('    if (!fn) fn = reinterpret_cast<PfnGetGen>(gta4PresenterSym("gta4_android_get_surface_generation"));\n', ""),
+        *generation, *generation,
+        ("""    if (!gta4GetAndroidNativeWindow())
+      return VK_ERROR_SURFACE_LOST_KHR;""", """    Fold8WindowRef use;
+    if (!use.window)
+      return VK_ERROR_SURFACE_LOST_KHR;"""),
+        ("      m_androidSurfaceGen = gta4GetAndroidSurfaceGeneration();",
+         "      m_androidSurfaceGen = use.generation;"),
+        ("""    if (gta4GetAndroidNativeWindow() &&
+        gta4GetAndroidSurfaceGeneration() == m_androidSurfaceGen) {""",
+         """    auto presentWindow = Fold8WindowRef();
+    if (presentWindow.window && presentWindow.generation == m_androidSurfaceGen) {"""),
+    ])
+
+
+a944 7
+    patch_fold8(dxvk_root / "src")
+    patch_fold8_clock(dxvk_root / "src")
+    patch_android_skipped_present(dxvk_root / "src")
+    patch_android_acquire(dxvk_root / "src")
+    patch_android_window(dxvk_root / "src")
+    import fold8_rotation
+    fold8_rotation.apply(dxvk_root)

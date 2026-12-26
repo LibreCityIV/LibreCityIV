@@ -1,7 +1,0 @@
-{
-  "sizes": ["1280x720", "1600x900", "1920x1080", "1632x1232", "2040x1540", "2448x1848", "960x540", "1152x720", "1280x800", "1440x900", "1600x1000", "1920x1200", "1080x720", "1296x864", "1440x960", "1024x768", "1280x960", "1600x1200", "1920x1440"],
-  "options": "-novblank -texturequality 2 -renderquality 4 -shadowquality 2 -viewdistance 24 -detailquality 30",
-  "exe_sha256": "9432ec0c4cf02234f027f4a216ae2d640237ae1d6fb3ee6180d423d7a5574c7e",
-  "ini": {"ExtraDynamicShadows":1,"ForceShadowFilter":1,"FrameLimitType":2,"FpsLimit":30,"CutsceneFpsLimit":30,"LoadingFpsLimit":30,"UnlockFramerateDuringLoadscreens":0},
-  "cfg": "[MAIN]\r\nMotionBlur=0\r\nDefinition=1\r\nGraphicsAPI=1\r\nWindowed=0\r\n[FRAMELIMIT]\r\nFpsLimitPreset=1\r\n[MISC]\r\nAmbientOcclusion=1\r\nAntialiasing=2\r\n[UPDATE]\r\nCheckForUpdates=0\r\n"
-}
