@@ -1,7 +1,8 @@
 #pragma once
 #include <android/log.h>
 
-// Optional DXVK test interface. Only the diagnostic PS12 build exports it.
+// The game and diagnostic builds share init. Only the diagnostic build
+// exports the override and readback control.
 // Never infer that a specialisation actually ran from the shader's name.
 extern "C" __attribute__((weak)) int fold8_post_control(int command);
 extern "C" __attribute__((weak)) void fold8_post_init_v1(int (*)(const void*, size_t, const uint8_t*));
