@@ -1,5 +1,6 @@
 #include "../../runtime/composition/session.h"
 #include "../../android/app/src/main/cpp/frame_times.h"
+#include "../../android/app/src/main/cpp/battery_meter.h"
 #include "../../android/app/src/main/cpp/suspend_marker.h"
 #include "../../android/app/src/main/cpp/fold8_window.h"
 
@@ -88,6 +89,54 @@ static void suspendMarker() {
     assert(!WriteSuspendMarker("/files", 0, 5, 45, 2, capture));
     assert(!WriteSuspendMarker("/files", 1, 6, 45, 2, capture));
     assert(!WriteSuspendMarker(std::string(1024, 'x'), 1, 5, 45, 2, capture));
+}
+
+static void batteryIntervals() {
+    constexpr int64_t s = 1000000000;
+    BatteryMeter meter;
+    meter.reset(true, s);
+    meter.current(-500000, s);
+    assert(!meter.read(s).drain_w);
+    meter.status(4000, INT32_MIN, 0, 2*s);
+    assert(!meter.read(2*s).battery_w);
+    meter.status(4000, 500000, 1, 3*s);
+    auto out = meter.read(3*s);
+    assert(out.battery_w == 2.0 && !out.drain_w);
+    meter.current(-500000, 4*s);
+    assert(meter.read(4*s).battery_w == -2.0 && !meter.read(4*s).drain_w);
+    meter.status(4000, -500000, 0, 5*s);
+    assert(!meter.read(5*s).average());
+    meter.current(-1000000, 5*s + s/2);
+    meter.current(-500000, 7*s);
+    out = meter.read(7*s);
+    assert(out.covered_ns == 2*s && out.joules == 6.0 && out.average() == 3.0);
+    assert(out.active_ns == 6*s && out.valid == 3 && out.samples == 7);
+    meter.current(INT32_MIN, 7*s + s/2);
+    meter.current(-500000, 8*s);
+    meter.current(-500000, 10*s);  // missed polls
+    assert(!meter.read(12*s).drain_w);
+    meter.setActive(false, 12*s);
+    meter.current(-500000, 12*s + s/4);
+    meter.setActive(true, 12*s + s/2);
+    meter.current(-500000, 13*s);
+    meter.status(4000, -500000, 1, 13*s + s/4);
+    meter.status(4000, -500000, 0, 13*s + s/2);
+    out = meter.read(14*s);
+    assert(out.covered_ns == 2*s && out.active_ns == 13*s - s/2);
+    meter.status(0, -500000, 0, 14*s);
+    meter.current(-500000, 15*s);
+    assert(!meter.read(15*s).battery_w);
+    meter.status(4000, -500000, 0, 16*s);
+    meter.reset(true, 17*s);
+    meter.current(-500000, 17*s);
+    out = meter.read(17*s);
+    assert(out.drain_w == 2.0 && !out.joules && !out.covered_ns && !out.average());
+    meter.current(-500000, 77*s);
+    assert(!meter.read(77*s).battery_w && meter.read(77*s).plugged == -1);
+    meter.status(4000, -500000, 0, 78*s);
+    meter.detach();
+    meter.current(-500000, 79*s);
+    assert(!meter.read(79*s).drain_w && !meter.read(79*s).average());
 }
 
 static void presentIntervals() {
@@ -242,5 +291,6 @@ int main() {
     }
 
     presentIntervals();
+    batteryIntervals();
     puts("PASS: window retirement, load cancellation, one close, timeout, drain, stale session, restart, concurrent HUD snapshots");
 }

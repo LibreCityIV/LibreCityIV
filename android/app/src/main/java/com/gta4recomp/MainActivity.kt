@@ -235,6 +235,13 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
         if (gameRunning && !resumed) recordSuspendMarker(observedSession, -1)
     }
 
+    private fun batteryCurrentUa(): Int = try {
+        val manager = getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+        manager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) ?: Int.MIN_VALUE
+    } catch (_: RuntimeException) {
+        Int.MIN_VALUE
+    }
+
     private val systemEventReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent == null) return
@@ -248,9 +255,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
                     val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
                     val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1)
                     val voltMv = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0)
-                    val bm = getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
-                    val curUa = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) ?: 0
-                    nativeUpdateBatteryTelemetry(voltMv, curUa, plugged)
+                    nativeUpdateBatteryTelemetry(voltMv.coerceAtLeast(0), batteryCurrentUa(), plugged)
                     batteryWarning.update(level, scale, plugged)
                     updateBatteryWarning()
                 }
@@ -837,17 +842,17 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
     private fun startMicroHudLoop() {
         val tick = object : Runnable {
             override fun run() {
-                if (gameRunning) {
-                    val bm = getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
-                    val curUa = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) ?: 0
-                    nativeUpdateBatteryTelemetry(0, curUa, -1)
+                if (gameRunning && resumed && !stoppingInProgress) {
+                    // -1/-1 updates only the current. Voltage and charge state
+                    // come from the last ACTION_BATTERY_CHANGED broadcast.
+                    nativeUpdateBatteryTelemetry(-1, batteryCurrentUa(), -1)
                     sampleFoldHost()
                 }
                 if (::microHudView.isInitialized && microHudView.visibility == View.VISIBLE) {
                     val cols = nativeGetMicroHudStats().split('\t')
                     val fps = cols.getOrNull(0) ?: "0.0"
                     val p99 = cols.getOrNull(1) ?: "0.0"
-                    val watt = cols.getOrNull(2) ?: "0.0"
+                    val power = cols.getOrNull(2)?.takeUnless { it == "NA" }?.let { "${it}W" } ?: "—"
                     val cpu7 = cols.getOrNull(3) ?: "0"
                     val mem = cols.getOrNull(4) ?: "0"
                     val prime = cols.getOrNull(5) ?: "0.0"
@@ -856,9 +861,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
                                  else "$fps Present/s | ${p99}ms P99"
                     val mode = microHudSpinner.selectedItemPosition
                     microHudView.text = if (mode >= 2) {
-                        "$timing | ${watt}W | CPU7 ${cpu7}MHz (${prime}%) | ${mem} MiB"
+                        "$timing | $power | CPU7 ${cpu7}MHz (${prime}%) | ${mem} MiB"
                     } else {
-                        "$timing | ${watt}W"
+                        "$timing | $power"
                     }
                 }
                 mainHandler.postDelayed(this, 500L)

@@ -75,6 +75,7 @@
 #define GTA4_JNI_LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "GTA4JNI", __VA_ARGS__)
 
 #include "frame_times.h"
+#include "battery_meter.h"
 #include "suspend_marker.h"
 #include "fold8_window.h"
 #ifdef GTA4_IV_WEATHER
@@ -137,13 +138,9 @@ std::atomic<bool> g_main_thread_promoted{false};
 std::atomic<bool> g_render_thread_pinned{false};
 std::atomic<bool> g_affinity_needs_refresh{false};
 std::atomic<uint32_t> g_present_tick_counter{0};
-std::atomic<uint64_t> g_telem_watts_sum_mw{0};
-std::atomic<uint64_t> g_telem_watts_samples{0};
+std::atomic<int> g_telem_cpu7_mhz{0};
 std::atomic<bool> g_bench_extracted{false};
-std::atomic<int32_t> g_bm_voltage_mv{0};
-std::atomic<int32_t> g_bm_current_ua{0};
-std::atomic<int32_t> g_bm_plugged{0};
-
+BatteryMeter g_battery;
 FrameTimes g_frame_times;
 thread_local uint64_t g_present_segment = 0;
 gta4::Session g_session;
@@ -154,13 +151,22 @@ int64_t MonotonicNowNs() {
     return static_cast<int64_t>(ts.tv_sec) * 1000000000LL + static_cast<int64_t>(ts.tv_nsec);
 }
 
+void SetTelemetryActive(bool active) {
+    const auto phase = g_session.phase();
+    active = active && (phase == gta4::Session::Phase::Running || phase == gta4::Session::Phase::Loading);
+    const int64_t now = MonotonicNowNs();
+    g_frame_times.setActive(active, now);
+    g_battery.setActive(active, now);
+    if (!active) g_telem_cpu7_mhz.store(0, std::memory_order_relaxed);
+}
+
 void StopSurfaceWaits() {
-    g_frame_times.setActive(false, MonotonicNowNs());
+    SetTelemetryActive(false);
     g_window.stop(true);
 }
 
 void RevokeWindow() {
-    g_frame_times.setActive(false, MonotonicNowNs());
+    SetTelemetryActive(false);
     auto *old = static_cast<ANativeWindow *>(g_window.revoke(
         std::chrono::milliseconds(1500), [](uint32_t pending) {
             GTA4_JNI_LOGE("Surface retirement timed out: %u active users", pending);
@@ -471,7 +477,7 @@ struct CachedSysfsNode {
 
 std::mutex g_sysfs_mtx;
 
-bool ReadCachedSysfsLong(CachedSysfsNode *node, long *out_val) {
+bool ReadCachedSysfsLong(CachedSysfsNode *node, long *out_val, bool entire = false) {
     if (!node || !node->path) return false;
     std::lock_guard<std::mutex> lk(g_sysfs_mtx);
     if (node->permanently_blocked) return false;
@@ -517,68 +523,38 @@ bool ReadCachedSysfsLong(CachedSysfsNode *node, long *out_val) {
     }
     buf[n] = '\0';
     char *endp = nullptr;
+    errno = 0;
     const long v = std::strtol(buf, &endp, 10);
-    if (endp == buf) return false;
+    if (endp == buf || errno == ERANGE) return false;
+    if (entire && (n == sizeof(buf) - 1 || endp + std::strspn(endp, " \t\n\r") != buf + n)) return false;
     if (out_val) *out_val = v;
     return true;
 }
 
-struct BoardPowerReading {
-    float board_w = 0.0f;
-    float usb_w = 0.0f;
-    float batt_w = 0.0f;
-};
-
 CachedSysfsNode g_node_usb_online  {"/sys/class/power_supply/usb/online"};
 CachedSysfsNode g_node_usb_curr    {"/sys/class/power_supply/usb/current_now"};
 CachedSysfsNode g_node_usb_volt    {"/sys/class/power_supply/usb/voltage_now"};
-CachedSysfsNode g_node_batt_curr   {"/sys/class/power_supply/battery/current_now"};
-CachedSysfsNode g_node_batt_volt   {"/sys/class/power_supply/battery/voltage_now"};
 CachedSysfsNode g_node_kgsl_mhz    {"/sys/class/kgsl/kgsl-3d0/clock_mhz"};
 CachedSysfsNode g_node_kgsl_hz     {"/sys/class/kgsl/kgsl-3d0/gpuclk"};
 CachedSysfsNode g_node_kgsl_busy   {"/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage"};
 CachedSysfsNode g_node_cpu7_freq   {"/sys/devices/system/cpu/cpu7/cpufreq/scaling_cur_freq", -1, false, false, true, 0};
 
-BoardPowerReading ReadBoardPowerDetailed() {
-    BoardPowerReading r{};
-    long usb_online = 0, usb_i_ua = 0, usb_v_uv = 0;
-    long batt_i_ua = 0, batt_v_uv = 0;
-    (void)ReadCachedSysfsLong(&g_node_usb_online, &usb_online);
-    (void)ReadCachedSysfsLong(&g_node_usb_curr, &usb_i_ua);
-    (void)ReadCachedSysfsLong(&g_node_usb_volt, &usb_v_uv);
-    const bool has_batt_i = ReadCachedSysfsLong(&g_node_batt_curr, &batt_i_ua);
-    const bool has_batt_v = ReadCachedSysfsLong(&g_node_batt_volt, &batt_v_uv);
-
-    if (usb_online == 1 && usb_v_uv > 0) {
-        const double usb_vsys_w = (static_cast<double>(usb_v_uv) * static_cast<double>(std::max(0L, usb_i_ua)) / 1e12) * 0.92;
-        const double batt_signed_w = (has_batt_i && has_batt_v)
-            ? (static_cast<double>(batt_v_uv) * static_cast<double>(batt_i_ua)) / 1e12
-            : 0.0;
-        const double board_w = std::max(0.1, usb_vsys_w - batt_signed_w);
-        r.usb_w = static_cast<float>(usb_vsys_w);
-        r.batt_w = static_cast<float>(batt_signed_w);
-        r.board_w = static_cast<float>(board_w);
-    } else if (has_batt_i && has_batt_v) {
-        const double batt_abs_w = std::abs(static_cast<double>(batt_v_uv) * static_cast<double>(batt_i_ua)) / 1e12;
-        r.usb_w = 0.0f;
-        r.batt_w = -static_cast<float>(batt_abs_w);
-        r.board_w = static_cast<float>(batt_abs_w);
-    } else {
-        /* Fallback to Android BatteryManager telemetry pushed from Java (zero SELinux denial) */
-        const int32_t bm_mv = g_bm_voltage_mv.load(std::memory_order_relaxed);
-        const int32_t bm_ua = g_bm_current_ua.load(std::memory_order_relaxed);
-        const int32_t bm_plug = g_bm_plugged.load(std::memory_order_relaxed);
-        if (bm_mv > 0 && bm_ua != 0) {
-            const double w = std::abs(static_cast<double>(bm_mv) * 1e-3 * static_cast<double>(bm_ua) * 1e-6);
-            r.batt_w = (bm_plug != 0) ? static_cast<float>(w) : -static_cast<float>(w);
-            r.board_w = static_cast<float>(w);
-        }
-    }
-    return r;
+// Keep the signed USB sensor product separate. Charger efficiency and the
+// power used by other sources are unknown. Never infer board demand here.
+BatteryMeter::Watts ReadUsbPower() {
+    long online = 0, ua = 0, uv = 0;
+    if (!ReadCachedSysfsLong(&g_node_usb_online, &online, true) || online != 1 ||
+        !ReadCachedSysfsLong(&g_node_usb_curr, &ua, true) || ua <= INT32_MIN || ua > INT32_MAX ||
+        !ReadCachedSysfsLong(&g_node_usb_volt, &uv, true) || uv <= 0 || uv > INT32_MAX)
+        return {};
+    return static_cast<double>(ua) * uv / 1e12;
 }
 
-float ReadBoardPowerWatts() {
-    return ReadBoardPowerDetailed().board_w;
+std::string PowerValue(std::optional<double> value, int digits = 3) {
+    if (!value) return "NA";
+    char text[48];
+    std::snprintf(text, sizeof(text), "%.*f", digits, *value);
+    return text;
 }
 
 void ReadKgslStats(int *out_mhz, int *out_busy) {
@@ -641,29 +617,32 @@ void StartTelemetryThread() {
                 continue;
             }
             const uint32_t frame_num = g_present_tick_counter.load(std::memory_order_relaxed);
-            const auto stats = g_frame_times.read(MonotonicNowNs());
-            const BoardPowerReading pwr = ReadBoardPowerDetailed();
+            const int64_t now = MonotonicNowNs();
+            const auto stats = g_frame_times.read(now);
+            const auto pwr = g_battery.read(now);
+            const auto usb = ReadUsbPower();
             const int cpu7_mhz = ReadCpu7FreqMhz();
+            g_telem_cpu7_mhz.store(cpu7_mhz, std::memory_order_relaxed);
             int kgsl_mhz = 0;
             int kgsl_busy = 0;
             ReadKgslStats(&kgsl_mhz, &kgsl_busy);
 
-            if (pwr.board_w > 0.0f) {
-                g_telem_watts_sum_mw.fetch_add(static_cast<uint64_t>(pwr.board_w * 1000.0f),
-                                               std::memory_order_relaxed);
-                g_telem_watts_samples.fetch_add(1u, std::memory_order_relaxed);
-            }
-
             GTA4_JNI_LOGI(
-                "[FOLD8_TELEM] frame=%u fps=%.2f p99_ms=%.2f watts=%.3f usb_w=%.3f batt_w=%.3f "
+                "[FOLD8_TELEM] frame=%u fps=%.2f p99_ms=%.2f watts=%s usb_w=%s batt_w=%s "
                 "cpu7_mhz=%d kgsl_mhz=%d kgsl_busy=%d "
-                "timing=cpu_present intervals=%zu pending_ns=%lld max_ns=%lld stalls=%llu partial_stalls=%llu",
-                frame_num, stats.fps, stats.p99_ms, pwr.board_w, pwr.usb_w, pwr.batt_w,
+                "timing=cpu_present intervals=%zu pending_ns=%lld max_ns=%lld stalls=%llu partial_stalls=%llu "
+                "mono_ns=%lld power_source=android_battery plugged=%d current_ns=%lld status_ns=%lld "
+                "active_ns=%lld covered_ns=%lld energy_j=%s",
+                frame_num, stats.fps, stats.p99_ms, PowerValue(pwr.drain_w).c_str(),
+                PowerValue(usb).c_str(), PowerValue(pwr.battery_w).c_str(),
                 cpu7_mhz, kgsl_mhz, kgsl_busy, stats.count,
                 static_cast<long long>(stats.pending_ns), static_cast<long long>(stats.max_ns),
                 static_cast<unsigned long long>(stats.stalls),
-                static_cast<unsigned long long>(stats.partial_stalls));
-
+                static_cast<unsigned long long>(stats.partial_stalls),
+                static_cast<long long>(now), pwr.plugged, static_cast<long long>(pwr.sample_ns),
+                static_cast<long long>(pwr.status_ns), static_cast<long long>(pwr.active_ns),
+                static_cast<long long>(pwr.covered_ns),
+                pwr.covered_ns ? PowerValue(pwr.joules, 6).c_str() : "NA");
         }
     });
 }
@@ -691,6 +670,7 @@ Java_com_gta4recomp_MainActivity_nativeAttachActivity(JNIEnv *env, jobject thiz)
     if (!ref) return;
     RevokeWindow();
     std::lock_guard<std::mutex> lock(g_jni_cb_mutex);
+    g_battery.detach();
     if (g_activity_ref) env->DeleteGlobalRef(g_activity_ref);
     g_activity_ref = ref;
     g_mid_on_rumble = mid;
@@ -701,6 +681,7 @@ Java_com_gta4recomp_MainActivity_nativeDetachActivity(JNIEnv *env, jobject thiz)
     if (!OwnsActivity(env, thiz)) return;
     RevokeWindow();
     std::lock_guard<std::mutex> lock(g_jni_cb_mutex);
+    g_battery.detach();
     env->DeleteGlobalRef(g_activity_ref);
     g_activity_ref = nullptr;
     g_mid_on_rumble = nullptr;
@@ -918,7 +899,7 @@ Java_com_gta4recomp_MainActivity_nativeResumeSurface(
         return;
     }
     ApplyNativeWindowFrameRate(new_win);
-    g_frame_times.setActive(!g_app_paused.load(std::memory_order_acquire), MonotonicNowNs());
+    SetTelemetryActive(!g_app_paused.load(std::memory_order_acquire));
     const uint32_t notify_gen = g_window.publish(new_win);
     GTA4_JNI_LOGI("nativeResumeSurface: attached ANativeWindow %dx%d (gen=%u)",
                   ANativeWindow_getWidth(new_win), ANativeWindow_getHeight(new_win), notify_gen);
@@ -992,7 +973,7 @@ Java_com_gta4recomp_MainActivity_nativePause(
         StopSurfaceWaits();
         return;
     }
-    g_frame_times.setActive(!paused && g_window.view(), MonotonicNowNs());
+    SetTelemetryActive(!paused && g_window.view());
     g_window.pause(paused);
     GTA4_JNI_LOGI("nativePause(%d)", paused ? 1 : 0);
     g_session.withGuest([&] { ApplyPause(paused); });
@@ -1029,9 +1010,10 @@ Java_com_gta4recomp_MainActivity_nativeGetMicroHudStats(
     JNIEnv *env,
     jobject /*thiz*/) {
 
-    const auto stats = g_frame_times.read(MonotonicNowNs());
-    const float watts = ReadBoardPowerWatts();
-    const int cpu7_mhz = ReadCpu7FreqMhz();
+    const int64_t now = MonotonicNowNs();
+    const auto stats = g_frame_times.read(now);
+    const auto watts = PowerValue(g_battery.read(now).drain_w, 1);
+    const int cpu7_mhz = g_telem_cpu7_mhz.load(std::memory_order_relaxed);
 
     double mem_mb = 0.0;
     double prime_pct = 0.0;
@@ -1061,8 +1043,8 @@ Java_com_gta4recomp_MainActivity_nativeGetMicroHudStats(
 
     char out[256];
     std::snprintf(out, sizeof(out),
-                  "%.1f\t%.1f\t%.1f\t%d\t%.0f\t%.1f\t%llu\t%lld",
-                  stats.fps, stats.p99_ms, watts, cpu7_mhz, mem_mb, prime_pct,
+                  "%.1f\t%.1f\t%s\t%d\t%.0f\t%.1f\t%llu\t%lld",
+                  stats.fps, stats.p99_ms, watts.c_str(), cpu7_mhz, mem_mb, prime_pct,
                   static_cast<unsigned long long>(little_violators),
                   static_cast<long long>(stats.pending_ns / 1000000));
     return env->NewStringUTF(out);
@@ -1078,18 +1060,21 @@ void ExtractAndLogBenchmarkResults(const std::string &docs_dir, const std::strin
                   static_cast<unsigned long long>(stats.partial_stalls));
     gta4_d3d9_telemetry_t tel{};
     gta4_d3d9_get_telemetry(&tel);
-    const uint64_t w_samples = g_telem_watts_samples.load(std::memory_order_relaxed);
-    const double avg_watts = (w_samples > 0u)
-        ? (static_cast<double>(g_telem_watts_sum_mw.load(std::memory_order_relaxed)) / (1000.0 * static_cast<double>(w_samples)))
-        : static_cast<double>(ReadBoardPowerWatts());
+    const auto pwr = g_battery.read(MonotonicNowNs());
+    const auto avg_watts = pwr.average();
     const double avg_fps = (tel.bench_avg_fps > 0.0) ? tel.bench_avg_fps : tel.avg_fps;
     const double min_1s = (tel.rolling_1s_min_fps > 0.0) ? tel.rolling_1s_min_fps : avg_fps;
     const double avg_cpu = (tel.bench_avg_cpu_frame_ms > 0.0) ? tel.bench_avg_cpu_frame_ms : tel.avg_cpu_frame_ms;
     const double p99_cpu = (tel.bench_p99_cpu_frame_ms > 0.0) ? tel.bench_p99_cpu_frame_ms : tel.p99_cpu_frame_ms;
 
     GTA4_JNI_LOGI(
-        "[RP6_TEL_SUMMARY] avg_fps=%.2f min_1s_fps=%.2f avg_cpu_ms=%.3f p99_cpu_ms=%.3f watts=%.3f",
-        avg_fps, min_1s, avg_cpu, p99_cpu, avg_watts);
+        "[RP6_TEL_SUMMARY] avg_fps=%.2f min_1s_fps=%.2f avg_cpu_ms=%.3f p99_cpu_ms=%.3f watts=%s "
+        "power_source=android_battery samples=%llu valid=%llu active_ns=%lld covered_ns=%lld energy_j=%s j_per_min=%s",
+        avg_fps, min_1s, avg_cpu, p99_cpu, PowerValue(avg_watts).c_str(),
+        static_cast<unsigned long long>(pwr.samples), static_cast<unsigned long long>(pwr.valid),
+        static_cast<long long>(pwr.active_ns), static_cast<long long>(pwr.covered_ns),
+        pwr.covered_ns ? PowerValue(pwr.joules, 6).c_str() : "NA",
+        avg_watts ? PowerValue(*avg_watts * 60).c_str() : "NA");
 
     const std::string src_bench_dir = JoinPath(docs_dir, "Rockstar Games/GTA IV/Benchmarks");
     DIR *d = opendir(src_bench_dir.c_str());
@@ -1279,9 +1264,10 @@ Java_com_gta4recomp_MainActivity_nativeStartGame(
     g_render_thread_pinned.store(false, std::memory_order_release);
     g_affinity_needs_refresh.store(false, std::memory_order_release);
     g_present_tick_counter.store(0u, std::memory_order_release);
-    g_frame_times.reset(g_window.view() != nullptr);
-    g_telem_watts_sum_mw.store(0u, std::memory_order_release);
-    g_telem_watts_samples.store(0u, std::memory_order_release);
+    const bool foreground = g_window.view() != nullptr;
+    g_frame_times.reset(foreground);
+    g_battery.reset(foreground, MonotonicNowNs());
+    g_telem_cpu7_mhz.store(0, std::memory_order_relaxed);
     g_bench_extracted.store(false, std::memory_order_release);
 
     setenv("SDL_AUDIODRIVER", "aaudio", 1);
@@ -1506,7 +1492,7 @@ Java_com_gta4recomp_MainActivity_nativeStopGame(
     if (!OwnsActivity(env, thiz)) return;
     const auto id = g_session.current();
     if (!id) return;
-    g_frame_times.setActive(false, MonotonicNowNs());
+    SetTelemetryActive(false);
     // Foreground stop keeps the display available for WM_CLOSE. Destruction
     // revokes display waits immediately; the supervisor joins off the UI.
     if (destroyingActivity == JNI_TRUE) StopSurfaceWaits();
@@ -1628,9 +1614,9 @@ JNIEXPORT void JNICALL
 Java_com_gta4recomp_MainActivity_nativeUpdateBatteryTelemetry(
     JNIEnv *env, jobject thiz, jint voltageMv, jint currentUa, jint plugged) {
     if (!OwnsActivity(env, thiz)) return;
-    if (voltageMv > 0) g_bm_voltage_mv.store(static_cast<int32_t>(voltageMv), std::memory_order_relaxed);
-    g_bm_current_ua.store(static_cast<int32_t>(currentUa), std::memory_order_relaxed);
-    if (plugged >= 0) g_bm_plugged.store(static_cast<int32_t>(plugged), std::memory_order_relaxed);
+    const int64_t now = MonotonicNowNs();
+    if (voltageMv == -1 && plugged == -1) g_battery.current(currentUa, now);
+    else g_battery.status(voltageMv, currentUa, plugged, now);
 }
 
 JNIEXPORT void JNICALL
