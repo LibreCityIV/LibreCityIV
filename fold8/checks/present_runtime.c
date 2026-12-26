@@ -17,7 +17,7 @@ static void report(uint64_t work, int target) {
 static void frame(int valid) {
     uint32_t number, draws;
     uint64_t wall, cpu;
-    d3d9_present_pre_hook(&number, &draws, &wall, &cpu);
+    d3d9_present_pre_hook(&number, &draws, &wall, &cpu, 0);
     d3d9_present_post_hook(number, draws, wall, cpu, valid);
 }
 
