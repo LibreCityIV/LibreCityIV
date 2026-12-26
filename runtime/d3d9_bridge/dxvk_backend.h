@@ -178,6 +178,24 @@ uint32_t gta4_d3d9_upload_bgra_texture(uint32_t tex_va, const uint8_t *bgra_top_
 /* Backend status, lifecycle, hot-recreate & frame dump */
 int      gta4_dxvk_is_active(void);
 void     gta4_dxvk_shutdown(void);
+
+/* Diagnostic for the native D3D9 EVENT on the device selected at entry.
+ * EVENT_SIGNALED confirms only GPU commands preceding that event. Window
+ * references, presentation and worker shutdown have independent lifetimes.
+ * Poll counts bound requested sleeps only. Driver calls can still block. */
+typedef enum {
+    GTA4_DXVK_WAIT_UNCONFIRMED     = 0, /* GetData returned S_OK without TRUE or an unexpected success code */
+    GTA4_DXVK_WAIT_EVENT_SIGNALED  = 1, /* CreateQuery, Issue and GetData returned S_OK and the BOOL was TRUE */
+    GTA4_DXVK_WAIT_NO_DEVICE       = 2, /* inactive backend or no current device */
+    GTA4_DXVK_WAIT_PRESENT_TIMEOUT = 3, /* Present still active after 50 sleeps of 2 ms */
+    GTA4_DXVK_WAIT_CREATE_FAILED   = 4, /* CreateQuery did not return S_OK with a query */
+    GTA4_DXVK_WAIT_ISSUE_FAILED    = 5, /* Issue did not return S_OK */
+    GTA4_DXVK_WAIT_GET_DATA_FAILED = 6, /* GetData returned a failing HRESULT */
+    GTA4_DXVK_WAIT_EVENT_TIMEOUT   = 7  /* all 250 GetData calls returned S_FALSE, with 2 ms sleeps */
+} gta4_dxvk_surface_wait_t;
+
+gta4_dxvk_surface_wait_t gta4_dxvk_wait_for_surface_event(void);
+/* Legacy backend table entry discards the diagnostic. */
 void     gta4_dxvk_wait_idle_for_surface_loss(void);
 void     gta4_dxvk_notify_surface_changed(uint32_t generation);
 uint32_t gta4_dxvk_get_surface_generation(void);
