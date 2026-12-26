@@ -6,7 +6,7 @@
 
 ## 26 December 2026 · standalone sources
 
-The Android launcher, runtime, static recompiler and tests are tracked directly. Clone this repository and run `python3 -B tools/check.py`. Local game analysis now comes from [your own CE input](../docs/build.md). Rebuild native dependencies after the script changes. Use a new directory for the trial installation because its verification report changed.
+The Android launcher, runtime, static recompiler and tests are tracked directly. Clone this repository and run `python3 -B tools/check.py`. Local game analysis now comes from [your own CE input](../docs/build.md). If you used the earlier setup, save local edits to ignored sources before switching to a fresh clone. Rebuild native dependencies after the script changes. Use a new directory for the trial installation because its verification report changed.
 
 [Results and failed attempts](evidence/checkout.md) · [Android link checks](evidence/android.txt) · [Linux workflow](https://github.com/LibreCityIV/LibreCityIV/actions/workflows/checks.yml). No device work in this series. The experimental FusionFix port and renderer remain separate.
 

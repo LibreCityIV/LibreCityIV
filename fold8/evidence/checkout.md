@@ -6,6 +6,12 @@ The [portable checks](../../tools/check.py) use only Git and the Python standard
 
 The [NDK checks](android.txt) linked the isolated core and the full JNI bridge against an empty dispatch table. A separate [local export](aggregate.txt) reproduced all four control-flow and type metadata hashes from a private copy of PC Complete Edition 1.2.0.59. One switch reached the exporter’s 512-entry limit. Neither test runs the game.
 
+## Clean clone results
+
+At [f456f49](https://github.com/LibreCityIV/LibreCityIV/commit/f456f49471c7f9a2b47d2419a6d91e9fc9bb80fc), a depth-one clone with Git network protocols disabled passed all 66 portable tests. The macOS suite ran 638 tests with 13 skips and no failures. The additional native probes passed with Vulkan headers supplied, including eight synthetic extension lists.
+
+All 15 Android dependency archives came from a local cache and passed their pinned SHA-256 checks before compilation. With the new libraries and cached Kotlin tools, [the fixture build](../../docs/build.md) produced an ARM64 test package. The package check verified 24 JNI descriptors. The APK contains an empty dispatch table and cannot play the game. It was never installed.
+
 ## What failed during the transition
 
 - The link check first stopped at a deleted setup page. The source map now links to the Android entry point directly.

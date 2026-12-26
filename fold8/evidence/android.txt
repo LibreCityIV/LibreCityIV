@@ -10,3 +10,10 @@ PASS: AArch64, 30 runtime objects, core isolated, strong wiring, JNI_OnLoad + 24
 
 The full CE link used freshly built dependencies and an empty dispatch table.
 No game archive, APK installation or execution on a device.
+
+Offline test package, JDK 17, Android SDK 34 and Build Tools 35.0.0
+python3 -B fold8/checks/apk.py --offline --fixture --deps "$DEPS" --out "$WORK/app"
+Cached Kotlin inputs verified. Fresh libraries from 15 verified source archives.
+PASS: 24 JNI descriptors and onNativeRumble, testOnly, arm64-v8a
+Local fixture SHA-256 510b931f6532ebea8310bb7e7610228dd5dd17b859bfbb7b4583e7c018f884fe
+The local signing key affects the package hash.
