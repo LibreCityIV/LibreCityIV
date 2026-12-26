@@ -4,6 +4,57 @@
 
 **Next independent result wanted** · Run [the clean checkout checks](../CONTRIBUTING.md). For Android, start with the empty fixture, then reproduce the mission and both cold loads on one identified build.
 
+## 26 December 2026 · first player-facing combat option, unarmed dodge
+
+[Why and where](../docs/motion-input.ru.md#lab) · [How to compare](../tools/motion/README.md#dodge).
+The V mapper suggested measuring from the first pressed sample. Reuse
+IV's failed search index and validate the actual pair. Keep the original
+200 ms window, press timestamp, block and counter commands. In the loaded
+PC CE table 63 of 1,186 actions matched. In 300 synthetic timing cases
+a short tap survived 150 instead of 65 times before clip advance and
+150 in both runs after advance. The pre-advance result at 30 Hz was
+15 instead of seven. A frozen timer can preserve eligibility across
+a pause. Check switching targets, releasing in a menu and held block
+in game before enabling this in any ordinary build.
+
+[The CE action probe](checks/motion_dodge.py) matched all 70 pairs
+on each of this branch's precise lift and the off and precise-ordered
+lifts from Core 22e8753. Of those, 32 changed from refusal to acceptance,
+22 stayed refused and 16 stayed accepted. The full caller still rejects
+a lost target and a wrong phase. This is AArch64 Unicorn on Mac, O2,
+NDK 28. No frame rate, device reaction or animation result implied.
+
+Old local lift and dependencies failed provenance checks. Rebuilt all
+47,333 functions and the native dependencies from 15 pinned archives.
+First two Lab APKs linked and passed package checks. A bare call into
+the unstripped libraries failed without the Android dispatch table.
+Warming the two known virtual call slots gave 140 matching calls. After
+stripping, loaded bytes matched outside the ELF header. The package ID
+would collide with Core's Lab. Keep the diagnostic pair in a dedicated
+Motion package and recheck both artifacts. No phone use or Core edit.
+
+38 targeted tests, 66 portable checks and host verification passed
+(667 discovered, three private trace skips).
+
+## 26 December 2026 · check animation editors before authoring a new step
+
+Mac, no installation. [OpenRAGE e6e2ffd](https://github.com/Two-Play/openRAGE/tree/e6e2ffdd93729bfca010ea6b750b7091104ab224/crates/rage-formats/src/anim)
+read one of 38 loose [FusionFix 5.1.2](https://github.com/ThirteenAG/GTAIV.EFLC.FusionFix/tree/cad0970e2c82712d86c849974b62d078331ddd88/data/update)
+WADs in its writer. All eleven movement files hit unsupported class variants.
+A private extension recognized the six observed class markers and preserved
+integer event channels. Unchanged writes matched the independent
+[Delirium reader](https://github.com/PVCPC/delirium-physics/tree/23aea85bc761c11b6d3798725ef42364e31ffeb4/crates/delirium-data/src)
+on 30,401,390 numeric values and 47,294 event integers. Forced recompression
+matched on the 487 movement clips. It changed 27,850 numeric words at
+block boundaries in four long cinematics despite the writer's own checks.
+
+Cause investigated with two distinct rotations for a shared sample in
+a synthetic clip. The original PC CE executable selected different copies
+on opposite sides of the boundary. An editor retaining only one value
+cannot round-trip both. Defer long-scene work. If a new gait needs an
+edit, check both sides of each affected boundary and preserve untouched
+blocks. No third-party code or animation entered the project.
+
 ## 26 December 2026 · carry lateral correction through entry to melee
 
 [Turn to stance](../docs/motion-turns.ru.md) on Mac. In 54 synthetic
@@ -1020,6 +1071,7 @@ The Android launcher, runtime, static recompiler and tests are tracked directly.
 - **22 December · Fold8.** First mission, two cold loads, display gaps, shadow comparisons and a failed control run. [Build IDs, evidence and limits](evidence/README.md). The runs used different builds.
 - **Winlator 150 · reference only.** Old settings, timings and mod inventories help interpret earlier measurements. Keep the installation and its files intact.
 
+<a id="device-rules"></a>
 ## Device rules
 
 A log entry never reserves a phone. Check current use, the owner’s changes, active sessions, reservations, pending users and stop markers first. Do not overlap another test. Record the original package, settings and file hashes. Use a separate offline installation, copies of saves and natural cooling only. Stop on owner activity, loss of focus, thermal status 3 or higher, or SKIN at 45 °C. Restore and verify the profile and package before releasing a shared device.

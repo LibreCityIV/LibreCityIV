@@ -6,8 +6,8 @@ Start with native IV behavior, working implementations and one observation
 that would distinguish them. Limit new work to the remaining gap.
 
 Isolated experiments on original stand-ins and optional read-only checks of
-private files. All are outside the Android and Mac
-game targets. Do not copy game inputs, translated code or recordings into Git.
+private files. See [the opt-in Android comparison](#dodge) for the separate
+runtime feature. Do not copy game inputs, translated code or recordings into Git.
 
 ## Rigid sole and leg
 
@@ -127,12 +127,51 @@ optional inputs give `null`. A changed binding or unsupported layout
 requires review. This compares declarations, without loading dictionaries
 or resolving archives. [What CE actually selected](../../docs/motion-gaits.ru.md).
 
+<a id="dodge"></a>
+## Player dodge in Motion Lab
+
+The [optional CE hook](../../runtime/motion/ce_dodge.c) accepts an edge
+whose newer sample is still in the existing player dodge window.
+The [host test](../../fold8/checks/ce_dodge.c) uses an invented ring.
+The [private comparison](../../fold8/checks/motion_dodge.py) exercises
+the whole CE action gate. It runs the original x86 decision and, for
+known boundary cases, supplies only a successful button result at the
+return site. The optional ARM64 pair links the real handler through the
+Android linker’s `--wrap` mechanism. This checks 70 pairs including
+inactive custom moves, missing target and invalid phase. See the
+[scope, trade-offs and limits](../../docs/motion-input.ru.md#lab).
+
+```sh
+python3 -B -m unittest discover -s fold8/checks -p motion_lab_test.py
+python3 -B fold8/checks/motion_dodge.py --pe "$IV_ROOT/GTAIV.exe" --lift "$PRIVATE_LIFT"
+```
+
+Use the [private Android build inputs](../../docs/build.md) and a
+separate output directory for the two arms. Both use the same signing
+identity in that directory, game DXVK, archive, and isolated
+`com.gta4recomp.fold8.motion` package. `--motion-lab` is the control.
+The normal APK and Core Lab keep their original IDs. Both controls omit
+the hook. The comparison uses a mapped control, with no touch UI changes.
+
+```sh
+for variant in --motion-lab --melee-dodge; do
+  python3 -B fold8/checks/apk.py --offline --deps "$DEPS" --out "$WORK/motion" \
+    --archive "$WORK/arm64/libgta4lifted.a" --turnip "${FOLD8_TURNIP_SO:?}" "$variant" || break
+done
+```
+
+The offline compiler needs the seven verified JARs in `$WORK/motion/kotlin`.
+For an empty private output directory, omit `--offline` on the first build
+to use the project’s pinned downloads. Building never authorizes deploying.
+Follow the [device rules](../../fold8/STATUS.md#device-rules) and use only
+copies in the Motion package. Existing device tools target other IDs.
+
 <a id="ce-melee"></a>
 ## Optional original CE predicates on Mac
 
 Use [the existing Unicorn harness with synthetic actors](../../fold8/checks/motion_ce.py).
 The script loads the owner's pinned PC executable through `ce_jit.read_image`.
-The test arena defines six synthetic dispatch tables with seven known
+The test arena defines seven synthetic dispatch tables with eight known
 virtual methods. No game tables are stored or required in the checkout.
 The calls use test data and isolated state.
 It runs isolated melee and event predicates in emulation, without starting the game.

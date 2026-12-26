@@ -28,6 +28,35 @@ class EngineBenchTest(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "inventory"):
                 apk.check_iv_hooks(names+[name], False)
         apk.check_iv_hooks(names+diagnostic, True)
+        dodge = ["__wrap_L_0172D6A0"]
+        for scene in (False, True):
+            control = names + (diagnostic if scene else [])
+            apk.check_iv_hooks(control+dodge, scene, True)
+            for enabled, linked in ((True, control), (False, control+dodge)):
+                with self.assertRaisesRegex(SystemExit, "inventory"):
+                    apk.check_iv_hooks(linked, scene, enabled)
+
+    def test_dodge_has_separate_lab_build(self):
+        opts = ["--deps", "deps", "--out", "work"]
+        for mode, package, tag in [
+                ([], apk.APP_ID, "ce"),
+                (["--diagnostic", "--lab"], apk.LAB_ID, "ce-diagnostic-game-lab"),
+                (["--motion-lab"], apk.MOTION_ID, "ce-diagnostic-game-motion-lab"),
+                (["--melee-dodge"], apk.MOTION_ID, "ce-diagnostic-game-melee-dodge-motion-lab")]:
+            args = apk.parse_args(opts + ["--archive", "example.a"] + mode)
+            args.pgo = ("OFF", "", "")
+            self.assertEqual(args.app_id, package)
+            self.assertEqual(apk.package_tag(args), tag)
+        args.app_id = apk.LAB_ID
+        with self.assertRaisesRegex(SystemExit, "Lab"):
+            apk.package_tag(args)
+        for tag, app in [("ce-lab", apk.MOTION_ID), ("ce-motion-lab", apk.LAB_ID)]:
+            with self.assertRaisesRegex(SystemExit, "destination"):
+                apk.publish(None, self.root/(tag+".apk"), {}, {}, app_id=app)
+        args = apk.parse_args(opts + ["--fixture", "--melee-dodge"])
+        args.pgo = ("OFF", "", "")
+        with self.assertRaisesRegex(SystemExit, "Fixture"):
+            apk.package_tag(args)
 
     def test_feature_coverage(self):
         catalog = bench.plan()

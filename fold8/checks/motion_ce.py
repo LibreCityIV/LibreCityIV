@@ -578,7 +578,7 @@ L_00D9E020 L_00D9E040
 
 
 def build(root, work, image, records, *, virtual=VIRTUAL, unused=UNUSED, native=(),
-          thread=None, prepare=None):
+          thread=None, prepare=None, wrappers=()):
     """Keep the original dispatch targets and trap unexercised dependencies."""
     info, _ = lift.checked(root)
     chunks = root / "chunks"
@@ -632,6 +632,9 @@ void gta4_dispatch_ic_slow(CPU *c, uint32_t va, gta4_ic_slot_t *slot) {
     roots = [f"-Wl,-u,L_{addr:08X}" for addr in sorted({case["va"] for case, _ in records})]
     # A different partition can place an unused callee in a selected unit.
     guards = [f"-Wl,--wrap={name}" for name in unused]
+    for symbol, source in wrappers:
+        guards.append(f"-Wl,--wrap={symbol}")
+        objects.append(Path(__file__).resolve().parents[2] / "runtime/motion" / source)
     if thread is not None:
         guards.append(f"-Wl,--wrap=L_{storage:08X}")
     subprocess.run([cc, *flags, "-nostdlib", "-static", "-Wl,--gc-sections", *roots, *guards,

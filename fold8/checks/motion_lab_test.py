@@ -15,6 +15,18 @@ roster = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(roster)
 
 
+@unittest.skipUnless(shutil.which("cc"), "requires a C11 compiler")
+class DodgeTest(unittest.TestCase):
+    def test_expired_edge_and_mod_scope(self):
+        root = LAB.parents[1]
+        with tempfile.TemporaryDirectory() as work:
+            exe = Path(work) / "dodge"
+            subprocess.run(["cc", "-std=c11", "-O2", "-DGTA4_FOLD8_CE=1", "-Iruntime/core",
+                            "fold8/checks/ce_dodge.c", "runtime/motion/ce_dodge.c", "-o", exe],
+                           cwd=root, check=True, timeout=60)
+            subprocess.run([exe], check=True, timeout=10)
+
+
 class RegistrationTest(unittest.TestCase):
     def test_gait_columns_and_partial_updates(self):
         def model(name, group, file):
