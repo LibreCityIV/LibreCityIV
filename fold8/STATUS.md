@@ -4,6 +4,16 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-post"></a>
+## 26 December 2026 · IV post-processing in a parked car
+
+The [offline Lab](#lab-control) used the same copied slot, Clip Capture off, [targeted exit wake](#lab-join) on and a private GPU-post DXVK build, SHA-256 `8335e84c52a1d3af599b4dea4f2c5445741d4c09ef60087f0e2006270a58ea8f`. For the identified PS12 and `c79.w` exactly +1, the center variant executes 3 texture samples in place of 25 including repeats. The driver may eliminate work. Measure the effect on the entire frame.
+
+* **Excluded.** On `92571e7`, APK SHA-256 `8b7712b7ad373b59ca634641eca87b955fc2b4b8fd11e5061280697f14e780ad`, frame 1,913 matched but FoldBatch rejected the frame for missing shadow passes. A Mac probe also showed that replay could double an active occlusion count or cover only a partial scissor. Added a post-only check and [guards](../runtime/d3d9_bridge/fold8_post_check.h) for replay. Kept the original shadow check.
+* **Readback.** On `1a2cca2`, APK SHA-256 `ce6cdf41c70b8e746ed18011e38553af34b2ec221a521fa948782f2f344c96da`, frames 1,865, 1,953 and 2,033 matched on all channels of 3,141,600 A8R8G8B8 pixels each. The check compares both draws from the same inputs immediately after PS12. Other scenes and later passes remain open. Both attempts closed with protected files unchanged.
+
+Run the [parked protocol](#parked) in the second APK without deep traces or readback. A keeps the original module. B enables guarded selection. Compare the first two A runs, then A–B–B–A and reverse if useful. Pair the same 1.7 s windows with at least 95% of active time in the same frequency bin. Check whole runs separately and keep the [decision rule](../RECOMP-PLAN.md#first).
+
 <a id="lab-join"></a>
 ## 26 December 2026 · CE queue retirement during a street transition
 
@@ -17,6 +27,8 @@ The [third exit](#lab-off) timed out after two serial idle waits. Tested `28b37e
 | 7 | off | 281.68 / 0.515 | 5 / 1,439 / 1,701 |
 
 Switch samples at the CE retirement wait and scheduler wakeups, no reported loss. Both B acknowledgments arrived within 1 ms in both orders. The last control caught a worker near its natural deadline. The three-second limit stayed fixed. All four exits were clean, status 0, peak 37.7 °C. Restored the Lab preset and verified the copied slot and original fingerprints each time. The [Mac test](checks/stream_wait.c) exercises an untimed sleeper, a peer requiring a real permit, late entry and handle reuse under ASan/UBSan and TSan. Repeat in other phases and after sustained play. The separate foreground freeze never dispatched WM_CLOSE.
+
+**Reverse order.** Runs 8–11 repeated the same build and settings inside the apartment in B–A–A–B order. F10 to guest return took 464 / 674 / 1,546 / 467 ms. Stop completion took 739 / 920 / 1,842 / 725 ms. All four fresh loads and exits passed, peak 37.7 °C, status 0. No forced stops in either arm. A second reader independently checked the transition traces, ELF identity, both workers' exits and event timing. The evidence supports removing the idle delay. It gives no estimate of the failure rate under active queue work.
 
 <a id="lab-fences"></a>
 ## 26 December 2026 · what actually reached the display
