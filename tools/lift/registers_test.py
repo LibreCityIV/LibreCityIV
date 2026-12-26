@@ -68,6 +68,8 @@ def sources(mode=True):
         cases["stack"] = bytes.fromhex("50 8f442408 bef80f0000 8906 f30f7e06 f30fe60e c3")
         # Both reads use EDI. The intervening store changes 9 to 1.
         cases["alias"] = bytes.fromhex("f30f5907 f30f111f f30f5807 f30f59c0 c3")
+        # Unaligned overlapping MOVUPS, then reload SS and SD from the copy.
+        cases["xmm"] = bytes.fromhex("0f106609 0f11660a f30f10460a f20f105e12 c3")
         for raw in ("3901", "8501", "0f4519"):  # dead CMP/TEST and CMOVNE
             code = lf.lift_function(bytes.fromhex(raw + " 39c0 c3"), TARGET)
             assert "rd32(" in code
@@ -280,6 +282,14 @@ int main(void) {
     test_alias(&cpu);
     XMM product = { .f32 = {6724,2,3,4} };
     assert(!memcmp(&cpu.xmm[0], &product, sizeof product) && rdss(0x300) == 1.0f);
+    reset(0);
+    XMM packet = { .u32 = {0x7f800123, 0xffffffff, 0, 0x80000000} };
+    memcpy(mem + 0x209, &packet, sizeof packet);
+    test_xmm(&cpu);
+    assert(!memcmp(mem + 0x20a, &packet, sizeof packet));
+    assert(!memcmp(&cpu.xmm[4], &packet, sizeof packet));
+    assert(cpu.xmm[0].u64[0] == 0x7f800123 && !cpu.xmm[0].u64[1]);
+    assert(cpu.xmm[3].u64[0] == UINT64_C(0x8000000000000000) && !cpu.xmm[3].u64[1]);
 #endif
     return 0;
 }
