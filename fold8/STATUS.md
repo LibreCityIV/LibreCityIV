@@ -4,6 +4,13 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-mutex"></a>
+## 26 December 2026 · Correct failure results at two call boundaries
+
+**Mutex ownership.** While measuring guest calls, found that [ReleaseMutex](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-releasemutex) returned success to a nonowner without releasing anything. Reproduced the wrong return on a second real thread. Use the existing ownership check under the object lock, return false with [ERROR_NOT_OWNER](https://learn.microsoft.com/en-us/windows/win32/debug/system-error-codes--0-499-) as in [Wine’s tests](https://github.com/wine-mirror/wine/blob/master/dlls/kernel32/tests/sync.c#L318-L320), or INVALID_HANDLE for closed or mismatched handles. The [wait test](checks/peer_wait.c) passed under ASan/UBSan and TSan, including the owner's subsequent release, recursion, a second release after unlocking and WaitAll / WaitAny. No new lock or polling.
+
+**Flags.** The lift could drop the caller’s demand for ZF across a tail jump to a native replacement. The new synthetic test fails on `0ac9c79` and passes with [the fix](../tools/lift/gta4_lift.py) in `8866a33`. Also passed 36,000 randomized checks. Regenerated the private CE input with precise-ordered. All 258 files including 256 code chunks were byte-identical to the previous lift. Neither fix explains a measured pause.
+
 <a id="lab-slots"></a>
 ## 26 December 2026 · Reuse by command-list position
 

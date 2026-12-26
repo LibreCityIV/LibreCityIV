@@ -43,6 +43,7 @@ extern "C" {
 #define GTA4_ERROR_ALREADY_EXISTS      183u
 #define GTA4_ERROR_MORE_DATA           234u
 #define GTA4_ERROR_NO_MORE_ITEMS       259u
+#define GTA4_ERROR_NOT_OWNER           288u
 #define GTA4_ERROR_IO_INCOMPLETE       996u
 #define GTA4_ERROR_IO_PENDING          997u
 
