@@ -71,6 +71,11 @@ private fun checkBattery() {
     battery.update(0, 100, 1)
     check(warning(2) == null)
     check(markers == listOf(1L to 5, 2L to 4, 2L to 0))
+    check(playerWarning(null, false, true) == null)
+    check(playerWarning("Low battery", false, true) == "Low battery")
+    val alert = checkNotNull(playerWarning("Low battery", true, true))
+    check("another slot" in alert && "Low battery" in alert)
+    check("when you load" in checkNotNull(playerWarning(null, true, false)))
     println("PASS: low battery warning, unavailable readings, charging and session changes")
 }
 

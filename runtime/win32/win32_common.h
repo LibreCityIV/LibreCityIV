@@ -124,6 +124,8 @@ void gta4_win32_wake_for_shutdown(void);
 void gta4_win32_dispatch_fault(void);
 void gta4_win32_request_process_exit(int exit_code);
 int  gta4_win32_is_shutting_down(void);
+/* The latest in-game IV slot close failed, even if WriteFile succeeded. */
+int  gta4_win32_iv_save_unconfirmed(void);
 void gta4_win32_set_main_exit_jmpbuf(void *jmpbuf_ptr, int valid);
 void gta4_win32_shutdown(void);
 /* Call after requesting exit. Zero polls, UINT32_MAX waits until drained. */

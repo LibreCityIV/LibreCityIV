@@ -135,6 +135,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
     private external fun nativeDetachActivity()
     private external fun nativeSessionId(): Long // -1 for a superseded Activity; 0 for Idle
     private external fun nativeIsStopping(): Boolean
+    private external fun nativeIvSaveUnconfirmed(): Boolean
     private external fun nativeStopGame(destroyingActivity: Boolean)
     private external fun nativeIsGameRunning(): Boolean
     private external fun nativePause(paused: Boolean)
@@ -169,7 +170,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
     private lateinit var launcherScroll: ScrollView
     private lateinit var rightPane: LinearLayout
     private lateinit var microHudView: TextView
-    private lateinit var lowBatteryBanner: TextView
+    private lateinit var warningBanner: TextView
+    private var saveUnconfirmed = false
 
     private lateinit var statusText: TextView
     private lateinit var byogHealthText: TextView
@@ -217,10 +219,12 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    private fun updateBatteryWarning() {
-        val warning = batteryWarning.message(observedSession, ::recordSuspendMarker)
-        lowBatteryBanner.text = warning
-        lowBatteryBanner.visibility = if (warning == null) View.GONE else View.VISIBLE
+    private fun updateWarning(failed: Boolean = nativeIvSaveUnconfirmed()) {
+        saveUnconfirmed = failed
+        val battery = batteryWarning.message(observedSession, ::recordSuspendMarker)
+        val warning = playerWarning(battery, failed, gameRunning && !stoppingInProgress)
+        warningBanner.text = warning
+        warningBanner.visibility = if (warning == null) View.GONE else View.VISIBLE
     }
 
     private fun recordSuspendMarker(session: Long, batteryPct: Int) {
@@ -257,7 +261,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
                     val voltMv = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0)
                     nativeUpdateBatteryTelemetry(voltMv.coerceAtLeast(0), batteryCurrentUa(), plugged)
                     batteryWarning.update(level, scale, plugged)
-                    updateBatteryWarning()
+                    updateWarning()
                 }
             }
         }
@@ -1230,8 +1234,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
             Gravity.TOP or Gravity.CENTER_HORIZONTAL
         ).apply { topMargin = dp(4) })
 
-        // Low-battery <= 5% non-blocking warning banner
-        lowBatteryBanner = TextView(this).apply {
+        // The player can still use the save menu while the banner is visible.
+        warningBanner = TextView(this).apply {
             visibility = View.GONE
             setTextColor(Color.WHITE)
             textSize = 12f
@@ -1239,7 +1243,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
             setPadding(dp(12), dp(4), dp(12), dp(4))
             setBackgroundColor(Color.argb(220, 183, 28, 28))
         }
-        rootFrame.addView(lowBatteryBanner, FrameLayout.LayoutParams(
+        rootFrame.addView(warningBanner, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
             Gravity.TOP or Gravity.CENTER_HORIZONTAL
         ).apply { topMargin = dp(28) })
@@ -1453,7 +1457,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
                 frameRate.reset(0)
                 observedSession = nativeSessionId()
                 gameRunning = true
-                updateBatteryWarning()
+                updateWarning()
                 updateActionButtonsEnabled()
                 refreshConnectedPads()
                 registerGyroListenerIfNeeded()
@@ -1473,8 +1477,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
         if (id < 0L) return
         observedSession = id
         gameRunning = id != 0L
-        updateBatteryWarning()
         stoppingInProgress = gameRunning && nativeIsStopping()
+        updateWarning()
         launcherOverlayVisible = !gameRunning || stoppingInProgress
         updateActionButtonsEnabled()
         if (gameRunning) {
@@ -1495,7 +1499,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
             gameRunning = false
             stoppingInProgress = false
             observedSession = 0L
-            updateBatteryWarning()
+            updateWarning()
             launcherOverlayVisible = true
             unregisterGyroListener()
             releaseHeldControls()
@@ -1504,6 +1508,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
             return
         }
         if (current != id) return
+        val failed = nativeIvSaveUnconfirmed()
+        if (failed != saveUnconfirmed) updateWarning(failed)
         if (nativeIsStopping()) {
             stoppingInProgress = true
             updateActionButtonsEnabled()

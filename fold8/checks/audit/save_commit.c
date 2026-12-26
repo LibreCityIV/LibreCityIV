@@ -180,6 +180,17 @@ int main(int argc, char **argv) {
         rc = gta4_import_iv_slot(argv[2], data, n);
         if (busy) save_release(&claim);
         assert(gta4_trilogy_get_episode() == ep);
+    } else if (!strcmp(argv[1], "notice")) {
+        unsigned char bytes[65536];
+        size_t n = fread(bytes, 1, sizeof(bytes), stdin);
+        assert(n && feof(stdin) && !ferror(stdin) && !gta4_win32_iv_save_unconfirmed());
+        assert(guest_write(argv[2], bytes, n) == -1 && injected);
+        assert(gta4_win32_iv_save_unconfirmed());
+        fault = "";
+        assert(guest_write("ProfileSettings", bytes, n) == 0);
+        assert(gta4_win32_iv_save_unconfirmed());
+        rc = guest_write(argv[2], bytes, n);
+        assert(!rc && !gta4_win32_iv_save_unconfirmed());
     } else if (!strcmp(argv[1], "write") || !strcmp(argv[1], "guest")) {
         unsigned char bytes[65536];
         size_t n = fread(bytes, 1, sizeof(bytes), stdin);

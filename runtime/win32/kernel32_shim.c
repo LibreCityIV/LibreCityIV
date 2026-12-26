@@ -1858,6 +1858,14 @@ static void normalize_benchmark_txt_file(const char *path) {
     fclose(out);
 }
 
+/* CE can ignore CloseHandle's return after a successful WriteFile. Publish
+ * the outcome without calling into Android under the handle-table lock.
+ * Keep a failed close visible through shutdown and Activity recreation. */
+static int g_iv_save_unconfirmed;
+int gta4_win32_iv_save_unconfirmed(void) {
+    return __atomic_load_n(&g_iv_save_unconfirmed, __ATOMIC_ACQUIRE);
+}
+
 static int file_finalize_before_close_locked(kobj_t *obj) {
     if (!obj->u.file.is_atomic_save) return 1;
 
@@ -1883,6 +1891,8 @@ static int file_finalize_before_close_locked(kobj_t *obj) {
                               SAVE_CURRENT_EPISODE) == 0;
     if (!ok && same_file) unlink(obj->u.file.save_tmp);
 #ifdef GTA4_FOLD8_CE
+    if (numbered_slot(obj->u.file.save_target, "") && gta4_trilogy_get_episode() == GTA4_EPISODE_IV)
+        __atomic_store_n(&g_iv_save_unconfirmed, !ok, __ATOMIC_RELEASE);
     save_release(&obj->u.file.claim);
 #endif
     return ok;

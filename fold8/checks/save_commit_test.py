@@ -170,6 +170,14 @@ class SaveCommitTests(unittest.TestCase):
                 self.run_child(retry)
                 self.check_files(retry, live)
 
+    def test_notice_survives_settings_until_another_save(self):
+        for fault in ("sync-first", "sync-second", "fail-live", "fail-backup", "sync-dir"):
+            with self.subTest(fault=fault):
+                self.seed()
+                self.run_child(NEW, fault, writer="notice")
+                self.slot.with_name("ProfileSettings").unlink()
+                self.check_files(NEW, LIVE)
+
     def test_interrupted_recovery(self):
         for step in ("before-live", "after-live"):
             with self.subTest(step=step):

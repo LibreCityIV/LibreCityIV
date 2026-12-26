@@ -711,6 +711,11 @@ Java_com_gta4recomp_MainActivity_nativeSessionId(JNIEnv *env, jobject thiz) {
 }
 
 JNIEXPORT jboolean JNICALL
+Java_com_gta4recomp_MainActivity_nativeIvSaveUnconfirmed(JNIEnv *, jobject) {
+    return gta4_win32_iv_save_unconfirmed() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
 Java_com_gta4recomp_MainActivity_nativeIsStopping(JNIEnv *env, jobject thiz) {
     const auto phase = g_session.phase();
     return OwnsActivity(env, thiz) && (phase == gta4::Session::Phase::Closing ||

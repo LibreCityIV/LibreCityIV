@@ -1,5 +1,12 @@
 package com.gta4recomp
 
+internal fun playerWarning(battery: String?, saveUnconfirmed: Boolean, playing: Boolean): String? {
+    if (!saveUnconfirmed) return battery
+    val message = if (playing) "Save not confirmed. Try another slot before quitting."
+                  else "Last save not confirmed. Check your progress when you load."
+    return if (battery == null) message else "$message\n$battery"
+}
+
 // UI thread only. Keep the warning visible until the charge recovers past 7%.
 internal class FoldBattery {
     private var warningPct: Int? = null
