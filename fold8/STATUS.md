@@ -4,6 +4,25 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-adpf"></a>
+## 26 December 2026 · IV and Android performance hints
+
+Use the existing session and the optional [power preference](https://developer.android.com/ndk/reference/group/a-performance-hint) on IV Lab only. In `c5aa9ba` the preference is resolved only on request. Creation fails closed if it cannot be applied. Mac normal and error paths passed, including ASan, UBSan and TSan. The packaged library has no new hard API import.
+
+APK SHA-256 `d73d1b2c4a0d25bcf54b57ba6b027064e53f29596d14921d6c41bab6bf97519d`. Same warm drive, Clip Capture off, stock shader, original clock, absolute sleep, no Samsung game category. FrameTracer and scheduler. Compare off, the existing manual hint and manual plus efficiency. The target is 28 ms for Main and Render. Work is the elapsed time between return from the previous Present and entry to the next. It excludes the backend Present and limiter, but can include waits on game jobs. Verify activation, report counts, frequencies during actual app CPU time, missed displays and heat. A single pass per setting can screen for a large penalty. It cannot establish an energy gain.
+
+| Drive | Hint | Reports | MHz on CPU 0–5 | Process ms / interval | Mcycles / interval | Median Queue to display, ms | Gaps >49.9 ms / intervals | Live SKIN start / peak °C |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| adpfroad01 | off | — | 1,440 | 78.59 | 109.16 | 31.00 | 2 / 5,101 | 37.5 / 43.1 |
+| adpfroad02 | manual | 7,456 | 1,441 | 76.34 | 106.24 | 31.46 | 16 / 5,100 | 36.7 / 42.7 |
+| adpfroad03 | manual + efficiency | 7,457 | 1,447 | 76.31 | 106.68 | 35.17 | 0 / 5,100 | 36.9 / 42.6 |
+
+The preference succeeded on both session creations, first with one thread and then with two. Reports cover the process lifetime. The other timing and cycle columns cover [170 s on the road](evidence/lab-drive.csv). All three peaked at status 2. One audio underrun appeared during adpfroad01, none during the other two. Exits, profiles and protected files checked out.
+
+**Two different budgets inside one drive.** On adpfroad02 the middle 80% of request leads lay between 4.139 and 4.148 ms. Yet the 10th and 90th percentiles of time from the previous backend return to the nominal slot were 31.97 and 48.75 ms. Of 1,495 intervals with at most 34 ms available, 15 were long. Of 3,551 with more than 42 ms, one was long. On adpfroad01 all 5,101 intervals had over 42 ms. This also splits [secroad01](#lab-secondary) into 69 long gaps among 2,730 at ≤34 ms, 7/283 in between and 0/2,087 at >42 ms. These cuts are exploratory. Use the full budget distribution before attributing differences to Android or the renderer.
+
+The median budget was 46.14, 48.63 and 50.28 ms in run order. All 5,100 intervals in the last drive had over 42 ms. Matching position and speed on the moving portion gave 32/40 windows and 77.95 vs 77.05 process ms per interval between the two enabled modes. Only 30/41 windows matched off against efficiency. The zero-gap drive also had the longest Queue to display time. No useful drop in active CPU frequency emerged. Keep hints off by default. A better test would hold phase fixed, isolate the critical work from blocking and measure energy independently.
+
 <a id="lab-secondary"></a>
 ## 26 December 2026 · which commands grow Turnip buffers?
 
@@ -269,6 +288,8 @@ Between 100 and 750 m, matching position within 10 m and speed within 3 m/s gave
 **Where time went.** The two performance-mode runs had 703 and 648 Render spans with over 16.67 ms off CPU between one completed Present and the next entry. Both category-off drives had zero. Perfetto `thread_state` shows Main waking Render after 99.5% of the blocked time in those spans. During that sleep Main ran for 74.7% and 76.7% of the time. Workers 2004–2006 ended most of the remaining Main sleeps and themselves ran for over 93% of that overlap. This is a timing dependency. No stack samples in these runs identify a particular game routine.
 
 **Standard did not rescue this category.** The last drive started at 1,000 MHz on the same cores over 30 s. It had 608 long off-CPU spans with the same Main wake pattern. Only 27/47 moving windows matched boostroad02, with 0 vs 37 long intervals. Leave Samsung classification off. A GPU cap has no demonstrated target here. Prefer testing work reduction on Main and the busy workers. Revisit the limits if a sustained run shows a thermal loss that the clock policy can prevent without introducing these stalls.
+
+**Where the slot slipped.** Match each displayed buffer by its present fence. For caproad01/02/03 only 8/1/4 of the long intervals had Queue later than the previous display plus 33.333 ms. The acquire fence missed that slot in 158/76/76. In another 8/54/74 the buffer was ready but the requested time was late by a median 4.05/1.91/0.40 ms. All of these had consecutive buffer numbers and late latches. Moving the request alone cannot make a late buffer ready.
 
 The CPU checkbox first appeared active again after saving the reversal. A fresh list and exact Lab panel confirmed both limits off before any new run. Restored Samsung category and Android standard on Lab. All five drives ended cleanly, with unchanged underrun counters within each run. Profile, settings and reference 150 passed verification.
 
