@@ -201,6 +201,7 @@ Use the same private PC executable and Python environment as above.
 
 ```sh
 python3 -B fold8/checks/motion_support.py --pe "$IV_ROOT/GTAIV.exe"
+python3 -B fold8/checks/motion_edge.py --pe "$IV_ROOT/GTAIV.exe"
 ```
 
 [This control](../../fold8/checks/motion_support.py) asks the stock model
@@ -214,6 +215,15 @@ separate position query with fresh and cached values. This isolates a
 [possible dependence](../../docs/motion-support.ru.md#exchange).
 It cannot establish update order during a live fight.
 The separate ARM64 research series exercised the single leg function only.
+
+[The edge test](../../fold8/checks/motion_edge.py) uses the same legs
+and [the collision harness](../../fold8/checks/motion_hit.py). Only the
+static candidate list replaces level traversal. CE constructs two boxes
+and performs the lateral and vertical queries. Both candidate orders
+must agree for two approaches to the same pose and for two edges 1 mm
+apart. Observe the actual normals for each foot before checking the
+[spine and reply](../../docs/motion-support.ru.md#edge). This short
+regression does not require the player, any mod, Rust, or a full action table.
 
 <a id="ce-fragments"></a>
 ## Optional original CE part removal and local line tests

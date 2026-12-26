@@ -14,6 +14,7 @@ import motion_ce as duel
 PED, TASK, RIG, SHAPE, MODEL, WORLD, VT, INFO, FLOOR = (DATA + 0x8000 * i for i in range(9))
 IK = PED + 0xBB0
 IDENTITY = ((1., 0., 0.), (0., 1., 0.), (0., 0., 1.))
+INITIAL = bytes(32) + floats(1, 1, 1, 0, 0, -1) + bytes(56)
 
 
 def matrix(x, y, z, basis=IDENTITY):
@@ -57,9 +58,11 @@ def pose(mem, forward):
         mem[WORLD + 64 * i] = root
     mem[WORLD + 64] = matrix(0, forward, .95)
     c, s = .43 / math.hypot(.43, .086), .086 / math.hypot(.43, .086)
-    a, b = .175 / math.hypot(.175, .07), .07 / math.hypot(.175, .07)
+    # In a neutral foot the first axis points down, the second along
+    # the sole. At the toe they point forward and up respectively.
+    # Keep the distance to the toe separate from the ankle orientation.
     axes = [((0, s, -c), (0, c, s), (1, 0, 0)), ((0, -s, -c), (0, c, -s), (1, 0, 0)),
-            ((0, -b, -a), (-1, 0, 0), (0, a, -b)), ((0, 0, -1), (-1, 0, 0), (0, 1, 0))]
+            ((0, 0, -1), (0, 1, 0), (1, 0, 0)), ((0, 1, 0), (0, 0, 1), (1, 0, 0))]
     for first, x in ((16, -.108), (20, .108)):
         origin, parent = (0, 0, .95), IDENTITY
         for k, point in enumerate(((x, 0, .95), (x, .086, .52), (x, 0, .09), (x, .175, .02))):
@@ -133,8 +136,7 @@ def reply(image, spine, *, cached=False, own=False, height=.15):
 def check(image):
     template = scene(image)
     # Full starting weights. From here on carry only the native IK state.
-    initial = bytes(32) + floats(1, 1, 1, 0, 0, -1) + bytes(56)
-    first, y0, _ = advance(image, template, initial, (0., 0.))
+    first, y0, _ = advance(image, template, INITIAL, (0., 0.))
     for mm in (5, 9, 11, 20):
         _, y, (_, _, left, _) = advance(image, template, first, (0., 0.), mm / 1000)
         if not (math.isclose(1000 * (y - y0), 0 if mm < 10 else mm, abs_tol=.001)
@@ -142,7 +144,7 @@ def check(image):
             raise ValueError(f"{mm} mm, query and ankle no longer separate as expected")
     for levels, change in (((0., 0.), 0.), ((.16, 0.), 0.), ((-.14, 0.), -.14),
                            ((-.16, 0.), -.16), ((0., -.16), -.16), ((.16, .16), .16)):
-        history = initial
+        history = INITIAL
         for i in range(18):
             if not i % 4:
                 gc.collect()

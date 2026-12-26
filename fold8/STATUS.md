@@ -4,6 +4,32 @@
 
 **Next independent result wanted** · Run [the clean checkout checks](../CONTRIBUTING.md). For Android, start with the empty fixture, then reproduce the mission and both cold loads on one identified build.
 
+## 26 December 2026 · check both approaches to the same edge
+
+Isolated [Motion & Physics](../docs/motion-support.ru.md#edge) on Mac.
+The earlier invented ankle axes let the toe turn backwards at a lip.
+Compared end orientations from 18 stops through the existing Delirium reader
+and used neutral axes in the synthetic pose. Repeated 998 two-leg updates,
+unchanged height reports. Single-leg CE x86 and emulated ARM64 agreed in
+352 calls. The old guard against an apparent reversal would have tested the rig.
+
+[Two boxes](checks/motion_edge.py) now exercise CE's own collision code in
+both orders. At a 160 mm edge the same final pose retained a different surface
+in 9 of 12 selected positions depending on approach at 30, 60 and 120 Hz.
+The edge normal also explains two hits with different choices. Comparing
+rounded left/right normals for equality failed on the last digit, so check
+both against the measured slope range. The 204 final poses fed 9,180 separate
+calls to the original action checks for nine replies and five joint controls.
+A raised target could rule out a reply. Raising both skeletons did not cancel
+it. This path queried the point afresh. Input, task order, actual play and
+device impact are still open. No gameplay or profile changes.
+
+Support and edge checks passed, as did the repeat of 31 CE collision steps,
+35 recovery queries and 151 ARM64 comparisons. Motion lab 11 passed.
+Prepared Mac verification passed with 661 tests including three private
+trace skips. Next compare the last leg update to the action decision in play
+once the main line allows observations. Preserve both approach histories.
+
 ## 26 December 2026 · let the shoulder leave a wall and catch its return
 
 Isolated option, still off. [Results and controls](../docs/motion-recovery.ru.md).

@@ -84,14 +84,18 @@ def collect(records, cpu, pc, regs, mem, pending, entry, reply):
                     ecx=ctx, args=args, mem=snapshot, out=out)])
 
 
-def run(image, fn, owner, args, mem, out, capture=None):
+def run(image, fn, owner, args, mem, out, capture=None, *, order=(0,), observe=None):
     """Only substitute the allocator, uncontended lock and level candidate list."""
     from unicorn import x86_const as regs
     pending = []
     entry, reply = (SHAPE, args[4]) if fn == WORLD else (GJK, None)
     contacts, allocations, candidates = [], [], []
+    remaining = iter(())
 
     def boundary(cpu, pc, size, data):
+        nonlocal remaining
+        if observe is not None:
+            observe(cpu, pc, regs)
         if pc == fn and fn in (COLLISIONS, BOX, BASE + 0x400320):
             environment(cpu, regs)
         if capture is not None and (pc == entry or (pending and pc == pending[0])):
@@ -108,7 +112,7 @@ def run(image, fn, owner, args, mem, out, capture=None):
         if pc == ALLOC:
             size = read(cpu, sp + 4)
             if fn == BOX and not allocations and 0 < size <= 1024:
-                value, pop = SPHERES + 2048, 12
+                value, pop = owner + 2048, 12
             elif fn == BASE + 0x400320 and len(allocations) < 7 and size <= 32:
                 value, pop = DISPATCH + 1024 + 32 * len(allocations), 12
             else:
@@ -123,8 +127,10 @@ def run(image, fn, owner, args, mem, out, capture=None):
         else:
             if cpu.reg_read(regs.UC_X86_REG_ECX) != LEVEL:
                 raise ValueError("unexpected level query")
+            if pc == FIRST:
+                remaining = iter(order)
             candidates.append(pc)
-            value, pop = (0 if pc == FIRST else 65535), 4
+            value, pop = next(remaining, 65535), 4
         cpu.reg_write(regs.UC_X86_REG_EAX, value)
         cpu.reg_write(regs.UC_X86_REG_EIP, read(cpu, sp))
         cpu.reg_write(regs.UC_X86_REG_ESP, sp + 4 + pop)
@@ -297,12 +303,12 @@ def check(image, capture=None):
     return totals
 
 
-def level_box(image, size):
+def level_box(image, size, address=SPHERES):
     """Use CE to construct the wall and its vertex data on the test arena."""
     dimensions = DATA + 0x42000
-    result, _, _ = run(image, BOX, SPHERES, [dimensions], {dimensions: floats(*size, 0)},
-                       [(SPHERES, 3072)])
-    if result["eax"] != SPHERES:
+    result, _, _ = run(image, BOX, address, [dimensions], {dimensions: floats(*size, 0)},
+                       [(address, 3072)])
+    if result["eax"] != address:
         raise ValueError("unexpected box constructor")
     return result["out"][0]
 
