@@ -11,7 +11,7 @@ Of 21,793 Main CPU samples during [Drive 12](#drive12), 90 reached `mkdirat`. Al
 
 On the Mac, 1,000 calls using a synthetic ten-component path went from 10,000 attempts to create a directory to zero. The same test kept 10,000 on desktop and ten on each explicit creation or environment lookup. [The profile check](checks/launch.py) verifies the ID and recovery. Independently moving the test folder out of the way, then issuing a guest write recreated it. Both synthetic slots matched their expected bytes in their respective folders. No recovery of previously deleted files is implied.
 
-This removes a repeated operation with a small sampled CPU share. Confirm on a new APK. The [M1 control](#host-m0) still uses the previous code.
+On `f93ff49`, two clean fixture builds matched all 12 payload entries (member map SHA-256 `72411083ec02c9f2d9af8aa28cf111686a14f6f7352f38fc31ac55be91defcc3`). Portable checks passed. Host checks passed 735 of 738, with the same three unavailable trace replays. This removes a repeated operation with a small sampled CPU share. Confirm on a new APK. The [M1 control](#host-m0) still uses the previous code.
 
 <a id="lab-road-phases"></a>
 ## 26 December 2026 · timing across launches
@@ -30,16 +30,24 @@ In all four [street frames](evidence/scene-passes.csv), the 1,024² colour targe
 The graph has 994–1,008 unresolved sampler uses on the road and 397 in each apartment frame. It cannot establish pixel visibility or history across frames. Retain the passes. Check actual water coverage and whether preparation can be skipped before considering a change. These counts give no timing for the current APK.
 
 <a id="lab-post-road"></a>
-## 26 December 2026 · IV shader control on the road
+## 26 December 2026 · IV shader comparison on the road
 
-Two [control drives](evidence/lab-drive.csv) with the [rainy check APK](#lab-wet), normal daytime driving, Clip Capture off, stock PS12, absolute sleep and exit wake on. No readbacks or deep traces. Warm caches. Both exited cleanly and passed the preset, profile and reference checks. Audio underruns did not grow.
+Two [control drives and both comparison orders](evidence/lab-drive.csv) with the [rainy check APK](#lab-wet), normal daytime driving, Clip Capture off, absolute sleep and exit wake on. No readbacks or deep traces. Warm caches. All exited cleanly and passed the preset, profile and reference checks. The audio underrun counter grew once in postroad05 and stayed flat elsewhere.
 
 | Run | PS12 | GPU Mcycles / display | GPU active ms / display | Busy MHz | Skin at 120 s / peak °C | p99 ms | >49.9 ms / intervals |
 |---|---|---:|---:|---:|---:|---:|---:|
 | postroad01 | stock | 8.816 | 25.47 | 346.1 | 41.1 / 42.5 | 37.50 | 30 / 5,099 |
 | postroad02 | stock | 8.828 | 25.54 | 345.7 | 41.2 / 42.6 | 33.33 | 2 / 5,100 |
+| postroad03 | stock | 8.929 | 25.61 | 348.7 | 41.2 / 42.6 | 50.00 | 56 / 5,100 |
+| postroad04 | centre | 8.137 | 25.49 | 319.2 | 39.5 / 41.2 | 50.00 | 97 / 5,101 |
+| postroad05 | centre | 8.235 | 25.33 | 325.1 | 40.0 / 41.8 | 37.50 | 34 / 5,100 |
+| postroad06 | stock | 8.804 | 25.73 | 342.2 | 40.5 / 42.1 | 33.33 | 9 / 5,100 |
 
 Over 100–750 m, 35 of 36 / 35 moving windows matched by position (10 m) and speed (3 m/s). Mcycles per display were 8.961 / 9.008. Six pairs spent ≥95% of busy time in the same 342 MHz bin, giving 8.720 / 8.692. GPU work differed by under 0.6% in each comparison. The gap count was unstable even at similar GPU load. The median time from requested presentation to display was 3.96 / 6.64 ms. This is a timing clue, with camera, traffic and exact readiness unverified. Use both comparison orders and keep the launch phase visible.
+
+**Fewer GPU cycles, more long gaps.** The guarded PS12 path logged at least 6,080 and 6,144 hits, no fallback. Over 170 s the cycle estimate fell 8.88% and 6.47%. Active time fell just 0.45% and 1.52%. With the same movement filter as above, the reduction was 7.93% (28 of 30 pairs lower) and 8.08% (24 of 27). Long intervals in those subsets were 19 → 33 and 6 → 6, stock to centre. Skin peaks were lower in both orders. These short trials do not measure energy or establish sustained cooling.
+
+Only 30 of 47 / 38 and 27 of 46 / 41 moving windows matched, below 80%. No pair qualified at the same clock. The final control travelled 1,138 m against 942 m on the preceding run. Its aggregate CPU percentage was unavailable. Median request to display was 1.95 / 0.58 / 2.39 / 16.21 ms in launch order. Keep stock as the control. Separate [launch phase](#lab-road-phases) from shader cost with the same APK before another endurance comparison.
 
 <a id="host-m0"></a>
 ## 26 December 2026 · M0 host checks and reproducibility
