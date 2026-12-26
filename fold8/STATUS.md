@@ -27,10 +27,13 @@ Same Fold8, warm IV Lab setup as [mroad](#lab-m1-repeat), stock shader, Clip Cap
 | cue02 | v2 | 10.744 / 30.059 | 1 / 5,100 | 1 | 76.37 | 35.7 / 42.4 |
 | cue03 | request only | 9.000 / 26.567 | 31 / 5,099 | 5 | 76.58 | 36.0 / 42.5 |
 | cue04 | v2 | 1.810 / 29.547 | 26 / 5,099 | 2 | 75.72 | 36.2 / 42.3 |
+| cue05 | grid | 6.253 / 24.492 | 6 / 5,100 | 3 | 77.06 | 36.0 / 42.6 |
 
 **First pair.** Grid was active on all 14 periodic samples. Three long intervals had timely requests and Acquire 2.55–9.85 ms late. All three were followed by a short interval. On v2, the single long interval followed a 48.04 ms request step, 5.92 ms late despite Acquire being 9.28 ms early. Both drives delivered 30 FPS, had complete display histories and exited cleanly. The routes diverged, 1,129 vs 823 m with only 27 of 52 moving windows matched by position and speed. Repeat before interpreting the difference.
 
 **Changing only the request is insufficient.** Active in 12 of 14 periodic samples in cue03. The 10th percentile request lead was 3.84 ms. Acquire missed the next slot in all 31 long intervals, including three where the request was late too. The 145.53 ms outlier included 120.01 ms off CPU on Render before Present. In cue04 on v2, Acquire missed in 21 of 26, both signals arrived on time in five. There were no lost trace packets or replacement history rows. A 9 ms median request lead alone cannot prevent these misses. The second control alone changed by 25 long intervals. Compare the 33 matched moving windows of cue01/04, where the difference falls to two vs four long intervals, before treating the whole-drive difference as a gain.
+
+**Repeat grid.** All 14 periodic samples active. Median request lead differed from cue01 by 0.001 ms, median Queue to display by 0.29 ms. Only 15 intervals in each grid drive had the next frame queued before the previous display, vs 332 and 138 in v2. Acquire was late in all six long gaps, with one late request as well. Only 24 of 50 moving windows matched cue04. They had three vs one long interval. This is a more repeatable phase on this phone. A lower gap rate, energy savings and better input response are still unproven. Try the small Lab variant without the phase recorder. Use the same-process shader switch to separate shader cost from launch phase.
 
 <a id="lab-m1-repeat"></a>
 ## 26 December 2026 · IV repeatability on the M1 build
