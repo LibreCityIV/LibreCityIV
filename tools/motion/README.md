@@ -5,7 +5,8 @@ and check the [decisions on the existing fixtures](../../docs/motion-reuse.ru.md
 Start with native IV behavior, working implementations and one observation
 that would distinguish them. Limit new work to the remaining gap.
 
-Isolated experiments on original stand-ins. They are outside the Android and Mac
+Isolated experiments on original stand-ins and optional read-only checks of
+private files. All are outside the Android and Mac
 game targets. Do not copy game inputs, translated code or recordings into Git.
 
 ## Rigid sole and leg
@@ -93,8 +94,56 @@ and reports changes outside the last field separately. Repeated model names
 are retained. It rejects reordered model names, ambiguous file casing,
 duplicate declarations and unsupported row formats. Results say nothing
 about animation archives, scripts, load order, frame timing or damage.
-Do not derive combat windows from a nearby file named `melee.dat`. The two
-bindings actually checked here point to `MeleeAnims.dat` and `WeaponInfo.xml`.
+Do not derive combat windows from a nearby file named `melee.dat`. Check the
+`MELEEANIMS`, `WEAPONINFO` and `ACTIONTABLE` bindings. A changed action table
+is reported even if every animation registration remains identical. This
+lightweight check compares the table's bytes. Use the independent reader
+below to compare the actual continuations.
+
+<a id="reference"></a>
+## Optional upstream data comparison
+
+[The driver](reference.py) builds [the comparison](reference.rs) against
+the unmodified [Delirium Physics data crate](https://github.com/PVCPC/delirium-physics/tree/23aea85bc761c11b6d3798725ef42364e31ffeb4/crates/delirium-data).
+Use a trusted local checkout at that revision, Rust with Cargo (tested
+with 1.101.0) and Git. The external crate is GPL-3.0-only and requires the
+owner's supported game for the data run. Keep this experiment outside the
+game, its builds and distribution. Cargo builds in a temporary directory.
+The optional fetch populates the crate cache without taking any game
+arguments. Skip it if the cache is ready.
+
+```sh
+python3 -B tools/motion/reference.py --source "$DELIRIUM" --fetch
+python3 -B tools/motion/reference.py --source "$DELIRIUM" --test
+python3 -B tools/motion/reference.py --source "$DELIRIUM" --game "$IV_ROOT" \
+    --update "$UPDATE_A" --update "$UPDATE_B" --wad "$PLAYER_WAD"
+```
+
+The last two commands use offline Cargo. The data run requires the pinned
+PC CE executable, `common/data/default.dat` and its loose melee and action
+files. The game is never started. It never writes to those inputs. Use only
+trusted private files. Each optional update is applied to the base alone.
+Each optional WAD argument is an independent loose player dictionary.
+No IMG reader, script host, asset export or installation is involved.
+
+* The upstream crate parses the files. Our part checks references and
+  compares direct follow-up slots by result identity and slot position,
+  counts slots with changed direct rules, targets or windows and reports a separate
+  counter subset. A retargeted slot takes precedence over a timing change.
+  Counts cover the direct action, not the transitive graph or script effects.
+  A valid change is reported, not automatically treated as an error. Reordering
+  can change the raw lists even when the direct slots match.
+* In the six stops, compare each nonzero source mask after frame zero with
+  the sequence returned by the library player. `inclusive` is an intentionally
+  overlapping query. `held` samples only the final frame. `different` counts
+  mismatched clips. `after_interval_read` compares against an independent
+  event cursor using the same library to query short intervals without
+  advancing the actual player twice. `hz=0` alternates frame durations of
+  1/60, 1/60, 1/12, 1/30, 1/60 and 1/20 s. The stress case uses 96 schedules
+  per clip and rate, including pauses and 122 ms hitches. No mapping from
+  event bits to a foot, impact, input or sound is assumed. The check covers
+  one forward pass only. It cannot certify loops, seeks, blends or mission
+  control. See [measurements and decisions](../../docs/motion-reuse.ru.md#foot).
 
 ## Whole-body fixtures
 

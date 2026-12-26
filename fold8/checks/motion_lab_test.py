@@ -16,6 +16,22 @@ spec.loader.exec_module(roster)
 
 
 class RegistrationTest(unittest.TestCase):
+    def test_require_the_bound_action_table(self):
+        prefix = (b"MELEEANIMS common:/data/MeleeAnims.dat\r\n"
+                  b"WEAPONINFO common:/data/WeaponInfo.xml\r\n")
+        line = b"ACTIONTABLE common:/data/action_table.csv\r\n"
+        roster.check_bindings(prefix + line)
+        for bad in (b"", line * 2, b"#" + line, line.replace(b"table", b"backup")):
+            with self.assertRaisesRegex(ValueError, "actiontable"):
+                roster.check_bindings(prefix + bad)
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            data = root / "common/data"
+            data.mkdir(parents=True)
+            (data / "Action_Table.CSV").write_bytes(b"fixture")
+            (data / "action_table_backup.csv").write_bytes(b"unused")
+            self.assertEqual(roster.loose(root), {"action_table.csv": b"fixture"})
+
     def test_only_complete_pairs(self):
         def group(name, rows):
             return f"MELEE_ANIM_GROUP:\n{name} test solo net\n{rows}\nEND_ANIM_GROUP\n"
@@ -33,18 +49,23 @@ class RegistrationTest(unittest.TestCase):
         row = b"demo," + b"-," * 18
         xml = b'<test><weapon type="UNARMED"><d a="1" b="2"/></weapon></test>'
         peds = row + b"+watchfight\n" + row + b"+watchfighter\n"
-        files = {"weaponinfo.xml": xml, "meleeanims.dat": b"", "pedpersonality.dat": peds}
+        files = {"weaponinfo.xml": xml, "meleeanims.dat": b"", "pedpersonality.dat": peds,
+                 "action_table.csv": b"one"}
         changes = dict(files)
         changes["weaponinfo.xml"] = xml.replace(b'a="1" b="2"', b'b="2" a="1"')
         changes["pedpersonality.dat"] = peds.replace(b"+watchfighter", b"+taxidriver+watchfighter")
         result = roster.compare(files, changes)
         self.assertFalse(result["unarmed_changed"])
+        self.assertFalse(result["action_table_bytes_changed"])
         self.assertEqual(result["watch_changes"], 0)
         self.assertEqual(result["taxi_only"], 1)
         changes["weaponinfo.xml"] = xml.replace(b'a="1"', b'a="3"')
         changes["pedpersonality.dat"] = peds.replace(b"+watchfight", b"+off")
+        changes["action_table.csv"] = b"two"
         result = roster.compare(files, changes)
         self.assertTrue(result["unarmed_changed"])
+        self.assertTrue(result["action_table_bytes_changed"])
+        self.assertFalse(result["registration_bytes_changed"])
         self.assertEqual(result["watch_changes"], 1)
 
 

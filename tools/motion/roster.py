@@ -5,6 +5,9 @@ import json
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
+BOUND = {"meleeanims": "meleeanims.dat", "weaponinfo": "weaponinfo.xml",
+         "actiontable": "action_table.csv"}
+
 
 def lines(raw):
     for line in raw.decode("latin1").splitlines():
@@ -76,11 +79,17 @@ def people(raw):
     return result
 
 
-def inspect(files):
-    defaults = [line.split() for line in lines(files["default.dat"])]
-    for tag, name in (("meleeanims", "meleeanims.dat"), ("weaponinfo", "weaponinfo.xml")):
+def check_bindings(raw):
+    defaults = [line.split() for line in lines(raw)]
+    for tag, name in BOUND.items():
         if [row[1:] for row in defaults if row[0] == tag] != [["common:/data/" + name]]:
             raise ValueError(f"{tag} has a different binding")
+
+
+def inspect(files):
+    check_bindings(files["default.dat"])
+    if not files["action_table.csv"].strip():
+        raise ValueError("empty action table")
     groups = registrations(files["meleeanims.dat"])
     peds = people(files["pedpersonality.dat"])
     if any(row[13] not in groups for row in peds):
@@ -99,6 +108,7 @@ def compare(base, candidate):
     return dict(unarmed_changed=old["UNARMED"] != new["UNARMED"],
                 weapon_changes=sum(old.get(k) != new.get(k) for k in old.keys() | new.keys()),
                 registration_bytes_changed=base["meleeanims.dat"] != candidate["meleeanims.dat"],
+                action_table_bytes_changed=base["action_table.csv"] != candidate["action_table.csv"],
                 row_changes=sum(x != y for x, y in zip(a, b)),
                 first_19_changes=sum(x[:-1] != y[:-1] for x, y in zip(a, b)),
                 taxi_only=sum(x[:-1] == y[:-1] and "+taxidriver"+x[-1] == y[-1]
@@ -107,15 +117,19 @@ def compare(base, candidate):
                                   ("watchfight" in y[-1].split("+")) for x, y in zip(a, b)))
 
 
-def loose(root):
+def paths(root):
     result = {}
     for path in (root / "common" / "data").iterdir():
         name = path.name.lower()
-        if name in {"default.dat", "weaponinfo.xml", "pedpersonality.dat", "meleeanims.dat"}:
+        if name in BOUND.values() or name in {"default.dat", "pedpersonality.dat"}:
             if name in result:
                 raise ValueError("ambiguous casing")
-            result[name] = path.read_bytes()
+            result[name] = path
     return result
+
+
+def loose(root):
+    return {name: path.read_bytes() for name, path in paths(root).items()}
 
 
 if __name__ == "__main__":

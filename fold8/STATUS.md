@@ -4,6 +4,35 @@
 
 **Next independent result wanted** · Run [the clean checkout checks](../CONTRIBUTING.md). For Android, start with the empty fixture, then reproduce the mission and both cold loads on one identified build.
 
+## 26 December 2026 · following an action instead of counting names
+
+After `6749696`, [roster](../tools/motion/roster.py) checks the ACTIONTABLE
+binding and byte changes. The [optional comparison](../tools/motion/README.md#reference)
+uses the pinned external data crate because it already understands the PC
+formats. Loose SDK5 and SDK6 updates retained all 216 branch slots including
+56 in the counter group. In temporary copies a removal, retiming, retarget
+and direct priority change were individually detected without changing
+registrations. Unresolved target, inverted interval, missing clip and
+duplicate result were rejected. A first retarget control selected an empty
+slot and correctly reported a removal. Repeated with a populated slot.
+
+In three loose FusionFix dictionaries the earlier event bit totals hid
+11 sequence differences in 126 single passes. A second series with 96
+irregular schedules at 0.65, 1, 1.35 and 1.8 times playback speed gave
+650 / 630 / 587 differences in IV / TLAD / TBoGT out of 2,304 each.
+Every bit total still matched. Re-reading short subintervals on a separate
+event cursor using Delirium's own reader preserved the nonempty mask
+sequence in all 7,038 passes. No second update of the player. Two synthetic
+Rust tests passed. Host and loose files only. Next, check whether IV already
+preserves the relevant occurrences when an action is interrupted, and
+whether a multi-event interval can be distinguished from one combined cue.
+
+Rust tests, the nine controlled comparisons and the two real loose overlay
+comparisons were repeated on the Mac. The host suite passed with MoltenVK,
+658 tests including 3 skipped private traces. The audit initially caught
+a generated sound sidecar under an ignored directory. All preview media
+are now outside the repository. No change to Core, the phone or build 150.
+
 ## 26 December 2026 · stop events and four IK goals
 
 Read three loose player dictionaries in the inspected
