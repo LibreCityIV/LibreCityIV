@@ -1,7 +1,16 @@
 # What ran on a Galaxy Z Fold8
 
-**22 December 2026 · GTA IV Complete Edition 1.2.0.59 · Android ARM64.**
-These were separate offline tests on one phone. Each ID below is the start of an APK’s SHA-256 hash. The current checkout has not been through this sequence.
+**GTA IV Complete Edition 1.2.0.59 · Android ARM64.** These were separate offline tests on one phone. Each short APK ID is the start of a SHA-256 hash. The current checkout has not been through the entire sequence.
+
+## 26 December 2026 · isolated Lab runs
+
+Read [lab-drive.csv](lab-drive.csv) with the [build and limitations](../STATUS.md#lab-replay). One row is one fresh process. The probes all include FoldProfiler and SurfaceFlinger polling. `sched` adds Perfetto scheduling. `cpu+sched` also samples the main thread. Compare the instrumented runs separately.
+
+* `drive_m` sums successive 3D distances across the first 190 s. For the shorter display window, [cadence](../checks/cadence.py) deduplicates overlaps and [road](../checks/road.py) compares readiness and requested time with the previous display plus 1/30 s. `excess_long_ms` sums the excess over 1/30 s in gaps longer than 49.9 ms. Short catch-up frames do not cancel it.
+* `meter_skew_max_ms` is the maximum absolute difference between the resource sample and the last display at each boundary, using [same-boot clock snapshots](../checks/drive_motion.py). Empty moving counts mean the clock or motion check did not qualify.
+* For consecutive [Present records](../checks/present.py) on one thread, take elapsed time from the end of diagnostics to the next entry and subtract the thread CPU time over the same span. Include only complete spans inside the display window. `off_cpu_gt_refresh` counts residuals above 1/60 s. Sleep and runnable time both contribute. The counts do not map individual Presents to displays.
+
+## 22 December 2026 · earlier builds
 
 ## The first mission and two cold starts
 

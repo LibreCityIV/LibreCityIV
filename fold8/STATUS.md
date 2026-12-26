@@ -4,6 +4,17 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-replay"></a>
+## 26 December 2026 · separating periodic waits from display jitter
+
+The [Lab control](#lab-control) ran FoldDrive from the same copied slot with a warm shader cache. Each drive covers 190 s, including traffic stops. The [display samples](evidence/lab-drive.csv) cover about 170 s from second 5, using 101 overlapping histories. The initial setting was Clip Capture on. Changing just that setting in the disposable profile left one byte different. The game retained it through exit. Restored the Lab preset and checked the original fingerprints after each test.
+
+* With clips on, the first two runs had 19 and 41 gaps over 49.9 ms in 5,101 intervals each. In the first, the 133.106 ms maximum coincided with 109.638 ms between return from Present (after diagnostics) and the next entry, of which the render thread consumed 11.915 ms of CPU time. In the second, the late bursts recurred about every three seconds.
+* In the separate third run with [scheduler tracing](https://perfetto.dev/docs/data-sources/cpu-scheduling), the main thread woke Render in all 50 Present intervals over 49.9 ms covered by the trace. In 49 cases Main spent at least 30 ms on CPU without sleeping. Median CPU time was 46.60 ms. In the remaining case (#5201), Render slept for 91.86 ms while Main itself waited, including 40.71 ms before a worker wakeup. Its role remains unknown.
+* With clips off, runs 4 and 5 had 1 and 5 long display gaps in 5,100 intervals each. In both runs Render spent less than one refresh off CPU between any two Present calls in the measured window. The corresponding counts exceeding one refresh were 34 and 43 in the first two runs. Short 37.5/29.2 ms pairs still occurred. The earlier [on](evidence/clip-on.json) and [off](evidence/clip-off.json) samples and a [Windows report](https://github.com/ThirteenAG/GTAIV.EFLC.FusionFix/issues/1513) support testing the replay buffer on this APK.
+
+These are diagnostic runs. Distances and traffic differed, the camera was unobserved, and the 100 ms meter-to-display alignment check failed in runs 2 and 3. Their motion fields are empty. No setting is promoted. Next, restore the original condition and sample Main with recording on and off.
+
 <a id="lab-control"></a>
 ## 26 December 2026 · first isolated Fold8 control
 
