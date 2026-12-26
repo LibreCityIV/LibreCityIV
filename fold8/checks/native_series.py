@@ -91,11 +91,12 @@ def scene(data, display):
     return data
 
 
-def same_scene(a, b):
-    check(math.dist(a["camera"], b["camera"]) <= 1
-          and all(abs(math.remainder(x-y, 360)) <= 2 for x, y in zip(a["angles"], b["angles"]))
-          and abs(a["fov"]-b["fov"]) <= 1, "camera")
-    check(all(a[k] == b[k] for k in ("traffic", "weather", "minute", "mission")), "scene")
+def scene_mismatch(a, b):
+    if (math.dist(a["camera"], b["camera"]) > 1 or abs(a["fov"]-b["fov"]) > 1
+            or any(abs(math.remainder(x-y, 360)) > 2 for x, y in zip(a["angles"], b["angles"]))):
+        return "camera"
+    if any(a[k] != b[k] for k in ("traffic", "weather", "minute", "mission")):
+        return "scene"
 
 
 def observe(root, arm, plan, data, offsets, zone):
@@ -126,8 +127,9 @@ def observe(root, arm, plan, data, offsets, zone):
     start, _, _ = series.motion.arm_start(root, run.meters[0][0]+rb/1e9, zone)
     bounds = [((times[i][0]+rb+bm)/1e9-start)*1000 for i in (0, -1)]
     check(all(abs(x-y) <= 250 for x, y in zip(bounds, plan["capture_ms"])), "capture_span")
-    first, last, meta = runtime(root, data, plan["arms"][arm]["stream_wait"], times)
-    # Exact output rotation and refresh metadata are controls too.
+    first, last, meta, initial = runtime(root, data, plan["arms"][arm]["stream_wait"], times, start, rb+bm, zone)
+    run.initial_refresh_millihz = initial
+    run.present_path = meta["path"]
     size = re.search(r"Buffer size:\s+(\S+)", (root/"run.log").read_text(errors="replace"))[1]
     run.conditions = (conditions, meta, size)
     run.scene = scene(obs["scene"], run.display)
@@ -179,18 +181,20 @@ def compare(runs, plan, full):
             raise Rejected("route") from exc
     for a, b in combinations(runs, 2):
         for left, right in zip(a.scene, b.scene, strict=True):
-            same_scene(left, right)
+            if reason := scene_mismatch(left, right):
+                raise Rejected(reason)
 
     pairs, controls, moving = [], [], []
     for i in range(0, len(runs), 2):
         order = plan["order"][i:i+2]
         x, y = (i+1, i) if order == "BA" else (i, i+1)
         a, b = runs[x], runs[y]
-        matched = series.dp.match(a.windows, b.windows, speed_delta=3)
+        def compatible(left, right):
+            return not scene_mismatch(a.scene[left["i"]-1], b.scene[right["i"]-1])
+
+        matched = series.dp.match(a.windows, b.windows, speed_delta=3, compatible=compatible)
         need(matched, "no_moving_matches")
         check(5*len(matched) >= 4*max(len(a.windows), len(b.windows)), "motion_mismatch")
-        for first, second in matched:
-            same_scene(a.scene[first["i"]-1], b.scene[second["i"]-1])
         left, right = [pacing(run, subset) for run, subset in zip((a, b), zip(*matched))]
         # Positive deltas mean more long gaps on B, regardless of collection order.
         delta = full[y]["long_per_1000"]-full[x]["long_per_1000"]
@@ -217,7 +221,8 @@ def audit(path, offsets, zone):
             attempts.append(attempt)
             try:
                 run = observe(path.parent/name, arm, plan, info[arm], offsets, zone)
-                attempt.update(status="complete", drive_ms=run.path[-1].ms, capture=pacing(run), heat=run.heat)
+                attempt.update(status="complete", drive_ms=run.path[-1].ms, capture=pacing(run), heat=run.heat,
+                               initial_refresh_millihz=run.initial_refresh_millihz, present_path=run.present_path)
                 runs.append(run)
             except (Missing, Rejected) as exc:
                 attempt.update(status="insufficient" if isinstance(exc, Missing) else "rejected", reason=str(exc))

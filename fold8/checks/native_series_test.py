@@ -1,5 +1,6 @@
 """Synthetic A/A, A/B and B/A plans and observations for the native-only CLI."""
 from contextlib import redirect_stdout
+import csv
 from datetime import timezone
 import io
 import json
@@ -13,7 +14,7 @@ from unittest.mock import patch
 
 import build_record as record
 import drive_series_test as legacy
-from native_identity_test import package, pin, profile
+from native_identity_test import log_line, package, pin, profile
 import native_series as native
 
 
@@ -32,8 +33,19 @@ def example(folder, change="stream_wait", order="AAABBA"):
         root = folder/name
         legacy.capture(root, False, i*300)
         root.with_suffix(".log").write_text("target "+arms[arm]["apk_sha256"]+"\n")
-        times = [10**16 + i*300*10**9 + n*33_333_333 for n in range(-1, 3002)]
-        profile(root, arms[arm]["stream_wait"], times)
+        # FoldDrive reads the Present counter already used by FoldProfiler.
+        # seat/start and the last drive/done each share a single poll.
+        drive = root/"fold-drive.csv"
+        with drive.open() as stream:
+            rows = list(csv.DictReader(stream))
+        for row in rows:
+            frame = 300 + int(row["elapsed_ms"])*30//1000
+            row["frame"] = {"loaded": 30, "door": 90, "parked": 150}.get(row["phase"], frame)
+        with drive.open("w") as stream:
+            writer = csv.DictWriter(stream, fieldnames=rows[0].keys(), lineterminator="\n")
+            writer.writeheader()
+            writer.writerows(rows)
+        profile(root, arms[arm]["stream_wait"], legacy.mock.START+i*300)
         obs = dict(session=name, arm=arm, outcome="complete", plan_sha256=record.identity(plan),
                    capture_sha256=native.capture_id(root), profile_sha256=record.identity("profile"),
                    panel="inner", charging=False, brightness=50,
@@ -136,11 +148,31 @@ class NativeTest(unittest.TestCase):
 
     def test_relabelled_copy_is_not_independent(self):
         path = example(self.folder, "none", "AA")
+        next(self.b.glob("fold-profiler-*.csv")).unlink()
         shutil.copytree(self.a, self.b, dirs_exist_ok=True)
         edit(self.b, session=self.b.name)
         result = audit(path)
         self.assertEqual(result["status"], "rejected")
         self.assertIn("repeated", result["reason"])
+
+    def test_match_uses_scene_before_distance_tiebreak(self):
+        path = example(self.folder, "none", "AA")
+        drive = self.b/"fold-drive.csv"
+        with drive.open() as stream:
+            rows = list(csv.DictReader(stream))
+        for row in rows:
+            t = int(row["elapsed_ms"])
+            row["y"] = float(row["y"])+max(0, min(2, (t-22250)/1000, (104250-t)/1000))
+            if 22250 < t <= 24250 or 102250 < t <= 104250:
+                row["speed"] = 2 if t <= 24250 else 0
+        with drive.open("w") as stream:
+            writer = csv.DictWriter(stream, fieldnames=rows[0].keys())
+            writer.writeheader()
+            writer.writerows(rows)
+        edit(self.b)
+        result = audit(path)
+        self.assertEqual(result["status"], "eligible", result.get("reason"))
+        self.assertEqual(result["pairs"][0]["matched"][0]["windows"], 84)
 
     def test_conditions_and_missing_plan(self):
         path = example(self.folder, "none", "AA")
@@ -150,6 +182,75 @@ class NativeTest(unittest.TestCase):
         del plan["capture_ms"]
         path.write_bytes(record.encode(plan))
         self.assertEqual(audit(path)["status"], "insufficient")
+
+    def test_log_evidence_in_one_launch(self):
+        path = example(self.folder, "none", "AA")
+        log = self.b/"run.log"
+        lines = log.read_text().splitlines()
+        for marker in ("[FOLD8_TELEM]", "GTA4Native"):
+            with self.subTest(marker=marker):
+                log.write_text("\n".join(s.replace(" 456 ", " 987 ", 1) if marker in s else s for s in lines))
+                edit(self.b)
+                self.assertEqual(audit(path)["attempts"][1]["reason"], "mixed_launch")
+        later = list(lines)
+        i = next(i for i, s in enumerate(lines) if "Verified GTAIV" in s)
+        later[i] = "12-22"+lines[i][5:]
+        log.write_text("\n".join(later))
+        edit(self.b)
+        self.assertEqual(audit(path)["attempts"][1]["reason"], "log_time")
+        i = next(i for i, s in enumerate(lines) if "waits=" in s)
+        lines[i], lines[i+1] = lines[i+1], lines[i]
+        log.write_text("\n".join(lines))
+        edit(self.b)
+        self.assertEqual(audit(path)["attempts"][1]["reason"], "launch_order")
+
+    def test_complete_present_history_required(self):
+        path = example(self.folder, "none", "AA")
+        profile_path, = self.b.glob("fold-profiler-*.csv")
+        raw = profile_path.read_text()
+        rows = raw.splitlines()
+        first = next(i for i, r in enumerate(rows) if r.startswith("1,"))
+        sparse = [*rows[:first+1], "2,"+rows[-4].split(",", 1)[1], *rows[-3:]]
+        def late(row):
+            fields = row.split(",")
+            fields[5] = str(int(fields[5])+500_000_000)
+            return ",".join(fields)
+
+        for changed, reason in (
+                ("\n".join(sparse), "drive_frame_coverage"),
+                ("\n".join(rows[:first+6006]+rows[-3:]), "drive_frame_coverage"),
+                ("\n".join(rows[:first+10]+rows[first+11:]), "profiler_sequence"),
+                ("\n".join(late(r) if r[0].isdigit() else r for r in rows), "drive_frame_time"),
+                (raw.replace(",0,0,1,1,1,1", ",1,1,1,1,1,1"), "pause_epoch"),
+                (raw.replace(",0,0,1,1,1,1", ",0,1,1,1,1,1", 1), "pause_epoch"),
+                (raw.replace(",dev,", ",sc,", 1), "interrupted_present")):
+            with self.subTest(reason=reason):
+                profile_path.write_text(changed)
+                edit(self.b)
+                self.assertEqual(audit(path)["attempts"][1]["reason"], reason)
+        profile_path.write_text(raw.replace(",dev,", ",sc,"))
+        edit(self.b)
+        self.assertEqual(audit(path)["reason"], "conditions")
+
+    def test_startup_refresh_and_cpu_timing(self):
+        path = example(self.folder, "none", "AA")
+        profile_path, = self.b.glob("fold-profiler-*.csv")
+        profile_path.write_text(profile_path.read_text().replace("refresh_millihz=60000", "refresh_millihz=120000"))
+        log = self.b/"run.log"
+        lines = log.read_text().replace(" fps=", " timing=cpu_present intervals=30 pending_ns=0 "
+                                        "max_ns=500000000 stalls=1 partial_stalls=0 fps=").splitlines()
+        def display(t, rate):
+            i = next(i for i, s in enumerate(lines) if f"frame={300+t*30} " in s)
+            lines.insert(i, log_line(legacy.mock.START+300+t, "GTA4JNI", f"Fold8 display: {rate} mHz"))
+            log.write_text("\n".join(lines))
+            edit(self.b)
+            return audit(path)
+
+        result = display(1, 60000)
+        self.assertEqual(result["status"], "eligible", result)
+        self.assertEqual(result["attempts"][1]["initial_refresh_millihz"], 120000)
+        self.assertEqual(result["pairs"][0]["full_delta_per_1000"], 0)
+        self.assertEqual(display(15, 120000)["attempts"][1]["reason"], "display_refresh")
 
     def test_repeated_or_misidentified_sessions(self):
         path = example(self.folder, "none", "AA")

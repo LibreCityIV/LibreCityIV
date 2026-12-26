@@ -70,7 +70,7 @@ def gap(a, b):
     return math.dist(a["pos"], b["pos"])
 
 
-def match(arm, win, radius=10, speed_delta=math.inf):
+def match(arm, win, radius=10, speed_delta=math.inf, *, compatible=None):
     # Each prefix can skip either endpoint or add both. The cost excludes
     # GPU readings, number of displays and performance of those displays.
     empty = (0, 0, [])
@@ -80,7 +80,8 @@ def match(arm, win, radius=10, speed_delta=math.inf):
         for j, b in enumerate(win):
             options = [current[-1], previous[j+1]]
             d = gap(a, b)
-            if d <= radius and abs(a["speed"]-b["speed"]) <= speed_delta:
+            if (d <= radius and abs(a["speed"]-b["speed"]) <= speed_delta
+                    and (compatible is None or compatible(a, b))):
                 n, score, pairs = previous[j]
                 options.append((n+1, score-d, pairs+[(a, b)]))
             current.append(max(options, key=lambda x: x[:2]))

@@ -5,6 +5,7 @@ the record to the launch. A FoldStream comparison also requires a traced loader
 wait in each session. Requested settings alone cannot establish execution.
 """
 import csv
+from datetime import datetime
 from pathlib import Path
 import re
 
@@ -114,61 +115,144 @@ def builds(records, arms, change):
     return info
 
 
-def runtime(root, data, enabled, display):
-    """Require the same launch, profiler and actual loader path over the display capture."""
-    log = (root/"run.log").read_text(errors="replace")
+# stopServices writes the counters after guest return and before teardown completes.
+STEPS = (("GTA4Fold8", "Verified GTAIV.exe SHA-256="), ("GTA4JNI", "Game thread started ("),
+         ("GTA4JNI", "FoldStream enabled="), *launch_stop.STEPS[:4],
+         ("GTA4JNI", "FoldStream enabled="), *launch_stop.STEPS[4:])
+DXVK = ("Build:", "Enabling frame rate limiter", "Present mode:", "Buffer size:")
+TELEM, RATE = "[FOLD8_TELEM]", "Fold8 display:"
+THREADTIME = re.compile(r"(\d\d-\d\d \d\d:\d\d:\d\d\.\d{3})\s+(\d+)\s+\d+\s+I\s+(\w+)\s*:\s*(.*)")
+CLOCK_PAD = 2_000_000  # 1 ms timestamp resolution and up to 1 ms trace offset spread.
 
-    def one(pattern):
-        matches = re.findall(pattern, log, re.M)
-        need(matches, "missing_runtime_evidence")
-        check(len(matches) == 1, "multiple_launches_or_settings")
-        return matches[0]
 
-    check(log.count(launch_stop.VERIFIED) == log.count("F10 stop requested") == 1
-          and log.count("Game thread started (") == 1 and log.count("STOP_COMPLETE") == 1
-          and not re.search(r"Fatal signal|FATAL EXCEPTION|WM_(?:CLOSE|QUIT) timeout", log), "launch_failure")
-    markers = (launch_stop.VERIFIED, "Game thread started (", "FoldStream enabled=",
-               "F10 stop requested", "STOP_COMPLETE")
-    events = [m for line in log.splitlines() if (m := launch_stop.EVENT.search(line))
-              and m[4].strip().startswith(markers)]
-    need(len(events) >= 6, "launch_identity")
-    check(len({m[1] for m in events}) == 1 and [m[3] for m in events] ==
-          ["GTA4Fold8", "GTA4JNI", "GTA4JNI", "GTA4Fold8", "GTA4JNI", "GTA4Fold8"], "mixed_launch")
-    check(one(r"Game thread started \(.*ep=(\d+), turnip=(\d+)\)") == ("0", "1"), "episode_or_driver")
-    state = str(int(enabled))
-    stream, trace, requested, available = one(
-        r"FoldStream enabled=(\d+) trace=(\d+) FoldADPF requested=(\d+) available=(\d+)")
-    check((stream, requested, available) == (state, "0", "0"), "applied_flags")
-    need(trace == "1", "stream_trace")
-    flag, waits, timeouts, failed, skipped = map(int, one(
-        r"FoldStream enabled=(\d+) waits=(\d+) timeouts=(\d+) failed=(\d+) skipped=(\d+)"))
+def launch(log, enabled, start, offset, zone):
+    """Bind all consumed logcat evidence to one app process and one lifecycle."""
+    check(not re.search(r"Fatal signal|FATAL EXCEPTION|WM_(?:CLOSE|QUIT) timeout|Disabling frame rate limiter", log),
+          "launch_failure")
+    ref = datetime.fromtimestamp(start, zone)
+    markers = tuple(text for _, text in STEPS) + DXVK + (TELEM, RATE)
+    pid = previous = None
+    steps, telemetry, rates, dxvk = [], [], [], set()
+    for line in log.splitlines():
+        if not any(key in line for key in markers):
+            continue
+        row = THREADTIME.fullmatch(line)
+        check(row, "log_format")
+        date, process, tag, msg = row.groups()
+        # Android host sampling can start before the verified launch.
+        if msg.startswith(RATE) and len(steps) in (0, len(STEPS)):
+            continue
+        if pid is None:
+            pid = process
+        check(process == pid, "mixed_launch")
+        year = ref.year + (ref.month == 12 and date.startswith("01-")) - (ref.month == 1 and date.startswith("12-"))
+        stamp = datetime.strptime(f"{year}-{date}", "%Y-%m-%d %H:%M:%S.%f").replace(tzinfo=zone)
+        ns = round(stamp.timestamp()*1000)*1_000_000-offset
+        check(previous is None or ns >= previous, "log_time")
+        previous = ns
+        if msg.startswith(TELEM):
+            # Both telemetry versions count CPU Present completions. Never
+            # interpret FPS, pending_ns or stalls as display observations.
+            frame = re.match(r"\[FOLD8_TELEM\] frame=(\d+)(?: |$)", msg)
+            check(tag == "GTA4JNI" and frame and 3 <= len(steps) <= 7, "telemetry_source")
+            telemetry.append((ns, int(frame[1])))
+        elif msg.startswith(RATE):
+            rate = re.fullmatch(r"Fold8 display: ([1-9]\d*) mHz", msg)
+            check(tag == "GTA4JNI" and rate, "display_source")
+            rates.append((ns, int(rate[1])))
+        elif any(key in msg for key in DXVK):
+            # Native DXVK INFO lines reach logcat via the asynchronous stderr pipe.
+            check(tag == "GTA4Native" and len(steps) == 3, "dxvk_source")
+            text = re.sub(r"^info:\s+(?:Presenter: )?", "", msg)
+            key = next((k for k in DXVK if text.startswith(k)), None)
+            check(key and msg.startswith("info:"), "dxvk_format")
+            if ns <= round(start*1e9)-offset+CLOCK_PAD:
+                dxvk.add(key)
+        else:
+            check(len(steps) < len(STEPS) and tag == STEPS[len(steps)][0]
+                  and msg.startswith(STEPS[len(steps)][1]), "launch_order")
+            steps.append((ns, msg))
+
+    need(len(steps) == len(STEPS) and telemetry and dxvk == set(DXVK), "missing_runtime_evidence")
+    check(steps[0][1] == launch_stop.VERIFIED and
+          re.fullmatch(r"Game thread started \(.*ep=0, turnip=1\)", steps[1][1]), "episode_or_driver")
+    setup = re.fullmatch(r"FoldStream enabled=(\d+) trace=(\d+) FoldADPF requested=(\d+) available=(\d+)", steps[2][1])
+    check(setup and (setup[1], setup[3], setup[4]) == (str(int(enabled)), "0", "0"), "applied_flags")
+    need(setup[2] == "1", "stream_trace")
+    stats = re.fullmatch(r"FoldStream enabled=(\d+) waits=(\d+) timeouts=(\d+) failed=(\d+) skipped=(\d+) "
+                         r"wait_ns=\d+ sleep_ns=\d+", steps[7][1])
+    check(stats, "stream_format")
+    flag, waits, timeouts, failed, skipped = map(int, stats.groups())
     check(flag == int(enabled) and not failed and skipped <= timeouts <= waits
           and (enabled or not skipped), "stream_counters")
-    check(log.index(launch_stop.VERIFIED) < log.index("Game thread started (") < log.index("FoldStream enabled=")
-          < log.index("F10 stop requested") < log.rindex("FoldStream enabled=") < log.index("STOP_COMPLETE"),
-          "launch_order")
     need(waits, "no_loader_wait")
+    return pid, [ns for ns, _ in steps], telemetry, rates
+
+
+def coverage(root, stamps, telemetry, drive_ns, stop_ns):
+    """FoldDrive samples the D3D9 counter incremented just before fold_begin."""
+    with (root/"fold-drive.csv").open() as stream:
+        drive = list(csv.DictReader(stream))
+    # arm_start estimates the drive origin by interpolation with <=150 ms
+    # spread. Do not equate elapsed_ms to the start of that Present.
+    pad = 150_000_000
+    for row in drive:
+        frame = int(row["frame"])
+        need(1 <= frame <= len(stamps), "drive_frame_coverage")
+        if row["phase"] in ("start", "drive", "done"):
+            when = drive_ns + int(row["elapsed_ms"])*1_000_000
+            following = stamps[frame] if frame < len(stamps) else stop_ns
+            check(stamps[frame-1]-pad <= when <= following+pad and when <= stop_ns+pad, "drive_frame_time")
+    # Sampling precedes sensor reads and logcat. Repeated counts and frame
+    # zero during startup are valid. A counter cannot see a future Present.
+    last = 0
+    for ns, frame in telemetry:
+        need(frame <= len(stamps), "telemetry_coverage")
+        check(frame >= last and (not frame or stamps[frame-1] <= ns+CLOCK_PAD), "telemetry_frame")
+        last = frame
+
+
+def runtime(root, data, enabled, display, start, offset, zone):
+    """Require one continuous Present path and coverage of the entire recorded drive."""
+    log = (root/"run.log").read_text(errors="replace")
+    pid, steps, telemetry, rates = launch(log, enabled, start, offset, zone)
     profiles = list(root.glob("fold-profiler-*.csv"))
     need(profiles, "missing_profiler")
     check(len(profiles) == 1, "multiple_profiles")
-    check(profiles[0].name.startswith(f"fold-profiler-{events[0][1]}-"), "profiler_process")
+    name = re.fullmatch(rf"fold-profiler-{pid}-(\d+)\.csv", profiles[0].name)
+    check(name, "profiler_process")
+    opened = int(name[1])
     with profiles[0].open() as stream:
         keys = [line.partition("=")[0] for line in stream if line.startswith("# ") and not line.startswith("# pause=")]
         check(len(keys) == len(set(keys)), "repeated_profiler_metadata")
         stream.seek(0)
         info = present.summarize(stream)
         stream.seek(0)
-        stamps = [int(r["start_ns"]) for r in csv.DictReader(present.rows(stream, {}, []))]
-    check(not (info["pauses"] or info["failed"] or info["skipped"] or info["thread_changes"]),
-          "interrupted_present")
+        stamps = []
+        for row in csv.DictReader(present.rows(stream, {}, [])):
+            check(row["pause_before"] == row["pause_after"] == "0", "pause_epoch")
+            need(int(row["frame"]) == len(stamps)+1, "profiler_sequence")
+            stamps.append(int(row["start_ns"]))
+        end = stamps[-1]+int(row["backend_ns"])+int(row["diag_ns"])
+    check(not (info["pauses"] or info["failed"] or info["skipped"] or info["thread_changes"])
+          and len(info["paths"]) == 1, "interrupted_present")
+    check(steps[2]-CLOCK_PAD <= opened <= stamps[0] and end <= steps[7]+CLOCK_PAD, "profiler_time")
     need(info["complete"] and stamps[0] <= display[0][0] and stamps[-1] >= display[-1][0], "profiler_coverage")
+    coverage(root, stamps, telemetry, round(start*1e9)-offset, steps[3])
     meta = info["metadata"]
-    check(meta["version"] == "1" and meta["stream_wait"] == state and meta["turnip"] == "1"
-          and meta["default_size"] == "2040x1540" and 59_000 <= int(meta["refresh_millihz"]) <= 61_000
+    check(meta["version"] == "1" and meta["stream_wait"] == str(int(enabled)) and meta["turnip"] == "1"
+          and meta["default_size"] == "2040x1540"
           and all(meta[k] == "0" for k in ("watch_requested", "capture_at_start", "batch_requested",
                                           "trace_files", "adpf_requested"))
           and meta["dxvk_sha256"] == data["libraries"]["libdxvk_d3d9.so"]["input_sha256"],
           "profiler_identity")
     need(all(meta[k] in ("empty", "nonempty") for k in ("dxvk_shader_cache", "dxvk_state_cache", "mesa_cache"))
          and meta["dxvk_config"] not in ("", "unset"), "cache_or_config")
-    return stamps[0], stamps[-1], dict(meta, stream_wait=None)
+    # Header predates the frame-rate vote. SF periods are checked at every
+    # window boundary by drive_series.load. Reject contradictory host changes.
+    initial = int(meta.pop("refresh_millihz"))
+    check(initial >= 0, "initial_refresh")
+    before = [hz for t, hz in rates if opened <= t < display[0][0]]
+    during = [hz for t, hz in rates if display[0][0] <= t <= display[-1][0]]
+    check(all(59_000 <= hz <= 61_000 for hz in before[-1:]+during), "display_refresh")
+    return steps[0], steps[-1], dict(meta, stream_wait=None, path=next(iter(info["paths"]))), initial or None

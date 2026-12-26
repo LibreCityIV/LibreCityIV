@@ -1,4 +1,5 @@
 """Synthetic public record shapes and traces. No APK, device or private files."""
+from datetime import datetime, timezone
 from pathlib import Path
 import tempfile
 import unittest
@@ -7,7 +8,7 @@ import apk
 import build_record as record
 import ce
 import launch_stop
-from launch_test import line
+import drive_motion_test as clock
 import native_identity as native
 import native_inputs
 import pgo
@@ -57,28 +58,47 @@ def pin(records, data, enabled=True):
     return dict(apk_sha256=sha, record_sha256=key, stream_wait=enabled)
 
 
-def profile(root, enabled, stamps):
+def log_line(epoch, tag, message):
+    stamp = datetime.fromtimestamp(epoch, timezone.utc).strftime("%m-%d %H:%M:%S.%f")[:-3]
+    tid = {"GTA4Fold8": 456, "GTA4Native": 480}.get(tag, 487)
+    return f"{stamp}   456 {tid:5} I {tag:<8}: {message}"
+
+
+def session(enabled, start):
+    """One verified launch. FoldStream stats are written inside stopServices."""
     state = int(enabled)
-    log = root/"run.log"
-    setup = ("Game thread started (dir=test, ep=0, turnip=1)\n"
-             f"FoldStream enabled={state} trace=1 FoldADPF requested=0 available=0")
+    events = [(-13, "GTA4Fold8", launch_stop.VERIFIED),
+              (-12, "GTA4JNI", "Game thread started (dir=test, ep=0, turnip=1)"),
+              (-12, "GTA4JNI", f"FoldStream enabled={state} trace=1 FoldADPF requested=0 available=0"),
+              (-11, "GTA4JNI", "Dispatching guest entry 0178922B")]
+    for msg in ("Build: aarch64 clang 18", "Presenter: Enabling frame rate limiter (30.0 FPS)",
+                "  Present mode:    VK_PRESENT_MODE_FIFO_KHR (dynamic: no)", "  Buffer size:     2040x1540"):
+        events.append((-10, "GTA4Native", "info:  "+msg))
+    for i in range(-9, 192):
+        msg = (f"[FOLD8_TELEM] frame={300+i*30} fps=30.00 p99_ms=33.33 watts=0.000 usb_w=0.000 "
+               "batt_w=0.000 cpu7_mhz=0 kgsl_mhz=0 kgsl_busy=0")
+        events.append((i, "GTA4JNI", msg))
     stats = f"FoldStream enabled={state} waits=2 timeouts=1 failed=0 skipped={state} wait_ns=10 sleep_ns=0"
-    lines = log.read_text().replace(launch_stop.VERIFIED, "\n"+line("GTA4Fold8", launch_stop.VERIFIED)).splitlines()
-    setup = "\n".join(line("GTA4JNI", s) for s in setup.splitlines())
-    stats = line("GTA4JNI", stats)
-    lines.insert(next(i for i, s in enumerate(lines) if "F10 stop requested" in s), setup)
-    lines.insert(next(i for i, s in enumerate(lines) if "STOP_COMPLETE" in s), stats)
-    log.write_text("\n".join(lines)+"\n")
-    with (root/"fold-profiler-456-1.csv").open("w") as out:
-        meta = dict(version=1, dxvk_config="d3d9.maxFrameRate = 30", dxvk_sha256=record.identity(native_inputs.DXVK),
+    stop = [*launch_stop.STEPS[:4], ("GTA4JNI", stats), *launch_stop.STEPS[4:]]
+    events.extend((192, tag, msg) for tag, msg in stop)
+    return "\n".join(log_line(start+t, tag, msg) for t, tag, msg in events)+"\n"
+
+
+def profile(root, enabled, start):
+    origin = start*10**9-sum(clock.OFFSETS)
+    (root/"run.log").write_text(session(enabled, start))
+    with (root/f"fold-profiler-456-{origin-11*10**9}.csv").open("w") as out:
+        config = "d3d9.deferSurfaceCreation = True; d3d9.maxFrameRate = 30; d3d9.supportDFFormats = False"
+        meta = dict(version=1, dxvk_config=config, dxvk_sha256=record.identity(native_inputs.DXVK),
                     turnip=1, default_size="2040x1540", refresh_millihz=60000, dxvk_state_cache="empty",
                     dxvk_shader_cache="empty", mesa_cache="empty", watch_requested=0, batch_requested=0,
-                    capture_at_start=0, trace_files=0, adpf_requested=0, stream_wait=state)
+                    capture_at_start=0, trace_files=0, adpf_requested=0, stream_wait=int(enabled))
         for k, v in meta.items():
             print(f"# {k}={v}", file=out)
         print(",".join(present.FIELDS), file=out)
-        for frame, stamp in enumerate(stamps, 1):
-            print(f"{frame},1,dev,1,0,{stamp},1,1,1,1,1,0,0,1,1,1,1", file=out)
+        for frame in range(1, 6031):
+            stamp = origin+(frame-300)*10**9//30-1_000_000
+            print(f"{frame},1234,dev,1,0x00000000,{stamp},{frame*1000},100,10,100,10,0,0,1,1,1,1", file=out)
         print("# dropped=0\n# limited=0\n# end=1", file=out)
 
 
@@ -116,23 +136,20 @@ class IdentityTest(unittest.TestCase):
             native.build(self.root, arm)
 
     def test_actual_execution_required(self):
-        display = [(10,), (20,)]
-        log = self.root/"run.log"
-        log.write_text(launch_stop.VERIFIED+"\n"+"\n".join(line(*s) for s in launch_stop.STEPS))
-        profile(self.root, False, [8, 15, 23])
-        original = log.read_text()
-        native.runtime(self.root, package(), False, display)
+        original = session(False, clock.START)
+        def verify(log, enabled=False):
+            return native.launch(log, enabled, clock.START, sum(clock.OFFSETS), timezone.utc)
+
+        verify(original)
         with self.assertRaises(native.Rejected):
-            native.runtime(self.root, package(), True, display)
+            verify(original, True)
         for change in (original*2, original.replace("skipped=0", "skipped=1"),
                        "\n".join(s.replace("456", "457") if "waits=" in s else s for s in original.splitlines()),
                        original.replace("failed=0", "failed=1"), original.replace("turnip=1", "turnip=0")):
-            log.write_text(change)
             with self.assertRaises(native.Rejected):
-                native.runtime(self.root, package(), False, display)
-        log.write_text(original.replace("waits=2 timeouts=1", "waits=0 timeouts=0"))
+                verify(change)
         with self.assertRaises(native.Missing):
-            native.runtime(self.root, package(), False, display)
+            verify(original.replace("waits=2 timeouts=1", "waits=0 timeouts=0"))
 
 
 if __name__ == "__main__":
