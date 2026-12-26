@@ -11,6 +11,8 @@ use delirium_data::{
 use std::collections::{HashMap, HashSet};
 use std::{env, fs, path::Path, sync::atomic::Ordering};
 
+mod reference_hits;
+
 type Check<T> = Result<T, String>;
 #[derive(Clone)]
 struct Data {
@@ -373,7 +375,8 @@ impl Sample {
 }
 
 fn run() -> Check<()> {
-    let mut paths = env::args_os().skip(1).map(std::path::PathBuf::from);
+    let mut paths = env::args_os().skip(1).map(std::path::PathBuf::from).peekable();
+    let responses = paths.next_if(|p| p == Path::new("--responses")).is_some();
     let mut next = || paths.next().ok_or("missing input");
     delirium_data::LE.store(true, Ordering::Relaxed);
     if !kv::unlock(&bytes(&next()?)?) {
@@ -382,6 +385,10 @@ fn run() -> Check<()> {
     let base = load(&next()?, &next()?)?;
     print!("base ");
     base.describe();
+    if responses {
+        print!("base ");
+        reference_hits::compare(&base, &base)?;
+    }
     let mut index = 0;
     while let Some(path) = paths.next() {
         if path == Path::new("--") {
@@ -392,6 +399,10 @@ fn run() -> Check<()> {
         print!("update={index} ");
         other.describe();
         compare(&base, &other);
+        if responses {
+            print!("update={index} ");
+            reference_hits::compare(&base, &other)?;
+        }
     }
     for (i, path) in paths.enumerate() {
         print!("wad={} ", i + 1);

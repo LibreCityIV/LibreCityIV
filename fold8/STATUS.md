@@ -4,6 +4,52 @@
 
 **Next independent result wanted** · Run [the clean checkout checks](../CONTRIBUTING.md). For Android, start with the empty fixture, then reproduce the mission and both cold loads on one identified build.
 
+## 26 December 2026 · second selection in an active melee exchange
+
+Mac only. Following a received hit to the next control of an active
+CTaskComplexMelee revealed another choice before the response plays.
+All 1,344 x86 PC CE controls followed the availability of the response
+group at that later call. With groups fixed, 360 of 672 sector changes
+picked a different clip. All 672 stationary pairs agreed in that series.
+Pushing the probe close to the exact diagonal produced 30 stationary
+switches in 672. Replaying the actual draws with the same candidate sets
+resolved all 30. The original front and side ranges can both accept a
+point. [All 757 predicate controls](../tools/motion/README.md#ce-melee),
+including 108 new angular checks, matched the isolated ARM64 translation
+under emulation. The whole task was only exercised on x86.
+
+An [optional Delirium check](../docs/motion-guard.ru.md#mods) matched 392
+choices and bindings for each SDK5 and SDK6 loose update. Redirecting
+one registered animation in a test copy changed 60 bindings even with
+all direct counter slots intact. Five offline Rust checks passed.
+Does the attacker's own action already provide the contact recoil?
+No Android run, input, game, SDK or Core changes.
+
+## 26 December 2026 · what changes between contact and a melee response
+
+Isolated Mac work. The original CE PC x86 action loader (in-memory file,
+CRT conversions and animation registrations supplied) and the existing
+Delirium reader agreed on eight checked fields in 1,186 actions and seven
+in 334 results. 1,133 actions resolved. With the same synthetic context
+and random inputs the action, result and block flag matched in 4,928
+paired queries. With the full response group, 416 of 448 protected
+frontal and off-axis inputs per seed picked a block. All 32 exceptions
+were headbutts. Omitting hits_pool removed the block responses here.
+
+Initially a zero damage type skipped the guard multiplier. Feeding
+the installed unarmed XML attributes, child nodes and flags to CE fixed
+the fixture. 2,240 attack pairs exercised CE from limb contact to either
+the request to activate the body or a queued event. The active guard
+halved the amount in all pairs, including headbutts. 40 pairs switched
+between physical and other responses. Delirium agreed on action, result,
+block and physical decision in 4,480 cases with the measured admission
+flag and post-hit health. Using pre-hit health misclassified 152 decisions.
+In the low health control a queued task could already be CTaskComplexDie
+despite a previously selected block. This test ends at the physical
+handoff, with no simulation of an actual fall, audio or input latency.
+For an already active CTaskComplexMelee, what will it actually play
+after receiving the incoming action? No Core or device changes.
+
 ## 26 December 2026 · which contact survives a melee swing
 
 [Motion & Physics](../docs/motion-contacts.ru.md) on the Mac research

@@ -115,6 +115,22 @@ def positions():
         yield pose(0, .15, x=x, y=y, angle=yaw), ok
 
 
+def sectors():
+    # A running melee task can ask again after the accepted hit. Probe the
+    # front and both sides independently. Adjacent ranges include the seam.
+    for y in (.95, 1.35):
+        for side in (-1, 1):
+            for dx in (-.01, -.0001, -1e-6, -1e-7, 0., 1e-7, 1e-6, .0001, .01):
+                # The last bit of the angle is already rounded in PC CE.
+                shared = dx == 0 or (y == 1.35 and dx == 1e-7)
+                for facing in (0, -1, 1):
+                    center = facing * math.pi / 2
+                    case = pose(0., 2., x=side * (y + dx), y=y)
+                    case["name"] = f"sector/{y}/{side}/{dx}/{facing}"
+                    case["mem"][E] = floats(-2, 2, 0, 3, center - math.pi / 4, center + math.pi / 4)
+                    yield case, (dx < 0 or shared) if not facing else (facing == -side and dx >= 0)
+
+
 def clock(t, dt=.03, *, duration=1., override=0x143, required=0x143, task=True, playing=True,
           layer=3, weight=1., target=True, skip=False, phase_step=None, second=None):
     # The task identifies the action. Animation players supply time independently.
@@ -250,7 +266,7 @@ def steps(image):
 
 def check(image):
     nominal = Counter()
-    for series in (commands(image), positions(), windows(), events()):
+    for series in (commands(image), positions(), sectors(), windows(), events()):
         for i, (case, want) in enumerate(series):
             if not i % 12:
                 # Bound the lifetime of a previous batch's Unicorn hooks.

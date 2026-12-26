@@ -120,8 +120,10 @@ python3 -B fold8/checks/motion_ce.py --pe "$IV_ROOT/GTAIV.exe" --lift "$PRIVATE_
 The second run checks the translation record, compiles the selected
 units in a temporary directory, then compares results, live stack, general
 and SIMD registers, arena and write ranges against x86. Unsupported
-dispatches trap. The suite has 75 command, 307 position, 95 timing,
-72 event and 100 footstep cases. Four named handlers identify the first
+dispatches trap. The suite has 75 command, 307 position, 108 angular sector, 95 timing,
+72 event and 100 footstep cases. The [boundary probes](../../docs/motion-guard.ru.md#repeat)
+test overlapping front and side ranges, including the last rounded bit.
+Four named handlers identify the first
 argument of the original step request. The remaining footstep cases check
 combinations of markers, weights and two players. Audio ends at a stock
 guard in the synthetic setup. The comparison also checks call counts and
@@ -242,7 +244,7 @@ arguments. Skip it if the cache is ready.
 python3 -B tools/motion/reference.py --source "$DELIRIUM" --fetch
 python3 -B tools/motion/reference.py --source "$DELIRIUM" --test
 python3 -B tools/motion/reference.py --source "$DELIRIUM" --game "$IV_ROOT" \
-    --update "$UPDATE_A" --update "$UPDATE_B" --wad "$PLAYER_WAD"
+    --update "$UPDATE_A" --update "$UPDATE_B" --responses --wad "$PLAYER_WAD"
 ```
 
 The last two commands use offline Cargo. The data run requires the pinned
@@ -263,9 +265,22 @@ No IMG reader, script host, asset export or installation is involved.
   immediate condition references and `changed_reply_result` compares
   the resulting movement and its binding. One changed test can affect
   several slots. These counts can overlap. They exclude more distant
-  dependencies and script effects. No candidate action is executed.
+  dependencies and script effects. The default comparison is static.
   A valid change is reported, not automatically treated as an error. Reordering
   can change the raw lists even when the direct slots match.
+* `--responses` also runs the upstream [reaction selector](reference_hits.rs)
+  on two roles, with and without guard. Per combination, compare a target
+  0.95 m ahead with post-hit health 200, no hit group, health 124, and four
+  side positions at ±0.94 and ±0.96 m. Other inputs are fixed, including
+  combat without retreat, admission allowed, no lock or opponent task,
+  and a draw of 41. Missing or cyclic additional tests stop this pass.
+  Compare shared strike identifiers only. Report additions and losses
+  separately. A choice is a rule, a move is a result, and a clip comparison
+  covers its registered binding including absence. Flags can differ even
+  with the same move. These counts overlap. A changed WAD payload with an
+  unchanged registration is outside this check, as are collisions, damage
+  calculation, streaming, scripts and actual playback. See [the x86
+  controls and limits](../../docs/motion-guard.ru.md#mods).
 * In the six stops, compare each nonzero source mask after frame zero with
   the sequence returned by the library player. `inclusive` is an intentionally
   overlapping query. `held` samples only the final frame. `different` counts

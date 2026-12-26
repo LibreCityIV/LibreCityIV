@@ -81,11 +81,14 @@ def main():
     mode.add_argument("--game", type=Path)
     cli.add_argument("--update", action="append", type=Path, default=[])
     cli.add_argument("--wad", action="append", type=Path, default=[])
+    cli.add_argument("--responses", action="store_true", help="compare unarmed reaction choices on synthetic inputs")
     args = cli.parse_args()
-    if not args.game and (args.update or args.wad):
-        cli.error("--update and --wad require --game")
+    if not args.game and (args.update or args.wad or args.responses):
+        cli.error("--update, --wad and --responses require --game")
     try:
         private = inputs(args.game, args.update, args.wad) if args.game else []
+        if args.responses:
+            private.insert(0, "--responses")
         with tempfile.TemporaryDirectory(prefix="motion-reference-") as folder:
             work = Path(folder)
             binary = prepare(args.source.resolve(strict=True), work, fetch=args.fetch, test=args.test)
