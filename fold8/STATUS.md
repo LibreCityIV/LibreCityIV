@@ -4,6 +4,15 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="iv-reflection-readers"></a>
+## 26 December 2026 · consumers of the IV reflection targets
+
+Host replay of the [eight older frame captures](evidence/post-frames.csv) from the private archive. All frame hashes matched. [Render graph](checks/render_graph.py) output edges were counted again by draw and sampler, matching the graph totals. The original NV8 program directory identified the reading shaders.
+
+In all four [street frames](evidence/scene-passes.csv), the 1,024² colour target at pass 19 (379 draws, 145,579 triangles) led to 91 draws in pass 28, all using `water.fxc` pixel sampler 1, `ReflectTextureSampler`. The 512² target at 21 (166 draws, 37,506 triangles) had distinct consumers including deferred lighting and vehicles. Do not combine their costs. In the four apartment frames no outside draw was linked to the first group (passes 2–3), but deferred lighting used the second.
+
+The graph has 994–1,008 unresolved sampler uses on the road and 397 in each apartment frame. It cannot establish pixel visibility or history across frames. Retain the passes. Check actual water coverage and whether preparation can be skipped before considering a change. These counts give no timing for the current APK.
+
 <a id="lab-post-road"></a>
 ## 26 December 2026 · IV shader control on the road
 
