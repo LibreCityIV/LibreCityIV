@@ -1372,8 +1372,10 @@ static void discard_failed_save(const char *target, const char *pending) {
     if (numbered_slot(target, "")) {
         char staged[1072];
         struct stat st;
-        if (snprintf(staged, sizeof(staged), "%s.bak.tmp", target) >= (int)sizeof(staged) ||
-            !lstat(staged, &st) || errno != ENOENT) return;
+        if (snprintf(staged, sizeof(staged), "%s.bak.tmp", target) >= (int)sizeof(staged)) return;
+        /* A directory blocking creation cannot contain a partial file
+         * at this path. Leave it untouched and discard our failed write. */
+        if (!lstat(staged, &st) ? !S_ISDIR(st.st_mode) : errno != ENOENT) return;
     }
     unlink(pending);
 }
