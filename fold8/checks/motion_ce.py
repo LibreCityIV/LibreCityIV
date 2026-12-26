@@ -329,6 +329,34 @@ def steps(image):
                 yield trace(sample(STEP, name, A, [], mem), expected)
 
 
+def approaches(image):
+    """Distinguish steering the strike from separating two close actors."""
+    mask = vector_mask(image)
+    # Centre Y, Spine0 Y, incoming forward speed, change per second
+    # (enabled and stopped). The test rail is straight and speed limited.
+    rows = [(1.4, 1.4, 0., 60, 0), (.75, .650, 0., -60, 0),
+            (.75, .649, 0., 0, 0), (.6, .6, 0., -20, -20),
+            (.63, .63, -3., 20, 20)]
+    for (centre, spine, speed, on, off), active, hz in product(rows, (0, 1), (30, 60, 120)):
+        mem = pose(0., .3, bone=0., y=centre)["mem"]
+        mem.update(mask)
+        # Keep the actor and skeleton centres independent. No clip delta.
+        mem[H + 768] = pose(0., .3, bone=0., y=spine)["mem"][H + 768]
+        mem.update({I + 0x14: words(J), I + 0x1C: words(B), I + 0x5E: bytes([active]),
+                    A + 0xE0: floats(0, speed, .07, 0), A + 0xAA0: floats(0, 0),
+                    J + 0x30: words(0, 0), J + 0x58: words(0) + floats(0, 0, 1., 60., 0., 10.),
+                    BASE + 0xD735BC: floats(1 / hz)})
+        label = f"approach/{centre}/{spine}/{active}/{hz}"
+        case = sample(0x8D33E0, label, I, [A, 1], mem, [(A + 0xE0, 12), (A + 0xAA0, 8)])
+        result = reference(case, image)
+        want = speed + (on if active else off) / hz
+        velocity, heading = result["out"]
+        observed = struct.unpack("<3f", velocity)
+        if heading != floats(0, 0) or not all(abs(x - y) < 1e-6 for x, y in zip(observed, (0, want, .07))):
+            raise ValueError(f"{label} expected straight speed {want}, got {observed}, heading {heading!r}")
+        yield case, result
+
+
 def cameras(image):
     """Unarmed lock-on only. Choose the mode before testing its own branch."""
     cam, pad = I, DATA + 0x20000
@@ -404,6 +432,7 @@ def check(image):
             yield case, result
     if nominal != {0: 20, 1: 28}:
         raise ValueError(f"boundary distribution changed {nominal}")
+    yield from approaches(image)
     yield from steps(image)
     for i, record in enumerate(cameras(image)):
         if not i % 12:
@@ -427,6 +456,7 @@ L_012ED5C0 L_013808C0
 L_012800C0 L_012800F0 L_01280230 L_0172F170 L_0172F230 L_0172F350 L_013D9D40
 L_014A26E0 L_0140CEA0 L_0127FE70
 L_015F2D40 L_013CB4A0 L_01790EBA L_015F3910 L_015F34A0 L_015F2BC0 L_015F2C80 L_00E29D20
+L_014E6170 L_015F2070 L_0172EF20 L_0172EF30
 """.split()
 
 

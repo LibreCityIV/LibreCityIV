@@ -124,8 +124,9 @@ The second run checks the translation record, compiles the selected
 units in a temporary directory, then compares results, live stack, general
 and SIMD registers, arena and write ranges against x86. Unsupported
 dispatches trap. The suite has 75 command, 307 position, 108 angular sector,
-120 player selection, 95 timing, 120 button history, 72 event queries, 12 clip ticks, 100
-footstep and 129 [camera cases](../../docs/motion-camera.ru.md). These last
+120 player selection, 95 timing, 120 button history, 72 event queries, 12 clip ticks,
+30 [approach](../../docs/motion-spacing.ru.md#gap), 100 footstep and
+129 [camera cases](../../docs/motion-camera.ru.md). These last
 cases cover mode selection, a held stick and the shared field of view
 update. The [offline timing comparison](framing.hpp) runs separately in
 `action_check.cpp`. It never writes to the game. The [input checks](../../docs/motion-input.ru.md#edge)
@@ -291,6 +292,11 @@ No IMG reader, script host, asset export or installation is involved.
   `old_counter_slots_affected` covers only the direct action. The dodge
   report separately checks input actions and their opponent results,
   loss of the stop request, and the bound group, dictionary and animation.
+  `changed_counter_homing` counts shared result IDs from the original
+  counter group with different approach flags, target, ranges, desired
+  horizontal spacing or heading, rates or stop criteria. This includes
+  recipients with no follow-ups. A change to the requested vertical
+  offset alone is outside this count. The height range still matters.
   For unchanged dodge slot targets, `changed_reply_test` compares both
   immediate condition references and `changed_reply_result` compares
   the resulting movement and its binding. One changed test can affect

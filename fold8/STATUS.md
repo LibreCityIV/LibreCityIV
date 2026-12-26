@@ -4,6 +4,31 @@
 
 **Next independent result wanted** · Run [the clean checkout checks](../CONTRIBUTING.md). For Android, start with the empty fixture, then reproduce the mission and both cold loads on one identified build.
 
+## 26 December 2026 · space to move after a dodge
+
+Mac [spacing study](../docs/motion-spacing.ru.md), private PC CE
+table and synthetic actors. Across 1,248 paired requests, the dodge
+command stopped normal tracking but preserved all 416 close separation
+requests. The 65 cm gate used the other skeleton. Actual separation
+then used the two centres. All 8,256 headings matched Delirium. Using
+the earlier actor basis reduced longitudinal differences from 1,426
+to 258, all in close retreat.
+
+Holding the distance rate limit at its 30 Hz value reduced mean
+endpoint error but worsened 181 of 2,752 non-reference integrations
+and 80 of 864 dodge trials with artificial root curves. No rate change
+in the game. Compare the requested turn and actual travel of both
+actors on a matched crossing before changing movement. The mod report
+now checks both participants. Seven targeted edits were found, eight
+controls and the local SDK5/6 overlays left this count unchanged.
+
+30 more private CE comparisons passed (1,168 total x86 to emulated
+ARM64). The [Core input recheck](../docs/motion-input.ru.md) used the
+batched C entry from 72e27e5 and matched 1,800 sequential pulses and
+61 lines of camera results. Core owns the change. Mac checks passed,
+including 11 motion tests and host verification (661 tests, three
+private trace skips). No Android run.
+
 ## 26 December 2026 · what the second fighter does after a dodge
 
 Mac [counter study](../docs/motion-knockdown.ru.md), private PC CE

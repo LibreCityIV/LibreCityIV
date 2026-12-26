@@ -147,8 +147,24 @@ struct Delta {
     changed_dodge_inputs: usize,
     lost_dodge_stop: usize,
     dodge_clips_changed: usize,
+    changed_counter_homing: usize,
     changed_reply_test: usize,
     changed_reply_result: usize,
+}
+
+// Either half of a counter can steer even if all the action links match.
+// Only compare fields read on the tested approach path. In particular,
+// height_range gates the correction but desired_height did not move Z.
+fn same_homing(a: &ResultDef, b: &ResultDef) -> bool {
+    a.homing == b.homing
+        && a.homing_target_type == b.homing_target_type
+        && a.height_range == b.height_range
+        && a.distance_range == b.distance_range
+        && a.angle_range == b.angle_range
+        && a.desired_distance == b.desired_distance
+        && a.desired_angle == b.desired_angle
+        && a.stop_time == b.stop_time
+        && a.stop_on_crit_frame == b.stop_on_crit_frame
 }
 
 // A directed comparison. Running it in both directions distinguishes new
@@ -177,8 +193,11 @@ fn compare_paths(old: &Data, new: &Data, stop: impl Fn(&ResultDef) -> bool) -> D
     }
     for r in &old.table.results {
         let dodge = old.dodge(r);
+        let next = results.get(&r.name);
+        if old.counter(r) && next.is_some_and(|row| !same_homing(r, row)) {
+            delta.changed_counter_homing += 1;
+        }
         if dodge {
-            let next = results.get(&r.name);
             if stop(r) && !next.is_some_and(|row| stop(row)) {
                 delta.lost_dodge_stop += 1;
             }
@@ -190,7 +209,7 @@ fn compare_paths(old: &Data, new: &Data, stop: impl Fn(&ResultDef) -> bool) -> D
             if !active {
                 continue;
             }
-            match results.get(&r.name).map(|row| row.branches[i]) {
+            match next.map(|row| row.branches[i]) {
                 None | Some((false, _, _)) => delta.removed += 1,
                 Some((true, key, _)) if key != target => delta.changed_target += 1,
                 Some((true, _, window)) => {
@@ -227,7 +246,8 @@ fn compare(old: &Data, new: &Data) {
     println!(
         "groups_changed={} actions_changed={} results_changed={} removed_slots={} added_slots={} \
         retargeted_slots={} retimed_slots={} slots_with_changed_action={} old_counter_slots_affected={} \
-        changed_dodge_inputs={} lost_dodge_stop={} dodge_clips_changed={} changed_reply_test={} changed_reply_result={}",
+        changed_dodge_inputs={} lost_dodge_stop={} dodge_clips_changed={} changed_reply_test={} changed_reply_result={} \
+        changed_counter_homing={}",
         old.groups != new.groups,
         old.table.actions != new.table.actions,
         old.table.results != new.table.results,
@@ -241,7 +261,8 @@ fn compare(old: &Data, new: &Data) {
         d.lost_dodge_stop,
         d.dodge_clips_changed,
         d.changed_reply_test,
-        d.changed_reply_result
+        d.changed_reply_result,
+        d.changed_counter_homing
     );
 }
 
@@ -503,6 +524,20 @@ mod tests {
         b.groups[0].dictionary = b"other".to_vec();
         assert_eq!(diff(&a, &b).dodge_clips_changed, 2);
         assert_eq!(diff(&a, &b).changed_reply_result, 1);
+    }
+
+    #[test]
+    fn a_recipient_without_branches_can_still_turn() {
+        let a = example();
+        let mut b = a.clone();
+        b.table.results[1].desired_height = [0.2, 2.];
+        assert_eq!(diff(&a, &b).changed_counter_homing, 0);
+        b.table.results[1].desired_angle[1] = 3.;
+        let d = diff(&a, &b);
+        assert_eq!((d.counter_slots_affected, d.changed_counter_homing), (0, 1));
+        b.table.results[1].stop_time = 0.1;
+        b.table.results[0].distance_range[1] = 1.1;
+        assert_eq!(diff(&a, &b).changed_counter_homing, 2);
     }
 
     #[test]
