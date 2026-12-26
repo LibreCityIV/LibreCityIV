@@ -4,6 +4,13 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-alignment"></a>
+## 26 December 2026 · Align the next DXVK command after indexed draws
+
+**A reproducible correctness defect.** IV sends indexed draws through DXVK D3D9. In the pinned 19ed75f allocator an array containing an odd number of 20-byte records could leave the next command aligned to four bytes when it requires eight. The [alignment test](checks/dxvk_cs_test.py) with the actual DXVK chunk failed at construction under Clang's alignment sanitizer on arm64 macOS. [D9MT #232](https://github.com/jdrly/d9mt/issues/232) and [PR #235](https://github.com/jdrly/d9mt/pull/235) describe the same class of failure.
+
+**Fix `5cc0d0f`.** Align each new header to its type, leave inline records densely packed, and commit the offset only when the command fits. The test now passes after odd and even runs, a failed allocation, dispatch, destruction and reuse. Nine display clock tests and all 72 portable checks passed. Host verification passed 744 of 747 tests plus native probes, with the three private trace skips. Built the actual pinned Android dependencies and signed the local IV Lab APK `db9920aa9f88e7d4d83bb413c99514927ae76864cd3f7f3f8790317ccf7c0f9b`. Relative to [ordered Core](#lab-ordered), the two changed payloads are DXVK and the game library. Of 39 game objects, 38 match byte for byte. The JNI object's LLVM IR matches after substituting the recorded DXVK digest. No device performance claim or attribution to a stall. Check this build in play after the pinned CPU comparison.
+
 <a id="lab-ordered"></a>
 ## 26 December 2026 · Register promotion and guest access order on the Fold8
 
