@@ -75,10 +75,16 @@ class Precise(unittest.TestCase):
         cases = rows("ce-precise-geometry")
         for row in cases:
             self.assertFalse(row["changed"] or row["base_x86"] or row["candidate_x86"])
-            for key in ("x86", "unpack", "index"):
+            for key in ("x86", "unpack", "index", "support"):
                 if row[key]:
                     row[key] = int(row[key])
         ce_geometry.check_observations(cases)
+        # Renaming the old cases without applying the masks must also fail.
+        old = {r["case"]: r for r in cases}
+        stale = [dict(old.get(c["name"].removeprefix("init_"), {}), case=c["name"])
+                 for c in ce_geometry.initialized_cases({})]
+        with self.assertRaisesRegex(ValueError, "initialized support"):
+            ce_geometry.check_initialized(stale)
         next(r for r in cases if r["case"] == "tie")["index"] = 1
         with self.assertRaisesRegex(ValueError, "equal projection"):
             ce_geometry.check_observations(cases)

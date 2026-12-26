@@ -90,8 +90,10 @@ def compare(image, baseline, ordered, precise, out):
                 "precise_intel", "ordered_precise"):
         print(key, sum(bool(row[key]) for row in checks), "/", len(checks))
     geometry = ce_geometry.compare(image, baseline, precise)
-    ce_compare.write_csv(out / "ce-precise-geometry.csv", geometry)
-    if len(checks) != 80 or len(geometry) != 80 or len(decode) != 27:
+    # Fusion checks replay the original 80 rows in order.
+    ce_compare.write_csv(out / "ce-precise-geometry.csv", geometry[:ce_geometry.PRE_CRT_COUNT])
+    ce_compare.write_csv(out / "ce-precise-geometry-init.csv", geometry[ce_geometry.PRE_CRT_COUNT:])
+    if len(checks) != 80 or len(decode) != 27:
         raise ValueError("unexpected set of inputs")
     if any(row[k] for row in geometry for k in ("base_x86", "candidate_x86", "changed")):
         raise ValueError("geometry mismatch")
@@ -114,7 +116,7 @@ def main():
         check_mode(getattr(opt, name), name)
     with tempfile.TemporaryDirectory() as work:
         probes = [ce_promoted.build(getattr(opt, name), Path(work) / name, "2", opt.jobs,
-                                    name == "baseline")
+                                    name == "baseline", geometry=name != "ordered")
                   for name in modes]
         if opt.precise_ordered:
             check_accesses(image, probes[-1][0])
