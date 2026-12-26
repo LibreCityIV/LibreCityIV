@@ -105,6 +105,10 @@ struct DeviceFn {
     VkResult status = VK_SUCCESS, result = VK_SUCCESS, presentResult = VK_SUCCESS;
     uint32_t nextIndex = 1;
     std::array<bool, 3> signaled{};
+    // The fake finishes the acquire signal on return. Track the owning
+    // chain until the graphics wait or retirement of an unused pre-acquire.
+    std::array<int, 3> acquired{};
+    int consumed = 0, retired = 0;
     std::array<bool, 5> graphicsBusy{};
     std::array<int, 5> releases{};
     std::function<void(std::string_view)> enter = [](auto) {};
@@ -119,11 +123,14 @@ struct DeviceFn {
         CHECK(leases > 0);
 #endif
         CHECK(chain && ns == 50000000 && (sem == 1 || sem == 2) && !fence);
-        CHECK(!signaled.at(sem) && ++attempts <= 40);
+        CHECK(!acquired.at(sem) && !graphicsBusy.at(sem) && !signaled.at(sem) && ++attempts <= 40);
         enter("acquire");
         if (attempts == changeAt) { ++generation; changeAt = 0; }
         if (attempts <= timeouts) return VK_TIMEOUT;
-        if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR) *index = nextIndex;
+        if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR) {
+            acquired.at(sem) = chain;
+            *index = nextIndex;
+        }
         return result;
     }
     struct Queues { struct { int queueHandle; } graphics; };
@@ -143,6 +150,7 @@ struct DeviceFn {
     VkResult vkWaitForFences(int, int n, const int* fence, int, uint64_t) {
         CHECK(n == 1 && signaled.at(*fence));
         enter("present-fence");
+        graphicsBusy.at(*fence) = false;
         graphicsBusy.at(*fence + 2) = false;
         ++waits;
         return VK_SUCCESS;
@@ -159,6 +167,10 @@ struct DeviceFn {
     }
     void vkDestroySemaphore(int, int sem, void*) {
         CHECK(!graphicsBusy.at(sem));
+        if (sem < 3 && acquired.at(sem)) {
+            CHECK(std::exchange(acquired.at(sem), 0) == destroyed + 1);
+            ++retired;
+        }
         CHECK(++releases.at(sem) == destroyed + 1);
     }
     void vkDestroyFence(int, int fence, void*) { CHECK(!signaled.at(fence)); }
@@ -236,12 +248,16 @@ struct Presenter {
     void destroySwapchain();
     void destroySurface();
     void destroyResources();
-    VkResult complete() {
+    VkResult complete(const PresenterSync& submitted) {
         CHECK(m_presentPending);
         PresenterSync& currSync = m_semaphores.at(m_frameIndex);
         // D3D9 submits the blit before it queues the present. The graphics
         // submission can still own the render-finished semaphore on failure.
-        CHECK(!std::exchange(driver.graphicsBusy.at(currSync.present), true));
+        CHECK(submitted.acquire == currSync.acquire && submitted.present == currSync.present);
+        CHECK(std::exchange(driver.acquired.at(submitted.acquire), 0) == m_swapchain);
+        ++driver.consumed;
+        CHECK(!std::exchange(driver.graphicsBusy.at(submitted.acquire), true));
+        CHECK(!std::exchange(driver.graphicsBusy.at(submitted.present), true));
         int info = currSync.fence, latencyFrameId = 0, frameId = 1;
         struct { bool presentStageQueries = false; } timingInfo;
         $queue
@@ -268,11 +284,11 @@ void retry(Presenter& p) {
     // on the next frame without acquiring twice on the same semaphore.
     d.presentResult = VK_SUBOPTIMAL_KHR;
     d.plan(0, VK_SUBOPTIMAL_KHR, 1);
-    CHECK(p.complete() == VK_SUCCESS && !p.m_presentPending && d.attempts == 1);
+    CHECK(p.complete(sync) == VK_SUCCESS && !p.m_presentPending && d.attempts == 1);
     d.plan(40, VK_TIMEOUT);
     CHECK(dispatch(p.acquireNextImage(sync, image)) && p.m_presentPending);
     CHECK(!d.attempts && image == &p.images[1] && sync.acquire);
-    CHECK(p.complete() == VK_SUCCESS && !p.m_presentPending && d.attempts == 40);
+    CHECK(p.complete(sync) == VK_SUCCESS && !p.m_presentPending && d.attempts == 40);
 }
 
 void trial(const char* name, bool existing, int delay, VkResult result, VkResult expected,
@@ -294,7 +310,7 @@ void trial(const char* name, bool existing, int delay, VkResult result, VkResult
     if (dispatched) {
         CHECK(sync.acquire == 1 && !sync.fenceSignaled && image == &p.images[existing ? 0 : 1]);
         d.plan(40, VK_TIMEOUT);
-        CHECK(p.complete() == VK_SUCCESS && d.attempts == 40 && p.m_acquireStatus == VK_NOT_READY);
+        CHECK(p.complete(sync) == VK_SUCCESS && d.attempts == 40 && p.m_acquireStatus == VK_NOT_READY);
     }
     bool after = p.m_presentPending;
     CHECK(d.presents == int(dispatched));
@@ -357,7 +373,7 @@ void hold(Presenter& p, std::string_view stage, Call call) {
     resume.set_value();
     worker.join();
     p.driver.enter = [](auto) {};
-    CHECK(!leases && !p.m_presentPending);
+    CHECK(!leases);
 }
 
 void cancelAndRestart(std::string_view stage) {
@@ -375,13 +391,13 @@ void cancelAndRestart(std::string_view stage) {
         CHECK(!Gate::run([&] { p.destroyResources(); }) && !d.destroyed);
         if (stage == "teardown-idle") {
             window = false;
-            CHECK(p.complete() == VK_ERROR_SURFACE_LOST_KHR && !d.presents);
+            CHECK(p.complete(sync) == VK_ERROR_SURFACE_LOST_KHR && !d.presents);
             hold(p, stage, [&] { p.destroyResources(); });
             CHECK(d.idles == 1 && !d.waits);
         } else {
             if (stage == "present-fence")
                 p.m_semaphores[1].fenceSignaled = d.signaled[2] = true;
-            hold(p, stage, [&] { CHECK(p.complete() == VK_SUCCESS); });
+            hold(p, stage, [&] { CHECK(p.complete(sync) == VK_SUCCESS); });
             CHECK(d.presents == 1 && d.attempts == 1 && p.m_dirtySurface);
             // A present waiter still owns its frame, even after submission returned.
             ++p.m_frameQueuePushId;
@@ -389,6 +405,7 @@ void cancelAndRestart(std::string_view stage) {
             ++p.m_frameQueuePopId;
         }
     }
+    CHECK(!p.m_presentPending);
     p.destroyResources();
     CHECK(d.destroyed == 1 && !p.m_surface && !p.m_swapchain && !leases);
     window = true;
@@ -398,17 +415,62 @@ void cancelAndRestart(std::string_view stage) {
     CHECK(d.destroyed == 2 && !leases && d.waits == d.resets);
 }
 
-void failedPresent(VkResult error, bool queued, bool teardown) {
+void revokeDuringSuccess(VkResult result, bool preAcquire, bool replaceImmediately) {
+    Presenter p;
+    auto& d = p.driver;
+    PresenterSync sync{};
+    Rc<DxvkImage> image = nullptr;
+    if (preAcquire) CHECK(dispatch(p.acquireNextImage(sync, image)));
+    d.plan(0, result, 1);
+    hold(p, "acquire", [&] {
+        if (preAcquire) CHECK(p.complete(sync) == VK_SUCCESS);
+        else CHECK(dispatch(p.acquireNextImage(sync, image)) && image == &p.images[1]);
+    });
+    CHECK(d.attempts == 1 && p.m_androidSurfaceGen != generation);
+    CHECK(p.m_presentPending == !preAcquire && p.m_acquireStatus == VK_SUCCESS);
+    // Reuse the same window address with a new generation before the queued
+    // work runs, or leave a gap where no window can be borrowed.
+    if (replaceImmediately) { window = true; ++generation; }
+    if (!preAcquire) CHECK(p.complete(sync) == VK_ERROR_SURFACE_LOST_KHR);
+    CHECK(!p.m_presentPending && d.presents == int(preAcquire) && d.consumed == 1);
+    if (!replaceImmediately) {
+        CHECK(p.acquireNextImage(sync, image) == VK_NOT_READY && !image && !sync.acquire);
+        window = true;
+        ++generation;
+    }
+    // The first acquire on the replacement must actually call the driver.
+    retry(p);
+    CHECK(p.creates == 2 && d.destroyed == 1 && p.m_androidSurfaceGen == generation);
+    CHECK(d.consumed == 3 && d.retired == int(preAcquire) && d.idles == int(!preAcquire));
+    p.destroyResources();
+    CHECK(d.destroyed == 2 && !leases && d.waits == d.resets && d.waits == d.presents);
+    std::printf("revoked result=%d pre_acquire=%d immediate=%d consumed=%d retired=%d\n",
+        result, preAcquire, replaceImmediately, d.consumed, d.retired);
+}
+
+enum class Recovery { Retry, Teardown, Revoke };
+
+void failedPresent(VkResult error, bool queued, Recovery recovery) {
     Presenter p;
     auto& d = p.driver;
     PresenterSync sync{};
     Rc<DxvkImage> image = nullptr;
     CHECK(dispatch(p.acquireNextImage(sync, image)));
     d.presentResult = error;
-    CHECK(p.complete() == error && !p.m_presentPending && !leases);
+    auto submit = [&] { CHECK(p.complete(sync) == error); };
+    if (recovery == Recovery::Revoke) {
+        hold(p, "queue-present", submit);
+        window = true;
+        ++generation;
+    } else {
+        submit();
+    }
+    CHECK(!p.m_presentPending && !leases && d.consumed == 1);
+    CHECK(p.m_semaphores[0].fenceSignaled == queued && d.signaled.at(sync.fence) == queued);
     CHECK(d.presents == 1 && !d.idles && !d.waits);
-    std::printf("present=%d queued=%d drain=%d teardown=%d\n", error, queued, p.m_androidDrainGraphics, teardown);
-    if (teardown) {
+    std::printf("present=%d queued=%d drain=%d teardown=%d revoke=%d\n", error, queued, p.m_androidDrainGraphics,
+        recovery == Recovery::Teardown, recovery == Recovery::Revoke);
+    if (recovery == Recovery::Teardown) {
         p.destroyResources();
         p.destroyResources();
         CHECK(d.destroyed == 1 && !p.m_androidDrainGraphics && !leases);
@@ -437,11 +499,15 @@ int main() try {
     teardownAfterTimeout();
     for (auto stage : {"acquire", "queue-present", "present-fence", "teardown-idle"})
         cancelAndRestart(stage);
-    for (bool teardown : {false, true}) {
-        failedPresent(VK_ERROR_SURFACE_LOST_KHR, true, teardown);
-        failedPresent(VK_ERROR_OUT_OF_DATE_KHR, true, teardown);
-        failedPresent(VK_ERROR_OUT_OF_HOST_MEMORY, false, teardown);
-        failedPresent(VK_ERROR_OUT_OF_DEVICE_MEMORY, false, teardown);
+    for (auto result : {VK_SUCCESS, VK_SUBOPTIMAL_KHR})
+        for (bool preAcquire : {false, true})
+            for (bool replace : {false, true})
+                revokeDuringSuccess(result, preAcquire, replace);
+    for (auto recovery : {Recovery::Retry, Recovery::Teardown, Recovery::Revoke}) {
+        failedPresent(VK_ERROR_SURFACE_LOST_KHR, true, recovery);
+        failedPresent(VK_ERROR_OUT_OF_DATE_KHR, true, recovery);
+        failedPresent(VK_ERROR_OUT_OF_HOST_MEMORY, false, recovery);
+        failedPresent(VK_ERROR_OUT_OF_DEVICE_MEMORY, false, recovery);
     }
     CHECK(!leases);
     return 0;
