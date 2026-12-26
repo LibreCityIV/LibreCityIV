@@ -4,6 +4,13 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="round-one"></a>
+## 26 December 2026 · What to change after the first round
+
+At `869c2bd`, [42 recorded short drives](evidence/lab-drive.csv) helped find a [real foreground freeze](#query-overlap), an [exit wait](#lab-exit-default) and the limits of [active waiting](#lab-road-sleep). [Save recovery](#lab-save-retry) now has both fault and device evidence. We left the hardest outcomes late. None of the [three long attempts](#lab-continuous) completed the route. Two stopped at the thermal limit. The [first mission](#lab-campaign) still lacks a full fresh save and restart. Without these outcomes, local savings are insufficient for a new default.
+
+Round two reuses the same three worktrees and one device operator. Change the steering method. Make a short path to the expensive section, test the strongest combination early and reject a faster average if response, worst frames or heat get worse. The [within-drive PS12 comparison](#lab-blocks) was more informative than repeated launches with changing clocks. Use an ordinary build, a sham switch and an independent sustained check where applicable. Keep costly instrumentation for a specific unexplained failure.
+
 <a id="lab-finish"></a>
 ## 26 December 2026 · Fold8 handback
 

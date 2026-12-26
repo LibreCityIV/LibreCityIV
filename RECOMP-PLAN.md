@@ -24,7 +24,9 @@ Core can change the order, assignments, experiments and technical approach withi
 <a id="first"></a>
 ## Establish the IV control
 
-**M1 is active.** [M0 passed on the host](fold8/STATUS.md#host-m0), with three private trace replays unavailable. The next candidate is [IV Lab `0d9bc27`](fold8/STATUS.md#present-counter), built and verified on the Mac only. Keep [`59aa821`](fold8/STATUS.md#lab-save-retry) as the last device-tested save control. Use **Clip Capture off**, stock shader, absolute sleep and the default worker wake. Repeat the [earlier controls](fold8/STATUS.md#lab-m1-repeat), save and lifecycle checks on the candidate. Keep the original profile untouched. Separate [earlier recording-on runs](fold8/STATUS.md#lab-replay). Do not spend more time on recording.
+**M1 is active.** [M0 passed on the host](fold8/STATUS.md#host-m0), with three private trace replays unavailable. Run two player outcomes in parallel. Finish and resume a real mission from a fresh start. Find a configuration that can sustain 30 FPS for 20 minutes without a thermal stop. Test sustained play early enough to change direction. Neither outcome substitutes for the other.
+
+**Round two.** Start at [IV Lab `0d9bc27`](fold8/STATUS.md#present-counter) in the `869c2bd` tree. Use **Clip Capture off**, stock shader, absolute sleep and the default worker wake. Keep [`59aa821`](fold8/STATUS.md#lab-save-retry) as the previous save control. Keep the original profile untouched. Separate [earlier recording-on runs](fold8/STATUS.md#lab-replay). Do not spend more time on recording.
 
 | Work in parallel | What closes it on this build |
 | --- | --- |
@@ -48,10 +50,12 @@ Two drives reached [thermal stops](fold8/STATUS.md#lab-continuous) after 625 and
 
 [PS12 on the road](fold8/STATUS.md#lab-post-road) had more long gaps in two separate launches. [Switching inside each drive](fold8/STATUS.md#lab-blocks) at a stable display phase reduced estimated GPU cycles by 8.2–8.7% without repeating that penalty. Active time barely changed. A [continuous test](fold8/STATUS.md#lab-continuous) also used fewer estimated cycles on common sections, with different clocks and limited overlap. Test PS12 separately from the grid with a common clock policy. Retain the [rainy night](fold8/STATUS.md#lab-wet) and daytime pixel checks. Require at least 5% fewer GPU cycles per displayed frame beyond A/A variation in both orders, comparable clocks and no reproducible worsening in gaps, stability, image or heat. Report active time too.
 
-**Decision after M1.** Which remaining problem matters most to a player on a warm route or a different scene? Select the smallest experiment that can change the answer. If the control already meets the agreed goals, verify it in sustained play before funding an optimization.
+**Next decision.** Which of the promising changes earns its cost when combined in an ordinary build? Give the best combination an early long run and isolate each contribution with the same binary where possible. If it fails, exercise the failing section directly. Keep one different scene outside tuning. Leave a working fallback for any candidate that still depends on a diagnostic build.
 
 <a id="learn"></a>
 ## How to revise the plan
+
+The [first round](fold8/STATUS.md#round-one) exposed two bottlenecks in our process. Repeated launches changed clocks and display phase enough to obscure the changes under test. We also kept repeating an unsuccessful mission with the same controls. Prefer short comparisons in one process with a sham switch when safe. Confirm the result across launches. A failed trial earns a repeat when it can distinguish a new explanation or estimate variation that matters to the decision. Change the method when the same obstacle recurs.
 
 Before another local fix, ask **what creates this failure mode and what would change if that work were free?** Consider the critical path, rare stalls and energy separately. Look for work to remove, reuse, shrink, run less often or combine. Revisit the algorithm, platform and architecture as freely as the code. This applies to our own tools and renderer too. Distinguish protection against damage, a corrected defect and a cause shown to affect a real session.
 
@@ -297,10 +301,10 @@ Specialties define who edits shared files. Anyone can challenge Core, change the
 
 | Role | First independent result | Next result and shared files |
 | --- | --- | --- |
-| **core** | Run protected, repeatable controls. Check profile restoration and compare foreground stalls, latency, energy and heat. | Integrate tested commits. Own JNI, MainActivity, shared CMake files, builds, device access, plan and log. |
-| **performance** | Localize repeated stalls and lost capacity in actual runs. Test the smallest change that separates competing explanations. | Own the clock, offline reports, comparator and matching rules. Quantify missing observations and probe cost. |
-| **runtime** | Prevent losing saved progress on failed writes. Test whether a simpler lifetime model removes the failure mode. | Own Win32, guest allocation, streaming, native modules and the lifter. Compare bypassing an expensive compatibility path with stock behavior. |
-| **graphics** | Connect the smallest useful trace from D3D9 through submission and presentation. Test removing redundant work in the measured path. | Own DXVK patches, the D3D9 bridge and graphics probes. Compare alternatives with identical visible results and real GPU completion. |
+| **core** | Complete and reload the first mission using ordinary controls. Test integrated changes on a heavy section and in sustained play. | Own JNI, MainActivity, drive trials, shared CMake files, builds, device access, plan and log. |
+| **performance** | Keep the CPU savings from sleeping while preserving the budget to finish each frame. Challenge the need for another clock. | Own frame timing including the DXVK limiter. Check response, late frames and overhead. |
+| **runtime** | Try the existing compiler modes on hot real paths before spending effort on individual guest routines. | Own Win32, allocation, streaming, native modules and the lifter. Verify behavior and measure total CPU cost. |
+| **graphics** | Compare PS12 with stock in an ordinary Lab build, without full shader diagnostics. Seek the next large source of redundant GPU work. | Own the rest of the DXVK patches, the D3D9 bridge and graphics probes. Check fidelity and actual GPU work. |
 
 With **three agents**, Core covers Performance. Split work around the [next decision](#first). Change assignments as soon as the evidence changes. If one task stalls, keep its risk visible and continue the independent work. Ask a reader to try to disprove an important result.
 
