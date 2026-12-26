@@ -4,6 +4,20 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-high"></a>
+## 26 December 2026 · First drive with High textures on the ordinary route
+
+**quality01.** Same Fold8, [combined IV Lab APK](#lab-combination), warm shader cache, absolute sleep, reserve and centre PS12 as comb01. Same copied slot, Clip Capture off. Only byte 584 of game.cfg changed (0 → 2), matching [vis03](#lab-visual) exactly. No surface, rotation or pause event after startup. 826 m. Independent launches with scheduler and FrameTracer. Restored Lab settings and verified protected data.
+
+| Texture | >49.9 ms / intervals | New FPS | p99 / max ms | Queue to display p50 ms | CPU ms / Mcycles | GPU active ms / Mcycles |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Low · comb01 | 1 / 5,100 | 30.00 | 33.33 / 50 | 26.80 | 73.94 / 105.46 | 25.32 / 8.396 |
+| High · quality01 | 1 / 5,098 | 30.00 | 33.33 / 50 | 27.29 | 73.55 / 106.73 | 25.33 / 8.403 |
+
+Costs per displayed interval. High started at 36.2 °C live SKIN, peaked at 40.8, status 1. Audio counter stayed at 7. The 100–600 m section matched 21 of 30 and 35 moving windows within 10 m and 3 m/s. CPU time 77.92 / 74.72 ms, long gaps zero / one. Across the whole route, adding the same goal and headings within 10° gave 29 of 42 and 52 moving windows, GPU 8.31 / 8.37 Mcycles. Limited coverage. A single pair cannot establish equivalence or sustained cost.
+
+**Decision.** Use High for the next comparisons. Check traffic, viewing distances and the full reference profile independently. Keep the Low control and the owner's graphics settings intact.
+
 <a id="lab-primary"></a>
 ## 26 December 2026 · Slow Turnip allocations between displayed frames
 
@@ -18,7 +32,8 @@ This log records observations and [device rules](#device-rules). See the [curren
 | six02 A | 1,182 | 5,098 | 3 | 108.16 | 2 | 841 / 77.65 | 6.73 / 75.66 | 27.93 | 36.6 / 42.2 |
 | six03 B | 1,347 | 5,100 | 4 | 50.00 | 0 | 571 / 52.66 | 6.98 / 26.13 | 26.84 | 36.8 / 42.1 |
 | six04 B | 1,564 | 5,100 | 2 | 66.62 | 0 | 587 / 41.91 | 6.74 / 17.09 | 27.63 | 35.2 / 41.9 |
-| six05 A | 1,549 | 5,099 | 4 | 91.55 | 1 | 1,086 / 86.51 | 6.81 / 74.28 | 27.45 | 36.6 / 42.1 |
+| six05 A · excluded | 1,549 | 5,099 | 4 | 91.55 | 1 | 1,086 / 86.51 | 6.81 / 74.28 | 27.45 | 36.6 / 42.1 |
+| six06 A | 1,352 | 5,101 | 0 | 41.67 | 0 | 699 / 60.86 | 6.81 / 19.95 | 27.53 | 36.4 / 40.9 |
 
 **six02.** All three long intervals included groups of 16, 6 and 11 samples at that same Turnip allocation call. Each ended in +256 KiB followed 7.4–9.2 ms later by −128 KiB. Frames 4,980 and 6,612 were replaced. Counting only the last Queue interval for visible frames 4,981 and 6,613 would miss the costly work. At 5,060 there were no other memory changes from 1 ms before the previous Queue until 105 ms after this one.
 
@@ -31,11 +46,11 @@ This log records observations and [device rules](#device-rules). See the [curren
 | Pair and overlap | Intervals | >49.9 ms | Positive MiB | Increases ≥128 KiB | ioctl samples | CS mean / maximum ms | GPU Mcycles per display |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | six02 / six03 · 65 of 73 / 72 | 3,313 → 3,311 | 2 → 2 | 70.52 → 39.38 | 257 → 147 | 116 → 62 | 6.88 / 75.66 → 6.89 / 20.11 | 8.31 → 8.37 |
-| Excluded six05 / six04 · 77 of 90 / 89 | 3,924 → 3,926 | 4 → 2 | 72.21 → 33.83 | 258 → 121 | 128 → 63 | 6.83 / 74.28 → 6.67 / 16.46 | 8.55 → 8.51 |
+| six06 / six04 · 62 of 76 / 89 | 3,160 → 3,161 | 0 → 2 | 51.77 → 34.43 | 182 → 120 | 60 → 61 | 6.76 / 19.95 → 6.81 / 16.46 | 8.34 → 8.37 |
 
-**Exclude six05 from comparisons.** The app reported two orientation changes at drive times 154.13 and 156.03 s. Both sent a surface change at 2040×1540. The fourth gap of 50 ms coincided with the first turn. No pause, preset change or process restart. The two slow allocation events above occurred around 55 s, well before either turn. Retain the raw outcome for diagnosis. Exclude the whole launch from the reverse pair and repeat A from a new launch.
+**Exclude six05 from comparisons.** The app reported two orientation changes at drive times 154.13 and 156.03 s. Both sent a surface change at 2040×1540. The fourth gap of 50 ms coincided with the first turn. No pause, preset change or process restart. The two slow allocation events above occurred around 55 s, well before either turn. Retain the raw outcome for diagnosis. Repeated A as six06 after a separate [texture trial](#lab-high). Verified one 2040×1540 surface, no rotation and no pause in each retained run. The two pairs were independent launches with an intervening test before six06.
 
-**Decision.** In the first pair B cut new bytes by 44% on matched stretches. Its longest command thread interval also shrank. The first pair showed no improvement in the number of long gaps. Verify on the reverse pair, ordinary route and sustained load. All five launches had clean exits, unchanged slots and verified restoration. The four launches on the same APK had zero reported trace loss, median request lead 6.25 ms and no increase of the audio counter during the drive.
+**Decision.** B cut new bytes by 44% and 33.5% on matched stretches, with smaller worst command thread intervals in both orders. Yet **the repeated A drive had zero long gaps**. Mean command CPU and GPU cycles did not consistently improve. Traffic and starting temperatures varied. Keep B selectable in Lab. Try lighter tracing and high textures before spending more time on driver memory management. All six launches had clean exits, unchanged slots and verified restoration. All five on the same APK had zero reported trace loss, median request lead 6.25 ms and no increase of the audio counter during the drive.
 
 <a id="lab-visual"></a>
 ## 26 December 2026 · M1 visual check against reference 150
