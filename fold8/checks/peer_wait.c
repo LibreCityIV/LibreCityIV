@@ -1,5 +1,15 @@
 // Mac-only regression probe for the actual Fold8 handle table. No guest program.
+#include <time.h>
+
+static _Thread_local unsigned clock_reads;
+static int count_clock(clockid_t id, struct timespec *ts) {
+    if (id == CLOCK_MONOTONIC) ++clock_reads;
+    return clock_gettime(id, ts);
+}
+
+#define clock_gettime count_clock
 #include "../../runtime/win32/kernel32_shim.c"
+#undef clock_gettime
 #include <assert.h>
 
 static uint8_t arena[256];
@@ -72,6 +82,14 @@ static void release(uint32_t h, void (*fn)(CPU *)) {
 }
 
 static void validate(void) {
+    uint32_t sem = make_semaphore();
+    clock_reads = 0;
+    assert(gta4_wait_handle(sem, 0) == OK);
+    assert(gta4_wait_handle(sem, 0) == TIMEOUT);
+    assert(!clock_reads);
+    assert(gta4_wait_handle(sem, 1) == TIMEOUT && clock_reads);
+    release(sem, k32_CloseHandle);
+
     uint32_t h[65] = {make_event(1, 0), 0};
     assert(gta4_wait_multiple(0, h, 0, 0) == FAILED);
     assert(gta4_wait_multiple(65, h, 0, 0) == FAILED);

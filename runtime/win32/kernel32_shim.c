@@ -2706,7 +2706,7 @@ static uint32_t wait_handle_impl(uint32_t handle, uint32_t timeout_ms, int *load
         timeout_ms = 0;
     }
     struct timespec deadline;
-    int has_deadline = (timeout_ms != 0xFFFFFFFFu);
+    int has_deadline = timeout_ms && timeout_ms != UINT32_MAX;
     if (has_deadline) make_abs_timeout(&deadline, timeout_ms);
 
     uint32_t res = GTA4_WAIT_OBJECT_0;
