@@ -4,6 +4,34 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-save-retry"></a>
+## 26 December 2026 · IV writes interrupted twice
+
+**Mac.** An existing file opened for writing, an empty write and an unrecognized replacement could clear a failed-save warning. A later recovery could also lose the last complete generation if a stale pending file accompanied an interrupted backup. Applied Runtime's `053f4ad` with Core's additional checks. Ambiguous changes to a slot stay visible as a failure. The banner clears on successful publication of a structurally complete replacement through the game's normal create path. Structural checks alone cannot prove the game will load it.
+
+An independent sweep of 625 synthetic file states included 305 with a structurally complete primary, backup or staged backup. Recovery lost the last complete generation in 64 of those cases on `f34cc2f` and zero on `053f4ad`. A separate failure still replaced the older backup with an eight-byte prefix on retry. It required both a failed copy and a failed unlink. Reproduced through the guest, copy and atomic writers. Preserve the pending marker until the partial backup is gone. The full shutdown test then caught a leftover marker when a directory blocked creation. In that case no partial copy can exist at the path. Remove just our pending file.
+
+**`59aa821`.** All 42 save tests and 72 portable checks passed. Mac verification passed 740 of 743 plus the native probes, including shutdown. The same three private trace replays were unavailable. Ordinary isolated APK SHA-256 `8df58140742cba84108479a7e9f470d8d73feb9525f0bd63b740a2137b11990d`, runtime build ID `6ebf693103619c2e4f348f07c0fa402c271bcb4c`. Repeat the [manual save and failed overwrite](#lab-campaign) on a fresh copy.
+
+<a id="lab-cue"></a>
+## 26 December 2026 · IV timing against the actual display
+
+Same Fold8, warm IV Lab setup as [mroad](#lab-m1-repeat), stock shader, Clip Capture off, absolute sleep, worker wake, sparse timing log, FrameTracer and scheduler. One diagnostic APK at `ce5ac5780`, SHA-256 `c3f0fba9e349241bccbab579da64b7428cd1a4f4c581757627946ee4c7700624`, packaged DXVK `e110807346910e911c9ac7f5fd859a68fdb4c6108e98c2f1eb46fc8294f21beb`. A fresh process per [drive](evidence/lab-drive.csv). All timings below refer to displayed frames on the game layer. Queue to display covers only part of input latency. The reference for late buffers and requests is the previous display plus 33.333 ms. Use exact Acquire events here, including when the CSV's third timestamp was Queue.
+
+* **Grid** uses the first-pixel reports to align the existing CPU deadline to 6.25 ms before a refresh. After four signals at a three-frame limit, derive the display request from that same deadline. A stale report or incompatible display falls back to the existing clock.
+* **Request only** changes just the requested time to 9 ms before the predicted refresh. It leaves the host wake deadline alone. Check both choices against the current v2 clock across launches. A steadier request is useful only if it preserves response and long intervals.
+
+| Run | Policy | Request / Queue to display, median ms | Gaps over 49.9 ms / intervals | Request steps over 40 ms | CPU ms per interval | Live SKIN start / peak °C |
+|---|---|---:|---:|---:|---:|---:|
+| cue01 | grid | 6.254 / 24.782 | 3 / 5,100 | 0 | 74.53 | 35.8 / 41.7 |
+| cue02 | v2 | 10.744 / 30.059 | 1 / 5,100 | 1 | 76.37 | 35.7 / 42.4 |
+| cue03 | request only | 9.000 / 26.567 | 31 / 5,099 | 5 | 76.58 | 36.0 / 42.5 |
+| cue04 | v2 | 1.810 / 29.547 | 26 / 5,099 | 2 | 75.72 | 36.2 / 42.3 |
+
+**First pair.** Grid was active on all 14 periodic samples. Three long intervals had timely requests and Acquire 2.55–9.85 ms late. All three were followed by a short interval. On v2, the single long interval followed a 48.04 ms request step, 5.92 ms late despite Acquire being 9.28 ms early. Both drives delivered 30 FPS, had complete display histories and exited cleanly. The routes diverged, 1,129 vs 823 m with only 27 of 52 moving windows matched by position and speed. Repeat before interpreting the difference.
+
+**Changing only the request is insufficient.** Active in 12 of 14 periodic samples in cue03. The 10th percentile request lead was 3.84 ms. Acquire missed the next slot in all 31 long intervals, including three where the request was late too. The 145.53 ms outlier included 120.01 ms off CPU on Render before Present. In cue04 on v2, Acquire missed in 21 of 26, both signals arrived on time in five. There were no lost trace packets or replacement history rows. A 9 ms median request lead alone cannot prevent these misses. The second control alone changed by 25 long intervals. Compare the 33 matched moving windows of cue01/04, where the difference falls to two vs four long intervals, before treating the whole-drive difference as a gain.
+
 <a id="lab-m1-repeat"></a>
 ## 26 December 2026 · IV repeatability on the M1 build
 
