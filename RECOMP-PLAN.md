@@ -15,7 +15,7 @@ This is the single active plan. It supersedes earlier roadmaps, engine plans and
 
 1. **Protect the player.** A lost save, unsafe device state or broken mission blocks promotion. Keep private inputs private and make recovery practical.
 2. **Preserve the character of IV.** Judge the default in motion, with controls and sound. Keep changes to style, handling and quality independently optional.
-3. **Improve a whole session.** Look for stalls, delayed responses, missed audio, heat, memory growth and energy at equivalent gameplay and quality. Include the worst moments and what players report.
+3. **Make smooth play last.** At the same quality and responsiveness, spend less work and energy per displayed frame even at a steady 30 FPS. Preserve headroom for traffic, streaming and the worst moments of a long session. Listen for missed audio and check load times, heat and memory growth.
 4. **Make claims testable.** State where the result applies, retain failures, check a different scene and give someone else a way to reproduce the decision.
 5. **Keep the simplest path that works.** Count maintenance, startup and recovery costs. Removing a subsystem or leaving stock in place can be the best result.
 
@@ -45,14 +45,14 @@ Run measurement (A), reliability (B) and build reproduction (C) in parallel. [Co
 <a id="learn"></a>
 ## How to revise the plan
 
-Before another local fix, ask **what creates this whole failure mode, and could we simplify, replace or remove it?** Distinguish protection against damage, a corrected defect and a cause shown to affect a real session. Reproduce the smallest case, try the simplest alternative against the control, then decide what to stop or pursue. Build only the instrumentation needed to make that decision.
+Before another local fix, ask **what creates this failure mode and what would change if that work were free?** Consider the critical path, rare stalls and energy separately. Look for work to remove, reuse, shrink, run less often or combine. Revisit the algorithm, platform and architecture as freely as the code. This applies to our own tools and renderer too. Distinguish protection against damage, a corrected defect and a cause shown to affect a real session.
 
 **Look for a working solution first.** For a substantial change or a review of existing work, check if the mechanism is needed at all. Look at platform features, upstream code, related projects, forks, issues, PRs, experimental branches and research, including failed attempts. Reuse an implementation or adapt the idea when the license, compatibility, cost and game behavior fit. Keep local code only for a specific gap. Test any simplification against the same control and explain the choice in the existing change or log.
 
 Spend most effort on confirmed problems. As a guide, allow roughly 60% for those, 25% for architectural experiments and 15% for overlooked opportunities. No quotas, time sheets or extra reports. Change direction when the evidence warrants it.
 
 - **Routine fix.** A focused change, its test and one handoff suffice.
-- **Experiment.** Before spending time, say what result would change the decision and when to stop. Use the existing task or test. Keep comparison criteria fixed. Core records each series once in the [log](fold8/STATUS.md), including failures and the next question.
+- **Experiment.** When a reversible trial beats debate, run it. Pick the cheapest comparison that could disprove the idea. Estimates can come from the trial. Keep the control and comparison criteria fixed. Core records each series once in the [log](fold8/STATUS.md). For an abandoned idea, keep the reason and what would reopen it.
 - **Surprise or stalled work.** Pause the affected task. Compare the simplest explanation, keeping stock and one alternative outside the current approach. Run the cheapest check that separates them. If none can change the decision, stop and say what would reopen it.
 - **High stakes.** For saves, safety, gameplay changes and promotion to defaults, have another person or agent independently check the decisive evidence. Keep the [promotion criteria](#promotion) and [device rules](fold8/STATUS.md#device-rules).
 
@@ -82,6 +82,8 @@ Host analysis and synthetic tests of the base game can proceed at any milestone.
 
 <a id="measure"></a>
 ## How to measure and decide
+
+**Measure lightly first.** Trace deeply to locate a cause, then repeat with minimal probes and near-player settings. Vary traffic, fast travel through streamed streets, rain or night reflections, physics, combat, a mission and extended free play. Save a scene outside tuning for an independent check where possible. When power is unavailable, compare CPU and GPU activity, wakeups, memory traffic, high clocks and heat separately.
 
 **Connect each frame.** Use Perfetto, SurfaceFlinger and FoldProfiler to join session, window generation, input sample, simulation tick, render frame, submit, present ID and displayed buffer. Mark the final worker dependency, CPU running/runnable/blocked time, each sleep, GPU completion, requested target, latch and actual display where observable. Record clock domains, clock algorithm version, chosen branch, missing links and overwritten buffers. Preserve a short ring around stalls, including a final frame that never completes. Use FoldInputs only for individual diagnostic frames. Compare the cost of each probe against a run without it.
 
@@ -275,7 +277,7 @@ Resolve [permissions](notices/README.md) per component before redistribution. Ke
 <a id="team"></a>
 ## Working in parallel
 
-Specialties define who edits shared files. Anyone can challenge an assumption or suggest a different approach. Give each role a **short-lived branch per round** and one active writer. Use this plan for priorities, Git for the code and the [log](fold8/STATUS.md) for accepted evidence and failures. A chat can be replaced without losing the assignment.
+Specialties define who edits shared files. Anyone can challenge Core, change the proposed task or recommend retiring their own work. Core checks boundaries for duplicate caches, conversions and copies, guest crossings and competing schedulers. Test combined changes for latency, heat and memory against each parent. Use one writer per short-lived branch, this plan for priorities, Git for code and the [log](fold8/STATUS.md) for decisions.
 
 ### Who starts where
 
