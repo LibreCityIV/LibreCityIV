@@ -4,6 +4,45 @@
 
 **Next independent result wanted** · Run [the clean checkout checks](../CONTRIBUTING.md). For Android, start with the empty fixture, then reproduce the mission and both cold loads on one identified build.
 
+## 26 December 2026 · which contact survives a melee swing
+
+[Motion & Physics](../docs/motion-contacts.ru.md) on the Mac research
+branch only. In PC CE x86, two synthetic limb sweeps touching two parts
+of one target produced one queued CEventDamage. Reversing the paths kept
+the lower component first. Reopening the window did not forget that
+target. Preloading all eight history slots produced **two** queued events
+for the ninth target. No evidence yet of this overflow during normal play.
+The two audio routines were reached per accepted contact with sound
+suppressed. This does not measure playback, a health change or a block.
+The action ID is zero. Named reaction selection is bypassed.
+
+The upstream Delirium strike routine passed 432 synthetic checks. Against
+CE, the 14 unarmed results, two placements, two component orders and four
+activation masks agreed on all 160 encounters and 64 misses. On 24 of
+48 dual contacts the selected part differed. The series was repeated
+with owner references and empty native decision groups. A separate 240
+task calls varied prior targets, flags, clip presence and later windows.
+
+Early isolated runs missed shape fields and math startup. Even after
+restoring the GJK tolerance, eight tight overlaps failed. Reversing a
+forearm changed the result. Reusing the vector mask initialiser already
+exercised by leg IK fixed the fixture. On the same 58 inputs, missed
+overlaps for neither, tolerance only, mask only and both were 11, 8, 0
+and 0 respectively. With both, all 50 strict overlaps hit,
+four tangencies and four exterior positions missed. The 54 calls reaching
+GJK matched the current translation on emulated ARM64. Replaying the
+existing geometry suite with startup changed output memory in 16 of 84
+cases and the measured vector in five. The three startup combinations
+matched x86 in 252 ARM64 comparisons. Historical microbenchmarks unchanged.
+
+612 independent queries using original mannequin poses and 162 queries
+varying export precision and radius showed the ambiguity of exact tangency.
+All 81 high-precision GJK replays matched on emulated ARM64. The impact
+cue stays separate from pose correction. No native interception, assets,
+APK, live profile or Fold8 changes. When the main plan opens experiments,
+which contact and reaction remain after the defender processes the event
+in a blocked attack versus a successful dodge?
+
 ## 26 December 2026 · what repeats during a melee reaction
 
 The [optional CE x86 check](../tools/motion/README.md#ce-reaction) received

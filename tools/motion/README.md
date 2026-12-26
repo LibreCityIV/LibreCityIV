@@ -130,6 +130,37 @@ do not parse mods, run a physics solver or measure device performance.
 The [separate study](../../docs/motion-counters.ru.md) also tested the
 26 original incoming windows using private local table inputs.
 
+<a id="ce-hit"></a>
+## Optional CE limb contacts and damage queue on Mac
+
+Use the [same private inputs](#ce-melee) and an export made by this
+checkout's [CE metadata tool](../../fold8/checks/ce_cfg.py). For a new
+directory outside both the game and repository, create the export once.
+For a matching existing one just set `GTA4_CE_CFG` to that directory.
+
+```sh
+python3 -B fold8/checks/ce_cfg.py "$IV_ROOT/GTAIV.exe" "$PRIVATE_CFG"
+export GTA4_CE_CFG="$PRIVATE_CFG"
+python3 -B fold8/checks/motion_hit.py --pe "$IV_ROOT/GTAIV.exe"
+python3 -B fold8/checks/motion_hit.py --pe "$IV_ROOT/GTAIV.exe" --lift "$PRIVATE_LIFT"
+```
+
+[This control](../../fold8/checks/motion_hit.py) starts at the CE collision
+task with synthetic clip events, poses, one level candidate, inert audio,
+thread storage, an allocator and empty decision groups. It uses CE to
+build the sweeps, sort contacts and enqueue damage. Check two limbs, swap
+parts, resume the same attack, probe a reversed forearm and saturate the
+eight-entry history deliberately. The latter is a counterexample to
+assuming one event per target under all conditions. No presentation or
+health change is inferred from the number of records.
+
+With `--lift`, replay the in-memory GJK inputs independently. Check the
+detector and manifold against the original call in context before comparing
+the standalone ARM64 translation. Also run the existing support-point and
+GJK controls with native vector and tolerance initialisation. All comparisons
+are in emulation. The complete damage dispatch runs only on x86.
+[Results and limits](../../docs/motion-contacts.ru.md).
+
 <a id="ce-reaction"></a>
 ## Optional CE melee reaction on Mac
 

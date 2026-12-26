@@ -21,20 +21,13 @@ def matrix(x, y, z, basis=IDENTITY):
 
 
 def scene(image):
-    # Initialise the vector mask through the original math startup routine.
-    mask = BASE + 0x13AD148
-    setup = duel.sample(0xA5BF20, "math", 0, [], {}, [(mask, 4)])
-    pattern, = reference(setup, image)["out"]
-    if pattern != words(0xFFFFFFFF):
-        raise ValueError("unexpected vector initialisation")
-
     # Let the model resolve its own tags against synthetic joint numbers.
     # Both auxiliary model objects already exist. No streaming or allocation.
     keys = struct.unpack_from("<36I", image, 0xC3DAF0)
     if len(set(keys)) != len(keys) or keys[2] != 1202:
         raise ValueError("unexpected joint map")
     tags = b"".join(struct.pack("<HH", tag, slot) for slot, tag in sorted(enumerate(keys), key=lambda p: p[1]))
-    mem = {mask: pattern, PED: words(VT), VT + 0xA0: words(BASE + 0x1D4FC0), VT + 0xEC: words(BASE + 0x725190),
+    mem = {**duel.vector_mask(image), PED: words(VT), VT + 0xA0: words(BASE + 0x1D4FC0), VT + 0xEC: words(BASE + 0x725190),
            PED + 0x100: words(RIG), RIG + 4: words(INFO), RIG + 0x14: words(WORLD),
            INFO: words(INFO + 0x1000), INFO + 0x10: words(INFO + 0x4000, len(keys)),
            INFO + 0x1C: words(2, INFO + 0x6000, len(keys)), INFO + 0x6000: tags,

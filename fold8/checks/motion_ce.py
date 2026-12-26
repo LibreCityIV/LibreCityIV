@@ -22,6 +22,7 @@ import port_codegen
 # RVAs apply only after ce_jit checks the owner's executable. Never run these
 # tests in the game. A direct call only answers the individual predicate.
 SPECIAL, POSITION, WINDOW = 0x8D4750, 0x99FC70, 0x99DD70
+VECTOR_MASK = BASE + 0x13AD148
 ADVANCE, UNION, COUNT, FIRST = 0x863030, 0x862360, 0x861EE0, 0x8620A0
 A, B, C, D, E, F, G, H, I, J = (DATA + 0x2000 * i for i in range(10))
 # Invented vtables in the test arena, with just the slots exercised here.
@@ -34,6 +35,14 @@ METHODS = {PED + 40 * 4: 0x1D4FC0, ANIM_PLAYER + 2 * 4: 0x8624F0,
 def sample(rva, name, this, args, mem, out=()):
     tables = {addr: words(BASE + method) for addr, method in METHODS.items()}
     return dict(name=name, va=BASE + rva, ecx=this, args=args, mem={**tables, **mem}, out=out)
+
+
+def vector_mask(image):
+    """CE math startup writes the selection mask. A fresh PE maps it as zero."""
+    pattern, = reference(sample(0xA5BF20, "math", 0, [], {}, [(VECTOR_MASK, 4)]), image)["out"]
+    if pattern != words(0xFFFFFFFF):
+        raise ValueError("unexpected vector initialisation")
+    return {VECTOR_MASK: pattern}
 
 
 def commands(image):
