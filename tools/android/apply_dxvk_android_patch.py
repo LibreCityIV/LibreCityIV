@@ -260,6 +260,20 @@ def patch_fold8_clock(src: Path) -> None:
 
           if (timingInfo.targetTime && m_timingDisplayInfo && !m_timingDisplayInfo->isVariableRefresh)"""),
     ])
+    patch_file(presenter, "A failed Turnip retry", [
+        ("""      if (status && !i)
+        return status;
+
+      if (status || maxDeviation <= MaxDeviation)""", """#if defined(__ANDROID__)
+      // A failed Turnip retry can partially overwrite the previous timestamp pair.
+      if (status && (!i || std::getenv("GTA4_FOLD8_TURNIP")))
+#else
+      if (status && !i)
+#endif
+        return status;
+
+      if (status || maxDeviation <= MaxDeviation)"""),
+    ])
 
 
 def patch_android_skipped_present(src: Path) -> None:

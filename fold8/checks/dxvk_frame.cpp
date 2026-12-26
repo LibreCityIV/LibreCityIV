@@ -1,6 +1,7 @@
 // CPU-only WSI probe. The generated include contains methods from the local pin.
 #include "fold8_frame_dxvk.h"
 #include <cassert>
+#include <chrono>
 #include <string_view>
 #include <vector>
 
@@ -34,6 +35,7 @@ namespace dxvk {
   }
   struct high_resolution_clock {
     static uint64_t get_counter() { return 1000000000; }
+    static auto get_time_from_counter(uint64_t t) { return std::chrono::nanoseconds(t); }
     template<class T> static uint64_t get_ticks(T t) { return t.count(); }
   };
 }
@@ -54,7 +56,46 @@ namespace fake {
 #include "frame.inc"
 
 namespace fake {
+namespace env { bool isWineVulkan() { return false; } }
+
+struct Calibration {
+  bool m_calibrationFailed = false, m_calibrationWarned = false;
+  Calibration *m_vkd = this, *m_device = this;
+  struct { VkDriverId driverID = VK_DRIVER_ID_MESA_TURNIP; } vk12;
+  auto& properties() { return *this; }
+  auto device() { return this; }
+  unsigned calls = 0, failAt = 0, preciseAt = 0;
+  VkResult vkGetCalibratedTimestampsKHR(Calibration*, uint32_t, const VkCalibratedTimestampInfoKHR*,
+                                        uint64_t* times, uint64_t* deviation) {
+    // Turnip can overwrite part of the output even when a clock read fails.
+    times[0] = ++calls;
+    if (calls == failAt) return VK_ERROR_OUT_OF_HOST_MEMORY;
+    times[1] = calls;
+    *deviation = calls == preciseAt ? 1000 : 2000000;
+    return VK_SUCCESS;
+  }
+#include "calibration.inc"
+};
+
+static void checkCalibration() {
+  VkCalibratedTimestampInfoKHR info[2] = {};
+  uint64_t times[2] = {};
+  for (unsigned attempt = 1; attempt <= 5; ++attempt) {
+    Calibration c;
+    c.failAt = attempt;
+    assert(c.getCalibratedTimestamps(2, info, times) == VK_ERROR_OUT_OF_HOST_MEMORY);
+    assert(c.calls == attempt);
+  }
+  for (unsigned precise : {1u, 3u, 0u}) {
+    Calibration c;
+    c.preciseAt = precise;
+    assert(c.getCalibratedTimestamps(2, info, times) == VK_SUCCESS);
+    assert(c.calls == (precise ? precise : 5) && times[0] == c.calls && times[1] == c.calls);
+  }
+}
+
 static void run() {
+  checkCalibration();
   const bool on = mode == "on";
   generation = 7;
   Presenter p;
