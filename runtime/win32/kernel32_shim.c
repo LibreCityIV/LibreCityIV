@@ -11,6 +11,7 @@
 #define _FILE_OFFSET_BITS 64
 
 #include "win32_common.h"
+#include "iv_slot.h"
 #include "../host/benchmark.h"
 #include "../core/dispatch.h"
 #include "../core/mem.h"
@@ -1112,8 +1113,8 @@ int gta4_win32_resolve_path(const char *win_path, char *out_host, size_t cap, in
  * 4-Step Atomic Save Commit (.tmp -> fflush+fsync -> .bak -> rename) & Recovery
  * ============================================================================ */
 static int fsync_parent_dir(const char *path) {
-    char dir[1024];
-    snprintf(dir, sizeof(dir), "%s", path);
+    char dir[1060];
+    if (snprintf(dir, sizeof(dir), "%s", path) >= (int)sizeof(dir)) return -1;
     char *slash = strrchr(dir, '/');
     if (slash) {
         if (slash == dir) dir[1] = '\0';
@@ -1121,12 +1122,11 @@ static int fsync_parent_dir(const char *path) {
     } else {
         snprintf(dir, sizeof(dir), ".");
     }
-    int dfd = open(dir, O_RDONLY);
-    if (dfd >= 0) {
-        (void)fsync(dfd);
-        close(dfd);
-    }
-    return 0;
+    int dfd = open(dir, O_RDONLY | O_DIRECTORY);
+    if (dfd < 0) return -1;
+    int rc = fsync(dfd);
+    if (close(dfd)) return -1;
+    return rc;
 }
 
 static int copy_fd_exact(int src_fd, int dst_fd) {
@@ -1210,7 +1210,7 @@ static int stage_copy(const char *src_path, const char *tmp_dst) {
         return -1;
     }
     int rc = copy_fd_exact(sfd, dfd);
-    if (rc == 0 && fsync(dfd) != 0 && errno != EINVAL) rc = -1;
+    if (rc == 0 && fsync(dfd) != 0) rc = -1;
     if (close(dfd) != 0) rc = -1;
     close(sfd);
     if (rc != 0) {
@@ -1228,8 +1228,7 @@ static int copy_claimed_file(const char *src_path, const char *dst_path) {
         unlink(tmp_dst);
         return -1;
     }
-    (void)fsync_parent_dir(dst_path);
-    return 0;
+    return fsync_parent_dir(dst_path);
 }
 
 static int copy_file_atomic(const char *src_path, const char *dst_path) {
@@ -1244,6 +1243,80 @@ static int copy_file_atomic(const char *src_path, const char *dst_path) {
     return rc;
 }
 
+static int numbered_slot(const char *path, const char *suffix) {
+#ifdef GTA4_FOLD8_CE
+    const char *name = strrchr(path, '/');
+    name = name ? name + 1 : path;
+    return !strncasecmp(name, "SGTA4", 5) && isdigit((unsigned char)name[5]) &&
+           isdigit((unsigned char)name[6]) && !strcasecmp(name + 7, suffix);
+#else
+    (void)path;
+    (void)suffix;
+    return 0;
+#endif
+}
+
+typedef struct {
+    int fd;
+    size_t size;
+} slot_file_t;
+
+static int read_slot_at(const void *src, size_t offset, void *dst, size_t n) {
+    const slot_file_t *file = src;
+    return pread(file->fd, dst, n, (off_t)offset) == (ssize_t)n ? 0 : -1;
+}
+
+/* Return -1 on I/O failure. Unknown formats are not evidence of corruption. */
+static int slot_file_status(const char *path, slot_file_t *out) {
+    int fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+    if (fd < 0) return -1;
+    struct stat st;
+    if (fstat(fd, &st) || !S_ISREG(st.st_mode)) {
+        close(fd);
+        return -1;
+    }
+    slot_file_t file = {fd, (size_t)st.st_size};
+    int status = file.size && gta4_trilogy_get_episode() != GTA4_EPISODE_IV ? GTA4_SLOT_UNKNOWN :
+                 gta4_classify_slot_reader(&file, file.size, read_slot_at);
+    if (out) *out = file;
+    else close(fd);
+    return status;
+}
+
+static int same_slot_bytes(const slot_file_t *live, const slot_file_t *pending) {
+    if (live->size != pending->size) return 0;
+    uint8_t a[4096], b[4096];
+    for (size_t pos = 0; pos < live->size; ) {
+        size_t n = live->size - pos;
+        if (n > sizeof(a)) n = sizeof(a);
+        if (read_slot_at(live, pos, a, n) || read_slot_at(pending, pos, b, n)) return -1;
+        if (memcmp(a, b, n)) return 0;
+        pos += n;
+    }
+    return 1;
+}
+
+/* A stop between the two renames can leave the sole previous generation
+ * in .bak.tmp. Resolve this before cleanup or opening another writer. */
+static int retain_slot_backup(const char *target, const char *pending) {
+    if (!numbered_slot(target, "")) return 0;
+    char bak[1060], staged[1072];
+    if (snprintf(bak, sizeof(bak), "%s.bak", target) >= (int)sizeof(bak)) return -1;
+    snprintf(staged, sizeof(staged), "%s.tmp", bak);
+    struct stat st;
+    if (lstat(staged, &st)) return errno == ENOENT ? 0 : -1;
+    if (!S_ISREG(st.st_mode)) return -1;
+    /* A pending live rename means the backup copy may be partial. Remove
+     * that copy first so a second interruption cannot change the diagnosis. */
+    if (!lstat(pending, &st)) return unlink(staged);
+    if (errno != ENOENT) return -1;
+    if (!lstat(bak, &st)) return S_ISREG(st.st_mode) ? 0 : -1;
+    if (errno != ENOENT || lstat(target, &st) || !S_ISREG(st.st_mode)) return -1;
+    int status = slot_file_status(staged, NULL);
+    if (status < 0 || status == GTA4_SLOT_INVALID || rename(staged, bak)) return -1;
+    return fsync_parent_dir(bak);
+}
+
 /* Preserve the current backup until publication succeeds. A failed stage
  * leaves both known-good versions in place. The caller owns tmp_path. */
 static int publish_save(const char *target_path, const char *tmp_path) {
@@ -1254,6 +1327,18 @@ static int publish_save(const char *target_path, const char *tmp_path) {
     int exists = lstat(target_path, &st) == 0;
     if (exists ? !S_ISREG(st.st_mode) : errno != ENOENT) return -1;
     int rotate = exists && st.st_size > 0;
+    if (numbered_slot(target_path, "")) {
+        slot_file_t pending = {-1, 0}, live = {-1, 0};
+        int next = slot_file_status(tmp_path, &pending);
+        int current = rotate ? slot_file_status(target_path, &live) : GTA4_SLOT_UNKNOWN;
+        /* Retrying the same bytes must not consume the last distinct copy,
+         * even when neither file's format is known to the runtime. */
+        int same = rotate && current >= 0 && next >= 0 ? same_slot_bytes(&live, &pending) : 0;
+        if (live.fd >= 0) close(live.fd);
+        if (pending.fd >= 0) close(pending.fd);
+        if (current < 0 || next < 0 || next == GTA4_SLOT_INVALID || same < 0) return -1;
+        if (current == GTA4_SLOT_INVALID || same) rotate = 0;
+    }
     if (rotate) {
         if (lstat(bak, &st) == 0 ? !S_ISREG(st.st_mode) : errno != ENOENT) return -1;
         if (stage_copy(target_path, staged)) return -1;
@@ -1267,8 +1352,8 @@ static int publish_save(const char *target_path, const char *tmp_path) {
         (void)rename(staged, target_path);
         return -1;
     }
-    (void)fsync_parent_dir(target_path);
-    return 0;
+    /* A failed directory sync leaves the renames visible but unconfirmed. */
+    return fsync_parent_dir(target_path);
 }
 
 static int write_claimed_file(const char *target_path, const void *data, size_t size) {
@@ -1286,6 +1371,7 @@ static int write_claimed_file(const char *target_path, const void *data, size_t 
     if (snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", target_path) >= (int)sizeof(tmp_path)) return -1;
 
     /* Step 1: write to .tmp */
+    if (retain_slot_backup(target_path, tmp_path)) return -1;
     int out = open_save_temp(tmp_path, O_WRONLY);
     if (out < 0) return -1;
     FILE *fp = fdopen(out, "wb");
@@ -1303,7 +1389,7 @@ static int write_claimed_file(const char *target_path, const void *data, size_t 
         return -1;
     }
     int fd = fileno(fp);
-    if (fd >= 0 && fsync(fd) != 0 && errno != EINVAL) {
+    if (fd < 0 || fsync(fd) != 0) {
         fclose(fp);
         unlink(tmp_path);
         return -1;
@@ -1335,6 +1421,8 @@ int gta4_atomic_write_file(const char *target_path, const void *data, size_t siz
 
 static int recover_claimed_file(const char *target_path) {
     if (!target_path || !target_path[0]) return -1;
+    /* Attribute queries on a backup must not consume the slot's .bak.tmp. */
+    if (numbered_slot(target_path, ".bak")) return 0;
 
     char tmp_path[1060];
     char bak_path[1060];
@@ -1343,6 +1431,7 @@ static int recover_claimed_file(const char *target_path) {
     snprintf(bak_path, sizeof(bak_path), "%s.bak", target_path);
     snprintf(bak_tmp_path, sizeof(bak_tmp_path), "%s.bak.tmp", target_path);
 
+    if (retain_slot_backup(target_path, tmp_path)) return -1;
     struct stat st_tmp;
     if (stat(tmp_path, &st_tmp) == 0) {
         unlink(tmp_path);
@@ -1352,8 +1441,21 @@ static int recover_claimed_file(const char *target_path) {
     }
 
     struct stat st_target, st_bak;
-    int has_target = (stat(target_path, &st_target) == 0 && S_ISREG(st_target.st_mode) && st_target.st_size > 0);
-    int has_bak    = (stat(bak_path, &st_bak) == 0 && S_ISREG(st_bak.st_mode) && st_bak.st_size > 0);
+    int slot = numbered_slot(target_path, "");
+    int found = slot ? lstat(target_path, &st_target) : stat(target_path, &st_target);
+    if (slot && (found ? errno != ENOENT : !S_ISREG(st_target.st_mode))) return -1;
+    int has_target = !found && S_ISREG(st_target.st_mode) && st_target.st_size > 0;
+    int has_bak = stat(bak_path, &st_bak) == 0 && S_ISREG(st_bak.st_mode) && st_bak.st_size > 0;
+    if (has_bak && slot) {
+        int current = has_target ? slot_file_status(target_path, NULL) : GTA4_SLOT_INVALID;
+        if (current < 0) return -1;
+        if (current != GTA4_SLOT_INVALID) return 0;
+        int backup = slot_file_status(bak_path, NULL);
+        if (backup < 0 || backup == GTA4_SLOT_INVALID) return -1;
+        /* Never replace nonempty bytes from an unrecognized backup. */
+        if (has_target && backup != GTA4_SLOT_IV_STRUCTURED) return 0;
+        has_target = 0;
+    }
     if (!has_target && has_bak) {
         if (copy_claimed_file(bak_path, target_path) == 0) {
             return 1; /* recovered from .bak */
@@ -1683,7 +1785,7 @@ static int file_finalize_before_close_locked(kobj_t *obj) {
         same_file = !fstat(fd, &opened) && !lstat(obj->u.file.save_tmp, &pending) &&
                     opened.st_dev == pending.st_dev && opened.st_ino == pending.st_ino;
         if (!same_file) ok = 0;
-        if (ok && fsync(fd) != 0 && errno != EINVAL) ok = 0;
+        if (ok && fsync(fd) != 0) ok = 0;
         if (close(fd) != 0) ok = 0;
         obj->u.file.fd = -1;
     }
@@ -4903,6 +5005,7 @@ static int open_pending_save(const char *target, const char *pending, int flags)
     if (!exists && (errno != ENOENT || !(flags & O_CREAT))) return -1;
     if (exists && (flags & O_EXCL)) { errno = EEXIST; return -1; }
     if (exists && !S_ISREG(st.st_mode)) { errno = EINVAL; return -1; }
+    if (retain_slot_backup(target, pending)) return -1;
     int fd = open_save_temp(pending, flags & O_ACCMODE);
     if (fd < 0 || !exists || (flags & O_TRUNC)) return fd;
     int src = open(target, O_RDONLY | O_NOFOLLOW);
@@ -5325,7 +5428,7 @@ static void k32_FlushFileBuffers(CPU *c) {
     }
     int rc = 0;
     if (!obj->u.file.is_mem_vfs && obj->u.file.fd >= 0) {
-        if (fsync(obj->u.file.fd) != 0 && errno != EINVAL) {
+        if (fsync(obj->u.file.fd) != 0 && (obj->u.file.is_atomic_save || errno != EINVAL)) {
             gta4_set_last_error(c, map_io_errno(errno, 1));
             __atomic_store_n(&obj->u.file.write_err, 1, __ATOMIC_RELEASE);
             rc = -1;

@@ -1,0 +1,256 @@
+"""Restart the real CE save writer and recovery code on private synthetic slots."""
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from iv_save_test import fixture
+
+PROBE = Path(__file__).resolve().parent / "audit/save_commit.c"
+MEM = PROBE.parents[3] / "runtime/core/mem.c"
+PRIOR = b"opaque prior version"
+LIVE = bytes(fixture(missions=1))
+NEW = bytes(fixture(missions=2))
+
+
+@unittest.skipUnless(sys.platform in ("darwin", "linux") and shutil.which("clang"),
+                     "requires macOS or Linux with clang")
+class SaveCommitTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        cls.exe = Path(tmp.name) / "commit"
+        strip = "-Wl,-dead_strip" if sys.platform == "darwin" else "-Wl,--gc-sections"
+        subprocess.run(["clang", "-std=gnu11", "-O1", "-DGTA4_FOLD8_CE=1", "-fvisibility=hidden",
+                        "-ffunction-sections", "-fdata-sections", strip, "-pthread", PROBE, MEM,
+                        "-o", cls.exe], check=True, timeout=60)
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.slot = Path(tmp.name) / "SGTA400"
+        self.backup = self.slot.with_suffix(".bak")
+
+    def seed(self, live=LIVE, backup=PRIOR):
+        self.slot.unlink(missing_ok=True)
+        self.backup.unlink(missing_ok=True)
+        if live is not None:
+            self.slot.write_bytes(live)
+        if backup is not None:
+            self.backup.write_bytes(backup)
+
+    def run_child(self, data=None, fault="", expected=0, writer="guest", path=None):
+        op = "recover" if data is None else writer
+        proc = subprocess.run([self.exe, op, (path or self.slot).name, fault],
+                              input=data, capture_output=True,
+                              cwd=self.slot.parent, env={"HOME": str(self.slot.parent)}, timeout=5)
+        if fault.startswith(("before-", "after-")):
+            self.assertEqual(proc.returncode, 80, proc.stderr)
+        else:
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(int(proc.stdout), expected, (op, fault))
+
+    def check_files(self, live, backup):
+        self.assertEqual(self.slot.read_bytes(), live)
+        paths = {self.slot}
+        if backup is not None:
+            self.assertEqual(self.backup.read_bytes(), backup)
+            paths.add(self.backup)
+        self.assertEqual(set(self.slot.parent.iterdir()), paths)
+
+    def test_interrupted_publication(self):
+        retry = bytes(fixture(missions=3))
+        for step, live in (("before-live", LIVE), ("after-live", NEW),
+                           ("before-backup", NEW), ("after-backup", NEW),
+                           ("before-rollback", NEW), ("after-rollback", LIVE)):
+            with self.subTest(step=step):
+                self.seed()
+                self.run_child(NEW, step)
+                self.run_child()
+                self.check_files(live, LIVE if step == "after-backup" else PRIOR)
+                self.run_child(retry)
+                self.check_files(retry, live)
+
+    def test_interrupted_recovery(self):
+        for step in ("before-live", "after-live"):
+            with self.subTest(step=step):
+                self.seed(None, LIVE)
+                self.run_child(fault=step)
+                self.run_child(expected=int(step == "before-live"))
+                self.check_files(LIVE, LIVE)
+                self.run_child()
+                self.check_files(LIVE, LIVE)
+
+    def test_failed_publication_then_retry(self):
+        for writer in ("write", "guest"):
+            faults = ["full", "sync-first", "sync-second", "invalid-first", "invalid-second",
+                      "fail-live", "fail-backup", "read-slot", "compare"]
+            faults.append("short-write" if writer == "write" else "invalid-flush")
+            for fault in faults:
+                with self.subTest(writer=writer, fault=fault):
+                    self.seed()
+                    self.run_child(NEW, fault, -1, writer)
+                    self.check_files(LIVE, PRIOR)
+                    self.run_child(NEW, writer=writer)
+                    self.check_files(NEW, LIVE)
+
+    def test_failed_recovery_then_retry(self):
+        for fault in ("full", "sync-first", "invalid-first", "fail-live", "read-slot"):
+            with self.subTest(fault=fault):
+                self.seed(b"", LIVE)
+                self.run_child(fault=fault, expected=-1)
+                self.check_files(b"", LIVE)
+                self.run_child(expected=1)
+                self.check_files(LIVE, LIVE)
+
+    def test_directory_sync_error_after_rename(self):
+        # A visible rename is not confirmation that the directory is durable.
+        for writer in ("write", "guest"):
+            with self.subTest(writer=writer):
+                self.seed()
+                self.run_child(NEW, "sync-dir", -1, writer)
+                self.check_files(NEW, LIVE)
+                self.run_child()
+                self.check_files(NEW, LIVE)
+                self.run_child(PRIOR, writer=writer)
+                self.check_files(PRIOR, NEW)
+        with self.subTest(op="recover"):
+            self.seed(None, LIVE)
+            self.run_child(fault="sync-dir", expected=-1)
+            self.check_files(LIVE, LIVE)
+            self.run_child()
+            self.check_files(LIVE, LIVE)
+
+    def test_opaque_slots_survive_recovery_and_rotation(self):
+        for data in (b"?", fixture("TLAD - Test"), fixture("TBoGT - Test")[:-1],
+                     fixture(stats_size=0x1729)):
+            with self.subTest(prefix=data[:40]):
+                self.seed()
+                self.run_child(data)
+                self.run_child()
+                self.check_files(data, LIVE)
+                self.run_child(NEW)
+                self.check_files(NEW, data)
+
+    def test_incomplete_candidates_never_replace_a_slot(self):
+        for writer in ("write", "guest"):
+            for candidate in (b"", NEW[:-1], NEW[:-1] + b"!"):
+                with self.subTest(writer=writer, size=len(candidate)):
+                    backup = PRIOR if writer == "write" else None
+                    self.seed(LIVE, backup)
+                    for _ in range(2):
+                        self.run_child(candidate, expected=-1, writer=writer)
+                        self.check_files(LIVE, backup)
+                        self.run_child()
+                        self.check_files(LIVE, backup)
+                    self.run_child(NEW, writer=writer)
+                    self.check_files(NEW, LIVE)
+
+    def test_invalid_live_cannot_replace_backup(self):
+        self.seed(NEW[:-1], LIVE)
+        self.run_child(NEW)
+        self.check_files(NEW, LIVE)
+
+    def test_different_truncations_cannot_displace_live_and_backup(self):
+        self.seed(LIVE, None)
+        for data in (NEW[:0x110], NEW[:0x118], NEW[:0x110] + b"!" + NEW[0x111:]):
+            with self.subTest(size=len(data)):
+                self.run_child(data, expected=-1)
+                self.check_files(LIVE, None)
+
+    def test_identical_retry_preserves_distinct_backup(self):
+        for data in (NEW[:10], b"?", NEW, fixture("TLAD - Test")):
+            with self.subTest(prefix=data[:40]):
+                self.seed(LIVE, None)
+                self.run_child(data)
+                self.check_files(data, LIVE)
+                self.run_child(data)
+                self.check_files(data, LIVE)
+
+    def test_equal_size_different_final_block(self):
+        data = bytearray(LIVE)
+        data[-9] ^= 1
+        self.seed()
+        self.run_child(data)
+        self.check_files(data, LIVE)
+
+    def test_interruption_without_prior_backup(self):
+        for data in (NEW, NEW[:10], fixture("TBoGT - Test")):
+            with self.subTest(prefix=data[:40]):
+                self.seed(LIVE, None)
+                self.run_child(data, "after-live")
+                self.run_child()
+                self.check_files(data, LIVE)
+                self.run_child()
+                self.run_child(data)
+                self.check_files(data, LIVE)
+
+    def test_previous_writer_left_only_staged_backup(self):
+        # Older builds could die after publishing a truncated live slot.
+        staged = self.slot.with_suffix(".bak.tmp")
+        for damaged in (b"", NEW[:-1], NEW[:-1] + b"!"):
+            with self.subTest(size=len(damaged)):
+                self.seed(damaged, None)
+                staged.write_bytes(LIVE)
+                self.run_child(path=self.backup)
+                self.assertEqual(staged.read_bytes(), LIVE)
+                self.run_child(expected=1)
+                self.check_files(LIVE, LIVE)
+                self.run_child()
+                self.run_child(damaged, expected=-1)
+                self.check_files(LIVE, LIVE)
+
+    def test_interrupted_backup_recovery(self):
+        for step in ("before-backup", "after-backup", "before-live", "after-live"):
+            with self.subTest(step=step):
+                self.seed(NEW[:-1], None)
+                self.slot.with_suffix(".bak.tmp").write_bytes(LIVE)
+                self.run_child(fault=step)
+                self.run_child(expected=int(step != "after-live"))
+                self.check_files(LIVE, LIVE)
+                self.run_child()
+                self.check_files(LIVE, LIVE)
+
+    def test_unfinished_backup_copy(self):
+        self.seed(LIVE, None)
+        self.slot.with_suffix(".tmp").write_bytes(NEW)
+        self.slot.with_suffix(".bak.tmp").write_bytes(LIVE[:10])
+        self.run_child()
+        self.check_files(LIVE, None)
+
+    def test_writer_before_first_recovery(self):
+        for writer in ("write", "guest"):
+            with self.subTest(writer=writer):
+                self.seed(NEW[:-1], None)
+                self.slot.with_suffix(".bak.tmp").write_bytes(LIVE)
+                self.run_child(NEW, writer=writer)
+                self.check_files(NEW, LIVE)
+
+    def test_dangling_link_is_not_a_missing_slot(self):
+        self.seed(None, LIVE)
+        self.slot.symlink_to("missing")
+        self.run_child(expected=-1)
+        self.assertEqual(self.slot.readlink(), Path("missing"))
+        self.assertEqual(self.backup.read_bytes(), LIVE)
+
+    def test_recovery_does_not_replace_an_unknown_slot(self):
+        for opaque in (PRIOR, NEW[:10], fixture("TLAD - Test")[:-1]):
+            with self.subTest(prefix=opaque[:40]):
+                self.seed(opaque, None)
+                self.slot.with_suffix(".bak.tmp").write_bytes(LIVE)
+                self.run_child()
+                self.check_files(opaque, LIVE)
+                self.run_child()
+                self.check_files(opaque, LIVE)
+
+    def test_non_slot_can_be_empty(self):
+        self.slot = self.slot.with_name("pc_settings.bin")
+        self.run_child(b"")
+        self.assertEqual(self.slot.read_bytes(), b"")
+
+
+if __name__ == "__main__":
+    unittest.main()

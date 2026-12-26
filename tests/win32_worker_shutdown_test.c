@@ -265,6 +265,10 @@ static void check_interrupted_save(CPU *cpu) {
     snprintf(stage, sizeof(stage), "%s.bak.tmp", slot);
     for (int fault = 0; fault < 2; ++fault) {
         uint32_t writer = call_k32(cpu, "CreateFileA", writer_args, 7);
+        /* Reach publication rather than failing the empty slot check. */
+        uint32_t write_args[] = {writer, buf, 1, 0, 0};
+        CHECK(writer != UINT32_MAX && call_k32(cpu, "WriteFile", write_args, 5),
+              "Prepared nonempty save for publication failure %d", fault);
         if (fault) {
             if (mkdir(stage, 0700)) abort();
         } else if (unlink(pending)) abort();
