@@ -5,22 +5,14 @@
  * fold-park.csv with a matching fold-park.result (OK <car> <row count>). */
 #include <time.h>
 
-/* Resolve only GET_CAM_ROT (engine_bench.py) once, before positioning.
- * Match motion_handoff.registration on the relocated CE .text. Require
- * one registration to L_011FE820 and a lifted camera handler. */
-static uint32_t fold_park_rotation(void) {
-    uint32_t first=GTA4_IMAGE_BASE+0x1000, end=GTA4_IMAGE_BASE+GTA4_TEXT_MAX_RVA;
-    if (!fold_trip_readable(first,end-first)) return 0;
-    uint32_t handler=0;
-    for (uint32_t p=first+6;p<=end-9;++p) {
-        if (rd8(p)!=0x98 || rd32(p)!=0x51A06698u) continue;
-        if (handler || rd8(p-6)!=0x68 || rd8(p-1)!=0x68 || rd8(p+4)!=0xe8 ||
-            p+9+rd32(p+5)!=0x011FE820u) return 0;
-        handler=rd32(p-5);
-        if (handler<=FD_PARK_GET_CAM_FOV || handler>=FD_PARK_GET_ROOT_CAM ||
-            !gta4_dispatch_lookup(handler)) return 0;
-    }
-    return handler;
+/* Refuse unavailable observation handlers before changing the world. */
+static int fold_park_handlers(void) {
+    static const uint32_t ids[]={FD_PARK_GET_ROOT_CAM, FD_PARK_DOES_CAM_EXIST,
+        FD_PARK_GET_CAM_POS, FD_PARK_GET_CAM_ROT, FD_PARK_GET_CAM_FOV,
+        FD_PARK_GET_CURRENT_WEATHER, FD_PARK_GET_TIME_OF_DAY};
+    for (size_t i=0;i<sizeof(ids)/sizeof(*ids);++i)
+        if (!gta4_dispatch_lookup(ids[i])) return 0;
+    return 1;
 }
 
 /* Same pool layout as pass953_object. Verify the live root and its slot
@@ -65,7 +57,7 @@ static void fold_park_observe(struct fold_drive_call *d) {
     float v[7];
     for (int i=0;i<7;++i) wr32(out+4*i,0x7FC00000u);
     FD(PARK_GET_CAM_POS,root,out,out+4,out+8);
-    fold_drive_native(d,s->park_rotation,(const uint32_t[]){root,out+12,out+16,out+20},4);
+    FD(PARK_GET_CAM_ROT,root,out+12,out+16,out+20);
     FD(PARK_GET_CAM_FOV,root,out+24);
     memcpy(v,GTA4_PTR(out),sizeof(v));
     for (int i=0;i<7;++i) if (!isfinite(v[i])) {fold_drive_fail("park-view");return;}

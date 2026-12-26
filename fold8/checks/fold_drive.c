@@ -9,9 +9,9 @@
 enum { INFO=0x401000, POOL=0x402000, PED=0x404000, MATRIX=0x406000,
        TAGS=0x407000, TABLE=0x408000, THREAD=0x409000, HANDLE=0x107, CAR=0x301 };
 enum run { GOOD, NO_THREAD, BLOCKED, DRIVER_LOST, MISSING, OCCUPIED, MISSION, TRAFFIC,
-           PARK, ROLL, NO_VIEW, BAD_SLOT, NO_TIME };
+           PARK, ROLL, NO_VIEW, BAD_SLOT, NO_TIME, NO_ROT, PARK_GAP };
 enum { CAM_POOL=0x40a000, CAM_TAG=0x40b000, CAM_BASE=0x40c000, CAM=0x105,
-       VEH_POOL=0x40d000, VEH_TAG=0x40e000, MOCK_ROT=0x01516C01 };
+       VEH_POOL=0x40d000, VEH_TAG=0x40e000 };
 static enum run trial;
 static uint32_t frames, moves, tasks, hidden, cleared, entered, now_ms;
 static float at[3], car[3], velocity;
@@ -25,6 +25,7 @@ void gta4_fold_action(const char *op,uint32_t h,uint32_t code) {
 }
 static void unused(CPU *c) { (void)c; abort(); }
 gta4_lifted_fn gta4_dispatch_lookup(uint32_t va) {
+    if (trial==NO_ROT && va==FD_PARK_GET_CAM_ROT) return NULL;
     return trial==MISSING && va==FD_GET_HASH_KEY ? NULL : unused;
 }
 
@@ -82,11 +83,11 @@ mock:
     case FD_GET_MISSION_FLAG: wr32(ret,trial==MISSION); break;
     case FD_PARK_GET_ROOT_CAM: assert(trial>=PARK); wr32(rd32(a),CAM); break;
     case FD_PARK_DOES_CAM_EXIST: wr32(ret,rd32(a)==CAM); break;
-    case FD_PARK_GET_CAM_POS: case MOCK_ROT:
+    case FD_PARK_GET_CAM_POS: case FD_PARK_GET_CAM_ROT:
         assert(rd32(ctx+4)==4 && rd32(a)==CAM);
         for(unsigned i=0;i<3;i++)
-            if (trial!=NO_VIEW || va!=MOCK_ROT || i!=1)
-                wrf32(rd32(a+4+4*i),(va==MOCK_ROT ? -30.f : 11.f)+i);
+            if (trial!=NO_VIEW || va!=FD_PARK_GET_CAM_ROT || i!=1)
+                wrf32(rd32(a+4+4*i),(va==FD_PARK_GET_CAM_ROT ? -30.f : 11.f)+i);
         break;
     case FD_PARK_GET_CAM_FOV: assert(rd32(a)==CAM); wrf32(rd32(a+4),62.f);break;
     case FD_PARK_GET_CURRENT_WEATHER: wr32(rd32(a),3);break;
@@ -162,6 +163,7 @@ static void exercise(enum run mode,const char *prefix) {
     assert(f && !fclose(f));
     for(now_ms=300;now_ms<215000 && !fold_trip.done;now_ms+=50) {
         ++frames;
+        if (mode==PARK_GAP && fd_state.start && now_ms-fd_state.start<500) continue;
         if (mode==ROLL && fd_state.start) velocity=.4f;
         if(tasks && mode!=BLOCKED && !(mode==TRAFFIC && now_ms<50000)) {
             const float *pt=fold_drive_goals[fd_state.goal];
@@ -170,6 +172,11 @@ static void exercise(enum run mode,const char *prefix) {
             if (dist>.7f) for(int i=0;i<3;i++) car[i]+=.7f*(pt[i]-car[i])/dist;
         }
         fold_teleport_poll(&cpu,now_ms);
+        if (mode==PARK && fd_state.start) {
+            unsigned before=fd_state.observations;
+            fold_teleport_poll(&cpu,now_ms+1);
+            assert(fd_state.observations==before);
+        }
         assert(!rd32(0x025454dc) && !memcmp(&cpu,&original,sizeof(cpu)));
         assert(FS_RD32(&cpu,GTA4_TIB_OFF_LAST_ERROR)==88);
     }
@@ -179,7 +186,9 @@ static void exercise(enum run mode,const char *prefix) {
     if(strncmp(line,prefix,strlen(prefix))) fprintf(stderr,"unexpected %s",line);
     assert(!strncmp(line,prefix,strlen(prefix)) && !hidden);
     if (park) {
+        if (mode==NO_ROT) {assert(!moves && !tasks && !entered);return;}
         assert(!tasks && cleared==1 && moves==1 && access("fold-drive.csv",F_OK));
+        if (mode==PARK_GAP) assert(now_ms>=190000);
         if (mode!=PARK) return;
         assert(!strcmp(line,"OK 769 3800\n"));
         f=fopen("fold-park.csv","r");
@@ -207,16 +216,23 @@ static void exercise(enum run mode,const char *prefix) {
     if(mode==DRIVER_LOST) assert(!cleared);
 }
 static void park_world(void) {
-    /* A synthetic, relocated registration. No real CE input or handler. */
-    uint32_t p=GTA4_IMAGE_BASE+0x2000;
-    assert(!fold_park_rotation());
-    for (unsigned i=0;i<2;++i,p+=32) {
-        wr8(p-6,0x68);wr32(p-5,MOCK_ROT);wr8(p-1,0x68);wr32(p,0x51A06698);
-        wr8(p+4,0xe8);wr32(p+5,0x011FE820-p-9);
+    /* A stale result must never look like a newly accepted request. */
+    const char *conflicts[]={"fold-drive","fold-pass953","fold-play","fold-teleport",
+                             "fold-park.csv","fold-park.result","fold-park.result.tmp"};
+    int dir=open(".",O_RDONLY|O_DIRECTORY);
+    FILE *marker=fopen("fold-park","w");
+    assert(dir>=0 && marker && !fclose(marker));
+    for (size_t i=0;i<sizeof(conflicts)/sizeof(*conflicts);++i) {
+        const char *content=strchr(conflicts[i],'.') ? "OK 769 3800\n" : "";
+        FILE *old=fopen(conflicts[i],"w");
+        assert(old && fputs(content,old)>=0 && !fclose(old));
+        assert(!fold_drive_open(dir,100) && fd_state.dir<0 && !access("fold-park",F_OK));
+        char line[64]={0};
+        old=fopen(conflicts[i],"r");
+        assert(old && fread(line,1,sizeof(line),old)==strlen(content) && !strcmp(line,content) && !fclose(old));
+        assert(!unlink(conflicts[i]));
     }
-    assert(!fold_park_rotation());
-    wr32(p-32,0);
-    assert(fold_park_rotation()==MOCK_ROT);
+    assert(!unlink("fold-park") && !close(dir));
     wr32(0x01C8B1A0,CAM_POOL);wr32(CAM_POOL,CAM_BASE);wr32(CAM_POOL+4,CAM_TAG);
     wr32(CAM_POOL+8,2);wr32(CAM_POOL+12,256);wr8(CAM_TAG+1,CAM&255);
     wr32(0x019CE49C,CAM_BASE+256);
@@ -259,6 +275,8 @@ int main(void) {
     exercise(NO_VIEW,"FAIL park-view");
     exercise(BAD_SLOT,"FAIL park-world");
     exercise(NO_TIME,"FAIL park-world");
-    puts("PASS 8 drive and 5 parked scenarios, synthetic CE world, CPU/TIB and script restoration");
+    exercise(NO_ROT,"FAIL park-handler");
+    exercise(PARK_GAP,"FAIL park-gap");
+    puts("PASS 8 drive and 7 parked scenarios, synthetic CE world, CPU/TIB and script restoration");
     return 0;
 }

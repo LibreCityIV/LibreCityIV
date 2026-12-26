@@ -1,4 +1,5 @@
 #pragma once
+#include <errno.h>
 
 /* Diagnostic-only, same CE 1.2.0.59 handlers and route as FoldDrive/native.
  * Each entry below is a lifted VA with its L_011FE820 registration hash.
@@ -25,6 +26,7 @@ enum fold_drive_native {
     FD_PARK_DOES_CAM_EXIST = 0x015169E0, /* 46953225 */
     FD_PARK_GET_ROOT_CAM = 0x01516CB0, /* 75E005F1 */
     FD_PARK_GET_CAM_POS = 0x01516BB0, /* 60C22E93 */
+    FD_PARK_GET_CAM_ROT = 0x01516BD0, /* 51A06698 */
     FD_PARK_GET_CAM_FOV = 0x01516B30, /* 7BF4652D */
     FD_PARK_GET_CURRENT_WEATHER = 0x015243D0, /* 27E421EA */
     FD_PARK_GET_TIME_OF_DAY = 0x01567240, /* 384B3876 */
@@ -115,10 +117,10 @@ static struct fold_drive_state {
     int pass953, complete;
     uint32_t released_car;
 #endif
-    int dir, csv, hidden, model_requested, forced, tasked, signal, park;
+    int dir, csv, hidden, model_requested, forced, tasked, signal, park, park_gap;
     enum fold_drive_stage stage;
     uint64_t next, deadline, start, assigned, stopped, last_signal, sample, streaming;
-    uint32_t ped, id, car, model, thread_id, frame, park_rotation;
+    uint32_t ped, id, car, model, thread_id, frame;
     unsigned stable, goal, retries, observations;
     float pos[3], previous[3], speed, heading, previous_speed, stop_pos[3];
     const char *error;
@@ -157,6 +159,7 @@ static void fold_drive_finish(uint64_t now) {
         result = "fold-park.result";
         second = fd_state.observations;
         if (!second) fold_drive_fail("park-empty");
+        if (fd_state.park_gap) fold_drive_fail("park-gap");
         if (fd_state.csv >= 0 && close(fd_state.csv)) fold_drive_fail("csv-close");
         fd_state.csv = -1;
     }
@@ -189,12 +192,19 @@ static void fold_drive_finish(uint64_t now) {
  * blocks a new drive until the host collects the previous run. */
 static int fold_drive_open(int dir, uint64_t now) {
     struct stat st;
+    int park = !fstatat(dir, "fold-park", &st, AT_SYMLINK_NOFOLLOW);
+    if (park) {
+        /* Preserve uncollected data and leave the request unconsumed.
+         * The collector must see the marker disappear before using OK. */
+        const char *conflicts[] = {"fold-drive", "fold-pass953", "fold-play", "fold-teleport",
+                                   "fold-park.csv", "fold-park.result", "fold-park.result.tmp"};
+        for (size_t i=0;i<sizeof(conflicts)/sizeof(*conflicts);++i)
+            if (!fstatat(dir,conflicts[i],&st,AT_SYMLINK_NOFOLLOW) || errno!=ENOENT) return 0;
+    }
 #ifdef GTA4_PASS953
     if (!fstatat(dir, "fold-pass953", &st, AT_SYMLINK_NOFOLLOW))
         return fold_pass953_open(dir, now);
 #endif
-    int park = !fstatat(dir, "fold-park", &st, AT_SYMLINK_NOFOLLOW);
-    if (park && !fstatat(dir, "fold-drive", &st, AT_SYMLINK_NOFOLLOW)) return 0;
     const char *marker = park ? "fold-park" : "fold-drive";
     if (fstatat(dir, marker, &st, AT_SYMLINK_NOFOLLOW) || !S_ISREG(st.st_mode) ||
         st.st_uid != getuid() || st.st_size || st.st_nlink != 1 ||
@@ -202,7 +212,7 @@ static int fold_drive_open(int dir, uint64_t now) {
     fd_state.park = park;
     fd_state.dir = dir;
     fd_state.deadline = now + 15000;
-    unlinkat(dir, park ? "fold-park.result" : "fold-drive.result", 0);
+    if (!park) unlinkat(dir, "fold-drive.result", 0);
     fd_state.csv = openat(dir, park ? "fold-park.csv" : "fold-drive.csv",
                           O_CREAT|O_EXCL|O_WRONLY|O_NOFOLLOW|O_CLOEXEC, 0600);
     const char *header = park ?
@@ -362,14 +372,11 @@ static void fold_drive_step(struct fold_drive_call *d, uint64_t now) {
 #endif
     switch (s->stage) {
     case FD_LOAD:
-        if (s->park && !s->park_rotation) {
-            s->park_rotation=fold_park_rotation();
-            if (!s->park_rotation) {fold_drive_fail("park-registration");return;}
-        }
         fold_drive_position(d,0);
         if (s->error || fold_drive_distance(s->pos,home)>3.f) {fold_drive_fail("not-home");return;}
         if (!FD0(IS_INTERIOR_SCENE) || !FD0(IS_SCREEN_FADED_IN) || !FD(IS_PLAYER_CONTROL_ON,id) ||
             FD(IS_CHAR_WAITING_FOR_WORLD_COLLISION,ped)) return;
+        if (s->park && !fold_park_handlers()) {fold_drive_fail("park-handler");return;}
         fold_drive_note("loaded",now);
         memcpy(GTA4_PTR(d->ctx+112),"SULTAN",7);
         s->model=FD(GET_HASH_KEY,d->ctx+112);
@@ -449,6 +456,10 @@ static void fold_drive_step(struct fold_drive_call *d, uint64_t now) {
         fold_drive_fail("driver-or-car");return;
     }
     if (s->park) {
+        /* A pause can skip the pump. Retain the full recording, flag
+         * missing coverage at finish without diagnosing a frame stall. */
+        if (now-s->sample>=500) s->park_gap=1;
+        s->sample=now;
         if (s->speed >= .3f || fold_drive_distance(s->previous,s->pos) > .5f)
             fold_drive_fail("park-moved");
         else if (!s->error) fold_park_observe(d);
