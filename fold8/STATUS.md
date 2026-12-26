@@ -4,6 +4,29 @@
 
 **Next independent result wanted** · Run [the clean checkout checks](../CONTRIBUTING.md). For Android, start with the empty fixture, then reproduce the mission and both cold loads on one identified build.
 
+## 26 December 2026 · loose map and mod comparison on Mac
+
+On `d9cbc6d` with the [new survey](checks/fragment_survey.py), compared local base IV files with same-path loose replacements from an earlier SDK6 pack. This simulates data selection, not the current CE loader. [Scope and reproduction in Russian](../docs/mods-and-destruction.ru.md#evidence).
+
+- Base map list, 110 IDE and 38 WPL files, 17,987 first-section placements. Of 1,051 tuning files, 791 names match surveyed definitions and 69 match placements (997 records). No streamed archive contents, live physics, missions or episodes tested.
+- With 26 IDE and 10 WPL replacements, 160 placement poses for tuned models differed in bytes. Matching within 0.01 map units and accounting for equivalent rotations left just two turns over 0.5 degrees. Both were roughly 180 degrees for `bm_busstop7` in `manhat08`. No attribution to an individual mod. Model names alone cannot determine the local side of a panel.
+- A 13-path synthetic run of the CE resolver selected zero files from `update/`, all 13 exact writable overrides and all 13 originals after rollback. Both clean nv8 weather shaders matched the current guards. Neither of the two generic FF replacements would match if substituted. CE, FF and G5 emitter velocity edits round-tripped with LF and CRLF in memory.
+- The first NDK SSE probe pointed to the recompiler root and failed to import the pinned module. Pointing the standalone check at its verified `tools/lift` directory fixed it. Six synthetic survey tests and all 66 portable checks passed. The full offline suite passed 643 of 647, skipping three private trace checks and one local Vulkan device probe. The additional native probes passed with `--host`. After adding per-map angles to the survey output, reran the portable checks and the offline suite.
+
+No runtime, phone, reference 150, APK, game file or save changes. Next, does a stock panel lose its visible surface and collision together, with its frame still present? Confirm the instance, its orientation and the ray mask before enabling secondary effects.
+
+## 26 December 2026 · foot, shoulder and puddle contacts on Mac
+
+On `d9cbc6d` with [three new synthetic checks](checks/contact_probes_test.py), macOS 15.7.9 arm64, Python 3.14.4 and Apple Clang 17. [Reproduction, limits and proposals in Russian](../docs/motion-and-atmosphere.ru.md#probes).
+
+- In 24 rigid-sole trials with known contacts, carrying the correction between heel and toe preserved length. With 20 mm injected slip the worst continuous plant went from 13.96–14.79 mm to below 0.001 mm. With 50 mm it retained 18.75 mm. No skeleton or IK solve.
+- A shoulder bending 15 mm away from a wall returned contact on the widened sweep. The two constituent segments cleared by 10 mm. The independent selector check passed. Linking the full CE fixture without private translated chunks failed at the guest calls. The standalone probe exercises only the sweep with simulated hits.
+- On the [sloped curb](https://github.com/LibreCityIV/LibreCityIV/issues/6) the east bound was 0.275 m. Across 90 orientations the rectangle admitted 1,637 of 6,930 sampled ring points beyond the edge. A four-point hull admitted none but lost 8,430 of 25,470 points on water. No pixel or performance claim.
+
+Portable checks passed 66/66. With OpenCV, Capstone and the pinned DXVK sources, `verify.py` passed 635 of 641 with six skips. Three need private traces and three need additional NDK, graphics or recompiler tooling. The standalone gust and selector probes passed with address and undefined-behavior sanitizers.
+
+No runtime, APK, device, save or reference 150 changes. Next, can two stock stops align a sole marker, the contact event and visible pixels around input release? Keep the original recovery and compare any differing wall decisions without applying them.
+
 ## 26 December 2026 · standalone sources
 
 The Android launcher, runtime, static recompiler and tests are tracked directly. Clone this repository and run `python3 -B tools/check.py`. Local game analysis now comes from [your own CE input](../docs/build.md). If you used the earlier setup, save local edits to ignored sources before switching to a fresh clone. Rebuild native dependencies after the script changes. Use a new directory for the trial installation because its verification report changed.
