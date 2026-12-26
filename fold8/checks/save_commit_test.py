@@ -44,10 +44,11 @@ class SaveCommitTests(unittest.TestCase):
 
     def run_child(self, data=None, fault="", expected=0, writer="guest", path=None, episode="iv"):
         op = "recover" if data is None else writer
+        env = {"HOME": str(self.slot.parent)}
+        env["TEST_EPISODE" if op == "import" else "GTA4_EPISODE"] = episode
         proc = subprocess.run([self.exe, op, (path or self.slot).name, fault],
                               input=data, capture_output=True,
-                              cwd=self.slot.parent, env={"HOME": str(self.slot.parent),
-                                                         "GTA4_EPISODE": episode}, timeout=5)
+                              cwd=self.slot.parent, env=env, timeout=10)
         if fault.startswith(("before-", "after-")):
             self.assertEqual(proc.returncode, 80, proc.stderr)
         else:
@@ -296,6 +297,71 @@ class SaveCommitTests(unittest.TestCase):
         self.slot = self.slot.with_name("pc_settings.bin")
         self.run_child(b"")
         self.assertEqual(self.slot.read_bytes(), b"")
+
+    def test_import_uses_iv_even_after_an_episode(self):
+        for episode in ("iv", "tlad", "tbogt"):
+            for staged in (False, True):
+                with self.subTest(episode=episode, staged=staged):
+                    self.seed(NEW[:-1] + b"\1", PRIOR if staged else LIVE)
+                    if staged:
+                        self.slot.with_suffix(".bak.tmp").write_bytes(LIVE)
+                    self.run_child(NEW, writer="import", episode=episode)
+                    self.check_files(NEW, LIVE)
+
+    def test_import_checks_input_before_recovery(self):
+        damaged = NEW[:-1]
+        self.seed(damaged, PRIOR)
+        staged = self.slot.with_suffix(".bak.tmp")
+        staged.write_bytes(LIVE)
+        for data in (b"", b"?", damaged, fixture("TLAD - Test"), fixture("TBoGT - Test"),
+                     fixture(stats_size=0x1729), fixture(size=(16 << 20) + 1)):
+            with self.subTest(size=len(data)):
+                self.run_child(data, expected=-1, writer="import", episode="tlad")
+                self.assertEqual(staged.read_bytes(), LIVE)
+                self.assertEqual(self.slot.read_bytes(), damaged)
+                self.assertEqual(self.backup.read_bytes(), PRIOR)
+
+    def test_import_only_numbered_slots_within_limit(self):
+        self.seed()
+        for path in (self.backup, self.slot.with_name("SGTA40"), self.slot.with_name("pc_settings")):
+            self.run_child(NEW, expected=-1, writer="import", path=path)
+            self.check_files(LIVE, PRIOR)
+        data = fixture(size=16 << 20)
+        self.run_child(data, writer="import", episode="tbogt")
+        self.check_files(data, LIVE)
+
+    def test_import_into_new_and_opaque_slots(self):
+        self.seed(None, None)
+        self.run_child(NEW, writer="import", episode="tlad")
+        self.check_files(NEW, None)
+        self.seed(PRIOR, None)
+        self.run_child(NEW, writer="import", episode="tbogt")
+        self.check_files(NEW, PRIOR)
+
+    def test_import_leaves_other_episodes_in_place(self):
+        for suffix in ("", ".bak", ".bak.tmp", ".tmp"):
+            for title in ("TLAD - Test", "TBoGT - Test"):
+                with self.subTest(path=suffix, title=title):
+                    self.seed()
+                    path = self.slot.with_suffix(suffix)
+                    data = fixture(title)
+                    path.write_bytes(data)
+                    self.run_child(NEW, expected=-1, writer="import", episode="tbogt")
+                    self.assertEqual(path.read_bytes(), data)
+                    if path not in (self.slot, self.backup):
+                        path.unlink()
+                    self.check_files(data if path == self.slot else LIVE,
+                                     data if path == self.backup else PRIOR)
+
+    def test_import_shares_claim_and_publication_errors(self):
+        for fault in ("busy", "bad-magic", "sync-first", "fail-live", "fail-backup", "sync-dir"):
+            with self.subTest(fault=fault):
+                self.seed()
+                self.run_child(NEW, fault, -1, "import", episode="tlad")
+                if fault == "sync-dir":
+                    self.check_files(NEW, LIVE)
+                else:
+                    self.check_files(LIVE, PRIOR)
 
 
 if __name__ == "__main__":

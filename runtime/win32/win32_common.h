@@ -165,6 +165,10 @@ void gta4_vfs_clear_virtual_files(void);
 
 /* ---- 4-step atomic save commit (.tmp -> fflush+fsync -> .bak -> rename) ---- */
 int gta4_atomic_write_file(const char *target_path, const void *data, size_t size);
+/* Import one structurally confirmed main IV CE slot (SGTA4NN, up to 16 MiB).
+ * Independent of the selected episode. Returns 0 on confirmed publication,
+ * -1 on rejection or I/O failure, including a failed post-rename sync. */
+int gta4_import_iv_slot(const char *target_path, const void *data, size_t size);
 int gta4_atomic_recover_file(const char *target_path);
 
 /* ---- Per-thread LastError (stored in FS:[0x34] when fs_base is valid) ---- */
