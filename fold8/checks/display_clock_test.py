@@ -46,6 +46,85 @@ class DisplayClockTest(unittest.TestCase):
         return files[0].read_text()
 
     @unittest.skipUnless(os.getenv("FOLD8_ANDROID_DXVK"), "requires DXVK sources")
+    def test_partial_timestamp_retry(self):
+        from audit.acquire import method
+
+        pin = Path(os.environ["FOLD8_ANDROID_DXVK"])
+        headers = Path(os.getenv("VULKAN_HEADERS", pin / "include/vulkan/include"))
+        if not (headers / "vulkan/vulkan_core.h").is_file():
+            self.skipTest("requires the pinned Vulkan headers")
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            code = self.patched_android(root)
+            calibration = method(code, "VkResult Presenter::getCalibratedTimestamps(")
+            (root / "calibration.inc").write_text(calibration.replace("Presenter::", "", 1))
+            test = r"""
+#include <vulkan/vulkan_core.h>
+#include <algorithm>
+#include <cassert>
+#include <chrono>
+#include <cstdlib>
+#include <utility>
+#define __ANDROID__ 1
+namespace str { template<class... T> const char* format(T...) { return ""; } }
+namespace Logger {
+  void warn(const char*) { assert(false); }
+  void err(const char*) { assert(false); }
+}
+namespace dxvk {
+  struct high_resolution_clock {
+    static uint64_t get_counter() { return 1000000000; }
+    static auto get_time_from_counter(uint64_t t) { return std::chrono::nanoseconds(t); }
+    template<class T> static uint64_t get_ticks(T t) { return t.count(); }
+  };
+}
+namespace env { bool isWineVulkan() { return false; } }
+
+struct Calibration {
+  bool m_calibrationFailed = false, m_calibrationWarned = false;
+  Calibration *m_vkd = this, *m_device = this;
+  struct { VkDriverId driverID = VK_DRIVER_ID_MESA_TURNIP; } vk12;
+  auto& properties() { return *this; }
+  auto device() { return this; }
+  unsigned calls = 0, failAt = 0, preciseAt = 0;
+  VkResult vkGetCalibratedTimestampsKHR(Calibration*, uint32_t, const VkCalibratedTimestampInfoKHR*,
+                                        uint64_t* times, uint64_t* deviation) {
+    // Turnip can overwrite part of the output even when a clock read fails.
+    times[0] = ++calls;
+    if (calls == failAt) return VK_ERROR_OUT_OF_HOST_MEMORY;
+    times[1] = calls;
+    *deviation = calls == preciseAt ? 1000 : 2000000;
+    return VK_SUCCESS;
+  }
+#include "calibration.inc"
+};
+
+static void checkCalibration() {
+  VkCalibratedTimestampInfoKHR info[2] = {};
+  uint64_t times[2] = {};
+  for (unsigned attempt = 1; attempt <= 5; ++attempt) {
+    Calibration c;
+    c.failAt = attempt;
+    assert(c.getCalibratedTimestamps(2, info, times) == VK_ERROR_OUT_OF_HOST_MEMORY);
+    assert(c.calls == attempt);
+  }
+  for (unsigned precise : {1u, 3u, 0u}) {
+    Calibration c;
+    c.preciseAt = precise;
+    assert(c.getCalibratedTimestamps(2, info, times) == VK_SUCCESS);
+    assert(c.calls == (precise ? precise : 5) && times[0] == c.calls && times[1] == c.calls);
+  }
+}
+
+int main() { checkCalibration(); }
+"""
+            exe = root / "probe"
+            subprocess.run(["clang++", "-std=c++17", "-O2", "-I", root, "-I", headers,
+                            "-x", "c++", "-", "-o", exe], input=test, text=True, check=True, timeout=30)
+            subprocess.run([exe], check=True, timeout=10,
+                           env={**os.environ, "GTA4_FOLD8_TURNIP": "1"})
+
+    @unittest.skipUnless(os.getenv("FOLD8_ANDROID_DXVK"), "requires DXVK sources")
     def test_acquire_retry_and_teardown(self):
         with tempfile.TemporaryDirectory(prefix="fold8-dxvk-") as work:
             code = self.patched_android(Path(work))

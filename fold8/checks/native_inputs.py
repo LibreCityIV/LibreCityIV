@@ -46,7 +46,6 @@ def recipe(builder, variant):
              HERE / f"{builder}.sh",
              tools / "build_env.sh", tools / "meson_dxvk_arm64.txt",
              tools / "apply_dxvk_android_patch.py", tools / "fold8_clock.h",
-             tools / "fold8_frame_event.h", tools / "fold8_frame_dxvk.h",
              tools / "fold8_rotation.py"]
     if builder == "android_deps":
         files += [tools / f"build_{x}.sh" for x in ("sdl2_dxvk", "openal_soft", "ffmpeg", "zlib_ng")]
@@ -65,8 +64,7 @@ def verify_dxvk(binary, variant="game"):
     for token in (b"Fold8 missing Vulkan hook", b"Fold8 requires Mesa Turnip",
                   b"Fold8 Android refresh", b"Fold8 texture budget", b"Fold8 display clock",
                   b"FoldRotate current=", b"Fold8 acquire v3", b"gta4_dxvk_window_api_v1",
-                  b"gta4_android_acquire_window_v1", b"gta4_android_release_window_v1",
-                  b"gta4_android_frame_v1"):
+                  b"gta4_android_acquire_window_v1", b"gta4_android_release_window_v1"):
         require(token in binary, f"Rebuild DXVK with the Fold8 Android patch. Missing {token!r}")
     flags = (b"fold8_dxvk_marker" in binary, b"FOLD8_PASS_STATS" in binary,
              b"fold8_post_control" in binary, b"Fold8Shader" in binary)
@@ -88,8 +86,7 @@ def check_base(deps, base, tools):
     require(all(tools.get(k) and base["tools"].get(k) == tools[k] for k in ("ndk", "compiler_sha256")),
             "Stage 1 NDK or compiler changed")
     # The new DXVK code is compiled below; its previous patch is irrelevant.
-    dxvk_only = {"apply_dxvk_android_patch.py", "fold8_clock.h", "fold8_rotation.py",
-                 "fold8_frame_event.h", "fold8_frame_dxvk.h", "meson_dxvk_arm64.txt"}
+    dxvk_only = {"apply_dxvk_android_patch.py", "fold8_clock.h", "fold8_rotation.py", "meson_dxvk_arm64.txt"}
     for name, checksum in recipe("android_deps", "game").items():
         if Path(name).name not in dxvk_only:
             require(base["recipe"].get(name) == checksum, f"Stage 1 recipe changed: {name}")

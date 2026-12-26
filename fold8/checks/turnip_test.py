@@ -19,8 +19,7 @@ from apk import verify_dxvk
 MARKERS = (b"Fold8 missing Vulkan hook", b"Fold8 requires Mesa Turnip",
            b"Fold8 Android refresh", b"Fold8 texture budget", b"Fold8 display clock",
            b"FoldRotate current=", b"Fold8 acquire v3", b"gta4_dxvk_window_api_v1",
-           b"gta4_android_acquire_window_v1", b"gta4_android_release_window_v1",
-           b"gta4_android_frame_v1")
+           b"gta4_android_acquire_window_v1", b"gta4_android_release_window_v1")
 
 
 class TurnipPackaging(unittest.TestCase):
@@ -46,8 +45,7 @@ class TurnipPackaging(unittest.TestCase):
             common = [checks / "android.py", checks / "native_inputs.py", checks / "ce.py",
                       checks / "build_record.py", checks / "ce_toolchain.py", checks / "lift.py",
                       checks.parent / "evidence/layout.txt", checks.parent / "ce.json",
-                      root / "cmake/Runtime.cmake", root / "tools/android/fold8_frame_event.h",
-                      root / "tools/android/fold8_frame_dxvk.h"]
+                      root / "cmake/Runtime.cmake"]
             table = checks / "android/table.c"
             for f in (checks / "apk.py", checks / "apk_jars.txt", checks / "pgo.py", *common, table,
                       main / "AndroidManifest.xml", root / "tools/android/stage_adrenotools.py", adreno,
@@ -106,9 +104,6 @@ class TurnipPackaging(unittest.TestCase):
                                      recipe=native_inputs.recipe("android_deps", "game"),
                                      inputs=native_inputs.inputs(root), sdl_pkgconfig=native_inputs.sdl_config(root))
             native_inputs.check_base(root, base, tools)
-            for name in ("fold8_frame_event.h", "fold8_frame_dxvk.h"):
-                key = "tools/android/" + name
-                self.assertEqual(base["recipe"][key], native_inputs.recipe("vk_draw_build", "trace")[key])
             for field in tools:
                 with self.assertRaisesRegex(SystemExit, "NDK"):
                     native_inputs.check_base(root, base, dict(tools, **{field: "different"}))

@@ -14,20 +14,12 @@ HERE = Path(__file__).resolve().parent
 BRIDGE = HERE.parents[1] / "runtime/d3d9_bridge"
 
 
-def probe(tmp, flags=(), receiver=False):
+def probe(tmp, flags=()):
     code = (BRIDGE / "d3d9_shim.c").read_text()
     with (tmp / "present_paths.inc").open("w") as paths:
-        for signature in ("uint32_t d3d9_present_frame(int swapchain)",
-                          "void sc_Present(CPU *c)", "void dev_Present(CPU *c)"):
-            start = code.index(f"static {signature} {{")
+        for name in ("sc_Present", "dev_Present"):
+            start = code.index(f"static void {name}(CPU *c) {{")
             print(code[start:code.index("\n}", start)+2], file=paths)
-    if receiver:
-        fake = tmp / "frame_receiver.c"
-        fake.write_text("""#include "fold8_frame_event.h"
-extern uint64_t receive_event(const EventV1 *);
-uint64_t gta4_android_frame_v1(const EventV1 *event) { return receive_event(event); }
-""")
-        flags = (*flags, "-I", HERE.parents[1] / "tools/android", fake)
     subprocess.run(["clang", "-O2", "-std=c11", "-Wall", "-Wextra", "-Werror",
                     "-pthread", "-I", tmp, "-I", BRIDGE, *flags, HERE / "present_probe.c",
                     "-o", tmp / "probe"], check=True)
@@ -64,19 +56,6 @@ class PresentTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which("clang++"), "requires clang++")
     def test_device_lifetime_and_restart(self):
         lifecycle(self.tmp)
-
-    def test_optional_frame_receiver(self):
-        work = self.tmp / "receiver"
-        work.mkdir()
-        binary = probe(work, receiver=True)
-        subprocess.run([binary, "--race"], cwd=work, check=True, timeout=15)
-        for mode in ("--on", "--off", "--invalid"):
-            with self.subTest(mode=mode):
-                out = work / mode
-                out.mkdir()
-                subprocess.run([binary, mode], cwd=out, check=True, timeout=15)
-                for name in ("frames.csv", "loss.csv"):
-                    self.assertEqual((out / name).read_bytes(), (self.tmp / name).read_bytes())
 
     def test_normal_and_slow(self):
         normal = present.summarize(io.StringIO(self.source), 1, 120)
@@ -149,8 +128,7 @@ if __name__ == "__main__":
     if len(sys.argv) == 2 and sys.argv[1] in modes:
         with tempfile.TemporaryDirectory() as work:
             mode = sys.argv[1]
-            binary = probe(Path(work), modes[mode], receiver=True)
-            subprocess.run([binary, "--on" if mode == "--sanitize" else mode], cwd=work, check=True)
+            subprocess.run([probe(Path(work), modes[mode]), mode], cwd=work, check=True)
             if mode != "--bench":
                 lifecycle(Path(work), modes[mode])
     else:
