@@ -42,6 +42,8 @@ Run measurement (A), reliability (B) and build reproduction (C) in parallel. [Co
 
 The [absolute sleep](fold8/STATUS.md#lab-sleep) cut parked process CPU per displayed interval by 8–10% in both orders. Check moving and sustained play separately from PS12. Both waits sometimes leave a whole extra refresh between Queue and display. Identify the source of that phase difference before changing the queue or replacing the pacing loop.
 
+[Drive 12](fold8/STATUS.md#drive12) points to a different memory path. Look for large GPU allocations on Render near long frames. Defer guest streaming pool changes until the arena is actually used. Test the existing `precise` compiler mode across sound and collision detection before specializing individual routines.
+
 For [PS12](fold8/STATUS.md#lab-post), change scenes and check motion. The parked comparison saved busy cycles in both orders but active time rose at lower clocks. No same-frequency window qualified. Keep the goal of at least 5% fewer GPU cycles per displayed frame beyond A/A variation in both orders, with comparable clocks, no visual difference or reproducible worsening in gaps, stability or heat. Report active time as well. Leave the governor alone.
 
 **Decision after M1.** Which remaining problem matters most to a player on a warm route or a different scene? Select the smallest experiment that can change the answer. If the control already meets the agreed goals, verify it in sustained play before funding an optimization.

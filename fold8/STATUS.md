@@ -4,6 +4,17 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="drive12"></a>
+## 26 December 2026 · IV CPU samples on the road
+
+[Drive 12](evidence/lab-drive.csv) used `d92d714`, Lab APK SHA-256 `0ffa3324efb17bdea7f21459d68f196106aff765a4a037c28f5f98be4944cbd6`, the [same DXVK](#lab-sleep), Clip Capture off, stock PS12, absolute sleep and exit wake on. Same Fold8 and test scene as [Drive 11](#lab-fences). Verified exit, original settings, saves and reference. The 1,105 m route finished normally. The 170 s display sample had one 58.33 ms gap in 5,099 intervals.
+
+**Frame 1,857.** Milliseconds from the previous display were 39.520 at entry to Present, 39.717 at return, 40.465 at Queue, 42.113 requested, 54.082 at Acquire and 58.333 at display. Queue was asynchronous. The [reader](checks/sf_frames.py) originally excluded this exact display because its Queue missed the CPU interval. The two SurfaceFlinger streams agree on all 5,100 consecutive display timestamps. The third latency field matches Queue five times including this frame. Keep the CPU match unresolved for this frame. Eight Render samples between +7.09 and +34.98 ms point to the same [Turnip allocation call](https://gitlab.freedesktop.org/mesa/mesa/-/blob/f5b314d7e3/src/freedreno/vulkan/tu_knl_kgsl.cc#L386). The unwinder stops inside the driver. This locates sampled CPU work. The exact call duration and requesting resource remain unknown.
+
+**Cost.** The presenter used 0.057 CPU ms per interval. Lab used 69.41 in total, including Main 17.11, Render 13.24, workers 2004–06 together 12.08 and worker 2009 another 5.93. Drive 11 had different traffic and tracing. Its 69.06 total is not an A/B control. Perfetto sampled CPU clocks at 251 Hz with the Lab command line selected. Of 87,526 Lab samples in the window, 82,831 had no reported unwind error. Resolve the app with build ID `1c821f72352f30f6fc0ba44531335e03f50da0e0`. The top two leaf functions on 2009 account for 3,326 samples, about 2.6 CPU ms per interval. They and the two busiest collision routines are candidates for the same [register optimization](../RECOMP-PLAN.md#native).
+
+**Spend elsewhere first.** The separate guest streaming arena reported zero current and peak bytes and zero discard calls at both drive boundaries. This rules out repeated discards in that arena on this drive. The unrelated FoldStream wait path ran 1,894 times with nine timeouts and no failed waits. Leave the arena optimization out. Test the compiler switch against both the existing control and ordered SSE alone.
+
 <a id="thread-storage"></a>
 ## 26 December 2026 · retrying guest thread allocations
 

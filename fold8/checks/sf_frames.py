@@ -80,20 +80,25 @@ def summarize(clock, rows, profile, history=None):
         if layer != expected:
             raise ValueError('different SurfaceView')
         ready = {s: r for s, _, r in times}
-        # Both endpoints of the measured clock range are observations. Do not
-        # choose the nearer frame or infer missing requests from Queue.
-        exact = [(f, s-d, d) for f, s in events[SHOWN].items() if f in matched
+        # Display history and the display fence belong to SurfaceFlinger.
+        # Queue can be asynchronous to D3D Present. Keep the CPU cross-check
+        # separate and accept only exact observations at either clock endpoint.
+        exact = [(f, s-d, d) for f, s in events[SHOWN].items()
                  for d in {lo, hi} if s-d in ready]
-        if (len({f for f, _, _ in exact}) != len(exact) or
+        if (len(ready) != len(times) or len({f for f, _, _ in exact}) != len(exact) or
                 len({s for _, s, _ in exact}) != len(exact)):
             raise ValueError('ambiguous display timestamps')
+        ordered = sorted(exact)
+        if any(b[1] <= a[1] for a, b in zip(ordered, ordered[1:])):
+            raise ValueError('reversed display timestamps')
         acquire = {s: events[READY][f]-d for f, s, d in exact if f in events[READY]}
         # A queued buffer can still be rendering. Classify a queue substitution
         # only with a distinct, observed acquire timestamp on this exact frame.
         queued = [acquire[s]-ready[s] for f, s, d in exact
-                  if s in acquire and ready[s] == events[QUEUE][f]-d < acquire[s]]
+                  if s in acquire and f in events[QUEUE] and ready[s] == events[QUEUE][f]-d < acquire[s]]
         result['history'] = summary = dict(
             displays=len(times), exact_shown=len(exact), observed_acquire=len(acquire),
+            without_present_match=[f for f, _, _ in ordered if f not in matched],
             exact_pairs=sum(t == ready[s] for s, t in acquire.items()),
             queue_as_ready=len(queued),
             queue_to_acquire_ms=deadline_audit.distribution(queued))

@@ -52,6 +52,22 @@ class FramesTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 sf.summarize(clock, rows, inputs()[0])
 
+    def test_async_queue_keeps_the_exact_display_only(self):
+        times = [(30*MS, 0, 24*MS), (63*MS, 0, 56*MS)]
+        for missing in (False, True):
+            rows = [r for r in ROWS if r['f'] != 2 or r['name'] != sf.QUEUE]
+            if not missing:
+                rows.append(dict(ROWS[0], f=2, ts=BOOT+56*MS))
+            result = sf.summarize(CLOCK, rows, inputs()[0], (LAYER, times))
+            self.assertEqual(result['queue_in_present'], 3)
+            self.assertEqual(result['unmatched_queue'], [] if missing else [2])
+            h = result['history']
+            self.assertEqual(h['without_present_match'], [2])
+            self.assertEqual((h['exact_shown'], h['observed_acquire']), (2, 2))
+            self.assertEqual(h['queue_as_ready'], int(not missing))
+        with self.assertRaises(ValueError):
+            sf.summarize(CLOCK, ROWS, inputs()[0], (LAYER, times*2))
+
 
 if __name__ == '__main__':
     unittest.main()
