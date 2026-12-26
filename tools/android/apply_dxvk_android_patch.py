@@ -22,7 +22,8 @@ libdxvk_d3d9.so:
   8. Routes DXVK buffer/staging allocations away from HOST_CACHED BOs into
      uncached Write-Combined HOST_VISIBLE|HOST_COHERENT memory on Android KGSL.
 
-The Android source tree also gets the upstream pipeline handle fix from 1970773e.
+The Android source tree also gets the upstream pipeline handle fix from 1970773e
+and aligns command headers after variable-length inline data.
 """
 
 import hashlib
@@ -61,6 +62,29 @@ def patch_file(path: Path, marker: str, replacements: list[tuple[str, str]]) -> 
 
     path.write_bytes(text.replace("\n", eol).encode("utf-8"))
     print(f"[OK] Patched: {path.name}")
+
+
+def patch_cs_alignment(src: Path) -> None:
+    """Keep 20-byte indexed draws contiguous. Align only the next command (jdrly/d9mt#235)."""
+    marker = "const size_t offset = dxvk::align(m_commandOffset, alignof(T));"
+    patch_file(src / "dxvk/dxvk_cs.h", marker, [
+        ("""      if (alignof(T) > alignof(DxvkCsCmd))
+        m_commandOffset = dxvk::align(m_commandOffset, alignof(T));
+
+      if (unlikely(m_commandOffset + sizeof(T) + extra > DxvkCsChunkSize))
+        return nullptr;
+
+      void* result = &m_data[m_commandOffset];
+      m_commandOffset += sizeof(T) + extra;
+      return result;""", """      static_assert(alignof(T) <= 64); // m_data alignment
+      const size_t offset = dxvk::align(m_commandOffset, alignof(T));
+      const size_t end = offset + sizeof(T) + extra;
+      if (unlikely(end > DxvkCsChunkSize))
+        return nullptr;
+
+      m_commandOffset = end;
+      return &m_data[offset];"""),
+    ])
 
 
 def patch_fold8(src: Path) -> None:
@@ -586,6 +610,7 @@ def main() -> int:
 
     dxvk_root = Path(sys.argv[1])
     patch_pipeline_handle(dxvk_root / "src")
+    patch_cs_alignment(dxvk_root / "src")
 
     # 1. src/vulkan/vulkan_loader.cpp
     vl_path = dxvk_root / "src/vulkan/vulkan_loader.cpp"
