@@ -779,6 +779,30 @@ void gta4_d3d9_set_shader_const_f(int is_ps, uint32_t start_reg, const float *da
         dirty[w] |= m;
         return;
     }
+#if defined(GTA4_FOLD8_CE) && defined(__aarch64__)
+    /* A matrix block within one mask word. Reduce four bitwise register
+     * comparisons together, preserving NaN payloads, signed zero and holes. */
+    uint32_t bit = start_reg & 63u;
+    if (!(vec4_count & 3u) && vec4_count <= 64u - bit) {
+        uint64_t same = 0;
+        for (uint32_t i = 0; i < vec4_count; i += 4) {
+            uint32x4x4_t a = vld1q_u32_x4((const uint32_t *)dst[start_reg + i]);
+            uint32x4x4_t b = vld1q_u32_x4((const uint32_t *)(data + i * 4u));
+            uint32x4_t lo = vpminq_u32(vceqq_u32(a.val[0], b.val[0]), vceqq_u32(a.val[1], b.val[1]));
+            uint32x4_t hi = vpminq_u32(vceqq_u32(a.val[2], b.val[2]), vceqq_u32(a.val[3], b.val[3]));
+            uint32x4_t match = vpminq_u32(lo, hi);
+            same |= (uint64_t)vaddvq_u32(vandq_u32(match, (uint32x4_t){1, 2, 4, 8})) << i;
+            vst1q_u32_x4((uint32_t *)dst[start_reg + i], b);
+        }
+        uint32_t w = start_reg >> 6;
+        uint64_t m = (~0ull >> (64u - vec4_count)) << bit;
+        same = (same << bit) & valid[w];
+        g_stat_const_skipped += __builtin_popcountll(same);
+        valid[w] |= m;
+        dirty[w] |= m ^ same;
+        return;
+    }
+#endif
     uint64_t skipped = 0ull;
     for (uint32_t i = 0u; i < vec4_count; ++i) {
         uint32_t r = start_reg + i;
