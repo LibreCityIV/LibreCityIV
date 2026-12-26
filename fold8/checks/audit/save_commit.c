@@ -47,11 +47,32 @@ static size_t probe_fwrite(const void *p, size_t size, size_t n, FILE *file) {
 }
 
 static ssize_t probe_write(int fd, const void *p, size_t n) {
+    if (!strcmp(fault, "torn-cleanup")) {
+        struct stat opened, staged;
+        if (!fstat(fd, &opened) && !lstat("SGTA400.bak.tmp", &staged) &&
+            opened.st_dev == staged.st_dev && opened.st_ino == staged.st_ino) {
+            if (!injected) {
+                injected = 1;
+                assert(n > 8);
+                return write(fd, p, 8);
+            }
+            errno = ENOSPC;
+            return -1;
+        }
+    }
     if (injected && !strcmp(fault, "full")) {
         errno = ENOSPC;
         return -1;
     }
     return write(fd, p, hit("full") ? n / 2 : n);
+}
+
+static int probe_unlink(const char *path) {
+    if (injected && !strcmp(fault, "torn-cleanup") && strstr(path, "SGTA400.bak.tmp")) {
+        errno = EIO;
+        return -1;
+    }
+    return unlink(path);
 }
 
 static ssize_t probe_pread(int fd, void *p, size_t n, off_t offset) {
@@ -81,6 +102,7 @@ static int probe_fsync(int fd) {
 }
 
 #define rename probe_rename
+#define unlink probe_unlink
 #define fwrite probe_fwrite
 #define write probe_write
 #define pread probe_pread
@@ -189,8 +211,24 @@ int main(int argc, char **argv) {
         fault = "";
         assert(guest_write("ProfileSettings", bytes, n) == 0);
         assert(gta4_win32_iv_save_unconfirmed());
+        /* OPEN_EXISTING starts with a complete copy of the old save. Closing
+         * it unchanged, or writing just its first byte, is not a retry. */
+        guest_paths(argv[2]);
+        wr8(2048, bytes[0]);
+        for (int len = -1; len <= 1; ++len) {
+            uint32_t h = call(k32_CreateFileA, (uint32_t[]){256, 0xc0000000u, 0, 0, 3, 0, 0}, 7);
+            assert(h && h != UINT32_MAX);
+            if (len >= 0)
+                assert(call(k32_WriteFile, (uint32_t[]){h, 2048, (uint32_t)len, 160, 0}, 5));
+            assert(call(k32_CloseHandle, &h, 1) && gta4_win32_iv_save_unconfirmed());
+        }
+        unsigned char zeros[0x110] = {0};
+        assert(!guest_write("SGTA401", zeros, sizeof(zeros)) && gta4_win32_iv_save_unconfirmed());
         rc = guest_write(argv[2], bytes, n);
         assert(!rc && !gta4_win32_iv_save_unconfirmed());
+        /* Even without an earlier failure, an opaque replacement of a
+         * numbered IV slot cannot be confirmed to the player. */
+        assert(!guest_write("SGTA402", bytes, 8) && gta4_win32_iv_save_unconfirmed());
     } else if (!strcmp(argv[1], "write") || !strcmp(argv[1], "guest")) {
         unsigned char bytes[65536];
         size_t n = fread(bytes, 1, sizeof(bytes), stdin);
