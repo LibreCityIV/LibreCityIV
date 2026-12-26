@@ -1,4 +1,4 @@
-// Fail a real pool or heap commit without exhausting host memory.
+// Fail a real stack or TIB commit without exhausting host memory.
 #include <assert.h>
 #include <errno.h>
 #include <sys/mman.h>
@@ -20,10 +20,43 @@ static int probe_protect(void *p, size_t n, int prot) {
 #define mprotect probe_protect
 #include "../../../runtime/core/mem.c"
 #undef mprotect
+#include "../../../runtime/core/tls_seh.h"
 
 static void expect_failure(uint32_t size) {
     uint32_t bottom = 123;
     assert(!gta4_stack_alloc(size, &bottom) && !bottom);
+}
+
+static void check_tib_retry(const uint32_t *pool) {
+    assert(!gta4_tls_init());
+    const uint32_t last = GTA4_TIB_MAX_SLOTS - 1;
+    const uint32_t offset = GTA4_MIN_THREAD_STACK_SIZE - GTA4_PAGE_SIZE;
+    for (unsigned i = 0; i < last; i++)
+        assert(gta4_tib_alloc(i + 1, pool[i] + offset, pool[i]) == GTA4_TIB_BASE + i * GTA4_TIB_STRIDE);
+
+    uint32_t bottom = pool[last], top = bottom + offset;
+    fail_commit = 1;
+    assert(!gta4_tib_alloc(500, top, bottom) && !fail_commit);
+    assert(!gta4_mem_query(GTA4_TIB_END - 1, NULL, NULL, NULL));
+    uint32_t va = gta4_tib_alloc(501, top, bottom);
+    assert(va == GTA4_TIB_END - GTA4_TIB_STRIDE);
+    assert(!gta4_tib_alloc(502, top, bottom));
+
+    CPU cpu = {.fs_base = va};
+    uint32_t slot = gta4_tls_alloc();
+    assert(gta4_tls_set_value(&cpu, slot, 123, NULL));
+    assert(gta4_tls_get_value(&cpu, slot, NULL) == 123);
+    gta4_tib_free(va);
+    assert(gta4_tib_alloc(503, top, bottom) == va);
+    assert(rd32(va + GTA4_TIB_OFF_TID) == 503 && !gta4_tls_get_value(&cpu, slot, NULL));
+    assert(gta4_tls_free(slot));
+    gta4_tib_free(va);
+    for (unsigned i = 0; i < last; i++) {
+        va = GTA4_TIB_BASE + i * GTA4_TIB_STRIDE;
+        assert(rd32(va + GTA4_TIB_OFF_TID) == i + 1 && rd32(va + GTA4_TIB_OFF_STACK_LIMIT) == pool[i]);
+        gta4_tib_free(va);
+    }
+    gta4_tls_shutdown();
 }
 
 int main(void) {
@@ -80,6 +113,8 @@ int main(void) {
     gta4_heap_stats_t stats;
     gta4_heap_get_stats(&stats);
     assert(stats.cursor_va == GTA4_HEAP_BASE && !stats.free_blocks);
+    assert(count >= GTA4_TIB_MAX_SLOTS);
+    check_tib_retry(pool);
     for (unsigned i = 0; i < count; i++) {
         assert(rd32(pool[i]) == i + 1);
         gta4_stack_free(pool[i], min);
