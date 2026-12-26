@@ -4,6 +4,19 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-control"></a>
+## 26 December 2026 · first isolated Fold8 control
+
+**Setup.** Offline Galaxy Z Fold8, unfolded, USB power, fixed brightness setting 1, natural cooling. Lab package `com.gta4recomp.fold8.lab`, commit `d5a63d8`, APK SHA-256 `e5ea2ab996f35a8f624e8547302f921f39b15abd928ed746037cc146979c1c07`. Verified 5,017 IV files and one copied slot. The old guest archive did not match the generator, so this build uses a fresh lift from the verified CE input, ThinLTO, PGO off. Turnip `bea4a64ad6bf`, DXVK `c269ca36fb38`, FIFO 30, 1540×2040, 60 Hz, FoldStream and FoldProfiler on. Installed alongside the original trial and Winlator reference 150.
+
+**Cold loads.** The first attempt drew a startup error (Social Club code 1) while reporting 30 CPU Presents/s. With the [original local prerequisite](../docs/build.md) in the private profile, two fresh processes loaded the copied save, reached the apartment and street checkpoint and completed F10 → WM_CLOSE → clean stop. The copied slot and original fingerprints were unchanged. SKIN peaked at 37.9 °C, status 0. No new mission or save was verified. DXVK reported calibration failure −1 and local fallback at frame 24. A wrapped layer name first failed validation, then returned only a display period. One exact layer history yielded 126 intervals in 4.2 s, maximum 33.334 ms rounded up. Next, look for clustered misses under motion.
+
+## 26 December 2026 · host integration through `1de381c`
+
+The Mac suite passed 723 of 726 tests plus the extra native probes, with the two private a5 tests and one rate1 test skipped. All 71 portable checks passed. The save path now retains mapped ranges through the last writable view. Boundary probes cover 4,095–4,097 allocations and 511–513 views, including rejection on failed growth. A mapping with 512 views used one shared backing descriptor instead of 513. Immediate single-handle polls can skip a clock read. There is no session-level performance estimate for either result.
+
+The CPU Present window now retains a 1 s foreground interval (23.26 rather than 30 FPS in the 100-interval probe) and separates pauses. The battery sentinel formerly appeared as 8,589.93 W. The replacement counts observed, unplugged discharge only, reports coverage and leaves plugged or missing power unavailable. Sanitizer and Android fixture checks passed. This meter is **absent** from the Lab control above. The optional [event ABI](../tools/android/fold8_frame_event.h) and [reader](checks/frame_events.py) still need a live recorder and overhead comparison.
+
 <a id="slot-retest"></a>
 ## 26 December 2026 · repeated IV import and recovery on Mac ARM64
 
