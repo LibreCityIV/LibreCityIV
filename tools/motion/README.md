@@ -1,0 +1,50 @@
+# Motion and physics lab
+
+Isolated experiments on original stand-ins. They are outside the Android and Mac
+game targets. Do not copy game inputs, translated code or recordings into Git.
+
+## Rigid sole and leg
+
+From the repository root with Python 3 and a C++17 compiler:
+
+```sh
+python3 -B fold8/checks/motion_lab_test.py
+python3 -B tools/motion/measure.py
+python3 -B tools/motion/measure.py --csv "$PRIVATE_TRIAL"
+```
+
+Without a file, the [comparison](measure.py) extends the [rolling sole](../../fold8/checks/foot_roll.py)
+with a synthetic leg of two 46 cm segments. Each plant has an independent
+heel and ball label. The optional CSV takes **one actor lifetime and one
+foot**, one fresh uncorrected visual pose per simulation tick:
+
+```text
+frame,t_s,contact,support,ox,oy,oz,qx,qy,qz,qw,tx,ty,tz,hx,hy,hz,hip_x,hip_y,hip_z,knee_x,knee_y,knee_z,ankle_x,ankle_y,ankle_z,eligible
+```
+
+The prefix is the [contact analyzer](../../fold8/checks/motion_contact.py) format.
+Measure in metres and seconds. Use a unit XYZW quaternion rotating the local
+support plane (+Z normal) into world space. Supply a stable support identifier
+including its generation. All landmarks are in world space. Supply independent
+`heel`, `toe` (ball), `both` or `air` and an eligibility bit. Use zero to
+invalidate the lock on a task or ownership change. Do not infer labels from
+the speed of the corrected markers. Missing evidence is a reason to omit a
+trial. The program writes a measurement to stdout, never a modified clip.
+
+[Plant](plant.hpp) keeps the active pivot across an overlap, tracks yaw when
+both points remain planted, and rotates the correction with the support.
+On release the offset decays by elapsed simulation time. A support switch,
+identity change, invalid frame or gap resets it. Only a **copy** of the
+hip–knee–ankle chain and sole is solved. The knee bend plane follows the
+original chain. The requested translation is shortened along its own direction
+at the reach limit. Singular poses keep their input. The test parameters
+(3 cm horizontal displacement, 0.1 rad yaw, 8° change in flexion per input
+pose) are provisional. They do not enforce anatomical limits on a game rig.
+No pelvis adjustment, terrain inference, joint rotations, collision edits,
+root motion, event timing or control changes are applied to IV.
+
+References for the method include [Kovar, Schreiner and Gleicher](https://research.cs.wisc.edu/graphics/Gallery/kovar.vol/Cleanup/),
+[analytic two-joint IK](https://www.theorangeduck.com/page/simple-two-joint)
+and [foot locking](https://www.theorangeduck.com/page/inverse-kinematics-foot-locking).
+The measurements compare the longest drift **inside a single continuous
+marker phase**. An injected offset across the entire step is a different quantity.

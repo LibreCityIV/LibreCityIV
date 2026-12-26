@@ -4,6 +4,22 @@
 
 **Next independent result wanted** · Run [the clean checkout checks](../CONTRIBUTING.md). For Android, start with the empty fixture, then reproduce the mission and both cold loads on one identified build.
 
+## 26 December 2026 · offline leg solve on the motion branch
+
+On `70e5aea` plus the [isolated lab](../tools/motion/README.md), Apple Clang 17,
+Mac arm64. Across 24 synthetic rolls (1,524 samples) the previous marker
+result held with an explicit knee and ankle. The 20 mm input yielded
+13.96–14.79 mm of worst continuous marker drift before correction and less
+than 0.001 mm after. The 50 mm input retained 18.75 mm, with 184 limited
+samples. Zero drift controls were unchanged. Maximum observed error in the
+two leg lengths and sole length was below 1e-12 m in double precision.
+
+Four lab tests passed. 40,000 randomized pose checks passed under ASan and
+UBSan. The NDK 28.2 arm64 object compiled, without execution. Only independent
+synthetic contacts were supplied. No detection, game pose writes, device work
+or default behavior change. Next, separate a visual pose defect from a missed
+display on the same timeline and test a transition at the reach limit.
+
 ## 26 December 2026 · loose map and mod comparison on Mac
 
 On `d9cbc6d` with the [new survey](checks/fragment_survey.py), compared local base IV files with same-path loose replacements from an earlier SDK6 pack. This simulates data selection, not the current CE loader. [Scope and reproduction in Russian](../docs/mods-and-destruction.ru.md#evidence).
