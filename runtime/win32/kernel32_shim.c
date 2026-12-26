@@ -1581,7 +1581,7 @@ typedef struct wait_link {
     struct wait_link *next;
 } wait_link_t;
 
-typedef struct {
+typedef struct kobj {
     hobj_kind_t kind;
     wait_link_t *groups; /* protected by this object's mutex */
     int         in_use;
@@ -1601,6 +1601,7 @@ typedef struct {
             int      is_atomic_save;
             int      is_benchmark_txt;
             int      write_err;
+            uint32_t save_views, save_writes; /* guarded by g_mapview_lock */
             char     save_target[1024];
             char     save_tmp[1060];
 #ifdef GTA4_FOLD8_CE
@@ -1612,6 +1613,8 @@ typedef struct {
             uint64_t max_size;
             uint32_t protect;
             uint8_t *anon_buf;
+            struct kobj *save_file; /* pin until the last writable mapping reference */
+            int      read_only_save;
             char     name[128];
         } mapping;
         struct {
@@ -1893,6 +1896,8 @@ static uint32_t htbl_alloc(hobj_kind_t kind, kobj_t **out_obj) {
     return 0u;
 }
 
+static int htbl_release_locked(kobj_t *obj);
+
 static int kobj_destroy_locked(kobj_t *obj) {
     if (!obj || !obj->in_use) return 0;
     int ok = 1;
@@ -1912,10 +1917,15 @@ static int kobj_destroy_locked(kobj_t *obj) {
             }
         }
     } else if (obj->kind == HOBJ_MAPPING) {
+        kobj_t *file = obj->u.mapping.save_file;
         if (obj->u.mapping.fd >= 0) {
-            close(obj->u.mapping.fd);
+            if (close(obj->u.mapping.fd)) {
+                if (file) __atomic_store_n(&file->u.file.write_err, 1, __ATOMIC_RELEASE);
+                ok = 0;
+            }
             obj->u.mapping.fd = -1;
         }
+        if (file && !htbl_release_locked(file)) ok = 0;
         free(obj->u.mapping.anon_buf);
         obj->u.mapping.anon_buf = NULL;
     } else if (obj->kind == HOBJ_FIND) {
@@ -1956,17 +1966,22 @@ static kobj_t *htbl_acquire(uint32_t h) {
     return obj;
 }
 
-static void htbl_release(kobj_t *obj) {
-    if (!obj) return;
-    pthread_mutex_lock(&g_htbl_lock);
+static int htbl_release_locked(kobj_t *obj) {
     if (obj->ref_cnt > 0u) obj->ref_cnt--;
     if (obj->in_use && obj->closed && obj->ref_cnt == 0u) {
-        if (obj->kind != HOBJ_THREAD || obj->u.thread.cleanup_ready) {
-            if (!kobj_destroy_locked(obj))
-                fprintf(stderr, "[VFS] deferred save publication failed\n");
-        }
+        if (obj->kind != HOBJ_THREAD || obj->u.thread.cleanup_ready)
+            return kobj_destroy_locked(obj);
     }
+    return 1;
+}
+
+static int htbl_release(kobj_t *obj) {
+    if (!obj) return 1;
+    pthread_mutex_lock(&g_htbl_lock);
+    int ok = htbl_release_locked(obj);
     pthread_mutex_unlock(&g_htbl_lock);
+    if (!ok) fprintf(stderr, "[VFS] deferred file or mapping close failed\n");
+    return ok;
 }
 
 /* Called under the object lock. Group waiters always drop the group
@@ -2186,10 +2201,9 @@ typedef struct {
     uint32_t view_va;
     uint32_t raw_va;
     size_t   size;
-    int      fd;
     uint64_t file_offset;
-    int      writable;
     int      is_stream;
+    kobj_t  *write_mapping; /* owns the descriptor for writeback */
 } map_view_entry_t;
 
 static pthread_mutex_t  g_mapview_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -3042,6 +3056,15 @@ void gta4_win32_shutdown(void) {
 #endif
 
     pthread_mutex_lock(&g_htbl_lock);
+    /* A forced teardown is not the final successful unmap. The table is
+     * destroyed in index order, which can visit the file or mapping first. */
+    for (uint32_t i = 1; i < GTA4_MAX_HANDLES; ++i) {
+        kobj_t *obj = &g_htbl[i];
+        if (obj->in_use && obj->kind == HOBJ_MAPPING && obj->u.mapping.save_file) {
+            __atomic_store_n(&obj->u.mapping.save_file->u.file.write_err, 1, __ATOMIC_RELEASE);
+            obj->u.mapping.save_file = NULL;
+        }
+    }
     for (uint32_t i = 1; i < GTA4_MAX_HANDLES; ++i) {
         if (!g_htbl[i].in_use) continue;
         if (remaining > 0u && g_htbl[i].kind == HOBJ_THREAD && !g_htbl[i].u.thread.cleanup_ready) {
@@ -3066,12 +3089,25 @@ void gta4_win32_shutdown(void) {
     }
 
     pthread_mutex_lock(&g_valloc_lock);
+    if (!remaining) {
+        for (int i = 0; i < GTA4_MAX_VALLOCS; ++i) {
+            valloc_entry_t *entry = &g_vallocs[i];
+            if (!entry->used || !entry->raw_va) continue;
+            if (entry->is_stream) (void)gta4_stream_free(entry->raw_va);
+            else (void)gta4_heap_free(entry->raw_va);
+        }
+    }
     memset(g_vallocs, 0, sizeof(g_vallocs));
     pthread_mutex_unlock(&g_valloc_lock);
 
     pthread_mutex_lock(&g_mapview_lock);
-    for (int i = 0; i < GTA4_MAX_MAP_VIEWS; ++i) {
-        if (g_mapviews[i].used && g_mapviews[i].fd >= 0) close(g_mapviews[i].fd);
+    if (!remaining) {
+        for (int i = 0; i < GTA4_MAX_MAP_VIEWS; ++i) {
+            map_view_entry_t *entry = &g_mapviews[i];
+            if (!entry->used || !entry->raw_va) continue;
+            if (entry->is_stream) (void)gta4_stream_free(entry->raw_va);
+            else (void)gta4_heap_free(entry->raw_va);
+        }
     }
     memset(g_mapviews, 0, sizeof(g_mapviews));
     pthread_mutex_unlock(&g_mapview_lock);
@@ -3728,20 +3764,29 @@ static void k32_VirtualAlloc(CPU *c) {
     uint32_t fl_type = GTA4_ARG(c, 2);
     uint32_t fl_prot = GTA4_ARG(c, 3);
 
-    if (dw_size == 0u) {
+    /* A fixed address can only commit pages inside an existing reservation.
+     * A second MEM_RESERVE must not change its state or protection. */
+    if (!dw_size || (lp_addr && (fl_type & 0x3000u) != 0x1000u)) {
         gta4_set_last_error(c, GTA4_ERROR_INVALID_PARAMETER);
         GTA4_RET_STDCALL(c, 4, 0u);
         return;
     }
 
-    uint32_t page_sz = (dw_size + 4095u) & ~4095u;
+    uint64_t span = (uint64_t)dw_size + (lp_addr & 4095u);
+    uint64_t rounded = (span + 4095u) & ~4095ull;
+    if (rounded > UINT32_MAX - 4096u) {
+        gta4_set_last_error(c, GTA4_ERROR_NOT_ENOUGH_MEMORY);
+        GTA4_RET_STDCALL(c, 4, 0u);
+        return;
+    }
+    uint32_t page_sz = (uint32_t)rounded;
+    pthread_mutex_lock(&g_valloc_lock);
     if (lp_addr != 0u) {
         uint32_t aligned_in = lp_addr & ~4095u;
-        pthread_mutex_lock(&g_valloc_lock);
         for (int i = 0; i < GTA4_MAX_VALLOCS; ++i) {
             if (g_vallocs[i].used &&
                 aligned_in >= g_vallocs[i].base_va &&
-                aligned_in < g_vallocs[i].base_va + g_vallocs[i].req_size) {
+                aligned_in + rounded <= (uint64_t)g_vallocs[i].base_va + g_vallocs[i].req_size) {
                 g_vallocs[i].committed = 1;
                 g_vallocs[i].protect   = fl_prot;
                 pthread_mutex_unlock(&g_valloc_lock);
@@ -3751,12 +3796,26 @@ static void k32_VirtualAlloc(CPU *c) {
             }
         }
         pthread_mutex_unlock(&g_valloc_lock);
+        gta4_set_last_error(c, GTA4_ERROR_INVALID_PARAMETER);
+        GTA4_RET_STDCALL(c, 4, 0u);
+        return;
+    }
 
-        if (aligned_in >= GTA4_HEAP_BASE && aligned_in + page_sz <= GTA4_STREAM_POOL_END) {
-            gta4_set_last_error(c, GTA4_ERROR_SUCCESS);
-            GTA4_RET_STDCALL(c, 4, aligned_in);
-            return;
+    /* Reserve the record without holding the table lock during allocation.
+     * A zero-length record cannot satisfy a commit, query or release. */
+    valloc_entry_t *entry = NULL;
+    for (int i = 0; i < GTA4_MAX_VALLOCS; ++i) {
+        if (!g_vallocs[i].used) {
+            entry = &g_vallocs[i];
+            *entry = (valloc_entry_t){.used = 1};
+            break;
         }
+    }
+    pthread_mutex_unlock(&g_valloc_lock);
+    if (!entry) {
+        gta4_set_last_error(c, GTA4_ERROR_NOT_ENOUGH_MEMORY);
+        GTA4_RET_STDCALL(c, 4, 0u);
+        return;
     }
 
     /* Route >= 64 KiB streaming buffers to isolated 768 MiB pool (0xC0000000..0xEFFFFFFF) */
@@ -3772,30 +3831,16 @@ static void k32_VirtualAlloc(CPU *c) {
         raw_va = gta4_heap_alloc(page_sz + 4096u, 1);
     }
 
-    if (!raw_va) {
-        gta4_set_last_error(c, GTA4_ERROR_NOT_ENOUGH_MEMORY);
-        GTA4_RET_STDCALL(c, 4, 0u);
-        return;
-    }
-
     uint32_t aligned_va = (raw_va + 4095u) & ~4095u;
     pthread_mutex_lock(&g_valloc_lock);
-    int slot = -1;
-    for (int i = 0; i < GTA4_MAX_VALLOCS; ++i) {
-        if (!g_vallocs[i].used) { slot = i; break; }
-    }
-    if (slot >= 0) {
-        g_vallocs[slot].used      = 1;
-        g_vallocs[slot].base_va   = aligned_va;
-        g_vallocs[slot].raw_va    = raw_va;
-        g_vallocs[slot].req_size  = page_sz;
-        g_vallocs[slot].protect   = fl_prot;
-        g_vallocs[slot].is_stream = use_stream;
-        g_vallocs[slot].committed = (fl_type & 0x1000u) ? 1 : 0; /* MEM_COMMIT */
-    }
+    *entry = (valloc_entry_t){
+        .used = raw_va != 0, .base_va = aligned_va, .raw_va = raw_va,
+        .req_size = page_sz, .protect = fl_prot, .is_stream = use_stream,
+        .committed = (fl_type & 0x1000u) != 0
+    };
     pthread_mutex_unlock(&g_valloc_lock);
 
-    gta4_set_last_error(c, GTA4_ERROR_SUCCESS);
+    gta4_set_last_error(c, raw_va ? GTA4_ERROR_SUCCESS : GTA4_ERROR_NOT_ENOUGH_MEMORY);
     GTA4_RET_STDCALL(c, 4, aligned_va);
 }
 
@@ -3803,9 +3848,8 @@ static void k32_VirtualFree(CPU *c) {
     uint32_t lp_addr   = GTA4_ARG(c, 0);
     uint32_t dw_size   = GTA4_ARG(c, 1);
     uint32_t free_type = GTA4_ARG(c, 2);
-    (void)dw_size;
-
-    if (!lp_addr) {
+    if (!lp_addr || (free_type != 0x4000u && free_type != 0x8000u) ||
+        (free_type == 0x8000u && dw_size)) {
         gta4_set_last_error(c, GTA4_ERROR_INVALID_PARAMETER);
         GTA4_RET_STDCALL(c, 3, 0u);
         return;
@@ -3818,12 +3862,13 @@ static void k32_VirtualFree(CPU *c) {
     pthread_mutex_lock(&g_valloc_lock);
     for (int i = 0; i < GTA4_MAX_VALLOCS; ++i) {
         if (g_vallocs[i].used && g_vallocs[i].base_va == lp_addr) {
+            if (dw_size > g_vallocs[i].req_size) break;
             found = 1;
-            if (free_type & 0x8000u) { /* MEM_RELEASE */
+            if (free_type == 0x8000u) { /* MEM_RELEASE */
                 raw_va    = g_vallocs[i].raw_va;
                 is_stream = g_vallocs[i].is_stream;
                 g_vallocs[i].used = 0;
-            } else if (free_type & 0x4000u) { /* MEM_DECOMMIT */
+            } else { /* MEM_DECOMMIT */
                 g_vallocs[i].committed = 0;
             }
             break;
@@ -3831,18 +3876,10 @@ static void k32_VirtualFree(CPU *c) {
     }
     pthread_mutex_unlock(&g_valloc_lock);
 
-    if (found && raw_va != 0u) {
-        if (is_stream) (void)gta4_stream_free(raw_va);
-        else           (void)gta4_heap_free(raw_va);
-    } else if (!found && (free_type & 0x8000u)) {
-        if (lp_addr >= GTA4_STREAM_POOL_BASE && lp_addr < GTA4_STREAM_POOL_END) {
-            (void)gta4_stream_free(lp_addr);
-        } else if (lp_addr >= GTA4_HEAP_BASE && lp_addr < GTA4_HEAP_END) {
-            (void)gta4_heap_free(lp_addr);
-        }
-    }
-    gta4_set_last_error(c, GTA4_ERROR_SUCCESS);
-    GTA4_RET_STDCALL(c, 3, 1u);
+    int ok = found;
+    if (raw_va) ok = is_stream ? gta4_stream_free(raw_va) : gta4_heap_free(raw_va);
+    gta4_set_last_error(c, ok ? GTA4_ERROR_SUCCESS : GTA4_ERROR_INVALID_PARAMETER);
+    GTA4_RET_STDCALL(c, 3, (uint32_t)ok);
 }
 
 static void k32_VirtualQuery(CPU *c) {
@@ -4034,6 +4071,8 @@ static void k32_CreateFileMappingA(CPU *c) {
     uint64_t req_size = ((uint64_t)max_hi << 32) | (uint64_t)max_lo;
     int dup_fd = -1;
     uint8_t *anon = NULL;
+    kobj_t *save_file = NULL;
+    int read_only_save = 0;
 
     if (hfile != 0xFFFFFFFFu) {
         kobj_t *fobj = htbl_acquire(hfile);
@@ -4048,7 +4087,18 @@ static void k32_CreateFileMappingA(CPU *c) {
             req_size = (uint64_t)st.st_size;
         }
         dup_fd = dup(fobj->u.file.fd);
-        htbl_release(fobj);
+        /* Transfer the reference already acquired above. CloseHandle may
+         * run between dup and installing the mapping. */
+        if (dup_fd >= 0 && fobj->u.file.is_atomic_save) {
+            if (protect & (0x04u | 0x40u)) save_file = fobj;
+            else read_only_save = 1;
+        }
+        if (!save_file && !htbl_release(fobj)) {
+            if (dup_fd >= 0) close(dup_fd);
+            gta4_set_last_error(c, GTA4_ERROR_WRITE_FAULT);
+            GTA4_RET_STDCALL(c, 6, 0u);
+            return;
+        }
         if (dup_fd < 0) {
             gta4_set_last_error(c, GTA4_ERROR_NOT_ENOUGH_MEMORY);
             GTA4_RET_STDCALL(c, 6, 0u);
@@ -4072,6 +4122,7 @@ static void k32_CreateFileMappingA(CPU *c) {
     uint32_t mh = htbl_alloc(HOBJ_MAPPING, &mobj);
     if (!mh) {
         if (dup_fd >= 0) close(dup_fd);
+        if (save_file) htbl_release(save_file);
         free(anon);
         gta4_set_last_error(c, GTA4_ERROR_NOT_ENOUGH_MEMORY);
         GTA4_RET_STDCALL(c, 6, 0u);
@@ -4081,10 +4132,56 @@ static void k32_CreateFileMappingA(CPU *c) {
     mobj->u.mapping.max_size = req_size;
     mobj->u.mapping.protect  = protect;
     mobj->u.mapping.anon_buf = anon;
+    mobj->u.mapping.save_file = save_file;
+    mobj->u.mapping.read_only_save = read_only_save;
     snprintf(mobj->u.mapping.name, sizeof(mobj->u.mapping.name), "%s", name);
 
     gta4_set_last_error(c, GTA4_ERROR_SUCCESS);
     GTA4_RET_STDCALL(c, 6, mh);
+}
+
+static uint32_t map_io_errno(int err_no, int is_write);
+
+/* Views are independent copies. Reserve a writable save range before pread
+ * and retain it through pwrite, even across different mapping handles.
+ * A zero view_va means that map/unmap is still in progress. */
+static map_view_entry_t *reserve_view(kobj_t *mapping, uint64_t off, size_t size,
+                                      uint32_t *error) {
+    kobj_t *file = mapping ? mapping->u.mapping.save_file : NULL;
+    map_view_entry_t *entry = NULL;
+    pthread_mutex_lock(&g_mapview_lock);
+    int busy = file && file->u.file.save_writes;
+    for (int i = 0; !busy && i < GTA4_MAX_MAP_VIEWS; ++i) {
+        map_view_entry_t *other = &g_mapviews[i];
+        if (!other->used) {
+            if (!entry) entry = other;
+            if (!file || !file->u.file.save_views) break;
+        } else if (file && other->write_mapping &&
+                   other->write_mapping->u.mapping.save_file == file &&
+                   off < other->file_offset + other->size && other->file_offset < off + size) {
+            busy = 1;
+        }
+    }
+    if (busy) {
+        *error = GTA4_ERROR_SHARING_VIOLATION;
+        entry = NULL;
+    } else if (entry) {
+        *entry = (map_view_entry_t){.used = 1, .file_offset = off,
+                                    .size = size, .write_mapping = mapping};
+        if (file) file->u.file.save_views++;
+    }
+    pthread_mutex_unlock(&g_mapview_lock);
+    return entry;
+}
+
+static void release_view(map_view_entry_t *entry, int write_failed) {
+    kobj_t *mapping = entry->write_mapping;
+    kobj_t *file = mapping ? mapping->u.mapping.save_file : NULL;
+    if (file && write_failed) __atomic_store_n(&file->u.file.write_err, 1, __ATOMIC_RELEASE);
+    pthread_mutex_lock(&g_mapview_lock);
+    if (file) file->u.file.save_views--;
+    entry->used = 0;
+    pthread_mutex_unlock(&g_mapview_lock);
 }
 
 static void k32_MapViewOfFile(CPU *c) {
@@ -4102,108 +4199,129 @@ static void k32_MapViewOfFile(CPU *c) {
         return;
     }
 
+    int writable = (access & 0x0002u) != 0u; /* includes FILE_MAP_ALL_ACCESS */
+    if (writable && mobj->u.mapping.read_only_save) {
+        htbl_release(mobj);
+        gta4_set_last_error(c, GTA4_ERROR_ACCESS_DENIED);
+        GTA4_RET_STDCALL(c, 5, 0u);
+        return;
+    }
     uint64_t off = ((uint64_t)off_hi << 32) | (uint64_t)off_lo;
-    size_t sz = nbytes ? (size_t)nbytes : (size_t)(mobj->u.mapping.max_size > off ? mobj->u.mapping.max_size - off : 0ull);
-    if (sz == 0u || off > mobj->u.mapping.max_size) {
+    uint64_t max = mobj->u.mapping.max_size;
+    uint64_t length = nbytes ? nbytes : (max > off ? max - off : 0ull);
+    if (!length || off > max || length > max - off || length > UINT32_MAX - 4096u ||
+        off > INT64_MAX - length) {
         htbl_release(mobj);
         gta4_set_last_error(c, GTA4_ERROR_INVALID_PARAMETER);
         GTA4_RET_STDCALL(c, 5, 0u);
         return;
     }
 
+    size_t sz = (size_t)length;
+    /* A reader only needs the snapshot. Writers already hold a reference
+     * to the mapping, so they can share its descriptor for positional I/O. */
+    int pin = writable && mobj->u.mapping.fd >= 0;
+    uint32_t error = GTA4_ERROR_NOT_ENOUGH_MEMORY;
+    map_view_entry_t *entry = reserve_view(pin ? mobj : NULL, off, sz, &error);
+    if (!entry) {
+        htbl_release(mobj);
+        gta4_set_last_error(c, error);
+        GTA4_RET_STDCALL(c, 5, 0u);
+        return;
+    }
     int use_stream = (sz >= 65536u);
     uint32_t raw_va = use_stream ? gta4_stream_alloc((uint32_t)(sz + 4096u), 1) : gta4_heap_alloc((uint32_t)(sz + 4096u), 1);
     if (!raw_va && use_stream) {
         use_stream = 0;
         raw_va = gta4_heap_alloc((uint32_t)(sz + 4096u), 1);
     }
-    if (!raw_va) {
-        htbl_release(mobj);
-        gta4_set_last_error(c, GTA4_ERROR_NOT_ENOUGH_MEMORY);
-        GTA4_RET_STDCALL(c, 5, 0u);
-        return;
-    }
+    if (!raw_va) goto fail_view;
     uint32_t view_va = (raw_va + 4095u) & ~4095u;
     uint8_t *dst = (uint8_t *)GTA4_PTR(view_va);
 
-    int dup_fd = -1;
     if (mobj->u.mapping.fd >= 0) {
         size_t done = 0u;
         while (done < sz) {
             ssize_t r = pread(mobj->u.mapping.fd, dst + done, sz - done, (off_t)(off + done));
             if (r < 0) {
                 if (errno == EINTR) continue;
-                break;
+                error = map_io_errno(errno, 0);
+                goto fail_view;
             }
             if (r == 0) break;
             done += (size_t)r;
         }
-        dup_fd = dup(mobj->u.mapping.fd);
     } else if (mobj->u.mapping.anon_buf) {
-        size_t avail = (size_t)(mobj->u.mapping.max_size - off);
-        size_t copy_n = sz < avail ? sz : avail;
-        memcpy(dst, mobj->u.mapping.anon_buf + off, copy_n);
+        memcpy(dst, mobj->u.mapping.anon_buf + off, sz);
     }
-    htbl_release(mobj);
-
-    int writable = ((access & 0x0002u) != 0u || (access & 0x000F001Fu) == 0x000F001Fu);
+    /* A concurrent CloseHandle can leave even a reader responsible for
+     * publishing the pending save. Check that release before exposing dst. */
+    if (!pin) {
+        int ok = htbl_release(mobj);
+        mobj = NULL;
+        if (!ok) {
+            error = GTA4_ERROR_WRITE_FAULT;
+            goto fail_view;
+        }
+    }
     pthread_mutex_lock(&g_mapview_lock);
-    int slot = -1;
-    for (int i = 0; i < GTA4_MAX_MAP_VIEWS; ++i) {
-        if (!g_mapviews[i].used) { slot = i; break; }
-    }
-    if (slot >= 0) {
-        g_mapviews[slot].used        = 1;
-        g_mapviews[slot].view_va     = view_va;
-        g_mapviews[slot].raw_va      = raw_va;
-        g_mapviews[slot].size        = sz;
-        g_mapviews[slot].fd          = dup_fd;
-        g_mapviews[slot].file_offset = off;
-        g_mapviews[slot].writable    = writable;
-        g_mapviews[slot].is_stream   = use_stream;
-    } else if (dup_fd >= 0) {
-        close(dup_fd);
-    }
+    entry->view_va   = view_va;
+    entry->raw_va    = raw_va;
+    entry->is_stream = use_stream;
     pthread_mutex_unlock(&g_mapview_lock);
-
     gta4_set_last_error(c, GTA4_ERROR_SUCCESS);
     GTA4_RET_STDCALL(c, 5, view_va);
+    return;
+
+fail_view:
+    if (raw_va && use_stream) (void)gta4_stream_free(raw_va);
+    else if (raw_va) (void)gta4_heap_free(raw_va);
+    release_view(entry, 0);
+    htbl_release(mobj);
+    gta4_set_last_error(c, error);
+    GTA4_RET_STDCALL(c, 5, 0u);
 }
 
 static void k32_UnmapViewOfFile(CPU *c) {
     uint32_t view_va = GTA4_ARG(c, 0);
     map_view_entry_t ev;
-    int found = 0;
+    map_view_entry_t *entry = NULL;
     memset(&ev, 0, sizeof(ev));
-    ev.fd = -1;
 
     pthread_mutex_lock(&g_mapview_lock);
     for (int i = 0; i < GTA4_MAX_MAP_VIEWS; ++i) {
-        if (g_mapviews[i].used && g_mapviews[i].view_va == view_va) {
-            ev = g_mapviews[i];
-            g_mapviews[i].used = 0;
-            found = 1;
+        if (view_va && g_mapviews[i].used && g_mapviews[i].view_va == view_va) {
+            entry = &g_mapviews[i];
+            ev = *entry;
+            entry->view_va = 0;
             break;
         }
     }
     pthread_mutex_unlock(&g_mapview_lock);
 
-    if (found) {
-        if (ev.writable && ev.fd >= 0) {
+    uint32_t error = entry ? GTA4_ERROR_SUCCESS : GTA4_ERROR_INVALID_PARAMETER;
+    if (entry) {
+        if (ev.write_mapping) {
+            int fd = ev.write_mapping->u.mapping.fd;
             const uint8_t *src = (const uint8_t *)GTA4_PTR(ev.view_va);
             size_t done = 0u;
             while (done < ev.size) {
-                ssize_t w = pwrite(ev.fd, src + done, ev.size - done, (off_t)(ev.file_offset + done));
+                ssize_t w = pwrite(fd, src + done, ev.size - done, (off_t)(ev.file_offset + done));
                 if (w < 0 && errno == EINTR) continue;
-                if (w <= 0) break;
+                if (w <= 0) {
+                    error = map_io_errno(w ? errno : EIO, 1);
+                    break;
+                }
                 done += (size_t)w;
             }
         }
-        if (ev.fd >= 0) close(ev.fd);
+        release_view(entry, error != GTA4_ERROR_SUCCESS);
+        if (!htbl_release(ev.write_mapping) && !error) error = GTA4_ERROR_WRITE_FAULT;
         if (ev.is_stream) (void)gta4_stream_free(ev.raw_va);
         else              (void)gta4_heap_free(ev.raw_va);
     }
-    GTA4_RET_STDCALL(c, 1, 1u);
+    gta4_set_last_error(c, error);
+    GTA4_RET_STDCALL(c, 1, error == GTA4_ERROR_SUCCESS);
 }
 
 /* ============================================================================
@@ -5266,6 +5384,22 @@ static void signal_overlapped_event(uint32_t ovl_va) {
     }
 }
 
+/* CloseHandle can leave the last file operation responsible for commit.
+ * Preserve a more specific I/O error when the operation itself failed. */
+static int finish_file_op(CPU *c, kobj_t *file, int ok) {
+    if (!htbl_release(file) && ok) {
+        gta4_set_last_error(c, GTA4_ERROR_WRITE_FAULT);
+        return 0;
+    }
+    return ok;
+}
+
+static void complete_overlapped(uint32_t ovl_va, uint32_t bytes) {
+    wr32(ovl_va, 0u);
+    wr32(ovl_va + 4u, bytes);
+    signal_overlapped_event(ovl_va);
+}
+
 static void k32_ReadFile(CPU *c) {
     uint32_t h       = GTA4_ARG(c, 0);
     uint32_t buf_va  = GTA4_ARG(c, 1);
@@ -5298,13 +5432,7 @@ static void k32_ReadFile(CPU *c) {
             done = ((size_t)nbytes < avail) ? (size_t)nbytes : avail;
             if (done > 0u) memcpy(dst, obj->u.file.mem_buf + pos, done);
         }
-        if (ovl_va) {
-            wr32(ovl_va + 0u, 0u);
-            wr32(ovl_va + 4u, (uint32_t)done);
-            signal_overlapped_event(ovl_va);
-        } else {
-            obj->u.file.mem_pos = pos + done;
-        }
+        if (!ovl_va) obj->u.file.mem_pos = pos + done;
     } else if (ovl_va) {
         int fd = obj->u.file.fd;
         uint64_t off = ((uint64_t)rd32(ovl_va + 12u) << 32) | (uint64_t)rd32(ovl_va + 8u);
@@ -5335,11 +5463,6 @@ static void k32_ReadFile(CPU *c) {
             if (r == 0) break;
             done += (size_t)r;
         }
-        if (!err) {
-            wr32(ovl_va + 0u, 0u);
-            wr32(ovl_va + 4u, (uint32_t)done);
-            signal_overlapped_event(ovl_va);
-        }
     } else {
         int fd = obj->u.file.fd;
         while (done < (size_t)nbytes) {
@@ -5354,14 +5477,13 @@ static void k32_ReadFile(CPU *c) {
             done += (size_t)r;
         }
     }
-    htbl_release(obj);
-
     if (read_va) wr32(read_va, (uint32_t)done);
-    if (err) {
-        gta4_set_last_error(c, map_io_errno(saved_errno, 0));
+    if (!finish_file_op(c, obj, !err)) {
+        if (err) gta4_set_last_error(c, map_io_errno(saved_errno, 0));
         GTA4_RET_STDCALL(c, 5, 0u);
         return;
     }
+    if (ovl_va) complete_overlapped(ovl_va, (uint32_t)done);
     gta4_set_last_error(c, GTA4_ERROR_SUCCESS);
     GTA4_RET_STDCALL(c, 5, 1u);
 }
@@ -5394,6 +5516,24 @@ static void k32_GetOverlappedResult(CPU *c) {
     GTA4_RET_STDCALL(c, 4, 1u);
 }
 
+/* A direct write or truncate uses a movable file position. Keep it separate
+ * from copied writable views without holding the table lock during I/O. */
+static int begin_save_write(kobj_t *file) {
+    if (!file || !file->u.file.is_atomic_save) return 1;
+    pthread_mutex_lock(&g_mapview_lock);
+    int ok = !file->u.file.save_views;
+    if (ok) file->u.file.save_writes++;
+    pthread_mutex_unlock(&g_mapview_lock);
+    return ok;
+}
+
+static void end_save_write(kobj_t *file) {
+    if (!file || !file->u.file.is_atomic_save) return;
+    pthread_mutex_lock(&g_mapview_lock);
+    file->u.file.save_writes--;
+    pthread_mutex_unlock(&g_mapview_lock);
+}
+
 static void k32_WriteFile(CPU *c) {
     uint32_t h       = GTA4_ARG(c, 0);
     uint32_t buf_va  = GTA4_ARG(c, 1);
@@ -5421,6 +5561,14 @@ static void k32_WriteFile(CPU *c) {
         return;
     }
 
+    if (nbytes && !begin_save_write(obj)) {
+        htbl_release(obj);
+        if (writ_va) wr32(writ_va, 0u);
+        gta4_set_last_error(c, GTA4_ERROR_SHARING_VIOLATION);
+        GTA4_RET_STDCALL(c, 5, 0u);
+        return;
+    }
+
     const uint8_t *src = (const uint8_t *)GTA4_PTR(buf_va);
     size_t done = 0u;
     int err = 0;
@@ -5439,11 +5587,6 @@ static void k32_WriteFile(CPU *c) {
             if (w == 0) { saved_errno = EIO; err = 1; break; }
             done += (size_t)w;
         }
-        if (!err) {
-            wr32(ovl_va + 0u, 0u);
-            wr32(ovl_va + 4u, (uint32_t)done);
-            signal_overlapped_event(ovl_va);
-        }
     } else {
         while (done < (size_t)nbytes) {
             ssize_t w = write(fd, src + done, (size_t)nbytes - done);
@@ -5458,14 +5601,14 @@ static void k32_WriteFile(CPU *c) {
         }
     }
     if (obj && err) __atomic_store_n(&obj->u.file.write_err, 1, __ATOMIC_RELEASE);
-    if (obj) htbl_release(obj);
-
+    if (nbytes) end_save_write(obj);
     if (writ_va) wr32(writ_va, (uint32_t)done);
-    if (err) {
-        gta4_set_last_error(c, map_io_errno(saved_errno, 1));
+    if (!finish_file_op(c, obj, !err)) {
+        if (err) gta4_set_last_error(c, map_io_errno(saved_errno, 1));
         GTA4_RET_STDCALL(c, 5, 0u);
         return;
     }
+    if (ovl_va && is_disk) complete_overlapped(ovl_va, (uint32_t)done);
     gta4_set_last_error(c, GTA4_ERROR_SUCCESS);
     GTA4_RET_STDCALL(c, 5, 1u);
 }
@@ -5491,8 +5634,8 @@ static void k32_FlushFileBuffers(CPU *c) {
             rc = -1;
         }
     }
-    htbl_release(obj);
-    GTA4_RET_STDCALL(c, 1, (rc == 0) ? 1u : 0u);
+    int ok = finish_file_op(c, obj, rc == 0);
+    GTA4_RET_STDCALL(c, 1, (uint32_t)ok);
 }
 
 static void k32_SetFilePointer(CPU *c) {
@@ -5522,9 +5665,8 @@ static void k32_SetFilePointer(CPU *c) {
     }
     int whence = (method == 1u) ? SEEK_CUR : (method == 2u) ? SEEK_END : SEEK_SET;
     off_t pos = lseek(obj->u.file.fd, (off_t)offset, whence);
-    htbl_release(obj);
-    if (pos == (off_t)-1) {
-        gta4_set_last_error(c, GTA4_ERROR_INVALID_PARAMETER);
+    if (!finish_file_op(c, obj, pos != (off_t)-1)) {
+        if (pos == (off_t)-1) gta4_set_last_error(c, GTA4_ERROR_INVALID_PARAMETER);
         GTA4_RET_STDCALL(c, 4, 0xFFFFFFFFu);
         return;
     }
@@ -5561,9 +5703,8 @@ static void k32_SetFilePointerEx(CPU *c) {
     }
     int whence = (method == 1u) ? SEEK_CUR : (method == 2u) ? SEEK_END : SEEK_SET;
     off_t pos = lseek(obj->u.file.fd, (off_t)offset, whence);
-    htbl_release(obj);
-    if (pos == (off_t)-1) {
-        gta4_set_last_error(c, GTA4_ERROR_INVALID_PARAMETER);
+    if (!finish_file_op(c, obj, pos != (off_t)-1)) {
+        if (pos == (off_t)-1) gta4_set_last_error(c, GTA4_ERROR_INVALID_PARAMETER);
         GTA4_RET_STDCALL(c, 5, 0u);
         return;
     }
@@ -5580,13 +5721,20 @@ static void k32_SetEndOfFile(CPU *c) {
         GTA4_RET_STDCALL(c, 1, 0u);
         return;
     }
+    if (!begin_save_write(obj)) {
+        htbl_release(obj);
+        gta4_set_last_error(c, GTA4_ERROR_SHARING_VIOLATION);
+        GTA4_RET_STDCALL(c, 1, 0u);
+        return;
+    }
     off_t cur = lseek(obj->u.file.fd, 0, SEEK_CUR);
     int ok = (cur >= 0 && ftruncate(obj->u.file.fd, cur) == 0);
     if (!ok) {
         gta4_set_last_error(c, map_io_errno(errno, 1));
         __atomic_store_n(&obj->u.file.write_err, 1, __ATOMIC_RELEASE);
     }
-    htbl_release(obj);
+    end_save_write(obj);
+    ok = finish_file_op(c, obj, ok);
     GTA4_RET_STDCALL(c, 1, (uint32_t)ok);
 }
 
@@ -5607,8 +5755,7 @@ static void k32_GetFileSizeEx(CPU *c) {
     }
     struct stat st;
     int rc = fstat(obj->u.file.fd, &st);
-    htbl_release(obj);
-    if (rc != 0) {
+    if (!finish_file_op(c, obj, rc == 0)) {
         GTA4_RET_STDCALL(c, 2, 0u);
         return;
     }
@@ -5624,7 +5771,7 @@ static void k32_GetFileType(CPU *c) {
     }
     kobj_t *obj = htbl_acquire(h);
     uint32_t ft = (obj && obj->kind == HOBJ_FILE) ? 1u : 0u; /* FILE_TYPE_DISK */
-    if (obj) htbl_release(obj);
+    if (!finish_file_op(c, obj, ft != 0)) ft = 0;
     GTA4_RET_STDCALL(c, 1, ft);
 }
 
@@ -5654,8 +5801,7 @@ static void k32_GetFileInformationByHandle(CPU *c) {
     }
     struct stat st;
     int rc = fstat(obj->u.file.fd, &st);
-    htbl_release(obj);
-    if (rc != 0) {
+    if (!finish_file_op(c, obj, rc == 0)) {
         GTA4_RET_STDCALL(c, 2, 0u);
         return;
     }
@@ -5680,8 +5826,8 @@ static void k32_SetFileTime(CPU *c) {
         GTA4_RET_STDCALL(c, 4, 0u);
         return;
     }
-    htbl_release(obj);
-    GTA4_RET_STDCALL(c, 4, 1u);
+    int ok = finish_file_op(c, obj, 1);
+    GTA4_RET_STDCALL(c, 4, (uint32_t)ok);
 }
 
 static uint32_t query_file_attributes_common(CPU *c, const char *wp) {
