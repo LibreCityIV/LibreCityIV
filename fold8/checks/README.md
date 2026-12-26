@@ -4,6 +4,7 @@ All commands run from the repository root. Start with `python3 -B tools/check.py
 
 | What do you want to check? | Command |
 | --- | --- |
+| [Two pairs of same-build drives](../evidence/README.md#repeats) | `python3 -B fold8/evidence/report.py --lab` |
 | [Team worktrees](../../RECOMP-PLAN.md#team) and handoffs in temporary Git repositories | `python3 -B tools/team_test.py` |
 | Display gaps from overlapping SurfaceFlinger samples | `python3 -B fold8/checks/cadence_test.py` |
 | SurfaceFlinger Queue, acquire and display fence checks | `python3 -B fold8/checks/sf_frames_test.py` |

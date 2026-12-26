@@ -1,5 +1,7 @@
 # Mods and optional effects
 
+The [current IV campaign tests](../../RECOMP-PLAN.md#first) leave these switches off. Mod compatibility and new effects are deferred. [Motion & Physics](../evidence/motion.md) is a separate study on Mac.
+
 ## Two experiments in the Android launcher
 
 Select **GTA IV** in a private build. Under **Engine features**, enable one effect and launch the game. Both start off and require the original weather shaders. The episodes keep their original weather. Clear the switch and relaunch to return to stock.

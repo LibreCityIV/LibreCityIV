@@ -2,7 +2,7 @@
 
 A useful contribution can be a failed command, a regression test, a better explanation or a change in your own fork. English and Russian are both welcome. You can start without waiting for assignment.
 
-The [project plan](RECOMP-PLAN.md#first) lists the current priorities and what closes each task. The examples below also include experiments for later milestones.
+The [current milestone](RECOMP-PLAN.md#first) compares sustained performance in the original campaign. Use the [M1 control](fold8/STATUS.md#lab-control) to judge new results. Check [open pull requests](https://github.com/LibreCityIV/LibreCityIV/pulls) and the existing tests before starting a change.
 
 ## Try one thing
 
@@ -12,19 +12,21 @@ Run from the root of a Git clone with Python 3.10+ on macOS or Linux. The first 
 python3 -B tools/check.py
 ```
 
-You should see passing tests and two rows of [display timing results](fold8/evidence/README.md). [Report a result](https://github.com/LibreCityIV/LibreCityIV/issues/new?template=result.yml) with the commit, OS, Python version, command and first failure. If your setup already has a report, add new information there. A successful first run on a different platform is useful too.
+You should see passing tests, two [pairs of repeat drives](fold8/evidence/README.md#repeats) and the historical ARM64 / Winlator comparison. [Report a result](https://github.com/LibreCityIV/LibreCityIV/issues/new?template=result.yml) with the commit, OS, Python version, command and first failure. If your setup already has a report, add new information there. A successful first run on a different platform is useful too.
 
-| Interested in | Start with | A useful result |
+## Reproduce a result
+
+| Question | Command from the repository root | What to check |
 | --- | --- | --- |
-| Python or testing | [Save fixtures](fold8/checks/iv_save_test.py) | [Reject malformed inputs safely](https://github.com/LibreCityIV/LibreCityIV/issues/1) |
-| Performance | [Frame intervals](fold8/checks/cadence_test.py) | [Report p99 without changing the default CSV](https://github.com/LibreCityIV/LibreCityIV/issues/3) |
-| Graphics | [shadow passes](fold8/checks/scene_passes_test.py) | [Test ambiguous clears](https://github.com/LibreCityIV/LibreCityIV/issues/2) |
-| Engine profiling | [Shadow batching](fold8/checks/batch_perf.py) | [Measure CPU time per draw saved](https://github.com/LibreCityIV/LibreCityIV/issues/4) |
-| Android frame pacing | [Scheduler report](fold8/checks/deadline_runqueue.py) | [Distinguish late buffers from late presentation requests](https://github.com/LibreCityIV/LibreCityIV/issues/5) |
-| Weather effects | [Footstep ripples](fold8/mods/README.md) | [Test a puddle beside a curb on a slope](https://github.com/LibreCityIV/LibreCityIV/issues/6) |
-| Mod compatibility | [Rain settings](fold8/checks/rain_xml.py) | [Preserve FusionFix settings when changing rain speed](https://github.com/LibreCityIV/LibreCityIV/issues/7) |
-| The feel of IV | [Describe a scene](https://github.com/LibreCityIV/LibreCityIV/issues/new?template=scene.yml) | One specific mismatch and a way to judge it in motion |
-| Android or C++ | [Build instructions](docs/build.md) and [source map](ARCHITECTURE.md) | Reproduce an issue on one build with one setting changed |
+| Can 30 FPS hide uneven frames? | `python3 -B fold8/evidence/report.py --lab` | Compare the denominators and gap counts within [each pair](fold8/evidence/README.md#repeats). Keep incomplete and unmatched runs visible. |
+| Did the buffer arrive late? | `python3 -B fold8/checks/sf_frames_test.py` | Try a missing Acquire event. Avoid treating Queue as evidence of buffer readiness. |
+| Can the reader reject a bad save? | `python3 -B fold8/checks/iv_save_test.py` | Test synthetic files and standard input. Check exit status, output and the original bytes. |
+| Are the package contents identical? | `python3 -B fold8/checks/fixture_match_test.py` | Change a synthetic payload file independently of the signing data. |
+| Does the last good save survive a failed retry? | `python3 -B fold8/checks/save_commit_test.py` | With Clang on Mac or Linux, exercise [the recovery cases](fold8/STATUS.md#lab-save-retry) on synthetic slots. |
+
+For a new device report, start with the [build guide](docs/build.md) and [device rules](fold8/STATUS.md#device-rules). For performance comparisons, run an unchanged control twice before trying a variant. Include the APK identifier, Clip Capture state, camera, route, starting temperature, measured duration and reason for each stop. Report a freeze even if the frame log ends early.
+
+[Shadow batching](https://github.com/LibreCityIV/LibreCityIV/issues/4) is a separate profiling question. [Motion & Physics](fold8/evidence/motion.md) is independent research on Mac. Leave [optional effects](fold8/mods/README.md) out of campaign measurements.
 
 [First issues](https://github.com/LibreCityIV/LibreCityIV/contribute) · [All tasks](https://github.com/LibreCityIV/LibreCityIV/issues) · [More checks](fold8/checks/README.md)
 

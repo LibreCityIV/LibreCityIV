@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GTA IV on Android ARM64 | LibreCity IV · Mods and engine development</title>
-<meta name="description" content="LibreCity IV is an experimental native Android port and remaster of Grand Theft Auto IV. Explore PC Complete Edition recompilation, optional mods, Fold8 tests and open development tasks.">
+<title>GTA IV on Android ARM64 | LibreCity IV · Native port</title>
+<meta name="description" content="An experimental native Android port of Grand Theft Auto IV. See campaign progress, Fold8 measurements and independent research into motion and physics.">
 <link rel="canonical" href="https://librecityiv.github.io/LibreCityIV/">
 <meta property="og:url" content="https://librecityiv.github.io/LibreCityIV/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="LibreCity IV · GTA IV on Android ARM64">
-<meta property="og:description" content="Explore optional weather mods, engine work and early Fold8 results. Run the tests without a phone or game files.">
+<meta property="og:description" content="Follow the first mission, save recovery and long-drive tests on Fold8. Reproduce a comparison without a phone or game files.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <style>
 *{box-sizing:border-box}
@@ -24,39 +24,69 @@ section,footer{border-top:1px solid #38404c;padding:25px 0 21px}
 h3{font-size:17px;font-weight:600;margin:0}article p{margin:6px 0 0}aside,footer{font-size:15px;color:#bdc8d6}
 aside{margin-top:16px}strong{color:#ffcb90}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(350px,100%),1fr));gap:22px 40px}
 pre{overflow-x:auto;background:#202936;padding:15px 19px;border-radius:6px;font-size:15px;color:#ffcb90}
+.eyebrow{font-size:13px;font-weight:650;letter-spacing:.11em;text-transform:uppercase;color:#ffcb90;margin:0 0 12px}
+h2 + .grid{margin-top:22px}
+figure{margin:8px 0 0;padding:19px 22px;background:#1a2330;border-radius:8px;font-variant-numeric:tabular-nums}
+figcaption{font-size:16px;font-weight:650;color:#fffaf1}
+.meter{display:grid;grid-template-columns:64px 1fr 62px;gap:12px;align-items:center;font-size:15px;margin-top:12px}
+.meter span{height:10px;background:#354251;border-radius:3px;overflow:hidden}
+.meter i{display:block;height:100%;background:#ffb35f}
+.meter b{text-align:right}
+.grid + h3{margin-top:24px}
+figure small{display:block;margin-top:13px;color:#bdc8d6}
 @media(max-width:560px){main{margin:18px auto 28px}header{margin:22px 0}nav{gap:12px 18px}pre{white-space:pre-wrap;overflow-wrap:anywhere}}
 </style>
 </head>
 <body>
 <main>
-<img src="mark.svg" width="1120" height="200" alt="LibreCity IV · Mods and engine · Android ARM64">
+<img src="mark.svg" width="1120" height="200" alt="LibreCity IV · Native port · Android ARM64">
 <header>
 <h1>GTA IV on Android ARM64</h1>
-<p>LibreCity IV is an experimental native Android port and remaster of <b>Grand Theft Auto IV</b> (GTA 4). We use static recompilation of the PC Complete Edition to work on the engine and add optional mods while keeping Liberty City’s muted light, heavy cars and unpredictable streets.</p>
-<nav aria-label="Project"><a href="https://github.com/LibreCityIV/LibreCityIV">View source on GitHub ↗</a><a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/RECOMP-PLAN.md">Project plan</a><a href="https://github.com/LibreCityIV/LibreCityIV/issues">Open tasks</a><a lang="ru" href="https://github.com/LibreCityIV/LibreCityIV/blob/main/docs/ru.md">По-русски</a></nav>
-<aside><strong>No public ARM64 APK.</strong> The old releases are for the retired Winlator installer. Playing requires your own compatible PC copy.</aside>
+<p>LibreCity IV is an experimental native port of <b>Grand Theft Auto IV</b>. We want to keep Liberty City’s muted light, heavy cars and unpredictable streets. The first goal is to play the original campaign offline, keep your progress and hold 30 FPS after warm-up.</p>
+<aside><strong>No public ARM64 APK.</strong> You need your own PC Complete Edition 1.2.0.59. Earlier releases are for Winlator.</aside>
+<nav aria-label="Project"><a href="https://github.com/LibreCityIV/LibreCityIV">View source on GitHub ↗</a><a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/RECOMP-PLAN.md#first">Project plan</a><a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/evidence/README.md#lab">Test results</a><a lang="ru" href="https://github.com/LibreCityIV/LibreCityIV/blob/main/docs/ru.md">По-русски</a></nav>
 </header>
 <section>
-<h2>Which mods are in the code?</h2>
+<p class="eyebrow">Galaxy Z Fold8 · 26 December 2026</p>
+<h2>The first mission survives both restarts</h2>
 <div class="grid">
-<article><h3><a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/runtime/weather/rain_gusts.h">Local rain gusts</a></h3><p>Watch the rain shift as wind moves down a street. Does it jump when you turn the camera?</p></article>
-<article><h3><a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/runtime/weather/iv_ripples.c">Footstep ripples</a></h3><p>Walk from a shallow puddle onto dry concrete. Does the ripple follow the foot and stop at the curb?</p></article>
+<article><h3>Campaign control · M1 complete</h3>
+<p>On <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/STATUS.md#lab-first-save">one offline build</a>, we drove Roman home from a new game, restarted with just the autosave and saved at the bed. We restarted with only that manual slot and could still walk after returning from the home screen. Two <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/STATUS.md#lab-control">repeat drives</a> each had one 50 ms gap in 5,100 intervals.</p></article>
+<article><h3>What still needs testing</h3>
+<p>A test program sent keyboard and joystick events to the game. It crashed on exit after the game logged a clean stop. Both cold loads ran without it. We still need to check physical controls, folding, audible playback and later missions. The original campaign comes first.</p></article>
 </div>
-<p>These experiments have independent switches in the main campaign. Both start off. The curated set of default fixes is still in development. <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/mods/README.md">How to test or propose a change</a></p>
-<h3>Can PC mods such as FusionFix run on Android?</h3>
-<p>FusionFix compatibility is experimental and developed separately. The current build has no general PC mod installer. To help port a fix, identify one scene, describe the original behavior and link the mod author’s source or documentation. <a href="https://github.com/LibreCityIV/LibreCityIV/issues/new?template=scene.yml">Propose a scene</a></p>
 </section>
 <section>
-<h2>How does the engine run on Android?</h2>
-<p>The <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/ARCHITECTURE.md">runtime</a> runs recompiled x86 game functions on ARM64 and maps Direct3D 9 rendering to Vulkan through DXVK. The input is the Windows PC Complete Edition 1.2.0.59. The ARM64 build runs without Winlator. We aim for a steady 30 FPS on a warm Fold8. The <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/RECOMP-PLAN.md#first">current milestone</a> covers save recovery, reproducible builds and reliable measurement of display gaps and energy use.</p>
-<h3>What has run on a phone?</h3>
-<p>On 22 December 2026 an early Galaxy Z Fold8 build completed the opening mission and reloaded manual and automatic saves after restarts. A full playthrough and a performance advantage over Winlator remain unverified. <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/evidence/iv-mission.csv">31 mission checkpoints</a></p>
-<h3>Did batching help?</h3>
-<p>In a separate test, batching cut the draw count by 25.37%. Mean render-thread CPU time between Present calls rose from 14.725 to 15.430 ms. The change remains optional. <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/evidence/README.md">Measurements and limits</a></p>
+<h2>8.27 km in 21 minutes</h2>
+<div class="grid">
+<article><h3>Sustained play · M2 in progress</h3>
+<p>A <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/STATUS.md#lab-21">different build</a> completed the full route. We measured 29.999 FPS across 37,229 display intervals. Of those, 33 exceeded 49.9 ms. The longest gap reached 149.68 ms. Surface temperature peaked at 44.8 °C and audio underruns increased.</p>
+<p><a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/evidence/README.md#lab">Read the four drive reports</a></p>
+</article>
+<figure>
+<figcaption>Time covered by display measurements</figcaption>
+<div class="meter">long01<span aria-hidden="true"><i style="width:42.09%"></i></span><b>530 s</b></div>
+<div class="meter">long02<span aria-hidden="true"><i style="width:44.52%"></i></span><b>561 s</b></div>
+<div class="meter">long03<span aria-hidden="true"><i style="width:65.17%"></i></span><b>821 s</b></div>
+<div class="meter">long04<span aria-hidden="true"><i style="width:98.49%"></i></span><b>1,241 s</b></div>
+<small>Target route · 1,260 s. The car got stuck once and the thermal guard stopped two runs. Builds and starting conditions varied.</small>
+</figure>
+</div>
+<h3>What did the street look like?</h3>
+<p>The completed drive used <strong>Low textures</strong> with experimental timing and shader settings. In a separate <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/STATUS.md#lab-visual">Hove Beach comparison</a>, High textures brought back the grain of the asphalt, worn paint and lettering. We need repeat drives at the chosen quality before deciding which changes to keep.</p>
+</section>
+<section>
+<h2>Inside the engine</h2>
+<div class="grid">
+<article><h3><a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/ARCHITECTURE.md">Recompilation and rendering</a></h3>
+<p>We recompile the PC game for ARM64 and translate Direct3D 9 to Vulkan through DXVK. Two <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/STATUS.md#lab-blocks">shader trials</a> reduced estimated GPU cycles per displayed frame by just over 8%. Active time barely changed. Energy savings remain unverified.</p></article>
+<article><h3><a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/evidence/motion.md">Motion &amp; Physics</a></h3>
+<p>Why can two steps end in the same pose on different surfaces? How does the camera follow a dodge? We study IV’s own behavior in separate Mac experiments. The campaign keeps its original controls. <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/mods/README.md">Weather effects</a> are optional and off by default.</p></article>
+</div>
 </section>
 <section>
 <h2>Contribute without the game</h2>
-<p>With Git and Python 3.10+ on macOS or Linux, try the frame, rain and save tests.</p>
+<p>With Git and Python 3.10+ on macOS or Linux, reproduce two pairs of short drives from their data and test save handling and package comparisons.</p>
 <pre><code>git clone https://github.com/LibreCityIV/LibreCityIV.git
 cd LibreCityIV
 python3 -B tools/check.py</code></pre>

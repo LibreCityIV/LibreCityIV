@@ -11,19 +11,19 @@
   "targets": [
     "Android"
   ],
-  "approach": "GTA IV PC Complete Edition recompiled from x86 to Android ARM64, with a Direct3D 9 bridge to Vulkan via DXVK, engine fixes and optional mods.",
+  "approach": "Static recompilation of GTA IV PC Complete Edition for Android ARM64, with Direct3D 9 translated to Vulkan through DXVK. The first target is offline play in the original campaign.",
   "links": [
     {
       "label": "Project plan",
       "url": "https://github.com/LibreCityIV/LibreCityIV/blob/main/RECOMP-PLAN.md"
     },
     {
-      "label": "Mods and effects",
-      "url": "https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/mods/README.md"
-    },
-    {
       "label": "Measurements",
       "url": "https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/evidence/README.md"
+    },
+    {
+      "label": "Motion and physics research",
+      "url": "https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/evidence/motion.md"
     },
     {
       "label": "Contribute",
@@ -31,11 +31,11 @@
     }
   ],
   "help": [
-    "Test shadow pass classification",
-    "Measure Android frame pacing",
-    "Check rain and puddle effects",
-    "Verify save and reload behavior"
+    "Reproduce save recovery tests",
+    "Trace Android display gaps",
+    "Compare repeat drives on one build",
+    "Check Android package reproducibility"
   ],
-  "notes": "An early Galaxy Z Fold8 build completed the first mission and reloaded a manual save and an autosave after cold starts. Full playthrough unverified. Local rain gusts and footstep ripples are experimental and off by default. Requires your own compatible PC game. No public ARM64 APK. Earlier Winlator installer releases are archived.",
+  "notes": "On Fold8, one build completed the first mission and both cold loads. Another completed a 21-minute drive with Low textures. Sustained results at matched quality and the full campaign remain unverified. Separate motion research on Mac. Requires your own PC game. No public ARM64 APK. Earlier releases are for Winlator.",
   "toolchain": "Pcrecomp"
 }

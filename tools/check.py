@@ -17,12 +17,14 @@ def check_public_links(tracked):
     base = "https://github.com/LibreCityIV/LibreCityIV/blob/main/"
     for url in links:
         if url.startswith(base):
-            path = url.removeprefix(base).partition("#")[0]
+            path, _, anchor = url.removeprefix(base).partition("#")
         elif url.startswith("https://"):
             continue
         else:
-            path = "site/" + url
+            path, _, anchor = ("site/" + url).partition("#")
         if path not in tracked:
+            sys.exit(f"Broken project website or catalog link: {url}")
+        if anchor and f'id="{anchor}"' not in (ROOT / path).read_text(encoding="utf-8"):
             sys.exit(f"Broken project website or catalog link: {url}")
 
 
@@ -61,6 +63,9 @@ def check_tree():
             sys.exit(f"Binary data or private material in {name}")
         if path.suffix != ".md":
             continue
+        anchors = re.findall(r'<a id="([^"]+)"', data)
+        if len(anchors) != len(set(anchors)):
+            sys.exit(f"Duplicate section identifier in {name}")
         for link in re.findall(r"\]\(([^)]+)\)", data):
             if link.startswith("https://"):
                 continue
@@ -85,6 +90,10 @@ if __name__ == "__main__":
     check_tree()
     run("tools/audit", "boundaries.py", "--check-core")
     run("fold8/checks", "-m", "unittest", "cadence_test", "iv_save_test", "batch_perf_test",
+        "sf_frames_test", "fixture_match_test",
         "scene_passes_test", "frame_diff_test", "rain_paths_test", "iv_ripple_draw_test",
         "rain_xml_test", "assets_test", "ce_test")
+    run("fold8/evidence", "report_test.py")
+    run("fold8/evidence", "report.py", "--lab")
+    print("Earlier drives, 22 December 2026 · gaps >49.9 ms / intervals and share", flush=True)
     run("fold8/evidence", "report.py")

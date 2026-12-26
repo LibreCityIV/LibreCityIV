@@ -1,5 +1,6 @@
-"""Recompute the display-interval table from the archived road summaries."""
+"""Show the historical display comparison or two pairs of Fold8 repeats."""
 
+import argparse
 import csv
 from pathlib import Path
 import sys
@@ -43,9 +44,54 @@ def report(source):
     return "\n".join(output)
 
 
+def lab_repeats(source):
+    """Keep control pairs separate. Each uses a different APK and route sample."""
+    pairs = [
+        ("M1", "0d9bc275e", "63b3ee045efb", ("r2road03", "r2road04")),
+        ("Earlier", "f0d148123", "2fda8eb0cf77", ("mroad02", "mroad03")),
+    ]
+    expected = {name: (label, commit, apk) for label, commit, apk, names in pairs for name in names}
+    policy = dict(clips="0", stream="1", absolute_sleep="1", ps12_center="0", probe="ft+sched")
+    runs = {}
+    for row in csv.DictReader(source, strict=True):
+        name = row["run"]
+        if name not in expected:
+            continue
+        if name in runs:
+            raise ValueError(f"duplicate run {name}")
+        label, commit, apk = expected[name]
+        if (row["commit"], row["apk"]) != (commit, apk):
+            raise ValueError(f"unexpected control build for {name}")
+        # A shared APK alone does not establish a shared timing policy.
+        if any(row[key] != value for key, value in policy.items()):
+            raise ValueError(f"unexpected control settings for {name}")
+        gaps, n = int(row["over_49_9"]), int(row["intervals"])
+        if not 0 <= gaps <= n or n <= 0 or f"{1000 * gaps / n:.3f}" != row["gaps_per_1000"]:
+            raise ValueError(f"inconsistent gap counts for {name}")
+        hz, p99 = float(row["hz"]), float(row["p99_ms"])
+        if not (abs(hz * float(row["display_s"]) - n) < 0.1
+                and 0 < float(row["p95_ms"]) <= p99 <= float(row["max_ms"])):
+            raise ValueError(f"inconsistent display timing for {name}")
+        runs[name] = (f"| {label} | {name} | {hz:.2f} | {p99:.2f} | "
+                      f'{gaps:,} / {n:,} | {row["gaps_per_1000"]} |')
+    if runs.keys() != expected.keys():
+        raise ValueError("missing control runs: " + ", ".join(sorted(expected.keys() - runs.keys())))
+    return "\n".join(runs[name] for name in expected)
+
+
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--lab", action="store_true", help="show both pairs of Fold8 repeats")
+    lab = parser.parse_args().lab
+    name = "lab-drive.csv" if lab else "deep-pairs.csv"
     try:
-        with Path(__file__).with_name("deep-pairs.csv").open(encoding="utf-8", newline="") as src:
-            print(report(src))
+        with Path(__file__).with_name(name).open(encoding="utf-8", newline="") as src:
+            if lab:
+                rows = lab_repeats(src)
+                print("| Pair | Run | FPS | p99 ms | Gaps >49.9 ms / intervals | Per 1,000 |")
+                print("| --- | --- | ---: | ---: | ---: | ---: |")
+                print(rows)
+            else:
+                print(report(src))
     except (OSError, csv.Error, KeyError, ValueError, TypeError) as error:
-        sys.exit(f"Invalid deep-pairs.csv: {error}")
+        sys.exit(f"Invalid {name}: {error}")
