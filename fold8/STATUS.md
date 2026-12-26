@@ -4,6 +4,20 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-join"></a>
+## 26 December 2026 · CE queue retirement during a street transition
+
+The [third exit](#lab-off) timed out after two serial idle waits. Tested `28b37ed` on the [same offline Fold8](#lab-control) with the [new DXVK control](#lab-fences), Lab APK SHA-256 `d835ffaac081da9d11bc45c971ab1cdc1ac346aec21d8f7aeeec913b6f3e8721`. Four fresh processes, IV, clips off, F10 at the loaded stage of FoldDrive. In B, `fold-stop-wake` lets Main wake the worker whose stop bit CE has already set. Empty work queues can then return to the game's stop check. Peers keep waiting and real permits take priority.
+
+| Run | Wake | Main blocked until 2000 / 2001 woke it, ms | F10 to WM_CLOSE dispatch / guest return / stop, ms |
+| --- | --- | --- | --- |
+| 4 | off | 342.03 / 999.86 | 2 / 2,415 / 2,682 |
+| 5 | on | 0.182 / 0.143 | 11 / 1,102 / 1,367 |
+| 6 | on | 0.005 / 0.072 | 5 / 1,104 / 1,386 |
+| 7 | off | 281.68 / 0.515 | 5 / 1,439 / 1,701 |
+
+Switch samples at the CE retirement wait and scheduler wakeups, no reported loss. Both B acknowledgments arrived within 1 ms in both orders. The last control caught a worker near its natural deadline. The three-second limit stayed fixed. All four exits were clean, status 0, peak 37.7 °C. Restored the Lab preset and verified the copied slot and original fingerprints each time. The [Mac test](checks/stream_wait.c) exercises an untimed sleeper, a peer requiring a real permit, late entry and handle reuse under ASan/UBSan and TSan. Repeat in other phases and after sustained play. The separate foreground freeze never dispatched WM_CLOSE.
+
 <a id="lab-fences"></a>
 ## 26 December 2026 · what actually reached the display
 
