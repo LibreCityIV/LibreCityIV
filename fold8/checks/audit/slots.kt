@@ -29,6 +29,10 @@ class Intent(val action: String) {
 private object statusText { var text = "" }
 private var suggested: String? = null
 private var pendingExport: FoldSlots.Export? = null
+private fun <T> slotTask(message: String, work: () -> T, done: (T) -> Unit) {
+    statusText.text = message
+    done(work())
+}
 private fun startActivityForResult(intent: Intent, request: Int) {
     check(intent.action == Intent.ACTION_CREATE_DOCUMENT && request == REQ_EXPORT_SAVE)
     suggested = intent.title
@@ -143,6 +147,9 @@ fun main(args: Array<String>) {
     check(export(original))
     val ticket = checkNotNull(pendingExport)
     File(profile, "SGTA411").writeText("newer")
+    selected.writeText("modified")
+    check(selected.setLastModified(ticket.modified))
+    check(selected.length() == ticket.size.toLong())
     val out = Uri()
     check(exportSaveToUri(out, ticket).startsWith("Exported SGTA400 "))
     check(out.output.toByteArray().contentEquals(original))

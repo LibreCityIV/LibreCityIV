@@ -13,7 +13,9 @@ internal object FoldSlots {
     const val LIMIT = 16 * 1024 * 1024
     private val name = Regex("SGTA4[0-9]{2}", RegexOption.IGNORE_CASE)
 
-    data class Export(val name: String, val size: Long, val modified: Long)
+    class Export(val name: String, val modified: Long, internal val bytes: ByteArray) {
+        val size get() = bytes.size
+    }
 
     // Read exactly the declared length and look for trailing data. The
     // native classifier checks the whole structure before touching the slot.
@@ -36,33 +38,35 @@ internal object FoldSlots {
         return bytes
     }
 
-    private fun describe(file: File): Export? {
-        if (!name.matches(file.name) || !Files.isRegularFile(file.toPath(), NOFOLLOW_LINKS)) return null
-        val size = file.length()
-        if (size !in 1L..LIMIT.toLong()) return null
-        return Export(file.name, size, file.lastModified())
-    }
+    private fun eligible(file: File) = name.matches(file.name) &&
+        Files.isRegularFile(file.toPath(), NOFOLLOW_LINKS) && file.length() in 1L..LIMIT.toLong()
 
+    // Take one bounded snapshot before showing the picker. A replacement can
+    // have exactly the same name, length and modification time as the original.
     fun latest(dir: File): Export? {
         if (dir.canonicalFile != dir.absoluteFile) return null
-        return dir.listFiles()?.mapNotNull(::describe)
-            ?.maxWithOrNull(compareBy<Export> { it.modified }.thenBy { it.name })
-    }
-
-    // Keep the picker's selection even if a different slot becomes newer.
-    // Do not open the output provider before the complete input is available.
-    fun export(dir: File, selected: Export, open: () -> OutputStream?) {
-        check(dir.canonicalFile == dir.absoluteFile && name.matches(selected.name)) { "Invalid profile or slot" }
-        val src = File(dir, selected.name)
-        check(describe(src) == selected) { "Slot changed. Select it again." }
-        val bytes = ByteArray(selected.size.toInt())
+        val src = dir.listFiles()?.filter(::eligible)
+            ?.maxWithOrNull(compareBy<File> { it.lastModified() }.thenBy { it.name }) ?: return null
+        val modified = src.lastModified()
+        val size = src.length()
+        check(size in 1L..LIMIT.toLong()) { "Invalid slot size" }
+        val bytes = ByteArray(size.toInt())
         DataInputStream(Files.newInputStream(src.toPath(), NOFOLLOW_LINKS)).use {
             it.readFully(bytes)
             check(it.read() == -1) { "Slot grew during export" }
         }
-        check(describe(src) == selected) { "Slot changed during export" }
+        check(src.lastModified() == modified) { "Slot changed during export" }
+        return Export(src.name, modified, bytes)
+    }
+
+    fun export(dir: File, selected: Export, open: () -> OutputStream?) {
+        val src = File(dir, selected.name)
+        check(dir.canonicalFile == dir.absoluteFile && name.matches(selected.name) &&
+              eligible(src) && src.length() == selected.size.toLong() && src.lastModified() == selected.modified) {
+            "Slot changed. Select it again."
+        }
         checkNotNull(open()) { "Cannot open destination" }.use {
-            it.write(bytes)
+            it.write(selected.bytes)
             it.flush()
         }
     }

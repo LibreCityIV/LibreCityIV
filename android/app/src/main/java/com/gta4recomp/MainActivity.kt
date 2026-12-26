@@ -412,6 +412,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
 
     override fun onDestroy() {
         mainHandler.removeCallbacksAndMessages(null)
+        pendingExport = null
         try { unregisterReceiver(systemEventReceiver) } catch (_: Exception) {}
         unregisterGyroListener()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -1534,23 +1535,40 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
         }, REQ_IMPORT_SAVE)
     }
 
-    @Suppress("DEPRECATION")
-    private fun launchExportSavePicker() {
-        val latest = try {
-            FoldSlots.latest(getInternalSaveDir())
-        } catch (_: java.io.IOException) {
-            null
-        }
-        pendingExport = latest
-        if (latest == null) {
-            statusText.text = "No readable SGTA4NN slot found to export"
+    private fun <T> slotTask(message: String, work: () -> T, done: (T) -> Unit) {
+        if (gameRunning || stoppingInProgress || verifyingExe || transferringSlot || nativeSessionId() != 0L) {
+            statusText.text = "Slot transfer cancelled. Stop the game and retry."
             return
         }
-        startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = "application/octet-stream"
-            putExtra(Intent.EXTRA_TITLE, latest.name)
-        }, REQ_EXPORT_SAVE)
+        transferringSlot = true
+        updateActionButtonsEnabled()
+        statusText.text = message
+        Thread({
+            val result = runCatching(work)
+            mainHandler.post {
+                transferringSlot = false
+                if (!isFinishing && !isDestroyed && nativeSessionId() == 0L) {
+                    updateActionButtonsEnabled()
+                    result.onSuccess(done).onFailure { statusText.text = "Slot transfer failed. Try again." }
+                }
+            }
+        }, "FoldSlot").start()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun launchExportSavePicker() {
+        slotTask("Reading latest slot…", { FoldSlots.latest(getInternalSaveDir()) }) { latest ->
+            pendingExport = latest
+            if (latest == null) {
+                statusText.text = "No readable SGTA4NN slot found to export"
+                return@slotTask
+            }
+            startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "application/octet-stream"
+                putExtra(Intent.EXTRA_TITLE, latest.name)
+            }, REQ_EXPORT_SAVE)
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -1560,27 +1578,14 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
         if (resultCode != RESULT_OK || data == null) return
         val uri = data.data ?: return
         if (requestCode != REQ_IMPORT_SAVE && requestCode != REQ_EXPORT_SAVE) return
-        if (gameRunning || stoppingInProgress || verifyingExe || transferringSlot || nativeSessionId() != 0L) {
-            statusText.text = "Slot transfer cancelled. Stop the game and retry."
-            return
-        }
         if (requestCode == REQ_EXPORT_SAVE && selected == null) {
             statusText.text = "Select the slot again."
             return
         }
-        transferringSlot = true
-        updateActionButtonsEnabled()
-        statusText.text = if (selected == null) "Checking IV slot…" else "Exporting ${selected.name}…"
-        Thread({
-            val result = if (selected == null) importSaveFromUri(uri) else exportSaveToUri(uri, selected)
-            mainHandler.post {
-                transferringSlot = false
-                if (!isFinishing && !isDestroyed && nativeSessionId() == 0L) {
-                    statusText.text = result
-                    updateActionButtonsEnabled()
-                }
-            }
-        }, "FoldSlot").start()
+        val message = if (selected == null) "Checking IV slot…" else "Exporting ${selected.name}…"
+        slotTask(message, {
+            if (selected == null) importSaveFromUri(uri) else exportSaveToUri(uri, selected)
+        }) { statusText.text = it }
     }
 
     private fun getInternalSaveDir(): File =
