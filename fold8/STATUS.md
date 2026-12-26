@@ -4,6 +4,15 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-texture-state"></a>
+## 26 December 2026 · Drop unused texture state in the CE bridge
+
+The non-CE anisotropic override was the only reader of the render-target, depth and single-level texture flags. Exclude its tracking in CE. This drops 116 KiB of static bitset capacity, a render-target scan and texture tag reads. CE also needs just one cache lookup because no glyph substitution occurs between the two. Keep all backend calls and the success-only state update. The [DXVK sampler path](https://github.com/doitsujin/dxvk/blob/19ed75f1c86109b3a4b9dddf1937d12fc32230e3/src/d3d9/d3d9_device.cpp#L7299-L7313) and game texture settings stay unchanged.
+
+**Mac check.** The original and revised shims produced identical 13,363,320-byte event and state streams with ASan/UBSan and with optimized ThinLTO. This includes 87,943 state hits and 14,278 simulated backend errors. Non-CE preprocessor output matched byte for byte. `tools/check.py` passed 72/72. `verify.py --host` passed 744 of 747 tests with three private trace skips. Native checks passed.
+
+**Ceiling.** Six earlier Fold traces (`slot01–04`, `origin01–02`, 251 Hz) sampled the Render thread in the texture setter itself 547 times, roughly 0.07 ms per frame including work retained here. The separate fast-device check accounted for about 0.09 ms. Leave broader binding changes out for now. Grouping all twelve sampler comparisons before a fallback callback can miss later writes. No device gain claimed for this revision.
+
 <a id="lab-action"></a>
 ## 26 December 2026 · Does the event actually happen?
 
