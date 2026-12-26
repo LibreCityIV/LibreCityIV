@@ -127,6 +127,13 @@ def runtime(root, data, enabled, display):
     check(log.count(launch_stop.VERIFIED) == log.count("F10 stop requested") == 1
           and log.count("Game thread started (") == 1 and log.count("STOP_COMPLETE") == 1
           and not re.search(r"Fatal signal|FATAL EXCEPTION|WM_(?:CLOSE|QUIT) timeout", log), "launch_failure")
+    markers = (launch_stop.VERIFIED, "Game thread started (", "FoldStream enabled=",
+               "F10 stop requested", "STOP_COMPLETE")
+    events = [m for line in log.splitlines() if (m := launch_stop.EVENT.search(line))
+              and m[4].strip().startswith(markers)]
+    need(len(events) >= 6, "launch_identity")
+    check(len({m[1] for m in events}) == 1 and [m[3] for m in events] ==
+          ["GTA4Fold8", "GTA4JNI", "GTA4JNI", "GTA4Fold8", "GTA4JNI", "GTA4Fold8"], "mixed_launch")
     check(one(r"Game thread started \(.*ep=(\d+), turnip=(\d+)\)") == ("0", "1"), "episode_or_driver")
     state = str(int(enabled))
     stream, trace, requested, available = one(
@@ -144,6 +151,7 @@ def runtime(root, data, enabled, display):
     profiles = list(root.glob("fold-profiler-*.csv"))
     need(profiles, "missing_profiler")
     check(len(profiles) == 1, "multiple_profiles")
+    check(profiles[0].name.startswith(f"fold-profiler-{events[0][1]}-"), "profiler_process")
     with profiles[0].open() as stream:
         keys = [line.partition("=")[0] for line in stream if line.startswith("# ") and not line.startswith("# pause=")]
         check(len(keys) == len(set(keys)), "repeated_profiler_metadata")

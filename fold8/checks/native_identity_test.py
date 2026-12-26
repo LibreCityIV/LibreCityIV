@@ -7,6 +7,7 @@ import apk
 import build_record as record
 import ce
 import launch_stop
+from launch_test import line
 import native_identity as native
 import native_inputs
 import pgo
@@ -62,11 +63,13 @@ def profile(root, enabled, stamps):
     setup = ("Game thread started (dir=test, ep=0, turnip=1)\n"
              f"FoldStream enabled={state} trace=1 FoldADPF requested=0 available=0")
     stats = f"FoldStream enabled={state} waits=2 timeouts=1 failed=0 skipped={state} wait_ns=10 sleep_ns=0"
-    lines = log.read_text().splitlines()
+    lines = log.read_text().replace(launch_stop.VERIFIED, "\n"+line("GTA4Fold8", launch_stop.VERIFIED)).splitlines()
+    setup = "\n".join(line("GTA4JNI", s) for s in setup.splitlines())
+    stats = line("GTA4JNI", stats)
     lines.insert(next(i for i, s in enumerate(lines) if "F10 stop requested" in s), setup)
     lines.insert(next(i for i, s in enumerate(lines) if "STOP_COMPLETE" in s), stats)
     log.write_text("\n".join(lines)+"\n")
-    with (root/"fold-profiler-test.csv").open("w") as out:
+    with (root/"fold-profiler-456-1.csv").open("w") as out:
         meta = dict(version=1, dxvk_config="d3d9.maxFrameRate = 30", dxvk_sha256=record.identity(native_inputs.DXVK),
                     turnip=1, default_size="2040x1540", refresh_millihz=60000, dxvk_state_cache="empty",
                     dxvk_shader_cache="empty", mesa_cache="empty", watch_requested=0, batch_requested=0,
@@ -115,13 +118,14 @@ class IdentityTest(unittest.TestCase):
     def test_actual_execution_required(self):
         display = [(10,), (20,)]
         log = self.root/"run.log"
-        log.write_text(launch_stop.VERIFIED+"\nF10 stop requested\nSTOP_COMPLETE Stopped cleanly\n")
+        log.write_text(launch_stop.VERIFIED+"\n"+"\n".join(line(*s) for s in launch_stop.STEPS))
         profile(self.root, False, [8, 15, 23])
         original = log.read_text()
         native.runtime(self.root, package(), False, display)
         with self.assertRaises(native.Rejected):
             native.runtime(self.root, package(), True, display)
         for change in (original*2, original.replace("skipped=0", "skipped=1"),
+                       "\n".join(s.replace("456", "457") if "waits=" in s else s for s in original.splitlines()),
                        original.replace("failed=0", "failed=1"), original.replace("turnip=1", "turnip=0")):
             log.write_text(change)
             with self.assertRaises(native.Rejected):
