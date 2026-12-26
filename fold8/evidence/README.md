@@ -34,13 +34,13 @@ In a [separate recovery test](../STATUS.md#lab-save-retry) on `59aa821`, blockin
 
 **long04** averaged 29.999 displayed FPS, with p99 33.33 ms, five intervals above 66.5 ms and one replaced buffer. The DMA underrun counter rose from 1 to 15. Audible impact and energy use are unknown. The [Mac playback fix](../STATUS.md#lab-dma) addresses a separate reproducible defect. One completed drive is short of the [two independent sessions proposed for M4](../../RECOMP-PLAN.md#sustained).
 
-The completed drive used **Low textures**, 2× filtering and two Lab switches for timing and PS12. Starting temperatures, traffic, builds and timing varied. These attempts cannot isolate a cooling benefit. A [separate visual check](../STATUS.md#lab-visual) found that switching only textures to High restored nearby road grain, worn markings and lettering. The same check leaves distant detail, wet scenes and motion open.
+The completed drive used **Low textures**, 2× filtering and two Lab switches for timing and PS12. Starting temperatures, traffic, builds and timing varied. These attempts cannot isolate a cooling benefit. A [separate visual check](../STATUS.md#lab-visual) found that switching only textures to High restored nearby road grain, worn markings and lettering. A [short drive on High](../STATUS.md#lab-high) averaged 30.00 FPS with one long gap in 5,098 intervals. Only 29 of 42 and 52 moving windows matched across the two drives with heading and goal constraints. High is the next test profile. Its sustained cost is open.
 
 ### Which optimizations helped?
 
 * [PS12 shader](../STATUS.md#lab-blocks) · Alternating variants within two drives reduced estimated GPU cycles per displayed frame by 8.20% and 8.72%. Clocks fell and GPU active time barely changed. Earlier [separate launches](../STATUS.md#lab-post-road) had more long gaps with the change.
 * [DXVK waiting](../STATUS.md#lab-road-sleep) · Sleeping to the deadline reduced process CPU time per display interval by 2.59% and 8.50% in two comparisons. Long gaps increased in both orders and the matched route coverage fell short.
-* [Direct command recording](../STATUS.md#lab-primary) · In the first matched pair, new GPU memory attributed to the command thread fell from 70.52 to 39.38 MiB. Both had two long gaps. Two screen rotations invalidated the reverse control, six05. Keep its allocation samples for diagnosis only.
+* [Direct command recording](../STATUS.md#lab-primary) · On matched stretches the command thread allocated 44% and 33.5% fewer bytes in the two orders. Two rotations invalidated the original reverse control, six05. Its repeat, six06, had zero long gaps with the stock path. Lower allocation volume has yet to improve frame delivery consistently.
 * [Samsung game classification](../STATUS.md#lab-booster) · The classified runs had many more gaps. Device settings were restored.
 
 <a id="repeats"></a>

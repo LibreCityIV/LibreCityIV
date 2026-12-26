@@ -16,7 +16,7 @@ LibreCity IV is an experimental native port of Grand Theft Auto IV. We want to k
 
 ## What comes next?
 
-[Milestone M2](RECOMP-PLAN.md#first) asks which changes improve sustained play at the same quality. The long drive used **Low textures** and two experimental switches. [High textures restored nearby road detail](fold8/STATUS.md#lab-visual) in a separate check. We need repeat sessions with matched settings and checks of audio and input response. The test profile keeps Clip Capture off. Full campaign coverage, the episodes and other devices are still ahead.
+[Milestone M2](RECOMP-PLAN.md#first) asks which changes improve sustained play at the same quality. The long drive used **Low textures** and two experimental switches. [High textures restored nearby road detail](fold8/STATUS.md#lab-visual) in a separate check. The [first short drive on High](fold8/STATUS.md#lab-high) held 30 FPS. We still need repeat sessions at that quality and checks of audio and input response. The test profile keeps Clip Capture off. Full campaign coverage, the episodes and other devices are still ahead.
 
 [Motion & Physics](fold8/evidence/motion.md) studies what IV already does when a foot reaches a curb, a punch is dodged or part of a prop breaks away. These are separate Mac experiments. The control build keeps the original gameplay. [Rain gusts and footstep ripples](fold8/mods/README.md) remain optional and off by default.
 

@@ -24,7 +24,7 @@ Core can change the order, assignments, experiments and technical approach withi
 <a id="first"></a>
 ## Choose what improves sustained play
 
-**M2 is active.** After [M1](fold8/STATUS.md#lab-control), the [first complete 21-minute drive](fold8/STATUS.md#lab-21) met the pacing target with only 0.2 °C to spare. [Fresh settings selected Low textures](fold8/STATUS.md#lab-visual). Measure the cost of High and the reference traffic separately. Keep the earlier profile for diagnosis. Locate the 120–150 ms gaps and the audio misses. Compare pacing and shader work in both orders, then repeat sustained play on the same selected configuration. Keep the control in contention.
+**M2 is active.** After [M1](fold8/STATUS.md#lab-control), the [first complete 21-minute drive](fold8/STATUS.md#lab-21) met the pacing target with only 0.2 °C to spare. [Fresh settings selected Low textures](fold8/STATUS.md#lab-visual). [High held 30 FPS in a short drive](fold8/STATUS.md#lab-high). Use it for the next comparisons. Check traffic, distances and the full reference graphics profile separately. Locate the 120–150 ms gaps and the audio misses. Compare pacing and shader work in both orders, then repeat sustained play on the same selected configuration. Keep the control in contention.
 
 **M1 control.** [IV Lab `0d9bc27`](fold8/STATUS.md#lab-control) used Clip Capture off, stock PS12, absolute sleep and the default worker wake. Keep [`59aa821`](fold8/STATUS.md#lab-save-retry) as the previous save control. Keep the original profile untouched. Separate [earlier recording-on runs](fold8/STATUS.md#lab-replay). Do not spend more time on recording.
 
@@ -46,7 +46,7 @@ Keep the [two-slot retry and visible warning](fold8/STATUS.md#lab-save-retry). S
 
 The [absolute sleep](fold8/STATUS.md#lab-sleep) cut parked process CPU per displayed interval by 8–10% in both orders. On the [road](fold8/STATUS.md#lab-road-sleep) it saved 2.6–8.5% with more long intervals in both orders and incomplete route matching. Keep both waits selectable for tests. Check whether critical threads lose too much time at lower frequencies. The compact Lab clock held a common phase with the three-frame limit, but re-entry can shorten the next frame budget. Keep it experimental. Check transitions and end-to-end response before changing the default.
 
-Keep [DXVK pool growth](fold8/STATUS.md#lab-pool) and [buffer order](fold8/STATUS.md#lab-secondary-grid). [Recording selected passes directly](fold8/STATUS.md#lab-primary) cut the volume of new GPU allocations on the command thread by 44% in the first matched pair. Repeat the return to stock after two orientation changes. Check for surface changes even if the buffer size stayed the same. Verify the effect on ordinary routes, with lighter tracing and under sustained load. Check the time between **displayed** frames including replaced buffers. Do not trade lower peak CPU time for worse image quality or longer GPU work.
+Keep [DXVK pool growth](fold8/STATUS.md#lab-pool) and [buffer order](fold8/STATUS.md#lab-secondary-grid). [Recording selected passes directly](fold8/STATUS.md#lab-primary) cut the volume of new GPU allocations on the command thread by 33–44% on matched stretches. The repeated stock drive had zero long gaps. Require a gameplay benefit before adopting this path. Check for surface changes even if the buffer size stayed the same. Verify the effect on ordinary routes, with lighter tracing and under sustained load. Check the time between **displayed** frames including replaced buffers. Do not trade lower peak CPU time for worse image quality or longer GPU work.
 
 The [short route near goals 16–18](fold8/STATUS.md#lab-shortcut) did not repeat the cluster seen before a thermal stop. Test longer sessions with the usual lead-in. Separate command thread stalls, Render waits and the sustained load. Measure [ordered guest memory](fold8/STATUS.md#lab-ten) across the game before specializing individual routines.
 
@@ -303,7 +303,7 @@ Specialties define who edits shared files. Anyone can challenge Core, change the
 
 | Role | First independent result | Next result and shared files |
 | --- | --- | --- |
-| **core** | Isolate texture and traffic costs. Repeat the long drive on the selected profile and check a later campaign checkpoint. | Own JNI, MainActivity, drive trials, shared CMake files, builds, device access, plan and log. |
+| **core** | Check traffic and view distance on High textures. Repeat the long drive on the selected profile and check a later campaign checkpoint. | Own JNI, MainActivity, drive trials, shared CMake files, builds, device access, plan and log. |
 | **performance** | Keep the CPU savings from sleeping while preserving the budget to finish each frame. Challenge the need for another clock. | Own frame timing including the DXVK limiter. Check response, late frames and overhead. |
 | **runtime** | Try the existing compiler modes on hot real paths before spending effort on individual guest routines. | Own Win32, allocation, streaming, native modules and the lifter. Verify behavior and measure total CPU cost. |
 | **graphics** | Compare PS12 with stock in an ordinary Lab build, without full shader diagnostics. Seek the next large source of redundant GPU work. | Own the rest of the DXVK patches, the D3D9 bridge and graphics probes. Check fidelity and actual GPU work. |
