@@ -31,9 +31,11 @@ This log records observations and [device rules](#device-rules). See the [curren
 | Pair and overlap | Intervals | >49.9 ms | Positive MiB | Increases ≥128 KiB | ioctl samples | CS mean / maximum ms | GPU Mcycles per display |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | six02 / six03 · 65 of 73 / 72 | 3,313 → 3,311 | 2 → 2 | 70.52 → 39.38 | 257 → 147 | 116 → 62 | 6.88 / 75.66 → 6.89 / 20.11 | 8.31 → 8.37 |
-| six05 / six04 · 77 of 90 / 89 | 3,924 → 3,926 | 4 → 2 | 72.21 → 33.83 | 258 → 121 | 128 → 63 | 6.83 / 74.28 → 6.67 / 16.46 | 8.55 → 8.51 |
+| Excluded six05 / six04 · 77 of 90 / 89 | 3,924 → 3,926 | 4 → 2 | 72.21 → 33.83 | 258 → 121 | 128 → 63 | 6.83 / 74.28 → 6.67 / 16.46 | 8.55 → 8.51 |
 
-**Decision.** B cut new bytes by 44% and 53% on matched stretches. The worst command thread intervals shrank in both orders. Mean cost, all long frames and GPU work did not consistently improve. Traffic and starting temperature varied. Verify B on the usual route with lighter probes, high textures and a sustained test. No change to production behavior. All five launches had clean exits, unchanged slots and verified restoration. All ABBA runs had zero reported trace loss, median request lead 6.25 ms, and no increase of the audio counter during the drive.
+**Exclude six05 from comparisons.** The app reported two orientation changes at drive times 154.13 and 156.03 s. Both sent a surface change at 2040×1540. The fourth gap of 50 ms coincided with the first turn. No pause, preset change or process restart. The two slow allocation events above occurred around 55 s, well before either turn. Retain the raw outcome for diagnosis. Exclude the whole launch from the reverse pair and repeat A from a new launch.
+
+**Decision.** In the first pair B cut new bytes by 44% on matched stretches. Its longest command thread interval also shrank. The first pair showed no improvement in the number of long gaps. Verify on the reverse pair, ordinary route and sustained load. All five launches had clean exits, unchanged slots and verified restoration. The four launches on the same APK had zero reported trace loss, median request lead 6.25 ms and no increase of the audio counter during the drive.
 
 <a id="lab-visual"></a>
 ## 26 December 2026 · M1 visual check against reference 150
