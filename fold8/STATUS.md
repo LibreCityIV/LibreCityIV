@@ -4,6 +4,14 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="slot-retest"></a>
+## 26 December 2026 · repeated IV import and recovery on Mac ARM64
+
+- [Android transfers](checks/audit/slots.py) now validate the whole stream before publication and export a snapshot of a numbered slot. After the first fix, importing over a damaged slot following TLAD still lost its valid backup. At `c9399e4` two attempts preserved the backup after each of IV, TLAD and TBoGT. An existing recognized episode remained untouched. These are synthetic bytes, a simulated Activity and the real JNI import and native publisher. A cold load and the gameplay checksum remain unverified.
+- Fault tests covered temporary publication, rename, sync and recovery. Restarts at `6bf0669` kept the staged IV copy through two recoveries, including truncated CE headers and an older or opaque backup. A writable view can still outlive the file handle. Which close should publish and what happens on failed writeback?
+- The v2 [clock report](checks/deadline_audit.py) reads explicit decisions. The default analysis stays available for old logs. The Android HUD still reported 30.0 FPS after 99 intervals of 33,333,333 ns and a 1 s pause in CPU Present completions. A 400 ms tail instead gave p99 of 400 ms at exactly 100 samples. Preserve the maximum separately and test a pending Present across a real pause.
+- At `c9399e4`, 71 portable tests passed. The macOS host suite passed 688 of 691 tests and the extra native probes. Two private a5 tests and one rate1 test skipped. An empty ARM64 APK linked 25 JNI methods and 13 hooks. No installation, phone or game inputs.
+
 ## 26 December 2026 · reproducing the empty Android package
 
 Two independent local clones of `661894e` with different directory names and signing keys produced identical build inputs and 12 identical uncompressed payload members, including all nine arm64 libraries. The [comparison](checks/fixture_match.py) uses the [two build records](../docs/build.md) and checks the corresponding APKs. SHA-256 of the sorted member map was `ec165afacb43a596eed4029dd071165ef9e3ed151bef54a438bc0660d54fb8a8`. It rejected a repeated path, an earlier payload and mismatched records. Each build used a fresh native directory with the same verified source cache on the same Mac. No installation or game inputs.
