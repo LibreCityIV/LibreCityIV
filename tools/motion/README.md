@@ -124,7 +124,10 @@ The second run checks the translation record, compiles the selected
 units in a temporary directory, then compares results, live stack, general
 and SIMD registers, arena and write ranges against x86. Unsupported
 dispatches trap. The suite has 75 command, 307 position, 108 angular sector,
-120 player selection, 95 timing, 72 event and 100 footstep cases. The
+120 player selection, 95 timing, 120 button history, 72 event and 100
+footstep cases. The [input checks](../../docs/motion-input.ru.md#edge)
+exercise the game's 200 ms test and the time it assigns to a press across
+the end of the history buffer. The
 [selector checks](../../docs/motion-recoil.ru.md#timing) compare the first
 instance of a resolved clip with the strongest instance on a layer.
 The [boundary probes](../../docs/motion-guard.ru.md#repeat)
@@ -310,6 +313,17 @@ No IMG reader, script host, asset export or installation is involved.
   timing, and a later combo is outside the check. These synthetic probes
   use a defence factor of 0.6. For the separate x86 comparison with actual
   profile parameters, see [the body regions](../../docs/motion-guard.ru.md#profiles).
+* The same flag compares [counter selection](../../docs/motion-input.ru.md#compare)
+  at a fixed 0.65 s. The pinned control mapper supplies neutral, block, kick
+  and both punches. Five distinct original unarmed dodge results, three input
+  ages, three target positions and two health values give 450 paired probes.
+  `replies` counts nonempty results, `changed_reply_choices` compares the
+  selected actions, `changed_reply_moves` the results and `changed_reply_clips`
+  the clip registrations. `lost_replies` and `gained_replies` count changes
+  across the no-result boundary. Categories overlap. The original source
+  IDs are held fixed, even if a mod changes how they can be reached.
+  Check the structural report for new sources and changes to entry rules.
+  No test here reads a real controller, retimes a clip or simulates a task.
 * In the six stops, compare each nonzero source mask after frame zero with
   the sequence returned by the library player. `inclusive` is an intentionally
   overlapping query. `held` samples only the final frame. `different` counts

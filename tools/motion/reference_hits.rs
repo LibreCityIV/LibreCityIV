@@ -2,6 +2,7 @@
 //! second choice when a fight is already running. A mod can preserve every
 //! counter slot but change the response chosen on either side of a turn.
 use super::{Check, Data, HashMap, HashSet, ResultDef, find, melee};
+use delirium_data::controls::{self, Controls, RageInput};
 use melee::{Ask, Fighter, Opponent, Special, Target};
 
 fn group(data: &Data, name: &[u8]) -> i32 {
@@ -37,7 +38,7 @@ fn check_chains(data: &Data) -> Check<()> {
     Ok(())
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 struct Choice {
     rule: Option<u32>,
     result: Option<u32>,
@@ -89,17 +90,117 @@ fn person<'a>(data: &Data, player: bool, role: &[u8], health: f32, loaded: &'a d
 // Ask the upstream rule evaluator about the *attacker* at a fixed time.
 // A registered animation alone does not imply a reachable continuation.
 fn continuation(data: &Data, id: u32, struck: bool) -> Option<&ResultDef> {
-    let source = data.table.results.iter().find(|r| r.name == id)?;
     let ask = Ask { just_struck: struck, ..person(data, true, b"unarmed_player", 200., &|_| true) };
+    row(data, follow(data, id, &ask, 0.30))
+}
+
+fn follow(data: &Data, id: u32, ask: &Ask, time: f32) -> Choice {
+    let Some(source) = data.table.results.iter().find(|r| r.name == id) else { return Choice::default() };
     let actions = source
         .branches
         .iter()
-        .filter(|(on, _, [begin, end])| *on && (*begin..*end).contains(&0.30))
+        .filter(|(on, _, [begin, end])| *on && (*begin..*end).contains(&time))
         .filter_map(|&(_, name, _)| melee::hud_action(&data.table, name))
-        .filter(|a| melee::action_test(a, &data.table, &ask))
+        .filter(|a| melee::action_test(a, &data.table, ask))
         .collect();
-    let action = melee::pick(actions, || 41)?;
-    data.table.results.iter().find(|r| r.name == action.move_)
+    let action = melee::pick(actions, || 41);
+    Choice { rule: action.map(|a| a.name), result: action.map(|a| a.move_).filter(|&id| id != 0), ..Choice::default() }
+}
+
+// Compare the native continuation candidates using the upstream mapper,
+// input history and action selector. A changed input can reroute a punch
+// even when all three branch names and the total reply count are stable.
+pub(super) fn unarmed_dodges(data: &Data) -> HashSet<u32> {
+    let incoming: HashSet<_> = data
+        .table
+        .results
+        .iter()
+        .filter(|r| data.clip(r).0.to_ascii_lowercase().starts_with(b"unarmed_"))
+        .map(|r| r.name)
+        .collect();
+    let dodges: HashSet<_> = data.table.results.iter().filter(|r| data.dodge(r)).map(|r| r.name).collect();
+    data.table
+        .actions
+        .iter()
+        .filter(|a| incoming.contains(&a.opponent_res) && dodges.contains(&a.move_))
+        .map(|a| a.move_)
+        .collect()
+}
+
+fn press(button: u32, age: u32) -> Controls {
+    let mut pad = Controls::default();
+    let mut raw = RageInput::default();
+    for device in &mut raw.pads {
+        device.sticks = [128; 4];
+    }
+    pad.set_up_for_pad(0, 0, true, 0);
+    let samples = [(967, 0), (1000, button), (1000 + age, 0)];
+    let count = if age == 0 { 2 } else { 3 };
+    for &(time, down) in &samples[..count] {
+        raw.pads[0].buttons = down;
+        pad.update(pad.stick_values(), &mut raw, time, false);
+    }
+    pad
+}
+
+fn reply(data: &Data, id: u32, pad: &Controls, hp: f32, point: [f32; 3]) -> Choice {
+    let target = Ask { pos: point, ..person(data, false, b"unarmed_ped", hp, &|_| true) };
+    let opponent = Opponent { task: None, lies: delirium_data::kv!(1 int), crouched: false, ask: &target };
+    let aim = Target {
+        entity_type: delirium_data::kv!(0 int),
+        point: &|_, _| Some(point),
+        opponent: Some(&opponent),
+        special: Special { point, forward: [0., -1., 0.], ..Default::default() },
+    };
+    let actor = Ask {
+        target: Some(aim),
+        lock_on: true,
+        impulses: true,
+        controls: Some(pad),
+        ..person(data, true, b"unarmed_player", 200., &|_| true)
+    };
+    follow(data, id, &actor, 0.65)
+}
+
+fn replies(base: &Data, update: &Data) -> Check<Delta> {
+    // Face-button bindings for the pinned default controller layout.
+    // The logical actions are named by plugin-sdk's InputType enum.
+    let mut buttons = vec![0];
+    for input in [59, 60, 62, 63] {
+        let mask = controls::bindings(true, 0)
+            .into_iter()
+            .find_map(|b| match b.source {
+                controls::Source::Button(mask) if controls::index(b.control) == input => Some(mask),
+                _ => None,
+            })
+            .ok_or("missing melee binding")?;
+        if mask == 0 || buttons.contains(&mask) {
+            return Err("ambiguous melee binding".into());
+        }
+        buttons.push(mask);
+    }
+    let ids = unarmed_dodges(base);
+    if ids.is_empty() {
+        return Err("no unarmed dodge results in base".into());
+    }
+    let mut d = Delta::default();
+    for button in buttons {
+        for age in [0, 167, 168] {
+            let pad = press(button, age);
+            for &id in &ids {
+                for hp in [169., 170.] {
+                    for point in [[0., 1.1, 0.], [0., 1.4, 0.], [0., 1.1, 0.16]] {
+                        let query = |data| reply(data, id, &pad, hp, point);
+                        let a = query(base);
+                        let b = query(update);
+                        let changed = row(base, a).map(|r| base.clip(r)) != row(update, b).map(|r| update.clip(r));
+                        d.record(a, b, changed);
+                    }
+                }
+            }
+        }
+    }
+    Ok(d)
 }
 
 fn choose(data: &Data, id: u32, blocking: bool, role: &[u8], x: f32, health: f32, pool: bool) -> Choice {
@@ -123,6 +224,8 @@ fn choose(data: &Data, id: u32, blocking: bool, role: &[u8], x: f32, health: f32
 #[derive(Default, Debug)]
 struct Delta {
     probes: usize,
+    present: usize,
+    added: usize,
     rules: usize,
     results: usize,
     guards: usize,
@@ -134,6 +237,8 @@ struct Delta {
 impl Delta {
     fn record(&mut self, a: Choice, b: Choice, clip_changed: bool) {
         self.probes += 1;
+        self.present += usize::from(b.result.is_some());
+        self.added += usize::from(a.result.is_none() && b.result.is_some());
         self.rules += usize::from(a.rule != b.rule);
         self.results += usize::from(a.result != b.result);
         self.guards += usize::from(a.block != b.block);
@@ -156,6 +261,7 @@ pub(super) fn compare(base: &Data, update: &Data) -> Check<()> {
     if left.is_empty() {
         return Err("no unarmed player strikes in base".into());
     }
+    let counter = replies(base, update)?;
     let mut diff = Delta::default();
     let mut blocked = 0;
     let mut switches = 0;
@@ -199,7 +305,9 @@ pub(super) fn compare(base: &Data, update: &Data) -> Check<()> {
         "response_strikes={} removed_strikes={} added_strikes={} front_blocks={} side_switches={} \
          no_result_without_hits_pool={} matched_probes={} changed_choices={} changed_moves={} \
          changed_block_flags={} changed_physical={} changed_clips={} lost_moves={} \
-         after_miss={} after_contact={} changed_after_miss={} changed_after_contact={}",
+         after_miss={} after_contact={} changed_after_miss={} changed_after_contact={} \
+         reply_probes={} replies={} changed_reply_choices={} changed_reply_moves={} changed_reply_clips={} \
+         lost_replies={} gained_replies={}",
         right.len(),
         left.difference(&right).count(),
         right.difference(&left).count(),
@@ -217,6 +325,13 @@ pub(super) fn compare(base: &Data, update: &Data) -> Check<()> {
         after[1],
         changed[0],
         changed[1],
+        counter.probes,
+        counter.present,
+        counter.rules,
+        counter.results,
+        counter.clips,
+        counter.missing,
+        counter.added,
     );
     Ok(())
 }
@@ -234,6 +349,21 @@ mod tests {
         d.record(a, b, true);
         d.record(a, Choice { physical: false, ..a }, false);
         assert_eq!((d.probes, d.results, d.guards, d.physical, d.clips, d.missing), (2, 1, 1, 1, 1, 1));
+    }
+
+    #[test]
+    fn swapped_counter_and_changed_clip_do_not_require_new_branches() {
+        let a = Choice { rule: Some(1), result: Some(2), ..Default::default() };
+        let b = Choice { rule: Some(3), result: Some(4), ..Default::default() };
+        let mut d = Delta::default();
+        for (old, new) in [(a, b), (b, a), (a, a)] {
+            d.record(old, new, true);
+        }
+        assert_eq!((d.probes, d.present, d.rules, d.results, d.clips), (3, 3, 2, 2, 3));
+        assert_eq!((d.missing, d.added), (0, 0));
+        d.record(Choice::default(), a, true);
+        d.record(a, Choice::default(), true);
+        assert_eq!((d.present, d.missing, d.added), (4, 1, 1));
     }
 
     #[test]

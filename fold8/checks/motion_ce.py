@@ -204,6 +204,33 @@ def windows():
                 yield clock(t, dt, duration=length, override=0), t in (.26, .49)
 
 
+PRESS_TIME = 0x649C00
+
+
+def presses():
+    # The edge belongs to two neighboring samples. Which timestamp decides
+    # expiry? Use an invented ring and the game's own control predicate.
+    for command, binding in ((1, 59), (2, 60), (6, 63)):
+        rule = words(1, command, 5) + floats(0, 0, .2)
+        for previous in (8, 16, 33, 50, 66):
+            for age in (0, 200 - previous, 201 - previous, 200):
+                history = bytearray(64 * 8)
+                # Cross the end of the ring between the two edge samples.
+                history[-8:] = words(0, 1000 - previous)
+                history[:8] = words(255, 1000)
+                if age:
+                    history[8:16] = words(0, 1000 + age)
+                pair = bytes([0, 255] if age else [255, 0])
+                control = A + 0x2698 + 16 * binding
+                memory = {C: rule, control + 6: pair + words(int(bool(age)), D),
+                          D: bytes(history)}
+                label = f"press/{command}/{previous}/{age}"
+                valid = age + previous <= 200
+                yield sample(0x99D6A0, label, C, [A, 0, 0], memory), valid
+                query = sample(PRESS_TIME, label + "/stamp", control, [200, E, 128, 255], memory, [(E, 4)])
+                yield query, (valid, words(1000 - previous if valid else 0))
+
+
 def events():
     """Compare native queries on invented markers. They have no claimed gameplay meaning."""
     x, y = 0x100, 0x200
@@ -288,7 +315,7 @@ def steps(image):
 
 def check(image):
     nominal = Counter()
-    for series in (commands(image), positions(), sectors(), selectors(), windows(), events()):
+    for series in (commands(image), positions(), sectors(), selectors(), windows(), presses(), events()):
         for i, (case, want) in enumerate(series):
             if not i % 12:
                 # Bound the lifetime of a previous batch's Unicorn hooks.
@@ -301,7 +328,7 @@ def check(image):
                 observed = {key: result[key] for key in want}
             elif isinstance(want, tuple):
                 slot = result["out"][0]
-                observed = observed, slot if case["va"] == BASE + FIRST else slot[12:16]
+                observed = observed, slot if case["va"] in (BASE + FIRST, BASE + PRESS_TIME) else slot[12:16]
             elif want is None:
                 nominal[observed] += 1
                 want = observed
@@ -326,6 +353,7 @@ L_0178A524 L_017C8FF0 L_01224EB0 L_0130B4F0 L_01220030 L_0132E010
 L_017C95C0 L_0123BA00 L_00D9E270 L_012215D0 L_01221150 gta4_native_atStringHash
 L_014F4D00 L_014F4E30 L_00E57C10 L_01309A40 L_0130AFE0 L_01215580
 L_012ED5C0 L_013808C0
+L_012800C0 L_012800F0 L_01280230 L_0172F170 L_0172F230 L_0172F350 L_013D9D40
 """.split()
 
 

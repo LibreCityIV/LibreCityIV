@@ -4,6 +4,34 @@
 
 **Next independent result wanted** · Run [the clean checkout checks](../CONTRIBUTING.md). For Android, start with the empty fixture, then reproduce the mission and both cold loads on one identified build.
 
+## 26 December 2026 · check what the player actually asked for
+
+Isolated [melee input and reply](../docs/motion-input.ru.md) study on Mac.
+The project's SDL XInput snapshot missed a 16 ms press at 52/100 phases
+at 30 polls/s, 4/100 at 60 and none at 120. DirectInput retained both
+edges. These were scripted reads of the module, not controller latency.
+In separate tests the original CE input map, 64-value histories and
+unarmed action queries agreed with pinned Delirium on 1,863 samples.
+The 200 ms check dates a press to the earlier sample. On fixed simulated
+30/60/120 Hz with CE's timer the last qualifying query occurred after
+166.67/183.33/200 ms of external time. Dating it to the newer sample can
+extend the window beyond 200 ms. Leave both input and timing alone.
+
+An inconsistent pass counter on a freshly cleared test control lost a
+sample. Reset both together. Also removed leftover synthetic task data
+and supplied the actual health getter for nested checks. At 30 Hz a
+press at attack start admitted one dodge on 7/15 invented clip lengths
+before advancing playback and 15/15 after. CE x86 and emulated ARM64
+matched on 997 checks including 120 new button and timestamp cases.
+A separate x86 choice of one reply agreed with Delirium in 7,650 queries.
+The [optional comparison](../tools/motion/README.md#reference) reuses the
+upstream mapper and selector for 450 of these. Loose SDK5 and SDK6 each
+matched the base with 60 replies. Swapping two inputs in a temporary
+table kept the count and changed four actions. Seven Rust tests and
+16 candidate checks including one rejected clip passed along with prior
+guard and follow-up controls. No APK, device, Core or game data changed.
+Next observe input samples relative to the live clip update and decision.
+
 ## 26 December 2026 · check both approaches to the same edge
 
 Isolated [Motion & Physics](../docs/motion-support.ru.md#edge) on Mac.

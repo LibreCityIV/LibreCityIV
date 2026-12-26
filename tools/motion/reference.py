@@ -81,7 +81,7 @@ def main():
     mode.add_argument("--game", type=Path)
     cli.add_argument("--update", action="append", type=Path, default=[])
     cli.add_argument("--wad", action="append", type=Path, default=[])
-    cli.add_argument("--responses", action="store_true", help="compare unarmed reaction choices on synthetic inputs")
+    cli.add_argument("--responses", action="store_true", help="compare unarmed reactions, follow-ups and counters")
     args = cli.parse_args()
     if not args.game and (args.update or args.wad or args.responses):
         cli.error("--update, --wad and --responses require --game")

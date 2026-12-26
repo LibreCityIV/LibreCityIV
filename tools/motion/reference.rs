@@ -446,6 +446,22 @@ mod tests {
     }
 
     #[test]
+    fn probe_each_unarmed_dodge_once_even_with_multiple_incoming_moves() {
+        let mut data = example();
+        data.groups[0].anims[0].name = b"Dodge_Test".to_vec();
+        data.groups.push(data.groups[0].clone());
+        data.groups[1].name = b"Unarmed_Test".to_vec();
+        data.table.results[1].anim_group = 1;
+        for action in &mut data.table.actions {
+            action.move_ = 7;
+            action.opponent_res = 8;
+        }
+        assert_eq!(reference_hits::unarmed_dodges(&data), HashSet::from([7]));
+        data.groups[1].name = b"Armed_Test".to_vec();
+        assert!(reference_hits::unarmed_dodges(&data).is_empty());
+    }
+
+    #[test]
     fn check_the_dodge_even_if_its_branches_match() {
         let mut a = example();
         a.groups[0].anims[0].name = b"Dodge_Left".to_vec();
