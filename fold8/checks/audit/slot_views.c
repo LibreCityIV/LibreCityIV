@@ -246,6 +246,52 @@ static void mapping_during_close(uint32_t name) {
     assert(version("SGTA400") == 'A' && version("SGTA400.bak") == '0');
 }
 
+enum operation { WRITE, WRITE_AT, READ_AT };
+static void io_during_close(uint32_t name, enum failure cause, enum operation op) {
+    assert(!gta4_atomic_write_file("SGTA400", "0", 1));
+    assert(!gta4_atomic_write_file("SGTA400", "A", 1));
+    uint32_t open_args[] = {name, 0xc0000000u, 0, 0, 3, 0, 0};
+    closing = call(k32_CreateFileA, open_args, 7);
+    uint32_t ovl = op != WRITE ? name + 16 : 0;
+    uint32_t event = 0;
+    wr8(name + 8, 'B');
+    if (ovl) {
+        event = htbl_alloc(HOBJ_EVENT, NULL);
+        assert(event);
+        memset(GTA4_PTR(ovl), 0, 20);
+        wr32(ovl, UINT32_MAX);
+        wr32(ovl + 16, event);
+        if (op == READ_AT) {
+            uint32_t args[] = {closing, name + 8, 1, 0, 0};
+            assert(call(k32_WriteFile, args, 5));
+            wr8(name + 8, 0);
+            after_pread = close_during_io;
+        } else {
+            before_pwrite = close_during_io;
+        }
+    } else {
+        during_write = close_during_io;
+    }
+    uint32_t args[] = {closing, name + 8, 1, name + 12, ovl};
+    fault = cause;
+    int ok = call(op == READ_AT ? k32_ReadFile : k32_WriteFile, args, 5);
+    fault = NONE;
+    assert(!after_pread && !before_pwrite && !during_write && !g_save_claims);
+    if (cause == SYNC) {
+        assert(version("SGTA400") == 'A' && version("SGTA400.bak") == '0');
+        assert(!ok && gta4_get_last_error(&cpu) == GTA4_ERROR_WRITE_FAULT);
+        if (ovl) assert(rd32(ovl) != 0);
+    } else {
+        assert(ok && rd32(name + 12) == 1 && rd8(name + 8) == 'B');
+        if (ovl) assert(!rd32(ovl) && rd32(ovl + 4) == 1);
+        assert(version("SGTA400") == 'B' && version("SGTA400.bak") == 'A');
+    }
+    if (event) {
+        assert(gta4_kernel32_is_event_signaled(event) == ok);
+        assert(call(k32_CloseHandle, &event, 1));
+    }
+}
+
 static void expect_pair(const char *path, const char *pair) {
     FILE *f = fopen(path, "rb");
     assert(f && fgetc(f) == pair[0] && fgetc(f) == pair[1]);
@@ -325,7 +371,7 @@ int main(void) {
     gta4_win32_set_writable_base_dir(root);
     gta4_win32_set_game_dir(root);
     assert(!gta4_mem_init());
-    uint32_t bottom, name = gta4_heap_alloc(16, 1);
+    uint32_t bottom, name = gta4_heap_alloc(48, 1);
     cpu.esp = gta4_stack_alloc(0x20000u, &bottom);
     assert(cpu.esp && name);
     strcpy((char *)GTA4_PTR(name), "SGTA400");
@@ -342,6 +388,10 @@ int main(void) {
     read_during_close(name, NONE);
     read_during_close(name, SYNC);
     mapping_during_close(name);
+    for (int op = WRITE; op <= READ_AT; ++op) {
+        io_during_close(name, NONE, op);
+        io_during_close(name, SYNC, op);
+    }
     conflicting_writers(name, SAME_MAPPING);
     conflicting_writers(name, OTHER_MAPPING);
     conflicting_writers(name, ADJACENT);

@@ -5386,6 +5386,22 @@ static void signal_overlapped_event(uint32_t ovl_va) {
     }
 }
 
+/* CloseHandle can leave the last file operation responsible for commit.
+ * Preserve a more specific I/O error when the operation itself failed. */
+static int finish_file_op(CPU *c, kobj_t *file, int ok) {
+    if (!htbl_release(file) && ok) {
+        gta4_set_last_error(c, GTA4_ERROR_WRITE_FAULT);
+        return 0;
+    }
+    return ok;
+}
+
+static void complete_overlapped(uint32_t ovl_va, uint32_t bytes) {
+    wr32(ovl_va, 0u);
+    wr32(ovl_va + 4u, bytes);
+    signal_overlapped_event(ovl_va);
+}
+
 static void k32_ReadFile(CPU *c) {
     uint32_t h       = GTA4_ARG(c, 0);
     uint32_t buf_va  = GTA4_ARG(c, 1);
@@ -5418,13 +5434,7 @@ static void k32_ReadFile(CPU *c) {
             done = ((size_t)nbytes < avail) ? (size_t)nbytes : avail;
             if (done > 0u) memcpy(dst, obj->u.file.mem_buf + pos, done);
         }
-        if (ovl_va) {
-            wr32(ovl_va + 0u, 0u);
-            wr32(ovl_va + 4u, (uint32_t)done);
-            signal_overlapped_event(ovl_va);
-        } else {
-            obj->u.file.mem_pos = pos + done;
-        }
+        if (!ovl_va) obj->u.file.mem_pos = pos + done;
     } else if (ovl_va) {
         int fd = obj->u.file.fd;
         uint64_t off = ((uint64_t)rd32(ovl_va + 12u) << 32) | (uint64_t)rd32(ovl_va + 8u);
@@ -5455,11 +5465,6 @@ static void k32_ReadFile(CPU *c) {
             if (r == 0) break;
             done += (size_t)r;
         }
-        if (!err) {
-            wr32(ovl_va + 0u, 0u);
-            wr32(ovl_va + 4u, (uint32_t)done);
-            signal_overlapped_event(ovl_va);
-        }
     } else {
         int fd = obj->u.file.fd;
         while (done < (size_t)nbytes) {
@@ -5474,14 +5479,13 @@ static void k32_ReadFile(CPU *c) {
             done += (size_t)r;
         }
     }
-    htbl_release(obj);
-
     if (read_va) wr32(read_va, (uint32_t)done);
-    if (err) {
-        gta4_set_last_error(c, map_io_errno(saved_errno, 0));
+    if (!finish_file_op(c, obj, !err)) {
+        if (err) gta4_set_last_error(c, map_io_errno(saved_errno, 0));
         GTA4_RET_STDCALL(c, 5, 0u);
         return;
     }
+    if (ovl_va) complete_overlapped(ovl_va, (uint32_t)done);
     gta4_set_last_error(c, GTA4_ERROR_SUCCESS);
     GTA4_RET_STDCALL(c, 5, 1u);
 }
@@ -5585,11 +5589,6 @@ static void k32_WriteFile(CPU *c) {
             if (w == 0) { saved_errno = EIO; err = 1; break; }
             done += (size_t)w;
         }
-        if (!err) {
-            wr32(ovl_va + 0u, 0u);
-            wr32(ovl_va + 4u, (uint32_t)done);
-            signal_overlapped_event(ovl_va);
-        }
     } else {
         while (done < (size_t)nbytes) {
             ssize_t w = write(fd, src + done, (size_t)nbytes - done);
@@ -5605,14 +5604,13 @@ static void k32_WriteFile(CPU *c) {
     }
     if (obj && err) __atomic_store_n(&obj->u.file.write_err, 1, __ATOMIC_RELEASE);
     if (nbytes) end_save_write(obj);
-    if (obj) htbl_release(obj);
-
     if (writ_va) wr32(writ_va, (uint32_t)done);
-    if (err) {
-        gta4_set_last_error(c, map_io_errno(saved_errno, 1));
+    if (!finish_file_op(c, obj, !err)) {
+        if (err) gta4_set_last_error(c, map_io_errno(saved_errno, 1));
         GTA4_RET_STDCALL(c, 5, 0u);
         return;
     }
+    if (ovl_va && is_disk) complete_overlapped(ovl_va, (uint32_t)done);
     gta4_set_last_error(c, GTA4_ERROR_SUCCESS);
     GTA4_RET_STDCALL(c, 5, 1u);
 }
@@ -5638,8 +5636,8 @@ static void k32_FlushFileBuffers(CPU *c) {
             rc = -1;
         }
     }
-    htbl_release(obj);
-    GTA4_RET_STDCALL(c, 1, (rc == 0) ? 1u : 0u);
+    int ok = finish_file_op(c, obj, rc == 0);
+    GTA4_RET_STDCALL(c, 1, (uint32_t)ok);
 }
 
 static void k32_SetFilePointer(CPU *c) {
@@ -5669,9 +5667,8 @@ static void k32_SetFilePointer(CPU *c) {
     }
     int whence = (method == 1u) ? SEEK_CUR : (method == 2u) ? SEEK_END : SEEK_SET;
     off_t pos = lseek(obj->u.file.fd, (off_t)offset, whence);
-    htbl_release(obj);
-    if (pos == (off_t)-1) {
-        gta4_set_last_error(c, GTA4_ERROR_INVALID_PARAMETER);
+    if (!finish_file_op(c, obj, pos != (off_t)-1)) {
+        if (pos == (off_t)-1) gta4_set_last_error(c, GTA4_ERROR_INVALID_PARAMETER);
         GTA4_RET_STDCALL(c, 4, 0xFFFFFFFFu);
         return;
     }
@@ -5708,9 +5705,8 @@ static void k32_SetFilePointerEx(CPU *c) {
     }
     int whence = (method == 1u) ? SEEK_CUR : (method == 2u) ? SEEK_END : SEEK_SET;
     off_t pos = lseek(obj->u.file.fd, (off_t)offset, whence);
-    htbl_release(obj);
-    if (pos == (off_t)-1) {
-        gta4_set_last_error(c, GTA4_ERROR_INVALID_PARAMETER);
+    if (!finish_file_op(c, obj, pos != (off_t)-1)) {
+        if (pos == (off_t)-1) gta4_set_last_error(c, GTA4_ERROR_INVALID_PARAMETER);
         GTA4_RET_STDCALL(c, 5, 0u);
         return;
     }
@@ -5740,7 +5736,7 @@ static void k32_SetEndOfFile(CPU *c) {
         __atomic_store_n(&obj->u.file.write_err, 1, __ATOMIC_RELEASE);
     }
     end_save_write(obj);
-    htbl_release(obj);
+    ok = finish_file_op(c, obj, ok);
     GTA4_RET_STDCALL(c, 1, (uint32_t)ok);
 }
 
@@ -5761,8 +5757,7 @@ static void k32_GetFileSizeEx(CPU *c) {
     }
     struct stat st;
     int rc = fstat(obj->u.file.fd, &st);
-    htbl_release(obj);
-    if (rc != 0) {
+    if (!finish_file_op(c, obj, rc == 0)) {
         GTA4_RET_STDCALL(c, 2, 0u);
         return;
     }
@@ -5778,7 +5773,7 @@ static void k32_GetFileType(CPU *c) {
     }
     kobj_t *obj = htbl_acquire(h);
     uint32_t ft = (obj && obj->kind == HOBJ_FILE) ? 1u : 0u; /* FILE_TYPE_DISK */
-    if (obj) htbl_release(obj);
+    if (!finish_file_op(c, obj, ft != 0)) ft = 0;
     GTA4_RET_STDCALL(c, 1, ft);
 }
 
@@ -5808,8 +5803,7 @@ static void k32_GetFileInformationByHandle(CPU *c) {
     }
     struct stat st;
     int rc = fstat(obj->u.file.fd, &st);
-    htbl_release(obj);
-    if (rc != 0) {
+    if (!finish_file_op(c, obj, rc == 0)) {
         GTA4_RET_STDCALL(c, 2, 0u);
         return;
     }
@@ -5834,8 +5828,8 @@ static void k32_SetFileTime(CPU *c) {
         GTA4_RET_STDCALL(c, 4, 0u);
         return;
     }
-    htbl_release(obj);
-    GTA4_RET_STDCALL(c, 4, 1u);
+    int ok = finish_file_op(c, obj, 1);
+    GTA4_RET_STDCALL(c, 4, (uint32_t)ok);
 }
 
 static uint32_t query_file_attributes_common(CPU *c, const char *wp) {
