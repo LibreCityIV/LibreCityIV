@@ -4,6 +4,22 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="query-overlap"></a>
+## 26 December 2026 · overlapping spatial queries
+
+The [Drive 10](#lab-off) scheduler trace ends normal work with a handoff from Main to worker 2016, then wakeups of 2015, 2014 and 2014 again. Overlap reached 94 µs in this group versus at most 13 µs in the preceding 31 groups. Main began its 50 ms loop within 8 µs of the final wakeup. Scheduling alone cannot identify the lock.
+
+**Reproduced on Mac.** The first spatial query in a group enters a shared critical section. The last query leaves it. They can run on different workers. The CE runtime tracks ownership by thread and ignores a leave by a different thread. With two live workers, a zero group count and the original owner finishing first, Main stayed blocked in 20/20 trials. Reversing exit order gave 0/20. A second lab test ran the real lifted query entry with a synthetic job barrier under ASan and UBSan and got the same split. Worker shutdown freed the section. These are controlled schedules, not a frequency estimate for play.
+
+**Next.** Check for the same owner, entry site and attempted release followed by a timeout on Main on the device. Restrict a remedy to the query protocol. [Windows implementation notes](https://learn.microsoft.com/en-gb/windows-hardware/drivers/debugger/displaying-a-critical-section) describe counter behavior but [the Win32 contract](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-leavecriticalsection) requires ownership. Do not unlock an unrelated thread's pthread mutex.
+
+<a id="lab-campaign"></a>
+## 26 December 2026 · opening IV mission, isolated Lab profile
+
+Two launches with the [Drive 12 build and switches](#drive12), a fresh disposable profile with no slots and ordinary keyboard controls. No teleport or driving script. Verified the new game, skipped the remainder of the opening cinematic, drove Roman's car and tested the map. The first run ended after 659 s at the docks with slow sequential steering. In the second, combined steering and throttle reached Hove Beach. The car stuck under pipes. Exiting and re-entering still worked. Stopped after 510 s. Peak skin 42.9 and 42.8 °C, status 2. Audio underrun counters stayed at the first reported 6 and 4 respectively. No deadlocks or audio errors reported by the mixer. Both exited cleanly.
+
+**Open.** Neither attempt reached a save. Retry the mission and both cold loads. The first settings check rejected a one-byte change at offset 296. Clip Capture stayed off. Verified the change in Lab, then restored its exact test preset after cooldown. The second returned unchanged. Rechecked the copied profile, original files, settings and reference after both.
+
 <a id="drive12"></a>
 ## 26 December 2026 · IV CPU samples on the road
 
