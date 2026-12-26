@@ -4,6 +4,25 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-visual"></a>
+## 26 December 2026 · M1 visual check against reference 150
+
+**Matched daylight view.** Personally compared the Hove Beach crosswalk, storefront and road surface on the [same Lab APK](#lab-combination) with archived Winlator 150 frames w1 and w2. Their original comparison tables match the [archived evidence](evidence/README.md). The reference had the same graphics settings in all four archived runs. Both rendered at 2040×1540. Copied slot, same outdoor location and viewing direction. Reference clock 12:52, Lab menus 12:59 and 12:56 after the captures. Street traffic, animation and cloud shadows varied. Used stock PS12, absolute sleep, no reserve, Clip Capture off. No screenshot was taken during performance measurements.
+
+| Lab launch | Textures / filtering | View / detail / traffic in menu | Reflection / water / shadows | Menu estimate |
+|---|---|---|---|---|
+| vis01 · fresh Lab graphics | Low / 2× | 17 / 9 / 11 | High / Very High / High | 393 / 4,084 MB |
+| vis02 · reference graphics | High / 16× | 25 / 31 / 40 | High / High / Medium | 720 / 4,084 MB |
+| vis03 · only texture quality changed from vis01 | High / 2× | Unchanged in file | Unchanged in file | Not sampled |
+
+The first two rows are observations in the game menu. Three other display fields in the reference (4/8/6) returned to 5/5/5 by exit. The seven graphics differences persisted. Visiting the pause menu also rotated Lab's ProfileSettings and its backup. Restored the exact known Lab template from a verified duplicate after vis01. Used disposable copies for vis02 and vis03. Settings, slots and protected files checked after each test. No reference installation was launched or changed.
+
+**Finding.** On the same street, vis01 loses grain, paint wear, brickwork and lettering. Changing **only texture quality** in vis03 recovered all four. Confirmed the single-byte difference from vis01 after exit. As a secondary check, mean absolute luma difference between adjacent pixels in the same near-road patch (x 610–839, y 1,410–1,589 on the 2448×1848 display) was 0.33 on both vis01 captures and 1.83 on both vis03 captures. Vis02 gave 1.85 and 2.04. This measures local detail only.
+
+At the reference graphics settings, the skyline, wires, shadow placement, curb and car highlights looked broadly similar. Some shadowed areas appeared darker on Lab. Near detail improved more than the receding road with 2× filtering. No matching 150 camera for the specific parked-car observation. Stills cannot qualify motion, wet reflections or exact colour. The evidence explains the sampled blur without establishing a regression or why a fresh profile chose Low.
+
+**Decision.** Keep earlier low-texture controls reproducible. Measure High on its own and the full reference graphics block separately. Compare optimizations within a profile. No forced changes on launch.
+
 <a id="lab-dma"></a>
 ## 26 December 2026 · Preserve a playing DMA buffer and guarantee progress
 

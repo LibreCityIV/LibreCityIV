@@ -24,7 +24,7 @@ Core can change the order, assignments, experiments and technical approach withi
 <a id="first"></a>
 ## Choose what improves sustained play
 
-**M2 is active.** [The M1 control](fold8/STATUS.md#lab-control) passed the opening mission, both cold loads, suspension and two warm drives. Each had one 50 ms interval in 5,100. Traffic changed distance travelled by 215 m. Test the best combination early on a demanding stretch and for 20 minutes, then separate the effects of pacing and shader work. Keep the control in contention. A stable short drive leaves sustained heat, response, sound quality and later missions open.
+**M2 is active.** After [M1](fold8/STATUS.md#lab-control), the [first complete 21-minute drive](fold8/STATUS.md#lab-21) met the pacing target with only 0.2 °C to spare. [Fresh settings selected Low textures](fold8/STATUS.md#lab-visual). Measure the cost of High and the reference traffic separately. Keep the earlier profile for diagnosis. Locate the 120–150 ms gaps and the audio misses. Compare pacing and shader work in both orders, then repeat sustained play on the same selected configuration. Keep the control in contention.
 
 **Round two.** Start at [IV Lab `0d9bc27`](fold8/STATUS.md#present-counter) in the `869c2bd` tree. Use **Clip Capture off**, stock shader, absolute sleep and the default worker wake. Keep [`59aa821`](fold8/STATUS.md#lab-save-retry) as the previous save control. Keep the original profile untouched. Separate [earlier recording-on runs](fold8/STATUS.md#lab-replay). Do not spend more time on recording.
 
@@ -212,7 +212,7 @@ Follow the [zlib-ng bridge](runtime/native_overrides/zlib_ng_bridge.c) for priva
 
 **Rare visual audit.** Only after a major milestone, Core occasionally looks at a few matched frames or short clips from the main IV campaign alongside a trusted reference. Use comparable scene, camera, weather, lighting and settings. A previous LibreCity build alone can hide a longstanding defect. Judge the overall look and movement, then texture detail, shadows, lighting, reflections and draw distance. If no comparable reference exists, note that limit in the existing log. No schedule, per-change checklist or separate report.
 
-At the next such audit, look at the asphalt near the parked car from the same distance and angle in both versions. The player noticed unusually low texture detail. The cause and whether this is a regression remain open.
+The [M1 audit](fold8/STATUS.md#lab-visual) found that High textures alone restore nearby asphalt detail at a matched intersection. When a comparable parked-car view is available at a future milestone, check it from the same distance and angle. Preserve existing player settings.
 
 **If postprocessing is expensive.** Test the [PS12 specialization](fold8/checks/gpu_shader_post.py) behind one switch in the same APK. The [earlier three frames](fold8/evidence/gpu-post-check.csv) matched. The [drive comparison](fold8/evidence/gpu-triples.csv) has only four windows matched for speed and GPU frequency, about 6.8 seconds per variant. Those rows do not identify the active shader.
 
