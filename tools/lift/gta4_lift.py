@@ -58,7 +58,7 @@ RegisterPlan, skip_reason, leaf_clobbers = _registers.RegisterPlan, _registers.s
 lower_sse = lift_inputs.helper("ordered_sse").lower_sse
 lower_addresses = lift_inputs.helper("guest_address").lower_addresses
 
-from capstone.x86 import X86_OP_IMM, X86_OP_MEM, X86_OP_REG
+from capstone.x86 import X86_OP_IMM, X86_OP_MEM, X86_OP_REG, X86_REG_ESP, X86_REG_SP
 Lifter = lift32_cpu.Lifter
 R8H, R8L, R16, R32 = lift32_cpu.R8H, lift32_cpu.R8L, lift32_cpu.R16, lift32_cpu.R32
 REP_PREFIXES, STRING_OPS = lift32_cpu.REP_PREFIXES, lift32_cpu.STRING_OPS
@@ -290,6 +290,17 @@ class GTA4Lifter(Lifter):
         ops = insn.operands
         d = ops[0]
         s = ops[1] if len(ops) > 1 else None
+
+        # The inherited lowering takes the low half of rdxm. A volatile
+        # 16-byte load would fault on a valid m64 at the end of a page.
+        if (self.promote_registers == "precise-ordered" and m in ("movq", "cvtdq2pd")
+                and s.type == X86_OP_MEM and self._is_xmm(d)):
+            src = f"rd64({self.addr_expr(insn, s)})"
+            dst = f"c->xmm[{self._xi(d)}]"
+            if m == "movq":
+                return [f"{dst}.u64[0] = {src}; {dst}.u64[1] = 0;"]
+            return [f"{{ XMM _s; _s.u64[0] = {src}; {dst}.f64[0] = (double)_s.i32[0];"
+                    f" {dst}.f64[1] = (double)_s.i32[1]; }}"]
 
         # ---- Inherited DW8 extensions ----
         if m == "haddps":
@@ -886,6 +897,8 @@ class GTA4Lifter(Lifter):
             self.stat_dead_flags += 1
             self.stat_dead_cmp_test += 1
             if ah_dead and not af_clear:
+                if self.promote_registers == "precise-ordered" and ops0[1].type == X86_OP_MEM:
+                    return [f"(void){b_expr};"]
                 return ["/* fused dead comiss+lahf+test */"]
             return [f"{{ {ctype} _a = {a_expr}, _b = {b_expr};{ah_set}{af_clear} }}"]
 
@@ -974,6 +987,27 @@ class GTA4Lifter(Lifter):
     def translate_opt(self, insn, labels, live_after):
         m = insn.mnemonic
         ops = insn.operands
+
+        if self.promote_registers == "precise-ordered":
+            # A dead result or a false condition does not cancel the load.
+            if m in ("cmp", "test") and not (live_after & (ALL_FLAGS if m == "cmp" else LOGIC_FLAGS)):
+                for op in ops:
+                    if op.type == X86_OP_MEM:
+                        return [f"(void){self.rd(insn, op)};"]
+            if m.startswith("cmov") and ops[1].type == X86_OP_MEM:
+                cond = self._cond("j" + m[4:])
+                if cond:
+                    dst = self.dst_write(insn, ops[0], "_src")
+                    return [f"{{ uint32_t _src = {self.rd(insn, ops[1])}; if ({cond}) {{ {dst} }} }}"]
+            # Finish both accesses before publishing ESP. POP [esp+disp]
+            # uses the incremented ESP to form the destination address.
+            if m == "leave":
+                if 0x66 in insn.prefix:
+                    return ["{ uint16_t _bp = rd16(c->ebp); c->esp = c->ebp + 2u; SET16(c->ebp, _bp); }"]
+                return ["{ uint32_t _bp = rd32(c->ebp); c->esp = c->ebp + 4u; c->ebp = _bp; }"]
+            if m == "pop" and ops[0].type == X86_OP_MEM and ops[0].size == 4:
+                store = self.wr(insn, ops[0], "_pop").replace("c->esp", "(c->esp + 4u)")
+                return [f"{{ uint32_t _pop = rd32(c->esp); {store} c->esp += 4u; }}"]
 
         if m.startswith("lock "):
             return self.translate(insn, labels)
@@ -1505,7 +1539,8 @@ class GTA4Lifter(Lifter):
         # Don't expand tiny wrappers. Compute both the register set and the
         # synchronization points in the same pass as instruction selection.
         plan = None
-        precise = self.promote_registers == "precise"
+        precise = self.promote_registers in lift_inputs.PRECISE
+        ordered = self.promote_registers == "precise-ordered"
         if self.promote_registers:
             reason = skip_reason(insns, experimental_fp=self.promote_registers == "experimental-fp",
                                  ordered_sse=precise)
@@ -1535,7 +1570,7 @@ class GTA4Lifter(Lifter):
                 next_i = end_idx + 1
             else:
                 optimized = None
-                if self.ordered_sse or self.promote_registers == "precise":
+                if self.ordered_sse or precise:
                     optimized = lower_sse(self, ins)
                 if (ins.mnemonic == "sqrtps" and i and ins.address != start
                         and ins.address not in labels):
@@ -1558,6 +1593,19 @@ class GTA4Lifter(Lifter):
                     target = last_ins.operands[0].imm & 0xFFFFFFFF
                     if target != last_ins.address + last_ins.size:
                         clobbers = self.register_clobbers.get(target)
+            if ordered and last_ins.mnemonic not in ("call", "jmp"):
+                # Cache ESP for addressing. Publish it at stack changes only,
+                # after the faulting access. Include SP aliases and source-only
+                # operands rather than trusting every Capstone write annotation.
+                explicit = any(op.type == X86_OP_REG and op.reg in (X86_REG_ESP, X86_REG_SP)
+                               for op in last_ins.operands)
+                stack = last_ins.mnemonic
+                if explicit or stack in ("leave", "enter", "pop", "push"):
+                    if local is not None and "esp" in plan.used:
+                        local.append("((volatile CPU *)c)->esp = _r_esp;")
+                    # The non-promoted alternative must not perform an early
+                    # plain store. Implicit pushes/pops commit in cpu.h.
+                    lines = [line.replace("c->esp", "((volatile CPU *)c)->esp") for line in lines]
             falls_through = _can_fall_through(last_ins)
             body.append((lines, local, comment, falls_through, clobbers))
             nxt = last_ins.address + last_ins.size
@@ -1741,7 +1789,7 @@ def solve_interproc_eflags(lifter, ir_map, addr_taken_set, iat_slot_vas):
 
     for fn_va, (insns, end, labels, jumptables) in ir_map.items():
         lifter.jumptables = jumptables
-        if (lifter.promote_registers == "precise" and fn_va not in CRT_DIRECT_OVERRIDES
+        if (lifter.promote_registers in lift_inputs.PRECISE and fn_va not in CRT_DIRECT_OVERRIDES
                 and fn_va not in NATIVE_DIRECT_OVERRIDES):
             mask = leaf_clobbers(fn_va, insns)
             if mask is not None:
@@ -2379,7 +2427,7 @@ def _run_dce_fuzz_equivalence(lf):
             # Include live XMM copies and enough real arithmetic to exercise
             # allocation, even for the short LAHF fusion tests.
             prefix = b"".join(rng.choice(snippets_arith) for _ in range(14))
-            if lf.promote_registers == "precise":
+            if lf.promote_registers in lift_inputs.PRECISE:
                 # Leave room for full-state barriers at variable shifts and ADC.
                 simple = ("01d8", "29d8", "21d8", "31d8", "40", "49", "89c6", "89df", "89d5")
                 prefix += bytes.fromhex("".join(rng.choice(simple) for _ in range(60)))
@@ -2571,6 +2619,7 @@ def selftest():
         import registers_test
     registers_test.run()
     registers_test.run("precise")
+    registers_test.run("precise-ordered")
 
     # 5. Inter-procedural two-pass EFLAGS DCE + 12,000 randomized execution equivalence checks
     _run_dce_fuzz_equivalence(lf)
@@ -2804,8 +2853,9 @@ def main():
     ap.add_argument("--low-memory", action="store_true", help="Re-decode CFG blocks instead of retaining Capstone objects")
     modes = ap.add_mutually_exclusive_group()
     modes.add_argument("--ordered-sse", action="store_true", help="Preserve Intel NaN selection on SIMD arithmetic")
-    modes.add_argument("--promote-registers", nargs="?", const="on", choices=("on", "experimental-fp", "precise"),
-                       help="Local registers. precise includes ordered SSE and local flags. experimental-fp may change NaNs")
+    modes.add_argument("--promote-registers", nargs="?", const="on", choices=lift_inputs.PROMOTIONS[1:],
+                       help="Local registers. precise includes ordered SSE and local flags. precise-ordered also "
+                            "orders guest accesses (experimental). experimental-fp may change NaNs")
     args = ap.parse_args()
 
     lift(args, pefile.PE(args.pe, fast_load=True))

@@ -28,8 +28,9 @@ def sources(mode=True):
     for raw in (b"\x89\xc8\xc3", PREFIX + bytes.fromhex("ffd0 ffd0 ffd0 c3")):
         assert MARKER not in lf.lift_function(raw, 0x00D91000)
     fp = lf.lift_function(PREFIX + bytes.fromhex("f30f59c1 c3"), 0x00D91000)
-    assert (MARKER in fp) == (mode == "precise")
-    if mode == "precise":
+    precise = mode in lift.lift_inputs.PRECISE
+    assert (MARKER in fp) == precise
+    if precise:
         def leaf(raw):
             ins, *_ = lf.disasm_function_ir(bytes.fromhex(raw), TARGET)
             return lift.leaf_clobbers(TARGET, ins)
@@ -61,10 +62,13 @@ def sources(mode=True):
         "loop": bytes.fromhex("42 49 75fc c3"),         # inc edx; dec ecx; jnz
         "repeat": bytes.fromhex("f3a4 89f0 c3"),        # rep movsb; mov eax,esi
     }
-    generated = ['#define GTA4_USE_LOCAL_MEM 1', '#include "cpu.h"',
-                 '#include "lifted_registers.h"', '#include "cpu_fpu_ext.h"',
-                 '#include "lifted_flags.h"', '#include "lifted_sse.h"',
-                 f'void L_{TARGET:08X}(CPU *);']
+    generated = [lift.lift_inputs.chunk_header(mode, precise), f'void L_{TARGET:08X}(CPU *);']
+    if mode == "precise-ordered":
+        # PUSH EAX, POP [ESP+8], then two m64 loads at the end of the arena.
+        cases["stack"] = bytes.fromhex("50 8f442408 bef80f0000 8906 f30f7e06 f30fe60e c3")
+        for raw in ("3901", "8501", "0f4519"):  # dead CMP/TEST and CMOVNE
+            code = lf.lift_function(bytes.fromhex(raw + " 39c0 c3"), TARGET)
+            assert "rd32(" in code
     harness = ['#include "cpu.h"', f'#define TARGET 0x{TARGET:08X}u']
     for i, (name, suffix) in enumerate(cases.items()):
         va = 0x00D91000 + i * 0x100
@@ -85,11 +89,14 @@ def sources(mode=True):
             assert "gta4_local_push32(" in body and "gta4_local_pop32(" in body, body
             body, count, *_ = lift.devirtualize_chunk_text(body, {TARGET})
             assert count == 1, body
-            if mode == "precise":
+            if precise:
                 # The subsequent ADC is an independent full-state barrier.
                 after = body.split(f"L_{TARGET:08X}(c);")[1].split("_fl = gta4_get_flags(c);")[0]
                 assert "_r_eax = c->eax;" not in after and "_r_ebx = c->ebx;" in after
                 assert "gta4_put_flags(" in body
+        if name == "stack":
+            assert "rdxm(" not in body and body.count("rd64(") == 2
+            assert "((volatile CPU *)c)->esp = _r_esp;" in body
         generated.append(body)
         harness.extend([f'void L_{va:08X}(CPU *);', f'#define test_{name} L_{va:08X}',
                         f'#define pc_{name} 0x{pc:08X}u'])
@@ -213,6 +220,13 @@ int main(void) {
     test_repeat(&cpu);
     assert(cpu.ecx == 0 && cpu.eax == 0x200 + 42 && cpu.edi == 0x300 + 42);
     assert(!memcmp(mem + 0x200, mem + 0x300, 42));
+#ifdef test_stack
+    reset(0);
+    test_stack(&cpu);
+    assert(cpu.esp == ESP + 4 && rd32(ESP + 8) == VALUE && !rd32(ESP + 4));
+    assert(cpu.xmm[0].u64[0] == VALUE && !cpu.xmm[0].u64[1]);
+    assert(cpu.xmm[1].f64[0] == (double)VALUE && cpu.xmm[1].f64[1] == 0);
+#endif
     return 0;
 }
 """
@@ -222,6 +236,7 @@ def run(mode=True):
     generated, harness = sources(mode)
     with tempfile.TemporaryDirectory(prefix="gta4_registers_") as td:
         root = Path(td)
+        (root / "gta4_lifted_decls.h").touch()
         (root / "generated.c").write_text(generated)
         (root / "test.c").write_text(harness)
         # Separate translation units keep the test callbacks opaque to LLVM.
@@ -237,3 +252,4 @@ def run(mode=True):
 if __name__ == "__main__":
     run()
     run("precise")
+    run("precise-ordered")
