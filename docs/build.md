@@ -25,6 +25,8 @@ python3 -B fold8/checks/apk.py --fixture --deps "$DEPS" --out "$WORK/app"
 
 Use a new build directory for this revision. Native library recipes and the trial verification report have changed. The first build downloads [native inputs](../fold8/checks/android_sources.txt) and [Kotlin JARs](../fold8/checks/apk_jars.txt). Keep this shell open for the next steps. The expected artifact is `$WORK/app/fold8-fixture.apk`. Its dispatch table is empty. Do **not** install it. A useful report gives the first failed command, tool versions and the first sanitized error.
 
+To reproduce the empty build, repeat it in another fresh checkout at the same commit with a new `WORK`. Keep both output directories. Use the two JSON paths printed after `Build record` with `python3 -B fold8/checks/fixture_match.py FIRST.json SECOND.json`. This compares the recorded inputs, native libraries and uncompressed package contents. Independent debug keys can change the signing files and whole APK hash. The comparison does not install or run either package.
+
 ## Check your own input
 
 Only the [pinned PC Complete Edition 1.2.0.59 layout](../fold8/ce.json) is targeted. The same displayed version can have a different EXE. Check the file locally before making a full copy. If the hash differs, stop and report just the version, size and digest. Never upload the EXE.

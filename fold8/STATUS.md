@@ -4,6 +4,12 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+## 26 December 2026 · reproducing the empty Android package
+
+Two independent local clones of `661894e` with different directory names and signing keys produced identical build inputs and 12 identical uncompressed payload members, including all nine arm64 libraries. The [comparison](checks/fixture_match.py) uses the [two build records](../docs/build.md) and checks the corresponding APKs. SHA-256 of the sorted member map was `ec165afacb43a596eed4029dd071165ef9e3ed151bef54a438bc0660d54fb8a8`. It rejected a repeated path, an earlier payload and mismatched records. Each build used a fresh native directory with the same verified source cache on the same Mac. No installation or game inputs.
+
+Earlier builds unexpectedly differed in SDL and OpenAL. CMake gave Clang the shorter macOS path to the sources. A probe of `__FILE__` reproduced the leak. Adding [both equivalent prefixes](checks/android_deps.sh) fixed it without relaxing the recipe checks. The independent DXVK patch change also changed the library hash embedded in JNI as expected. Will the integrated code reproduce with the same recipe on a different host?
+
 <a id="first-integration"></a>
 ## 26 December 2026 · first M0 integration on Mac ARM64
 
