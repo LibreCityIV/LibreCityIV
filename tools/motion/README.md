@@ -130,6 +130,27 @@ do not parse mods, run a physics solver or measure device performance.
 The [separate study](../../docs/motion-counters.ru.md) also tested the
 26 original incoming windows using private local table inputs.
 
+<a id="ce-support"></a>
+## Optional original CE support and melee height on Mac
+
+Use the same private PC executable and Python environment as above.
+
+```sh
+python3 -B fold8/checks/motion_support.py --pe "$IV_ROOT/GTAIV.exe"
+```
+
+[This control](../../fold8/checks/motion_support.py) asks the stock model
+to bind synthetic joints and executes the original two-leg update.
+A clear horizontal line and one plane under each foot stand in for
+the two collision queries inside the emulator. No world is loaded.
+The horizontal checks distinguish the surface query from the ankle.
+At six support heights the script carries only the native IK state for
+18 updates at 60 Hz. It feeds the resulting target joint height into a
+separate position query with fresh and cached values. This isolates a
+[possible dependence](../../docs/motion-support.ru.md#exchange).
+It cannot establish update order during a live fight.
+The separate ARM64 research series exercised the single leg function only.
+
 <a id="reference"></a>
 ## Optional upstream data comparison
 

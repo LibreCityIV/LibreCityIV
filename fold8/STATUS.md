@@ -4,6 +4,46 @@
 
 **Next independent result wanted** · Run [the clean checkout checks](../CONTRIBUTING.md). For Android, start with the empty fixture, then reproduce the mission and both cold loads on one identified build.
 
+## 26 December 2026 · CE feet, body height and reply conditions
+
+The question after [comparing ready solutions](../docs/motion-reuse.ru.md)
+was whether a second vertical leg solver buys anything. [IV already
+moves both legs and the pelvis](../docs/motion-support.ru.md). The optional
+[control](../tools/motion/README.md#ce-support) on Mac runs the pinned
+PC x86 in Unicorn with synthetic matrices and replies to two world
+queries. A 12 cm drop left 10.3 cm unfilled with the hip fixed.
+With both legs active the original code lowered the body and reached
+the target. The single-leg return is a request, not the achieved level.
+In 417 two-leg updates the largest segment length change stayed below
+0.001 mm. In 158 further updates the sampling point could stay still
+while the ankle moved 9 mm. A flat neutral pose initially failed due to
+test axes and an uninitialised vector mask. An empty joint count hid
+pelvis motion. The two-leg path needed an extra page of guest stack.
+
+For the single leg only, 304 x86 calls matched the private precise
+translation in ARM64 emulation, including matrix changes and x87 return.
+Linking first failed on math dependencies. Linked the NDK static runtime
+and compiler libraries. The write check then caught scratch state outside
+the arena. Included the extra 48 bytes in both comparisons before accepting
+the result. This larger local series is separate from the x86 control.
+
+Crossed the measured target height with a fresh or cached melee position
+condition. In 423 pose updates and 722 checks the synthetic 16 cm drop
+under one leg could rule out a reply while the same rise under one leg
+did not. The original task schedule in a fight is unverified. Keep native
+vertical placement and avoid changes that move the reference joint.
+
+Rechecked the existing Mac logs from 24 December with `iv_trial.parse`.
+Excluded one failed run and three unrelated scenes. Three pairs had 233
+raw steps, 201 over water. All 55 without a contact record were mode 1.
+The active arms created 72 rings. Matching by game time alone would have
+included two earlier submissions. In log order, 70 had a subsequent player
+submission on the same tick and host frame. The other two were 29 and
+32 ms later. No recorded pair of contacts closer than 326 ms. Keep the
+wave filter. Next identify live order of pose and combat reads and the
+first visible frame when a separate game study is available. No phone
+or current build measurements.
+
 ## 26 December 2026 · heel, toe and a wet support
 
 The extra 134 incoming time windows also matched a fresh local precise
