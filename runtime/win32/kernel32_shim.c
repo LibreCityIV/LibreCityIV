@@ -1257,32 +1257,43 @@ static int numbered_slot(const char *path, const char *suffix) {
 }
 
 typedef struct {
-    void *data;
+    int fd;
     size_t size;
-} slot_bytes_t;
+} slot_file_t;
+
+static int read_slot_at(const void *src, size_t offset, void *dst, size_t n) {
+    const slot_file_t *file = src;
+    return pread(file->fd, dst, n, (off_t)offset) == (ssize_t)n ? 0 : -1;
+}
 
 /* Return -1 on I/O failure. Unknown formats are not evidence of corruption. */
-static int slot_file_status(const char *path, slot_bytes_t *out) {
+static int slot_file_status(const char *path, slot_file_t *out) {
     int fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
     if (fd < 0) return -1;
     struct stat st;
-    int status = -1;
-    if (!fstat(fd, &st) && S_ISREG(st.st_mode)) {
-        if (!st.st_size) status = GTA4_SLOT_INVALID;
-        else if (st.st_size > (16 << 20)) status = GTA4_SLOT_UNKNOWN;
-        else {
-            size_t n = (size_t)st.st_size;
-            void *bytes = malloc(n);
-            if (bytes && pread(fd, bytes, n, 0) == (ssize_t)n) {
-                status = gta4_trilogy_get_episode() == GTA4_EPISODE_IV ?
-                         gta4_classify_slot(bytes, n) : GTA4_SLOT_UNKNOWN;
-                if (out) *out = (slot_bytes_t){bytes, n};
-            }
-            if (!out || status < 0) free(bytes);
-        }
+    if (fstat(fd, &st) || !S_ISREG(st.st_mode)) {
+        close(fd);
+        return -1;
     }
-    close(fd);
+    slot_file_t file = {fd, (size_t)st.st_size};
+    int status = file.size && gta4_trilogy_get_episode() != GTA4_EPISODE_IV ? GTA4_SLOT_UNKNOWN :
+                 gta4_classify_slot_reader(&file, file.size, read_slot_at);
+    if (out) *out = file;
+    else close(fd);
     return status;
+}
+
+static int same_slot_bytes(const slot_file_t *live, const slot_file_t *pending) {
+    if (live->size != pending->size) return 0;
+    uint8_t a[4096], b[4096];
+    for (size_t pos = 0; pos < live->size; ) {
+        size_t n = live->size - pos;
+        if (n > sizeof(a)) n = sizeof(a);
+        if (read_slot_at(live, pos, a, n) || read_slot_at(pending, pos, b, n)) return -1;
+        if (memcmp(a, b, n)) return 0;
+        pos += n;
+    }
+    return 1;
 }
 
 /* A stop between the two renames can leave the sole previous generation
@@ -1317,17 +1328,16 @@ static int publish_save(const char *target_path, const char *tmp_path) {
     if (exists ? !S_ISREG(st.st_mode) : errno != ENOENT) return -1;
     int rotate = exists && st.st_size > 0;
     if (numbered_slot(target_path, "")) {
-        slot_bytes_t pending = {0}, live = {0};
+        slot_file_t pending = {-1, 0}, live = {-1, 0};
         int next = slot_file_status(tmp_path, &pending);
         int current = rotate ? slot_file_status(target_path, &live) : GTA4_SLOT_UNKNOWN;
         /* Retrying the same bytes must not consume the last distinct copy,
          * even when neither file's format is known to the runtime. */
-        if (current == GTA4_SLOT_INVALID ||
-            (live.data && live.size == pending.size && !memcmp(live.data, pending.data, live.size)))
-            rotate = 0;
-        free(live.data);
-        free(pending.data);
-        if (current < 0 || next < 0 || next == GTA4_SLOT_INVALID) return -1;
+        int same = rotate && current >= 0 && next >= 0 ? same_slot_bytes(&live, &pending) : 0;
+        if (live.fd >= 0) close(live.fd);
+        if (pending.fd >= 0) close(pending.fd);
+        if (current < 0 || next < 0 || next == GTA4_SLOT_INVALID || same < 0) return -1;
+        if (current == GTA4_SLOT_INVALID || same) rotate = 0;
     }
     if (rotate) {
         if (lstat(bak, &st) == 0 ? !S_ISREG(st.st_mode) : errno != ENOENT) return -1;

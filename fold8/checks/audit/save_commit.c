@@ -49,6 +49,14 @@ static ssize_t probe_write(int fd, const void *p, size_t n) {
     return write(fd, p, hit("full") ? n / 2 : n);
 }
 
+static ssize_t probe_pread(int fd, void *p, size_t n, off_t offset) {
+    if (hit("read-slot") || (n == 4096 && hit("compare"))) {
+        errno = EIO;
+        return -1;
+    }
+    return pread(fd, p, n, offset);
+}
+
 static int probe_fsync(int fd) {
     static int files;
     struct stat st;
@@ -70,6 +78,7 @@ static int probe_fsync(int fd) {
 #define rename probe_rename
 #define fwrite probe_fwrite
 #define write probe_write
+#define pread probe_pread
 #define fsync probe_fsync
 #include "../../../runtime/win32/kernel32_shim.c"
 

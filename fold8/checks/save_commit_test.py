@@ -87,7 +87,7 @@ class SaveCommitTests(unittest.TestCase):
     def test_failed_publication_then_retry(self):
         for writer in ("write", "guest"):
             faults = ["full", "sync-first", "sync-second", "invalid-first", "invalid-second",
-                      "fail-live", "fail-backup"]
+                      "fail-live", "fail-backup", "read-slot", "compare"]
             faults.append("short-write" if writer == "write" else "invalid-flush")
             for fault in faults:
                 with self.subTest(writer=writer, fault=fault):
@@ -98,7 +98,7 @@ class SaveCommitTests(unittest.TestCase):
                     self.check_files(NEW, LIVE)
 
     def test_failed_recovery_then_retry(self):
-        for fault in ("full", "sync-first", "invalid-first", "fail-live"):
+        for fault in ("full", "sync-first", "invalid-first", "fail-live", "read-slot"):
             with self.subTest(fault=fault):
                 self.seed(b"", LIVE)
                 self.run_child(fault=fault, expected=-1)
@@ -169,6 +169,13 @@ class SaveCommitTests(unittest.TestCase):
                 self.check_files(data, LIVE)
                 self.run_child(data)
                 self.check_files(data, LIVE)
+
+    def test_equal_size_different_final_block(self):
+        data = bytearray(LIVE)
+        data[-9] ^= 1
+        self.seed()
+        self.run_child(data)
+        self.check_files(data, LIVE)
 
     def test_interruption_without_prior_backup(self):
         for data in (NEW, NEW[:10], fixture("TBoGT - Test")):
