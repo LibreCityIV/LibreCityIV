@@ -70,3 +70,23 @@ python3 -B fold8/checks/getup_demo.py --chunks "$PRIVATE_CHUNKS" --html "$NEW_OU
 
 Even the linked test supplies synthetic poses, task state and collision
 responses. It cannot certify what a player does in a running campaign.
+
+## Unarmed registrations
+
+With a trusted private base game directory and optional extracted update roots,
+each containing `common/data`:
+
+```sh
+python3 -B tools/motion/roster.py "$IV_ROOT" --update "$UPDATE_A" --update "$UPDATE_B"
+```
+
+[The survey](roster.py) tests each directory separately against the base.
+It requires the expected loose bindings in `default.dat`, counts complete
+name pairs including recoil and counter responses, and compares canonical
+weapon XML per type. It compares all 20 fields in each personality row
+and reports changes outside the last field separately. Repeated model names
+are retained. It rejects reordered model names, ambiguous file casing,
+duplicate declarations and unsupported row formats. Results say nothing
+about animation archives, scripts, load order, frame timing or damage.
+Do not derive combat windows from a nearby file named `melee.dat`. The two
+bindings actually checked here point to `MeleeAnims.dat` and `WeaponInfo.xml`.

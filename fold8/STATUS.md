@@ -4,6 +4,23 @@
 
 **Next independent result wanted** · Run [the clean checkout checks](../CONTRIBUTING.md). For Android, start with the empty fixture, then reproduce the mission and both cold loads on one identified build.
 
+## 26 December 2026 · offline unarmed registration survey
+
+On `b8eee3f` plus [roster](../tools/motion/roster.py), loose IV declarations
+had 15 groups and 292 entries, including 13 player moves paired with recoil,
+nine counter pairs, three dodges and three block reactions by name. 350
+personality rows had 349 distinct names. 14 ped rows used the more common
+gang locomotion group and one gang row used the more common ped group.
+Keep both columns. Deduplicating by name or assuming a one-to-one mapping
+would lose evidence.
+
+Simulating SDK5 and SDK6 separately by loose path left the animation
+declarations, UNARMED XML and 88 watch flags unchanged. Four other weapon
+nodes changed per set. Only three personality rows changed, each adding a
+taxi flag. Seven portable lab tests passed. No archive, mod script, timing,
+loading, device or gameplay result. Next, separate a confirmed hit from
+block and miss in a synthetic exchange with unchanged action timing.
+
 ## 26 December 2026 · testing the recovery probe on Mac
 
 On `e8d6174` plus [the host comparison](../tools/motion/clearance.c),

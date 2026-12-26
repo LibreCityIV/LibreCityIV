@@ -10,6 +10,42 @@ LAB = Path(__file__).resolve().parents[2] / "tools/motion"
 spec = importlib.util.spec_from_file_location("pose_measure", LAB / "measure.py")
 measure = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(measure)
+spec = importlib.util.spec_from_file_location("roster", LAB / "roster.py")
+roster = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(roster)
+
+
+class RegistrationTest(unittest.TestCase):
+    def test_only_complete_pairs(self):
+        def group(name, rows):
+            return f"MELEE_ANIM_GROUP:\n{name} test solo net\n{rows}\nEND_ANIM_GROUP\n"
+        data = (group("Unarmed_Player", "Left\nRight\nRight_Recoil -RotatesRoot")
+                + group("Counters_Player", "Counter_A\nHit_Counter_A\nDodge_B")
+                + group("Hits_Pool", "DAM_Block_A # comment")).encode()
+        info = roster.summary(roster.registrations(data))
+        self.assertEqual((info["moves"], info["with_recoil"], info["root_flags"]), (2, 1, 1))
+        self.assertEqual((info["with_response"], info["dodges"], info["blocks"]), (1, 1, 1))
+        for bad in (data*2, data[:-6], data.replace(b"Left", b"right")):
+            with self.assertRaises(ValueError):
+                roster.registrations(bad)
+
+    def test_same_name_rows_and_partial_overlay(self):
+        row = b"demo," + b"-," * 18
+        xml = b'<test><weapon type="UNARMED"><d a="1" b="2"/></weapon></test>'
+        peds = row + b"+watchfight\n" + row + b"+watchfighter\n"
+        files = {"weaponinfo.xml": xml, "meleeanims.dat": b"", "pedpersonality.dat": peds}
+        changes = dict(files)
+        changes["weaponinfo.xml"] = xml.replace(b'a="1" b="2"', b'b="2" a="1"')
+        changes["pedpersonality.dat"] = peds.replace(b"+watchfighter", b"+taxidriver+watchfighter")
+        result = roster.compare(files, changes)
+        self.assertFalse(result["unarmed_changed"])
+        self.assertEqual(result["watch_changes"], 0)
+        self.assertEqual(result["taxi_only"], 1)
+        changes["weaponinfo.xml"] = xml.replace(b'a="1"', b'a="3"')
+        changes["pedpersonality.dat"] = peds.replace(b"+watchfight", b"+off")
+        result = roster.compare(files, changes)
+        self.assertTrue(result["unarmed_changed"])
+        self.assertEqual(result["watch_changes"], 1)
 
 
 def run_cpp(work, name):
