@@ -19,6 +19,11 @@ static inline uint32_t gta4_slot_u32(const uint8_t *p) {
     return p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
+static inline int gta4_slot_episode_title(const uint8_t *p, size_t size) {
+    return (size >= 30 && !memcmp(p + 16, "T\0L\0A\0D\0 \0-\0 \0", 14)) ||
+           (size >= 32 && !memcmp(p + 16, "T\0B\0o\0G\0T\0 \0-\0 \0", 16));
+}
+
 /* Read only the fields needed for classification. A reader returns zero
  * for a complete read. Keep I/O failures (-1) separate from slot damage. */
 typedef int (*gta4_slot_reader_t)(const void *, size_t, void *, size_t);
@@ -28,9 +33,7 @@ static inline int gta4_classify_slot_reader(const void *source, size_t size, gta
     if (size < 16) return GTA4_SLOT_UNKNOWN;
     if (read_at(source, 0, p, size < sizeof(p) ? size : sizeof(p))) return -1;
     if (gta4_slot_u32(p) != 0x39 || memcmp(p + 12, "SAVE", 4)) return GTA4_SLOT_UNKNOWN;
-    if ((size >= 30 && !memcmp(p + 16, "T\0L\0A\0D\0 \0-\0 \0", 14)) ||
-        (size >= 32 && !memcmp(p + 16, "T\0B\0o\0G\0T\0 \0-\0 \0", 16)))
-        return GTA4_SLOT_UNKNOWN;
+    if (gta4_slot_episode_title(p, size)) return GTA4_SLOT_UNKNOWN;
     /* A short CE prefix can already declare a missing full header. */
     if (size < sizeof(p))
         return gta4_slot_u32(p + 4) >= sizeof(p) ? GTA4_SLOT_INVALID : GTA4_SLOT_UNKNOWN;

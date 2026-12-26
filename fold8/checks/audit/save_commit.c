@@ -35,6 +35,11 @@ static int probe_rename(const char *src, const char *dst) {
 }
 
 static size_t probe_fwrite(const void *p, size_t size, size_t n, FILE *file) {
+    if (hit("bad-magic")) {
+        assert(size == 1 && n > 13);
+        assert(fwrite(p, 1, 12, file) == 12 && fputc('!', file) == '!');
+        return 13 + fwrite((const unsigned char *)p + 13, 1, n - 13, file);
+    }
     if (!hit("short-write")) return fwrite(p, size, n, file);
     size_t written = fwrite(p, size, n / 2, file);
     errno = EIO;
@@ -125,6 +130,20 @@ int main(int argc, char **argv) {
     int rc;
     if (!strcmp(argv[1], "recover")) {
         rc = gta4_atomic_recover_file(argv[2]);
+    } else if (!strcmp(argv[1], "import")) {
+        static unsigned char data[(16 << 20) + 2];
+        size_t n = fread(data, 1, sizeof(data), stdin);
+        if (!feof(stdin) || ferror(stdin)) return 2;
+        const char *episode = getenv("TEST_EPISODE");
+        gta4_episode_t ep = episode && !strcmp(episode, "tlad") ? GTA4_EPISODE_TLAD :
+                            episode && !strcmp(episode, "tbogt") ? GTA4_EPISODE_TBOGT : GTA4_EPISODE_IV;
+        gta4_trilogy_set_episode(ep);
+        save_claim_t claim;
+        int busy = hit("busy");
+        if (busy) assert(save_claim(&claim, argv[2]));
+        rc = gta4_import_iv_slot(argv[2], data, n);
+        if (busy) save_release(&claim);
+        assert(gta4_trilogy_get_episode() == ep);
     } else if (!strcmp(argv[1], "write") || !strcmp(argv[1], "guest")) {
         unsigned char bytes[65536];
         size_t n = fread(bytes, 1, sizeof(bytes), stdin);
