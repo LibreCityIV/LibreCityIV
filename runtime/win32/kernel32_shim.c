@@ -552,8 +552,12 @@ void gta4_win32_set_save_override_dir(const char *dir) {
     gta4_win32_invalidate_path_cache();
 }
 
+int gta4_win32_has_explicit_save_override(void) {
+    return g_save_override_dir[0] != '\0';
+}
+
 const char *gta4_win32_get_save_override_dir(void) {
-    if (g_save_override_dir[0]) return g_save_override_dir;
+    if (gta4_win32_has_explicit_save_override()) return g_save_override_dir;
     const char *env = getenv("GTA4_SAVE_DIR");
     return (env && env[0]) ? env : NULL;
 }

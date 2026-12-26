@@ -95,6 +95,7 @@ void        gta4_win32_set_docs_dir(const char *dir);
 const char *gta4_win32_get_docs_dir(char *out_dir, size_t cap);
 const char *gta4_win32_get_save_dir(char *out_dir, size_t cap);
 void        gta4_win32_set_save_override_dir(const char *dir);
+int         gta4_win32_has_explicit_save_override(void);
 const char *gta4_win32_get_save_override_dir(void);
 const char *gta4_win32_get_profile_save_dir(char *out_dir, size_t cap,
                                             char *out_prof_id8, size_t id_cap,
