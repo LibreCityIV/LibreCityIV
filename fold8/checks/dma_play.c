@@ -47,6 +47,24 @@ int main(void) {
     wr32(sp + 16, DSBPLAY_LOOPING);
     CPU c = {.esp = sp};
     dsbuf_Play(&c);
+    /* A secondary format change would mix incompatible queued OpenAL buffers.
+     * The same PCM request must still reach a primary buffer. */
+    const uint32_t wfx = 0x13000;
+    wr16(wfx, 1); wr16(wfx + 2, 1); wr32(wfx + 4, 44100);
+    wr32(wfx + 8, 88200); wr16(wfx + 12, 2); wr16(wfx + 14, 16);
+    wr32(sp + 8, wfx);
+    c.esp = sp;
+    dsbuf_SetFormat(&c);
+    assert(c.eax == 0x88780032u && b->sample_rate == 48000 &&
+           b->src_channels == 2 && b->al_format == AL_FORMAT_STEREO16);
+    g_ds_primary.used = g_ds_primary.gen = g_ds_primary.is_primary = 1;
+    wr32(obj + 8, (DS_OBJ_BUF << 16) | 0xffffu);
+    c.esp = sp;
+    dsbuf_SetFormat(&c);
+    assert(c.eax == DS_OK && g_ds_primary.sample_rate == 44100 &&
+           g_ds_primary.src_channels == 1 && g_ds_primary.al_format == AL_FORMAT_MONO16);
+    wr32(obj + 8, DS_OBJ_BUF << 16);
+    wr32(sp + 8, 0);
     float samples[384 * 2];
     alcRenderSamplesSOFT(g_al_device, samples, 384);
     ALint before = offset(b->al_source);

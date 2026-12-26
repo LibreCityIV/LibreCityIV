@@ -43,6 +43,7 @@
 #define DS_OK                       0x00000000u
 #define DSERR_GENERIC               0x80004005u
 #define DSERR_INVALIDPARAM          0x80070057u
+#define DSERR_INVALIDCALL           0x88780032u
 #define DSERR_OUTOFMEMORY           0x8007000Eu
 #define DSERR_NOINTERFACE           0x80004002u
 #define DSERR_NODRIVER              0x88780078u
@@ -2242,10 +2243,15 @@ static void dsbuf_SetCurrentPosition(CPU *c) {
 
 static void dsbuf_SetFormat(CPU *c) {
     uint32_t self = GTA4_ARG(c, 0), wfx_va = GTA4_ARG(c, 1);
-    if (!wfx_va) { GTA4_RET_STDCALL(c, 2, DS_OK); return; }
     pthread_mutex_lock(&g_al_lock);
     ds_buffer_t *b = buf_from_obj_locked(self, NULL);
-    if (b) {
+    /* A secondary buffer keeps its creation format for the life of its queue. */
+    if (b && !b->is_primary) {
+        pthread_mutex_unlock(&g_al_lock);
+        GTA4_RET_STDCALL(c, 2, DSERR_INVALIDCALL);
+        return;
+    }
+    if (b && wfx_va) {
         ds_wfx_parsed_t fmt;
         parse_waveformat_va(wfx_va, &fmt);
         b->format_tag      = fmt.format_tag;

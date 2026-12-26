@@ -4,6 +4,13 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-format"></a>
+## 26 December 2026 · Keep the existing format of secondary buffers
+
+A synthetic change from 44.1 kHz stereo to 48 kHz or mono with data already queued produced incompatible OpenAL submissions. The old shim reported success and changed its bookkeeping. [DirectSound](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/ee418077%28v=vs.85%29) reserves SetFormat for the primary buffer. Return DSERR_INVALIDCALL for a secondary as [Wine does](https://github.com/wine-mirror/wine/blob/master/dlls/dsound/buffer.c#L155-L167), before touching the guest format or the queue.
+
+On the Mac the added [loopback case](checks/dma_play.c) failed before the change. ASan/UBSan and TSan passed after it. The same 44.1 kHz mono request changed the primary and left the already playing 48 kHz stereo secondary intact. Play and resume both kept sample 384 and the seek still wrapped after four bytes. This fixes an interface error. No evidence that this operation caused any missed audio during play.
+
 <a id="lab-texture-state"></a>
 ## 26 December 2026 · Drop unused texture state in the CE bridge
 
