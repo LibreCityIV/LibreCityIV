@@ -22,6 +22,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -2154,10 +2155,9 @@ int gta4_dxvk_is_active(void) {
     return g_backend_active.load(std::memory_order_acquire) ? 1 : 0;
 }
 
-void gta4_dxvk_wait_idle_for_surface_loss(void) {
-    if (!g_backend_active.load(std::memory_order_acquire)) {
-        return;
-    }
+gta4_dxvk_surface_wait_t gta4_dxvk_wait_for_surface_event(void) {
+    if (!g_backend_active.load(std::memory_order_acquire))
+        return GTA4_DXVK_WAIT_NO_DEVICE;
 #ifdef GTA4_FOLD8_CE
     // The UI can lose its surface while the guest releases the device or
     // shuts down. Pin under the registry lock, then drop the lock before
@@ -2172,23 +2172,35 @@ void gta4_dxvk_wait_idle_for_surface_loss(void) {
 #else
     IDirect3DDevice9 *dev = g_active_device.load(std::memory_order_acquire);
 #endif
-    if (!dev) return;
+    if (!dev) return GTA4_DXVK_WAIT_NO_DEVICE;
     for (int w = 0; w < 50 && g_in_present.load(std::memory_order_acquire) != 0u; ++w) {
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
-    if (g_in_present.load(std::memory_order_acquire) != 0u) return;
+    if (g_in_present.load(std::memory_order_acquire) != 0u)
+        return GTA4_DXVK_WAIT_PRESENT_TIMEOUT;
 
+    // Guest EVENT queries can report synthetic completion. Use the native query directly.
     IDirect3DQuery9 *ev = nullptr;
-    if (SUCCEEDED(dev->CreateQuery(D3DQUERYTYPE_EVENT, &ev)) && ev) {
-        ev->Issue(D3DISSUE_END);
+    const HRESULT created = dev->CreateQuery(D3DQUERYTYPE_EVENT, &ev);
+    auto release = [](IDirect3DQuery9 *q) { q->Release(); };
+    std::unique_ptr<IDirect3DQuery9, decltype(release)> query(ev, release);
+    if (created != S_OK || !query) return GTA4_DXVK_WAIT_CREATE_FAILED;
+    if (query->Issue(D3DISSUE_END) != S_OK) return GTA4_DXVK_WAIT_ISSUE_FAILED;
+
+    for (int i = 0; i < 250; ++i) {
         BOOL signaled = FALSE;
-        for (int i = 0; i < 250; ++i) {
-            HRESULT hr = ev->GetData(&signaled, sizeof(signaled), D3DGETDATA_FLUSH);
-            if (hr == S_OK || FAILED(hr)) break;
-            std::this_thread::sleep_for(std::chrono::milliseconds(2));
-        }
-        ev->Release();
+        const HRESULT hr = query->GetData(&signaled, sizeof(signaled), D3DGETDATA_FLUSH);
+        if (hr == S_OK)
+            return signaled == TRUE ? GTA4_DXVK_WAIT_EVENT_SIGNALED : GTA4_DXVK_WAIT_UNCONFIRMED;
+        if (hr != S_FALSE)
+            return FAILED(hr) ? GTA4_DXVK_WAIT_GET_DATA_FAILED : GTA4_DXVK_WAIT_UNCONFIRMED;
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
+    return GTA4_DXVK_WAIT_EVENT_TIMEOUT;
+}
+
+void gta4_dxvk_wait_idle_for_surface_loss(void) {
+    (void)gta4_dxvk_wait_for_surface_event();
 }
 
 void gta4_dxvk_notify_surface_changed(uint32_t generation) {

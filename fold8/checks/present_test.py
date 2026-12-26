@@ -28,9 +28,12 @@ def probe(tmp, flags=()):
 
 def lifecycle(tmp, flags=()):
     code = (BRIDGE / "dxvk_backend.cpp").read_text()
-    start = code.index("void gta4_dxvk_wait_idle_for_surface_loss(void) {")
-    (tmp / "wait_surface.inc").write_text(code[start:code.index("\n}", start)+2])
-    subprocess.run(["clang++", "-std=c++20", "-O1", "-pthread", "-I", tmp, *flags,
+    start = code.index("gta4_dxvk_surface_wait_t gta4_dxvk_wait_for_surface_event(void) {")
+    legacy = code.index("void gta4_dxvk_wait_idle_for_surface_loss(void) {", start)
+    wait = code[start:code.index("\n}", legacy)+2]
+    # Count the actual loop iterations and requested durations without timing the host.
+    (tmp / "wait_surface.inc").write_text(wait.replace("std::this_thread::sleep_for(", "count_sleep("))
+    subprocess.run(["clang++", "-std=c++20", "-O1", "-pthread", "-I", tmp, "-I", BRIDGE, *flags,
                     HERE / "present_surface.cpp", "-o", tmp / "surface"], check=True)
     subprocess.run([tmp / "surface"], cwd=tmp, check=True, timeout=15)
     if sys.platform == "darwin":
