@@ -4,6 +4,22 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-blocked"></a>
+## 26 December 2026 · More CPU headroom, two incomplete High drives
+
+**One source, one changed library.** Ran B then A on the [two signed builds of `9054e94`](#lab-ordered). Same Fold8 and copied IV Lab slot, High textures, Clip Capture off, stock road, absolute sleep, reserve and centre PS12 verified in both. The guest archives use O2 without ThinLTO or PGO. The native runtime uses ThinLTO throughout. Natural cooling and USB power. The first number below is live SKIN. No rotation or pause. Both drives were scheduled for 21 minutes.
+
+| Run | Last route sample | End | SKIN °C start / peak | Display seconds | Intervals above 49.9 ms / all | Worst ms |
+| --- | --- | --- | --- | ---: | ---: | ---: |
+| B · long05, ordered | 484.10 s, 2.84 km | Road blocked, goal 8 | 36.5 / 43.1 | 479.400 | 3 / 14,382 | 83.23 |
+| A · long06, original | 934.57 s, 5.92 km | Thermal stop, goal 19 | 36.7 / 45.0 | 928.204 | 12 / 27,846 | 191.21 |
+
+**Different failures.** B stopped at (1732.92, 848.72) with no signal, within 2 cm of the [earlier stop](#lab-long) at recorded precision. Its best approach was 27.64 m from the goal. Two retries failed. A crossed at 22.38 m moving at 7.1 m/s. Keep the 23 m test. B closed cleanly. The guard stopped A at status 3. Its profiler ended 22 frames before the last route sample. After cooling, recovered the partial files and restored the Lab template. Both copies of the slot, the original profile, settings and build 150 passed verification. Neither attempt counts for endurance.
+
+**Common path.** Both held 30.00 FPS, p99 33.33 ms. Over the first 2.84 km, 149 of 202 and 184 moving windows matched by goal, heading within 10°, position within 10 m and speed within 3 m/s. A → B, system CPU 38.30 → 34.29%, GPU 8.40 → 8.32 estimated Mcycles per display. Three gaps in 7,598 intervals and one in 7,599. In the separate 10.2 s process tick samples, only 9 of 25 moving blocks per arm matched at the midpoint. App CPU fell in all nine, 73.66 → 63.81 ms per display summed across threads. Requiring all five positions to match left just two blocks, 67.57 → 59.54 ms. Sampling boundaries differ by up to a fraction of a second. One pair, different stops, no heat or energy conclusion.
+
+**Investigate.** A's 191.21 ms gap near goal 15 coincided with 166.76 ms before Present 23,991, only 12.19 ms of Render CPU and 0.16 ms in Present. No scheduler trace in this light run. A's VmSwap grew from 20.9 to 140.8 MiB peak, mostly several minutes earlier. B's stayed at 20.8 MiB through the shorter run. The audio counter stayed at six on B and rose from two at drive start to eleven on A. Retain the ordered build for the campaign, a repeat at High and a bounded trace near a large wait.
+
 <a id="lab-reclaim"></a>
 ## 26 December 2026 · Direct reclaim on the graphics command thread
 
@@ -12,6 +28,8 @@ This log records observations and [device rules](#device-rules). See the [curren
 **wide02.** With bounded buffers, Perfetto reported zero data loss. 828 m, 30.00 FPS, 0 of 5,100 display intervals above 49.9 ms, max 41.67 ms. SKIN 35.8 → 41.7 °C, status 1. No rotation or pause. Six missing audio slices occurred during startup, none during the drive. Main had 144,171 switch samples, Render 14,906 and worker 2017 another 6,690. Found 67 worker sleeps in navigation search, totalling 672 ms. No paired Main lock wait in this sample. The single wake of Main by this worker lasted 9 µs in a different call chain. Keep the wake change disabled pending a matching caller.
 
 **Memory.** 136 of 147 `mm_vmscan_direct_reclaim` slices ran on dxvk-cs. Total 34.80 ms, maximum 12.05 ms. For each end, find the next positive `gpu_mem_total` change on this thread. All 136 fell within 5 ms, 91 within 1 ms. The 136 mapped to 104 distinct increases, covering 43 of 45 increases by 256 KiB and 60 of 105 by 128 KiB. Only two reclaim ends had a subsequent positive change 5–10 ms later when repeating the search from +5 ms. The longest reclaim ended 3.45 ms before an increase by 256 KiB. The [earlier 100 ms gaps](#lab-primary) had no reclaim tracing. This association warrants testing allocation reuse, but cannot attribute those gaps. Check both events during a large gap and keep caller, GPU completion and driver build identifiable. No change to memory limits.
+
+**Allocation size.** The Fold reports a 4 KiB page. Perfetto recorded `order=6` for all 43 associated increases of 256 KiB. For 32 of them the same thread next entered reclaim at order 5 before the increase. The other 11 had only order 6. All 60 paired increases of 128 KiB had only order 5. The 32 intervals between reclaims totalled 15.91 ms, maximum 3.08 ms. This fits an attempt to allocate a large contiguous block followed by a smaller one. The raw events contained only `order`. The zero flags in parsed slices cannot establish the kernel flags, and no compaction events were available. Check allocation counts, reclaim time and display gaps independently when testing command storage reuse.
 
 <a id="lab-alignment"></a>
 ## 26 December 2026 · Align the next DXVK command after indexed draws
@@ -23,7 +41,7 @@ This log records observations and [device rules](#device-rules). See the [curren
 <a id="lab-ordered"></a>
 ## 26 December 2026 · Register promotion and guest access order on the Fold8
 
-**Experiment.** Compare [High](#lab-high) on `449e9bd` (A) with Runtime's `0ac9c79` (B) in A–B–B–A order. Same copied slot, Clip Capture off, private IV Lab, ordinary route, sleep, reserve, exact centre PS12, warm cache, O2, no PGO or ThinLTO. [CE lift](checks/lift.py) with `--promote-registers=precise-ordered` localizes guest state and orders guest memory operands in the generated C. It also retains loads when dropping a result, and stores stack data before publishing ESP. It does not implement full x86 memory ordering or reconstruct every register at a fault. Compare with the [ten-function attempt](#lab-ten).
+**Experiment.** Compare [High](#lab-high) on `449e9bd` (A) with Runtime's `0ac9c79` (B) in A–B–B–A order. Same copied slot, Clip Capture off, private IV Lab, ordinary route, sleep, reserve, exact centre PS12, warm cache, guest O2 without PGO or ThinLTO, native runtime ThinLTO enabled. [CE lift](checks/lift.py) with `--promote-registers=precise-ordered` localizes guest state and orders guest memory operands in the generated C. It also retains loads when dropping a result, and stores stack data before publishing ESP. It does not implement full x86 memory ordering or reconstruct every register at a fault. Compare with the [ten-function attempt](#lab-ten).
 
 **Build.** 22,545 promoted among 47,333 guest functions. 32,791 of 47,400 C function bodies including wrappers differed. The archive grew from 73,767,128 to 86,710,080 bytes. Of 13 APK payloads only libgta4recomp.so changed. B SHA-256 `ae33efd550b188bac73473a01a06a87ac8f863e1776009d22cdad142b3601a31`, native ID `1167f412357f5cf9607381cbd7538b23f990ade4`. Rebuilding with the option omitted reproduced all 258 generated files and 257 ARM64 objects byte for byte. Only the recipe-bound table member name changed in the archive. The [differential checks](checks/ce_precise.py) passed 16 kernels, 80 geometry cases, 80 stress cases and 27 decodes. They cover a small part of the game.
 
