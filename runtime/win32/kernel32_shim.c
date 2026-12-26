@@ -2079,9 +2079,10 @@ typedef struct cs_entry {
     int             mtx_inited;
     pthread_mutex_t mtx;
 #ifdef GTA4_FOLD8_CE
-    /* Only the current owner accesses these links, under its recursive lock. */
+    /* Only the current owner accesses its links. */
     struct cs_entry *next_held;
     uint32_t depth;
+    int iv_query;
 #endif
 } cs_entry_t;
 
@@ -2089,6 +2090,30 @@ static pthread_mutex_t g_cs_lock = PTHREAD_MUTEX_INITIALIZER;
 static cs_entry_t      g_cs_tbl[GTA4_MAX_CS];
 #ifdef GTA4_FOLD8_CE
 static int g_cs_failed;
+
+/* IV CE enters one section on the first spatial query and leaves it on
+ * the last. The guest serializes entry, but jobs can finish on any worker.
+ * Only the paired counter and section call sites participate. */
+#define CE_QUERY_CS      0x024DA8B0u
+#define CE_QUERY_COUNT   0x022499D4u
+#define CE_QUERY_ENTER   0x010F6C7Bu
+#define CE_QUERY_LEAVE   0x010F6E22u
+
+static _Thread_local struct {
+    uint32_t jobs;
+    uint32_t expected_ret;
+} g_query;
+
+/* For this section only, the native mutex guards these fields and depth.
+ * No native lock spans guest work. The leader owns any ordinary recursion. */
+static struct {
+    uint32_t owner_tid;
+    int active;
+    unsigned waiters;
+    pthread_cond_t cv;
+} g_batch;
+static pthread_once_t g_batch_once = PTHREAD_ONCE_INIT;
+static void batch_init(void) { init_monotonic_cond(&g_batch.cv); }
 
 int gta4_win32_section_failed(void) {
     return __atomic_load_n(&g_cs_failed, __ATOMIC_ACQUIRE);
@@ -2141,6 +2166,11 @@ static cs_entry_t *cs_get_or_create_slow(uint32_t guest_va) {
             if (next_gen == 0u || next_gen > 0xFFFu) next_gen = 1u;
             __atomic_store_n(&g_cs_tbl[i].gen, next_gen, __ATOMIC_RELAXED);
             g_cs_tbl[i].in_use = 1;
+#ifdef GTA4_FOLD8_CE
+            /* The launch selects the episode before registering sections. */
+            g_cs_tbl[i].iv_query = guest_va == CE_QUERY_CS &&
+                                   gta4_trilogy_get_episode() == GTA4_EPISODE_IV;
+#endif
             __atomic_store_n(&g_cs_tbl[i].guest_va, guest_va, __ATOMIC_RELEASE);
             uint32_t tag = GTA4_CS_MAGIC_VAL | (next_gen << 12) | i;
             if (rd32(guest_va) == 0u) wr32(guest_va, 0xFFFFFFFFu);
@@ -2173,6 +2203,15 @@ static inline cs_entry_t *cs_get_or_create(uint32_t guest_va) {
  * sections held by this thread, and never unlock another thread's mutex. */
 static _Thread_local cs_entry_t *g_tls_held_cs;
 
+static void batch_unlock(cs_entry_t *cs) {
+    if (!g_batch.active) {
+        if (!cs->depth) g_batch.owner_tid = 0;
+        /* The next leader can be waiting under its own outer recursion. */
+        if (g_batch.waiters) pthread_cond_broadcast(&g_batch.cv);
+    }
+    pthread_mutex_unlock(&cs->mtx);
+}
+
 static inline void cs_record_entry(cs_entry_t *cs) {
     if (!cs->depth++) {
         cs->next_held = g_tls_held_cs;
@@ -2180,14 +2219,31 @@ static inline void cs_record_entry(cs_entry_t *cs) {
     }
 }
 
+static inline int cs_drop_entry(cs_entry_t *cs) {
+    cs_entry_t **link = &g_tls_held_cs;
+    while (*link && *link != cs) link = &(*link)->next_held;
+    if (!*link) return 0;
+    if (!--cs->depth) {
+        *link = cs->next_held;
+        cs->next_held = NULL;
+    }
+    return 1;
+}
+
 static void cs_release_owned(void) {
     while (g_tls_held_cs) {
         cs_entry_t *cs = g_tls_held_cs;
         g_tls_held_cs = cs->next_held;
         cs->next_held = NULL;
-        uint32_t depth = cs->depth;
-        cs->depth = 0;
-        while (depth--) pthread_mutex_unlock(&cs->mtx);
+        if (cs->iv_query) {
+            pthread_mutex_lock(&cs->mtx);
+            cs->depth = 0;
+            batch_unlock(cs);
+        } else {
+            uint32_t depth = cs->depth;
+            cs->depth = 0;
+            while (depth--) pthread_mutex_unlock(&cs->mtx);
+        }
     }
 }
 #endif
@@ -3141,6 +3197,7 @@ void gta4_win32_shutdown(void) {
         }
         memset(g_cs_tbl, 0, sizeof(g_cs_tbl));
 #ifdef GTA4_FOLD8_CE
+        g_batch.owner_tid = g_batch.active = 0;
         __atomic_store_n(&g_cs_failed, 0, __ATOMIC_RELEASE);
 #endif
         pthread_mutex_unlock(&g_cs_lock);
@@ -4440,17 +4497,61 @@ static int cs_wait_contended(cs_entry_t *cs) {
 #endif
     }
 }
+
+/* Wait at native depth one, even across nested guest entries. A new
+ * batch waits for the last Leave even if the same worker leads again. */
+static int batch_enter(CPU *c, cs_entry_t *cs, int try_only) {
+    uint32_t tid = g_tls_tid ? g_tls_tid : current_tid(c);
+    int first = !try_only && g_query.expected_ret == CE_QUERY_ENTER &&
+                rd32(c->esp) == CE_QUERY_ENTER;
+    for (;;) {
+        int rc = pthread_mutex_lock(&cs->mtx);
+        if (rc) return rc;
+        int recursive = cs->depth || (g_query.jobs && !g_query.expected_ret);
+        int owned = g_batch.owner_tid == tid;
+        if (!g_batch.owner_tid || (owned && (first ? !g_batch.active : recursive))) {
+            g_batch.owner_tid = tid;
+            if (first) {
+                g_query.expected_ret = 0;
+                g_batch.active = 1;
+            } else {
+                cs_record_entry(cs);
+            }
+            pthread_mutex_unlock(&cs->mtx);
+            return 0;
+        }
+        if (try_only) {
+            pthread_mutex_unlock(&cs->mtx);
+            return EBUSY;
+        }
+        pthread_once(&g_batch_once, batch_init);
+        struct timespec deadline;
+        make_abs_timeout(&deadline, 50u);
+        ++g_batch.waiters;
+        rc = cond_timedwait_monotonic_abs(&g_batch.cv, &cs->mtx, &deadline);
+        --g_batch.waiters;
+        pthread_mutex_unlock(&cs->mtx);
+        if (rc && rc != ETIMEDOUT) return rc;
+        cs_check_shutdown();
+    }
+}
+
+static inline int cs_enter(CPU *c, cs_entry_t *cs, int try_only) {
+    if (!cs) return ENOMEM;
+    if (GTA4_UNLIKELY(cs->iv_query)) return batch_enter(c, cs, try_only);
+    int rc = pthread_mutex_trylock(&cs->mtx);
+    if (!try_only && rc == EBUSY) rc = cs_wait_contended(cs);
+    if (!rc) cs_record_entry(cs);
+    return rc;
+}
 #endif
 
 static void k32_EnterCriticalSection(CPU *c) {
     const uint32_t va = GTA4_ARG(c, 0);
     cs_entry_t *cs = cs_get_or_create(va);
 #ifdef GTA4_FOLD8_CE
-    int rc = cs ? pthread_mutex_trylock(&cs->mtx) : ENOMEM;
-    if (rc == EBUSY) rc = cs_wait_contended(cs);
-    if (!rc) {
-        cs_record_entry(cs);
-    } else if (va >= 0x10000u) {
+    int rc = cs_enter(c, cs, 0);
+    if (rc && va >= 0x10000u) {
         /* Enter has no failure return. Never resume a guest without mutual
          * exclusion when the registry or the recursive mutex is exhausted. */
         fprintf(stderr, "[Win32] EnterCriticalSection(%08x) failed (%d)\n", va, rc);
@@ -4466,10 +4567,11 @@ static void k32_EnterCriticalSection(CPU *c) {
 
 static void k32_TryEnterCriticalSection(CPU *c) {
     cs_entry_t *cs = cs_get_or_create(GTA4_ARG(c, 0));
-    uint32_t got = (cs && pthread_mutex_trylock(&cs->mtx) == 0) ? 1u : 0u;
 #ifdef GTA4_FOLD8_CE
-    if (got) cs_record_entry(cs);
+    uint32_t got = !cs_enter(c, cs, 1);
     cs_check_shutdown();
+#else
+    uint32_t got = cs && pthread_mutex_trylock(&cs->mtx) == 0;
 #endif
     GTA4_RET_STDCALL(c, 1, got);
 }
@@ -4477,13 +4579,17 @@ static void k32_TryEnterCriticalSection(CPU *c) {
 static void k32_LeaveCriticalSection(CPU *c) {
     cs_entry_t *cs = cs_get_or_create(GTA4_ARG(c, 0));
 #ifdef GTA4_FOLD8_CE
-    cs_entry_t **link = &g_tls_held_cs;
-    while (*link && *link != cs) link = &(*link)->next_held;
-    if (*link) {
-        if (!--cs->depth) {
-            *link = cs->next_held;
-            cs->next_held = NULL;
+    if (GTA4_UNLIKELY(cs && cs->iv_query)) {
+        pthread_mutex_lock(&cs->mtx);
+        if (g_batch.active && g_query.expected_ret == CE_QUERY_LEAVE && rd32(c->esp) == CE_QUERY_LEAVE) {
+            /* The next job can already have incremented the guest counter. */
+            g_query.expected_ret = 0;
+            g_batch.active = 0;
+        } else {
+            cs_drop_entry(cs);
         }
+        batch_unlock(cs);
+    } else if (cs_drop_entry(cs)) {
         pthread_mutex_unlock(&cs->mtx);
     }
 #else
@@ -4629,11 +4735,28 @@ static void k32_InterlockedFlushSList(CPU *c) {
 
 static void k32_InterlockedIncrement(CPU *c) {
     uint32_t p = GTA4_ARG(c, 0);
-    GTA4_RET_STDCALL(c, 1, atomic_xadd32(p, 1u) + 1u);
+    uint32_t n = atomic_xadd32(p, 1u) + 1u;
+#ifdef GTA4_FOLD8_CE
+    if (GTA4_UNLIKELY(p == CE_QUERY_COUNT && g_tls_thread_obj && rd32(c->esp) == 0x010F6C66u)) {
+        if (!g_query.jobs) g_query.expected_ret = n == 1 ? CE_QUERY_ENTER : 0;
+        ++g_query.jobs;
+    }
+#endif
+    GTA4_RET_STDCALL(c, 1, n);
 }
 static void k32_InterlockedDecrement(CPU *c) {
     uint32_t p = GTA4_ARG(c, 0);
-    GTA4_RET_STDCALL(c, 1, atomic_xadd32(p, 0xFFFFFFFFu) - 1u);
+    uint32_t n = atomic_xadd32(p, 0xFFFFFFFFu) - 1u;
+#ifdef GTA4_FOLD8_CE
+    if (GTA4_UNLIKELY(p == CE_QUERY_COUNT && g_query.jobs && rd32(c->esp) == 0x010F6E08u)) {
+        if (!--g_query.jobs) {
+            /* An unpaired first increment cannot authorize a final Leave. */
+            int last = n == 0 && g_query.expected_ret == 0;
+            g_query.expected_ret = last ? CE_QUERY_LEAVE : 0;
+        }
+    }
+#endif
+    GTA4_RET_STDCALL(c, 1, n);
 }
 static void k32_InterlockedExchange(CPU *c) {
     GTA4_RET_STDCALL(c, 2, atomic_xchg32(GTA4_ARG(c, 0), GTA4_ARG(c, 1)));

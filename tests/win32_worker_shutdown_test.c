@@ -206,6 +206,89 @@ static void check_sections(CPU *cpu) {
     check_section_limit(cpu);
 }
 
+/* Keep both workers alive. Thread cleanup would hide a lost release.
+ * The first worker nests a job, leaves, then rejoins the second worker. */
+static const uint32_t query_section = 0x024DA8B0u, query_count = 0x022499D4u;
+static int query_step, nested_access, between_jobs, rejoined_access;
+
+static void query_wait_step(int step) {
+    uint64_t deadline = now_ms() + 2000;
+    while (__atomic_load_n(&query_step, __ATOMIC_ACQUIRE) < step) {
+        if (now_ms() >= deadline) abort();
+        sched_yield();
+    }
+}
+
+static uint32_t query_call(CPU *c, const char *name, uint32_t arg, uint32_t ret) {
+    uint32_t fn = 0, esp = c->esp;
+    if (!gta4_resolve_import("KERNEL32.dll", name, &fn) || !fn) abort();
+    push32(c, arg);
+    push32(c, ret);
+    dispatch(c, fn);
+    if (c->esp != esp) abort();
+    return c->eax;
+}
+
+static int query_try(CPU *c) {
+    int got = call_k32(c, "TryEnterCriticalSection", &query_section, 1);
+    if (got) call_k32(c, "LeaveCriticalSection", &query_section, 1);
+    return got;
+}
+
+static void query_worker(CPU *c) {
+    if (!rd32(c->esp + 4)) {
+        if (query_call(c, "InterlockedIncrement", query_count, 0x010F6C66u) != 1) abort();
+        query_call(c, "EnterCriticalSection", query_section, 0x010F6C7Bu);
+        if (query_call(c, "InterlockedIncrement", query_count, 0x010F6C66u) != 2) abort();
+        if (query_call(c, "InterlockedDecrement", query_count, 0x010F6E08u) != 1) abort();
+        nested_access = query_try(c);
+        __atomic_store_n(&query_step, 1, __ATOMIC_RELEASE);
+        query_wait_step(2);
+        if (query_call(c, "InterlockedDecrement", query_count, 0x010F6E08u) != 1) abort();
+        between_jobs = query_try(c);
+        if (query_call(c, "InterlockedIncrement", query_count, 0x010F6C66u) != 2) abort();
+        rejoined_access = query_try(c);
+        if (query_call(c, "InterlockedDecrement", query_count, 0x010F6E08u) != 1) abort();
+        __atomic_store_n(&query_step, 3, __ATOMIC_RELEASE);
+    } else {
+        query_wait_step(1);
+        if (query_call(c, "InterlockedIncrement", query_count, 0x010F6C66u) != 2) abort();
+        __atomic_store_n(&query_step, 2, __ATOMIC_RELEASE);
+        query_wait_step(3);
+        if (query_call(c, "InterlockedDecrement", query_count, 0x010F6E08u)) abort();
+        call_k32(c, "LeaveCriticalSection", &query_section, 1);
+        __atomic_store_n(&query_step, 4, __ATOMIC_RELEASE);
+        query_wait_step(5);
+        query_call(c, "LeaveCriticalSection", query_section, 0x010F6E22u);
+        __atomic_store_n(&query_step, 6, __ATOMIC_RELEASE);
+    }
+    query_wait_step(7);
+}
+
+static void check_query_batch(CPU *cpu) {
+    const uint32_t entry = 0x0EF01100u;
+    if (gta4_mem_commit(query_count, 4, GTA4_PROT_RW) ||
+        gta4_mem_commit(query_section, 24, GTA4_PROT_RW) ||
+        gta4_dispatch_register_override(entry, query_worker)) abort();
+    wr32(query_count, 0);
+    call_k32(cpu, "InitializeCriticalSection", &query_section, 1);
+    for (unsigned i = 0; i < 2; ++i) {
+        uint32_t args[6] = { 0, 0, entry, i, 0, 0 };
+        if (!call_k32(cpu, "CreateThread", args, 6)) abort();
+    }
+    query_wait_step(4);
+    CHECK(nested_access && !between_jobs && rejoined_access,
+          "Query leader can recurse only while participating");
+    query_call(cpu, "LeaveCriticalSection", query_section, 0x010F6E22u);
+    CHECK(!query_try(cpu), "Wrong call site and nonparticipant both denied batch release");
+    __atomic_store_n(&query_step, 5, __ATOMIC_RELEASE);
+    query_wait_step(6);
+    CHECK(query_try(cpu), "Last query worker released the batch while both workers are alive");
+    __atomic_store_n(&query_step, 7, __ATOMIC_RELEASE);
+    CHECK(gta4_win32_wait_for_guests(2000), "Both query workers returned");
+    gta4_win32_shutdown();
+}
+
 static int contents(const char *path, const char *expected) {
     FILE *f = fopen(path, "rb");
     if (!f) return 0;
@@ -510,6 +593,7 @@ int main(int argc, char **argv) {
 #ifdef GTA4_FOLD8_CE
     check_process_result(&cpu);
     check_sections(&cpu);
+    check_query_batch(&cpu);
     check_interrupted_save(&cpu);
 #endif
     gta4_sched_shutdown();
