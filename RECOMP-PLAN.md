@@ -24,7 +24,7 @@ Core can change the order, assignments, experiments and technical approach withi
 <a id="first"></a>
 ## First work packages
 
-**Current decision · M0 and baseline diagnosis.** Prioritize [periodic pauses in the main thread](fold8/STATUS.md#lab-replay). Check whether they return with Clip Capture enabled and identify what runs during the pause. Preserve the player's choice to record. Investigate single worker waits and uneven display timing separately. Compare the same scene early and late before attributing a slowdown to heat. Change queue depth only if delays repeatedly build up there. A failed safety or matching check ends that trial.
+**Current decision · M0 and baseline diagnosis.** [Periodic pauses returned](fold8/STATUS.md#lab-replay) with Clip Capture enabled. Sample the main thread during them. If replay processing dominates, compare a cheaper way to scan the recorded data with the original on the same APK, preserving the player's choice and the clip contents. Investigate single worker waits and uneven display timing separately. Compare the same scene early and late before attributing a slowdown to heat. Change queue depth only if delays repeatedly build up there. A failed safety or matching check ends that trial.
 
 Run measurement (A), reliability (B) and build reproduction (C) in parallel. [Core](#team) operates the device under the [device rules](fold8/STATUS.md#device-rules). A diagnostic run can inform M0 while host checks continue. Require a verified playable build, disposable profile, restorable installation and checked stop conditions first. An empty fixture never goes on the phone. Keep M1 qualification and performance claims separate.
 
