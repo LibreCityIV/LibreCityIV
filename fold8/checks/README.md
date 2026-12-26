@@ -30,6 +30,8 @@ The third column of SurfaceFlinger `--latency` can equal Queue while the GPU is 
 
 On a private `gpu-post` Lab build, `fold-gpu-trace` containing `use` enables the PS12 candidate. For image checks only, set `fold-gpu` to `post` and request each sample with an empty `fold-measure`. This leaves shadow batching off. Check the forced original, the active candidate and [all pixels](gpu_post_check.py) on the requested frames. The original `check` mode still requires four matching shadow passes per frame. Omit both measurement markers during timing.
 
+In the [isolated IV profile](../STATUS.md#device-rules), an empty `fold-drive` requests 190 seconds. For a sustained drive, stage exactly `21min` without a newline in a temporary file and rename it into place atomically. Use a fresh process, a long enough reservation and a live safety monitor. The car follows the same route through every waypoint and wraps at the end. Check for a fresh `OK` and use `drive_path.read(path, False, sustained=True)` before summarizing. A short drive or interrupted session cannot qualify. Keep the 190-second comparison and parked controls separate.
+
 The Android importer targets `SGTA400` and accepts the known main IV CE structure up to 16 MiB. It leaves unsupported imports, including recognized episode titles, outside the profile. A successful transfer does not verify the game's checksum or a cold load. Export can copy other numbered slots without interpreting the campaign. The JVM test simulates Activity ownership and session state.
 
 Other scripts in this directory include device automation and experimental research tools. They are outside the quick checks. Review inputs and the [device rules](../STATUS.md) before running them. Never point them at your only copy of a profile.

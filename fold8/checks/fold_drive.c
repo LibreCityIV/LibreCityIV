@@ -9,7 +9,7 @@
 enum { INFO=0x401000, POOL=0x402000, PED=0x404000, MATRIX=0x406000,
        TAGS=0x407000, TABLE=0x408000, THREAD=0x409000, HANDLE=0x107, CAR=0x301 };
 enum run { GOOD, NO_THREAD, BLOCKED, DRIVER_LOST, MISSING, OCCUPIED, MISSION, TRAFFIC,
-           PARK, ROLL, NO_VIEW, BAD_SLOT, NO_TIME, NO_ROT, PARK_GAP };
+           SUSTAINED, PARK, ROLL, NO_VIEW, BAD_SLOT, NO_TIME, NO_ROT, PARK_GAP };
 enum { CAM_POOL=0x40a000, CAM_TAG=0x40b000, CAM_BASE=0x40c000, CAM=0x105,
        VEH_POOL=0x40d000, VEH_TAG=0x40e000 };
 static enum run trial;
@@ -159,9 +159,19 @@ static void exercise(enum run mode,const char *prefix) {
     fold_teleport_poll(&cpu,5);
     assert(!fold_trip.done && fd_state.dir<0);
     unlink("fold-drive");
-    FILE *f=fopen(park ? "fold-park" : "fold-drive","w");
+    const char *path=park ? "fold-park" : "fold-drive";
+    if (mode==SUSTAINED || mode==PARK) {
+        FILE *invalid=fopen(path,"w");
+        assert(invalid && fputs(park ? "21min" : "21min\n",invalid)>=0 && !fclose(invalid));
+        int dir=open(".", O_RDONLY|O_DIRECTORY);
+        assert(dir>=0 && !fold_drive_open(dir,6) && !access(path,F_OK));
+        assert(!close(dir) && !unlink(path));
+    }
+    FILE *f=fopen(path,"w");
+    if (mode==SUSTAINED) assert(f && fputs("21min",f)>=0);
     assert(f && !fclose(f));
-    for(now_ms=300;now_ms<215000 && !fold_trip.done;now_ms+=50) {
+    unsigned duration=mode==SUSTAINED ? 1260000 : 190000;
+    for(now_ms=300;now_ms<duration+25000 && !fold_trip.done;now_ms+=50) {
         ++frames;
         if (mode==PARK_GAP && fd_state.start && now_ms-fd_state.start<500) continue;
         if (mode==ROLL && fd_state.start) velocity=.4f;
@@ -205,8 +215,9 @@ static void exercise(enum run mode,const char *prefix) {
         }
         assert(!fclose(f) && count==3800);
     } else assert(access("fold-park.csv",F_OK));
-    if(mode==GOOD || mode==TRAFFIC) {
-        assert(now_ms>=190000 && tasks>=5 && cleared==1 && moves==1);
+    if(mode==GOOD || mode==TRAFFIC || mode==SUSTAINED) {
+        assert(now_ms>=duration && tasks>=5 && cleared==1 && moves==1);
+        if(mode==SUSTAINED) assert(tasks>30);
         f=fopen("fold-drive.csv","r");
         int n=0;
         while(fgets(line,sizeof(line),f)) if(!strncmp(line,"drive,",6)) ++n;
@@ -263,6 +274,7 @@ int main(void) {
     wr32(THREAD+8,100);wr32(THREAD+12,1);
     exercise(GOOD,"OK ");
     exercise(TRAFFIC,"OK ");
+    exercise(SUSTAINED,"OK ");
     exercise(NO_THREAD,"FAIL no-thread");
     exercise(BLOCKED,"FAIL road-blocked");
     exercise(DRIVER_LOST,"FAIL driver-or-car");
@@ -277,6 +289,6 @@ int main(void) {
     exercise(NO_TIME,"FAIL park-world");
     exercise(NO_ROT,"FAIL park-handler");
     exercise(PARK_GAP,"FAIL park-gap");
-    puts("PASS 8 drive and 7 parked scenarios, synthetic CE world, CPU/TIB and script restoration");
+    puts("PASS 9 drive and 7 parked scenarios, synthetic CE world, CPU/TIB and script restoration");
     return 0;
 }

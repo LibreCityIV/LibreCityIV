@@ -121,7 +121,7 @@ static struct fold_drive_state {
     enum fold_drive_stage stage;
     uint64_t next, deadline, start, assigned, stopped, last_signal, sample, streaming;
     uint32_t ped, id, car, model, thread_id, frame;
-    unsigned stable, goal, retries, observations;
+    unsigned stable, goal, retries, observations, duration_ms;
     float pos[3], previous[3], speed, heading, previous_speed, stop_pos[3];
     const char *error;
 } fd_state = {.dir=-1, .csv=-1};
@@ -207,8 +207,22 @@ static int fold_drive_open(int dir, uint64_t now) {
 #endif
     const char *marker = park ? "fold-park" : "fold-drive";
     if (fstatat(dir, marker, &st, AT_SYMLINK_NOFOLLOW) || !S_ISREG(st.st_mode) ||
-        st.st_uid != getuid() || st.st_size || st.st_nlink != 1 ||
-        unlinkat(dir, marker, 0)) return 0;
+        st.st_uid != getuid() || st.st_nlink != 1) return 0;
+    /* No extra polling in normal play. Only an exact, atomically staged
+     * fold-drive request can extend the existing route past 190 seconds. */
+    if (st.st_size) {
+        if (park || st.st_size != 5) return 0;
+        int f = openat(dir, marker, O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC);
+        if (f < 0) return 0;
+        struct stat opened;
+        char bytes[6];
+        int ok = !fstat(f, &opened) && opened.st_dev == st.st_dev &&
+                 opened.st_ino == st.st_ino && opened.st_nlink == 1 &&
+                 read(f, bytes, sizeof(bytes)) == 5 && !memcmp(bytes, "21min", 5);
+        if (close(f) || !ok) return 0;
+    }
+    if (unlinkat(dir, marker, 0)) return 0;
+    fd_state.duration_ms = st.st_size ? 1260000 : 190000;
     fd_state.park = park;
     fd_state.dir = dir;
     fd_state.deadline = now + 15000;
@@ -443,7 +457,7 @@ static void fold_drive_step(struct fold_drive_call *d, uint64_t now) {
         else s->stable=0;
         if (s->stable<10) return;
         fold_drive_note("seat",now);
-        s->stage=FD_DRIVING; s->start=s->sample=now; s->deadline=now+205000;
+        s->stage=FD_DRIVING; s->start=s->sample=now; s->deadline=now+s->duration_ms+15000;
         memcpy(s->previous,s->pos,sizeof(s->pos));
         if (s->park) {s->next=now;return;}
         fold_drive_assign(d,now);
@@ -545,7 +559,7 @@ static void fold_drive_poll(CPU *c, uint64_t now) {
     struct fold_drive_call call={c,top-128,0};
     wr32(active,thread);
     fold_drive_step(&call,now);
-    int finish=s->error || (s->start && now-s->start>=190000);
+    int finish=s->error || (s->start && now-s->start>=s->duration_ms);
 #ifdef GTA4_PASS953
     if (s->pass953) finish=s->error || s->complete;
 #endif
