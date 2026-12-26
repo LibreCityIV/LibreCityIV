@@ -198,6 +198,10 @@ Follow the [zlib-ng bridge](runtime/native_overrides/zlib_ng_bridge.c) for priva
 <a id="graphics"></a>
 ## Rendering without losing the look of IV
 
+**Rare visual audit.** Only after a major milestone, Core occasionally looks at a few matched frames or short clips from the main IV campaign alongside a trusted reference. Use comparable scene, camera, weather, lighting and settings. A previous LibreCity build alone can hide a longstanding defect. Judge the overall look and movement, then texture detail, shadows, lighting, reflections and draw distance. If no comparable reference exists, note that limit in the existing log. No schedule, per-change checklist or separate report.
+
+At the next such audit, look at the asphalt near the parked car from the same distance and angle in both versions. The player noticed unusually low texture detail. The cause and whether this is a regression remain open.
+
 **If postprocessing is expensive.** Test the [PS12 specialization](fold8/checks/gpu_shader_post.py) behind one switch in the same APK. The [earlier three frames](fold8/evidence/gpu-post-check.csv) matched. The [drive comparison](fold8/evidence/gpu-triples.csv) has only four windows matched for speed and GPU frequency, about 6.8 seconds per variant. Those rows do not identify the active shader.
 
 Verify the exact program, inputs and `c79.w = +1` before selecting it. Count activations and return to the original shader on any mismatch. Separate image readback from timed runs. Compare output channels, final and subsequent frames, camera cuts, headlights, rain, interiors, exposure, focus, changed materials and switching back. Track variant count, misses, GPU time and energy. Only then extend dependency analysis to expensive output channels using dxbc-spirv and SPIRV-Tools.
