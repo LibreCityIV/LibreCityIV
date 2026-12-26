@@ -4,6 +4,31 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-wait-mask"></a>
+## 26 December 2026 · Let the last outstanding event wake Main
+
+**Question.** How much of the [worker traffic](#lab-training) do we actually need? Use a missing-event mask only for infinite event-only WaitAll. Register under all the same locks. After every wake check the complete set again before consuming auto-reset events. Keep finite deadlines, mixed-object waits, WaitAny and shutdown. An intervening reset may generate one early recheck. The hint never authorizes success. [Win32 semantics](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-waitformultipleobjects) and the [Wine waiter](https://github.com/wine-mirror/wine/blob/master/server/thread.c) informed this experiment.
+
+**Build.** Experimental `bda002b` on top of `b325aeb`. The two isolated Lab builds differ in one compiler define for kernel32_shim.c. Only that object changed out of 39 compared and only libgta4recomp.so in the signed payload. The corrected [tail handling](#lab-mutex) produced byte-identical ordered output and ARM64 objects for this input (258 files and 257 objects). Default A `a480b3d` SHA-256 `454776a2174f0b467d070534ed1fac93abfdd0508f66bacba2aa0f5cc437e0ef`. B `9c8aa0c` SHA-256 `946f0b9b7b29724a09ded1407c902fd1a1bf41c73e244d3702d9c3a6b3e1d37e`. Mac peer waits including the 64-event case passed under ASan/UBSan and TSan with both settings. High, recording off, sleep, reserve, PS12, ordered, no PGO. Main runnable events below use the same positive-duration `R` states woken by 2004–06 within the process.
+
+**Excluded attempt.** B ran first. The first A attempt `wait02` left the controlled world at 144.265 s near goal 2, x=1216.54 y=−146.61. `world-changed` combines several player, mission, pause and wanted checks. The exact branch is unknown. The full SurfaceFlinger collection includes time after the failure (2/5,100 over 49.9 ms, max 83.23 ms), so exclude it from the comparison. No rotation or lifecycle pause, audio stable at 6, 36.0 → 40.8 °C. Normal guest exit, original Lab preset restored, protected files unchanged. No post-exit settings export for this failed run.
+
+**B then A.** The repeat `wait03` and `wait01` started within 0.3 °C. In control → experiment order Main wakes from these workers fell from **25.18 to 3.31 per display** (−86.8%). Time runnable before scheduling on those wakes summed to 0.782 → 0.058 ms per display, p99 per wake 318 → 112 µs. A worker can wake Main before the rest are ready. Removing those wakeups does not save that entire delay on the critical path.
+
+| A → B | wait03 | wait01 |
+| --- | ---: | ---: |
+| Road m | 1,136 | 940 |
+| Intervals over 49.9 ms / all | 0 / 5,102 | 0 / 5,101 |
+| Queue to display p50 / p90 ms | 26.54 / 29.80 | 26.66 / 30.17 |
+| CPU ms / estimated Mcycles per display | 66.02 / 95.20 | 65.00 / 94.54 |
+| CPU ms at ≥2 GHz first 30 s / last 80 s | 11.35 / 0.00 | 9.68 / 4.15 |
+| CPU6–7 share of Main / Render | 35.18 / 0.02% | 0.06 / 40.29% |
+| Live SKIN start → peak °C | 35.6 → 40.8 | 35.3 → 40.4 |
+
+Both at 30 FPS, p99 33.33 ms. No replacements, trace loss, pause, rotation, shader fallback or exit failure. Stable audio counters 7 / 6. 39 matched moving windows, no gaps over 49.9 ms on either side. Of 22 spatial pairs in 100–600 m, 13 also matched mean CPU and active GPU rates within 5%. **65.72 → 66.04 ms CPU, 96.07 → 97.12 Mcycles** there. Main and Render changed cores. Keep the wake reduction as a candidate. No demonstrated gain in application CPU, energy, heat or end-to-end delay. Require an independent order with a sustained build before adoption.
+
+**A predictor to test on a fresh start.** Before adding `wait03`, checked the first and last two-second DMA reports in 80 available drive logs with a FoldDrive start, a CSV, at least 20 reports and a monotonic counter. Keep different revisions and failed attempts for this diagnostic screen only. Of 13 launches starting at **one**, 11 had further increases (+37 over 2,498 subsequent reports). In all other 67, no increase over 9,462 reports. Of the 35 in round two at that point, all six starting at one had later misses (32 in total). In two earlier instrumented starts (`wide01/02`) all 13 initial misses were for missing guest slices, no source stops. Test whether initial credits, notification order and write position leave a different lead until the next pull. Keep startup and gameplay separate. No claim about audibility.
+
 <a id="lab-origin"></a>
 ## 26 December 2026 · Trace the buffer request through the missed display
 
