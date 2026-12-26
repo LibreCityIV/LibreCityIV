@@ -4,6 +4,20 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-road-clock"></a>
+## 26 December 2026 · repeated drive with the stock presenter wait
+
+[Two launches](evidence/lab-drive.csv) of the [Drive 12 APK](#drive12), same Fold8, scene and settings, absolute sleep disabled. FrameTracer and scheduler enabled without stack sampling. Clip Capture off, stock PS12, exit wake on. Both exited cleanly and the profile, saves, settings and reference passed verification.
+
+| 170 s sample | Intervals | p99 / max ms | >49.9 ms | Queue to display p50 ms | Acquire to display p50 ms | Presenter / app CPU ms per interval | Peak skin °C |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| clkdrive01 | 5,099 | 33.33 / 41.67 | 0 | 32.82 | 19.74 | 7.51 / 74.96 | 41.7 |
+| clkdrive02 | 5,100 | 33.33 / 58.32 | 12 | 20.45 | 6.83 | 7.49 / 75.31 | 41.6 |
+
+Both have complete, exact [display joins](checks/sf_frames.py). The third latency field equals Queue before Acquire on 31/5,100 and 3,645/5,101 displays. Using it gives only three late buffers on the second drive. On **all 12** long intervals, the display request was within 33⅓ ms of the previous display and the actual acquire fence fell later. Upstream scheduling can do this too. At #4735 Render spent 9.74 ms runnable and Queue to Acquire took 9.28 ms.
+
+Only 32 of 42 and 44 moving windows on the 100–750 m segment matched within 10 m and 3 m/s, below 80%. Those pairs had 0 vs 7 long intervals. Traffic and camera were uncontrolled. Keep both runs as evidence of variation under the same wait. Check the relationship between the initial display phase, the presenter wakeup and actual Queue time.
+
 <a id="query-overlap"></a>
 ## 26 December 2026 · overlapping spatial queries
 
