@@ -4,6 +4,26 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-slots"></a>
+## 26 December 2026 · Reuse by command-list position
+
+**Fold8 IV Lab.** [Registered comparison](#lab-later) on the ordinary route. Experimental `f3b468a04` from [the aligned build](#lab-alignment), APK SHA-256 `13f657e71d52abc4d36860d049934f763b7531328a9b74c0a56f71129ca16ff2`, DXVK `325d5c3983e0bcc04b798b64f97e758877a68dec9733c76c15401792d4dd84b8`. Same High, Clip Capture off, PS12 centre, reserve, absolute sleep, [stock secondary passes](#lab-primary). B prefers a list returned from the same position in a previous frame. Only chooses among recycled lists. No new pools or forced waits. `fold-slot` off / on / on / off. At frame 4,096 the two B runs had changed 24,097 and 23,252 selections. Perfetto with 251 Hz app samples, GPU memory, scheduler, SurfaceFlinger and direct reclaim. Zero trace loss, clock drift ≤52 ns. No rotation or pause. Each row covers 170 s of a 190 s drive.
+
+| Run | m | Large rises / all positive MiB | CS reclaims / total ms | Gaps >49.9 ms / intervals | Max ms / replaced | Median Queue to display ms | App CPU ms / GPU Mcycles per display | Live start → peak °C |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| slot01 A | 942 | 184 / 45.01 | 124 / 59.05 | 2 / 5,100 | 58.32 / 0 | 26.37 | 66.24 / 8.37 | 37.7 → 42.2 |
+| slot02 B | 928 | 75 / 22.59 | 55 / 55.99 | 2 / 5,100 | 108.16 / 1 | 26.89 | 67.29 / 8.24 | 35.9 → 41.1 |
+| slot03 B | 942 | 53 / 13.88 | 23 / 56.40 | 1 / 5,100 | 91.67 / 1 | 27.11 | 65.01 / 8.25 | 34.6 → 40.4 |
+| slot04 A | 818 | 202 / 53.42 | 166 / 105.75 | 3 / 5,099 | 108.15 / 1 | 28.04 | 61.34 / 8.27 | 29.9 → 38.8 |
+
+**Proxy passed.** Between successive displayed buffers’ Queue timestamps, count positive `gpu_mem_total` deltas ≥128 KiB from dxvk-cs. Include intervening replaced buffers. These events can aggregate smaller allocations. Matching 36 of 64 / 62 and 34 of 45 / 59 moving windows, A → B gave 93 → 33 over 1,835 / 1,836 intervals and 96 → 22 over 1,736 / 1,733 (−65% and −77% per interval). Total positive MiB 23.17 → 9.52 and 27.15 → 5.76. Mean command CPU ms 7.778 → 7.662 and 7.254 → 7.576. Whole-system CPU coverage failed in the matched slot04 subset. App scheduler data remained available. Matched long intervals 2 → 1 and 0 → 0. Both B maxima were outside the matches. All four complete samples held 29.99–30.00 FPS, p99 33.33 ms. The mixer counter stayed at 4 / 7 / 7 / 7. Clean guest exits, settings restored, original and reference checks passed.
+
+**Why keep investigating?** A reclaim on dxvk-cs coincided with the largest or joint-largest gap in **every drive**. Against [the matching Turnip symbols](#lab-pool), 7 / 12 / 10 / 21 samples *inside those slices* were in `kgsl_bo_init+0xe8`. Order 6 in slot01 #5283, slot02 #2343 and slot03 #2155 took 29.46 / 47.67 / 39.90 ms before +256 KiB. The latter two frames were replaced. In slot04 #4893, order 5 ran from 5.60 to 88.17 ms after the preceding display, +128 KiB at 89.04, Queue at 90.98, display at 108.15 ms. The CPU Present had returned at 25.21 ms. The next frame #4894 was replaced. Identify what requests this memory before changing retention. No demonstrated pacing, energy or thermal benefit from selecting lists by position. Keep the experiment off.
+
+**Other delays.** In slot01 #5280, Render waited runnable for 11.80 ms at priority 125 before Present. In slot02 #2369 it ran for 32.04 of 32.17 ms. Two samples in a DXVK Unlock copy, two in heap `madvise` under `L_00DBA290`. Separate these paths. Across all four runs, repeated symbol lookups appeared in 1,081 of 1,301 complete Render samples in the Present implementation.
+
+**Next controlled comparisons.** Use [High](#lab-high), sleep, reserve and centre PS12. Fit an instrumentation profile to one drive and remove collection from the timed build. Try scalar grouping, profile-guided optimization and code layout independently on top of the [aligned control](#lab-alignment). Screen for at least 3% less application CPU time per display, above the [A/A spread](#lab-control), supported by scheduled cycles on matched road sections. A short screen can reject a candidate. Repeat promising results in reverse order and outside the training route. For the individual window-size lookup, look for a reduction of at least 100 µs in mean CPU time inside the backend Present and disappearance of the repeated lookup. Keep live size and recreation behavior. Track actual display gaps, queue delay, audio, thermal limits and memory along with cost. No route-specific promotion.
+
 <a id="lab-afp"></a>
 ## 26 December 2026 · Hardware floating-point mode or fewer checks?
 
