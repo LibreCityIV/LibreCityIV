@@ -79,6 +79,9 @@ class FrameProducerTest(unittest.TestCase):
             for name in ("fold8_frame_event.h", "fold8_frame_dxvk.h"):
                 self.assertEqual((dx / name).read_bytes(), (TOOLS / name).read_bytes())
             (root / "frame.inc").write_text(fixture(root / "src"))
+            calibration = method((dx / "dxvk_presenter.cpp").read_text(),
+                                 "VkResult Presenter::getCalibratedTimestamps(")
+            (root / "calibration.inc").write_text(calibration.replace("Presenter::", "", 1))
             flags = os.getenv("FOLD8_FRAME_SANITIZE")
             extra = ["-fsanitize=" + flags, "-fno-sanitize-recover=all"] if flags else []
             exe = root / "probe"
