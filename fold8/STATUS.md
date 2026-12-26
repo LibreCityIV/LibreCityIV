@@ -13,6 +13,28 @@ The Android shell rejected the [old game flag](https://developer.android.com/gui
 
 The [Samsung category](https://galaxystore.samsung.com/detail/com.samsung.android.game.honeyplayplus?cntyCd=IDN) switch for the exact Lab label opened the per-game panel for `com.gta4recomp.fold8.lab`. Both limits started unchecked. A preview of the CPU slider was discarded. After turning the Samsung category back off, [Android Game Mode](https://developer.android.com/games/optimize/adpf/gamemode/gamemode-api) still said performance. Restored standard on Lab and verified it on the next entry. Compare limits only within the same category, Android mode, APK and launcher settings. Verify actual frequencies from Perfetto and KGSL rather than inferring them from scale position.
 
+### Separate the clock slider from game classification
+
+[Five fresh drives](evidence/lab-drive.csv) in order on the same APK, route, preset, Clip Capture off, stock PS12, absolute sleep and exit wake on. Android recognized the game in all five. With the Samsung category on, Game Mode switched automatically to performance. For caproad03 we explicitly selected standard on Lab and checked it in the foreground at both ends of the sample. Only caproad02 changed a limit. C40 means tapping 40% of the CPU slider travel from Min to Max. The scale gives no MHz reading. The GPU limit stayed unchecked.
+
+| Run | Samsung / Android / CPU limit | CPU 0–5 MHz | App CPU ms / Mcycles | GPU MHz / busy % / Mcycles | p99 ms | >49.9 ms / intervals | Peak skin °C |
+|---|---|---:|---:|---:|---:|---:|---:|
+| boostroad01 | off / standard / off | 1,820 | 64.29 / 117.04 | 340 / 77.1 / 8.74 | 37.5 | 12 / 5,100 | 39.8 |
+| caproad01 | on / performance / off | 1,031 | 98.43 / 101.14 | 305 / 84.6 / 8.70 | 50.0 | 178 / 5,047 | 37.9 |
+| caproad02 | on / performance / C40 | 1,059 | 98.18 / 103.46 | 311 / 83.4 / 8.67 | 50.0 | 150 / 5,083 | 37.9 |
+| boostroad02 | off / standard / off | 1,593 | 73.28 / 111.73 | 344 / 77.1 / 8.84 | 33.3 | 4 / 5,100 | 39.0 |
+| caproad03 | on / standard / off | 1,055 | 97.55 / 102.51 | 310 / 83.3 / 8.67 | 50.0 | 157 / 5,072 | 38.5 |
+
+Frequencies are weighted by Lab execution time on cores 0–5 and by KGSL busy time. App CPU covers every core. Perfetto `cpu_cycles_per_thread_in_interval` agreed with scheduled runtime to 0.00001 ms per displayed interval. CPU ms and both cycle totals use the same interval count. These short USB sessions cannot measure energy savings or establish sustained throttling.
+
+Between 100 and 750 m, matching position within 10 m and speed within 3 m/s gave 0 vs 70 long intervals in 33/41 matched windows for boostroad01 vs caproad01. Both cap runs matched 34/42 windows with 71 vs 40 long intervals. The return pair had 45 vs 1 in 35/47, below 80% coverage. Camera and traffic were uncontrolled. The slider did not reduce the observed CPU frequency or restore pacing. Do not rank the two cap settings from this one pair.
+
+**Where time went.** The two performance-mode runs had 703 and 648 Render spans with over 16.67 ms off CPU between one completed Present and the next entry. Both category-off drives had zero. Perfetto `thread_state` shows Main waking Render after 99.5% of the blocked time in those spans. During that sleep Main ran for 74.7% and 76.7% of the time. Workers 2004–2006 ended most of the remaining Main sleeps and themselves ran for over 93% of that overlap. This is a timing dependency. No stack samples in these runs identify a particular game routine.
+
+**Standard did not rescue this category.** The last drive started at 1,000 MHz on the same cores over 30 s. It had 608 long off-CPU spans with the same Main wake pattern. Only 27/47 moving windows matched boostroad02, with 0 vs 37 long intervals. Leave Samsung classification off. A GPU cap has no demonstrated target here. Prefer testing work reduction on Main and the busy workers. Revisit the limits if a sustained run shows a thermal loss that the clock policy can prevent without introducing these stalls.
+
+The CPU checkbox first appeared active again after saving the reversal. A fresh list and exact Lab panel confirmed both limits off before any new run. Restored Samsung category and Android standard on Lab. All five drives ended cleanly, with unchanged underrun counters within each run. Profile, settings and reference 150 passed verification.
+
 <a id="lab-no-timing"></a>
 ## 26 December 2026 · driving with and without Vulkan present timing
 
