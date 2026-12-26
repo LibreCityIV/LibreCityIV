@@ -1294,6 +1294,9 @@ Java_com_gta4recomp_MainActivity_nativeStartGame(
     setenv("GTA4_ALLOW_HOST_CACHED_VK_MEM", "1", 1);
     if (episode == 0) setenv("GTA4_FOLD_FILES", internal_dir.c_str(), 1);
     else unsetenv("GTA4_FOLD_FILES");
+    if (episode == 0 && FileExists(JoinPath(internal_dir, "fold-frame-sleep")))
+        setenv("GTA4_FOLD8_FRAME_SLEEP", "1", 1);
+    else unsetenv("GTA4_FOLD8_FRAME_SLEEP");
     if (FileExists(JoinPath(internal_dir, "trace-files"))) {
         setenv("GTA4_TRACE_FILES", "1", 1);
     } else {

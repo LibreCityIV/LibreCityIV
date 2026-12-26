@@ -276,6 +276,49 @@ def patch_fold8_clock(src: Path) -> None:
     ])
 
 
+def patch_android_frame_sleep(src: Path) -> None:
+    # Keep DXVK's limiter, deadline, present-wait path and the other users of
+    # Sleep intact. Only the presenter frame thread accesses these flags.
+    clock = "    FoldPresentClock                        m_foldClock;"
+    patch_file(src / "dxvk/dxvk_presenter.h", "m_foldFrameSleep", [
+        ('#include "fold8_clock.h"', '#include "fold8_clock.h"\n#include <cstdlib>'),
+        (clock, clock + """
+    bool m_foldFrameSleep = std::getenv("GTA4_FOLD8_FRAME_SLEEP") != nullptr;
+    bool m_foldFrameSleepSeen = false;"""),
+    ])
+    original = "    Sleep::sleepUntil(now, dxvkTargetTime);"
+    patch_file(src / "dxvk/dxvk_presenter.cpp", "m_foldFrameSleep", [
+        ("#include <algorithm>", """#include <algorithm>
+#if defined(__ANDROID__)
+#include <cerrno>
+#include <time.h>
+#endif"""),
+        (original, """#if defined(__ANDROID__)
+    if (m_foldFrameSleep) {
+      // util_time.h uses CLOCK_MONOTONIC nanoseconds on Android.
+      const auto ns = frame.targetTimeHost;
+      const timespec target = { time_t(ns / 1000000000), long(ns % 1000000000) };
+      int err;
+      do {
+        err = ::clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &target, nullptr);
+      } while (err == EINTR);
+      if (!err) {
+        if (!m_foldFrameSleepSeen) {
+          m_foldFrameSleepSeen = true;
+          Logger::info("Fold8 presenter absolute sleep active");
+        }
+        return true;
+      }
+      m_foldFrameSleep = false;
+      Logger::warn(str::format("Fold8 presenter sleep failed ", err, ", reverting to DXVK"));
+      // Only wait for the remaining time on error, including after EINTR.
+      now = dxvk::high_resolution_clock::now();
+    }
+#endif
+""" + original),
+    ])
+
+
 def patch_android_skipped_present(src: Path) -> None:
     """Drain graphics at teardown when no presentation was enqueued."""
     patch_file(src / "dxvk/dxvk_presenter.h", "m_androidDrainGraphics", [
@@ -1351,6 +1394,7 @@ def main() -> int:
     )
     patch_fold8(dxvk_root / "src")
     patch_fold8_clock(dxvk_root / "src")
+    patch_android_frame_sleep(dxvk_root / "src")
     patch_android_skipped_present(dxvk_root / "src")
     patch_android_acquire(dxvk_root / "src")
     patch_android_window(dxvk_root / "src")

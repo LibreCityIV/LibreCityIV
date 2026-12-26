@@ -4,6 +4,13 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-sleep"></a>
+## 26 December 2026 · what the limiter costs at 30 FPS
+
+The [Drive 11 and Park 1/2 traces](#lab-fences) in the same 170 s display windows give 7.514 / 7.488 / 7.514 ms of on-CPU time on `dxvk-frame` per displayed interval. The whole Lab process used 69.06 / 54.68 / 54.17 CPU ms respectively across all cores. Sum the intersection of Lab Running slices with the display range under the measured Perfetto clock offset. No reported data loss. Independent analysis of the longer drive trace found 7.51 ms. The [pinned sleep](https://github.com/doitsujin/dxvk/blob/19ed75f/src/util/util_sleep.cpp#L60-L104) leaves 2 ms plus a sixth of the wait for polling on Linux. At 30 Hz this can occupy about 7.56 ms per frame.
+
+**Decision before testing.** Change only the [presenter](https://github.com/doitsujin/dxvk/blob/19ed75f/src/dxvk/dxvk_presenter.cpp) sleep on IV. Use the same [absolute monotonic deadline](https://man7.org/linux/man-pages/man2/clock_nanosleep.2.html), retry interruptions and fall back to DXVK on error. Use one APK, the same clock, 30 Hz limit, queue, IV preset, warm caches and exit wake, with PS12 and ADPF off. Compare two parked controls then both orders. Seek ≥80% less presenter CPU per displayed interval beyond control variation, lower process CPU, ≥29.7 FPS, no reproducible increase in long gaps, p99, heat or failures. Check the [sustained limits](../RECOMP-PLAN.md#sustained) on the road. Only try a short spin if problems appear.
+
 <a id="iv-private-slots"></a>
 ## 26 December 2026 · protecting the last complete IV save
 

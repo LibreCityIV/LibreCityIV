@@ -46,6 +46,69 @@ class DisplayClockTest(unittest.TestCase):
         return files[0].read_text()
 
     @unittest.skipUnless(os.getenv("FOLD8_ANDROID_DXVK"), "requires DXVK sources")
+    def test_presenter_wait_keeps_the_same_deadline(self):
+        from audit.acquire import method
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            code = self.patched_android(root)
+            wait = method(code, "bool Presenter::waitUntilFrameTargetTime(")
+            fields = (root / "src/dxvk/dxvk_presenter.h").read_text()
+            fields = fields[fields.index("bool m_foldFrameSleep ="):].split("#endif", 1)[0]
+            test = r"""
+#include <cassert>
+#include <cerrno>
+#include <chrono>
+#include <cstdlib>
+#include <ctime>
+#define __ANDROID__ 1
+using ns = std::chrono::nanoseconds;
+struct PresenterFrame { int64_t targetTimeHost; };
+namespace dxvk { struct high_resolution_clock {
+  static inline ns current{990000000};
+  static ns now() { return current; }
+  static ns get_time_from_counter(int64_t v) { return ns(v); }
+}; }
+namespace str { template<class... T> int format(T...) { return 0; } }
+namespace Logger { void info(const char*) {} void warn(int) {} void err(int) {} }
+namespace Sleep { ns remaining{}; void sleepUntil(ns t, ns deadline) { remaining=deadline-t; } }
+int count=0;
+constexpr int absolute=1;
+int probe(int clock, int mode, const timespec* t, timespec* rest) {
+  assert(clock==CLOCK_MONOTONIC && mode==absolute && !rest);
+  assert(t->tv_sec==1 && t->tv_nsec==123);
+  dxvk::high_resolution_clock::current+=ns(1000000);
+  ++count;
+  return count==1 ? EINTR : count==2 ? 0 : EINVAL;
+}
+#undef TIMER_ABSTIME
+#define TIMER_ABSTIME absolute
+#define clock_nanosleep probe
+struct Presenter {
+  FIELDS
+  bool waitUntilFrameTargetTime(const PresenterFrame&);
+};
+WAIT
+int main() {
+  unsetenv("GTA4_FOLD8_FRAME_SLEEP");
+  Presenter a;
+  assert(a.waitUntilFrameTargetTime({1000000123}) && !count && Sleep::remaining==ns(10000123));
+  setenv("GTA4_FOLD8_FRAME_SLEEP","1",1);
+  Presenter b;
+  Sleep::remaining=ns(0);
+  assert(!b.waitUntilFrameTargetTime({0}) && b.waitUntilFrameTargetTime({12}));
+  assert(!b.waitUntilFrameTargetTime({2000000000}) && !count);
+  assert(b.waitUntilFrameTargetTime({1000000123}) && count==2 && !Sleep::remaining.count());
+  assert(b.waitUntilFrameTargetTime({1000000123}) && count==3 && Sleep::remaining==ns(7000123));
+  assert(b.waitUntilFrameTargetTime({1000000123}) && count==3);
+}
+"""
+            exe = root / "probe"
+            subprocess.run(["clang++", "-std=c++17", "-x", "c++",
+                            "-", "-o", exe], input=test.replace("FIELDS", fields).replace("WAIT", wait),
+                           check=True, text=True, timeout=30)
+            subprocess.run([exe], check=True, timeout=5)
+
+    @unittest.skipUnless(os.getenv("FOLD8_ANDROID_DXVK"), "requires DXVK sources")
     def test_partial_timestamp_retry(self):
         from audit.acquire import method
 
