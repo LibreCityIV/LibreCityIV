@@ -10,19 +10,41 @@ import ce_geometry
 import ce_jit
 import ce_promoted
 import ce_sse_reference
+from tools.lift import lift_inputs
 
 
 def check_mode(folder, variant):
     """Do not accidentally compare the same or mixed translations."""
-    for i in range(256):
+    promotion = {"baseline": None, "ordered": None, "precise": "precise",
+                 "precise_ordered": "precise-ordered"}[variant]
+    mode = lift_inputs.lowering(promotion, variant == "ordered")
+    expected = (lift_inputs.chunk_header(**mode) + "\n").encode()
+    for i in range(lift_inputs.CHUNK_COUNT):
         with (folder / f"gta4_chunk_{i:03}.c").open("rb") as file:
-            header = file.read(512)
-        expected = {"baseline": set(), "ordered": {"sse"},
-                    "precise": {"sse", "registers", "flags"}}[variant]
-        found = {name for name in ("sse", "registers", "flags")
-                 if f'#include "lifted_{name}.h"'.encode() in header}
-        if expected != found:
+            header = file.read(len(expected))
+        if expected != header:
             raise ValueError(f"{variant}: unexpected headers in chunk {i}")
+
+
+def check_accesses(image, elf):
+    """Compare operand order and widths, including reads and stack writes."""
+    from unicorn import UC_MEM_READ
+    from unicorn.x86_const import UC_X86_REG_EIP
+
+    def observe(cpu, kind, addr, size, value, data):
+        # RET is lowered to a host return plus a guest ESP adjustment.
+        pc = cpu.reg_read(UC_X86_REG_EIP)
+        if image[pc - ce_cases.BASE] not in (0xC2, 0xC3):
+            expected.append(("r" if kind == UC_MEM_READ else "w", addr, size))
+
+    for case in ce_cases.cases():
+        expected = []
+        ce_cases.reference(case, image, memory_hook=observe)
+        trace = ce_aot.run(case, image, elf, probe=True)["trace"]
+        actual = [(kind, addr - ce_aot.MEM, size) for _, _, accesses in trace
+                  for kind, addr, size in accesses if ce_aot.MEM <= addr < ce_aot.CPU]
+        if expected != actual:
+            raise ValueError(f"{case['name']}: unexpected guest memory accesses")
 
 
 def stress(image, baseline, ordered, precise, *, decode=False):
@@ -79,18 +101,23 @@ def compare(image, baseline, ordered, precise, out):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for key in ("exe", "baseline", "ordered", "precise", "out"):
+    for key in ("exe", "baseline", "ordered", "out"):
         parser.add_argument("--" + key, type=Path, required=True)
+    candidate = parser.add_mutually_exclusive_group(required=True)
+    candidate.add_argument("--precise", type=Path)
+    candidate.add_argument("--precise-ordered", type=Path)
     parser.add_argument("--jobs", type=int, default=4)
     opt = parser.parse_args()
     image = ce_jit.read_image(opt.exe)
-    modes = ("baseline", "ordered", "precise")
+    modes = ("baseline", "ordered", "precise_ordered" if opt.precise_ordered else "precise")
     for name in modes:
         check_mode(getattr(opt, name), name)
     with tempfile.TemporaryDirectory() as work:
         probes = [ce_promoted.build(getattr(opt, name), Path(work) / name, "2", opt.jobs,
                                     name == "baseline")
                   for name in modes]
+        if opt.precise_ordered:
+            check_accesses(image, probes[-1][0])
         compare(image, *probes, opt.out)
 
 

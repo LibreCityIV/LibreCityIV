@@ -22,6 +22,11 @@ class Precise(unittest.TestCase):
             for mode in ("baseline", "precise"):
                 with self.assertRaisesRegex(ValueError, "unexpected headers"):
                     ce_precise.check_mode(folder, mode)
+            for mode, other in (("precise", "precise_ordered"), ("precise_ordered", "precise")):
+                header = ce_precise.lift_inputs.chunk_header(mode.replace("_", "-"), True)
+                (folder / "gta4_chunk_000.c").write_text(header + "\n")
+                with self.assertRaisesRegex(ValueError, "unexpected headers"):
+                    ce_precise.check_mode(folder, other)
 
     def test_sse_boundaries(self):
         for size in (32, 64):
