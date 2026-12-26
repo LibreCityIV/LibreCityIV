@@ -4,6 +4,17 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-combination"></a>
+## 26 December 2026 · First combined trial on the ordinary IV Lab build
+
+**`449e9bd86`** combines Graphics' `50f0474`, Performance's `cab5470` and the [packet fix](#input-snapshot). Lab APK SHA-256 `072ad5ddeab875337267a9ac7909427d8e784de52bc412a14664450161497743`, DXVK `f042f576cf85`, Turnip `bea4a64ad6bf`, same guest archive as [M1](#lab-control). No diagnostic GPU build. Same offline Fold8, unfolded, brightness 1, USB attached. Use Clip Capture off, worker wake on and absolute sleep. The empty Lab-only `fold-reserve` marker aims for a fixed 6.25 ms request lead and allows Render another 2 ms. `fold-ps12` selects the exact [centre sample](#lab-blocks) when the shader, constant and bindings agree. Both switches are off by default. Exit the process and remove each marker to restore its control.
+
+**[comb01](evidence/lab-drive.csv).** Fresh drive, both enabled. Active from frame 33 for pacing. All 96 periodic shader reports through draw 6,080 selected centre with c79.w exactly one and no forced fallback. Live SKIN 36.3 to peak 41.2 °C, status 1. In 170 s, 30.00 displayed FPS, one gap of 50 ms in 5,100 intervals. No replacements, DMA counter unchanged. Clean exit, slot, settings and protected files verified. The one miss at buffer 1751 followed 37.05 ms between the last backend return and Present. Its buffer became ready 9.25 ms after the nominal display time.
+
+Request lead 6.253 ms, Queue to display p50 **26.80 ms** against 31.01 and 31.46 ms on M1. CPU 73.94 ms and 105.46 Mcycles per display. GPU 8.396 estimated Mcycles per display at 331.6 MHz, 25.32 active ms. The route covered 713 m. This checks activation and coexistence. The single drive cannot attribute gains to individual changes, measure input response or establish energy savings. The new Lab settings and previous Winlator controls differ. Compare quality at the [M1 visual check](../RECOMP-PLAN.md#graphics).
+
+**Host.** 72 portable checks, 742 of 745 tests and the native suite passed on the combination and again with the [joystick change](#lab-pad). Three private trace replays were unavailable. Separate `72e27e5` Lab APK SHA-256 `8d5e0cbe3d47e1d8cc04c0d76de7b87cea1666d97fa369deae4cf8d0d242df28` linked all 27 JNI methods with matching descriptors. It was not the APK used for comb01.
+
 <a id="lab-pad"></a>
 ## 26 December 2026 · Deliver a joystick sample together
 
