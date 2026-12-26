@@ -158,6 +158,10 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
     private external fun nativeSetRumbleEnabled(enabled: Boolean)
 
     private external fun nativeOnPadButton(padIdx: Int, btnIdx: Int, down: Boolean)
+    private external fun nativeOnPadMotion(
+        padIdx: Int, lx: Float, ly: Float, rx: Float, ry: Float, lt: Float, rt: Float,
+        l2Edge: Int, r2Edge: Int, pov: Int
+    )
     private external fun nativeOnPadAxis(padIdx: Int, axisIdx: Int, value: Float)
     private external fun nativeOnPadPov(padIdx: Int, povHundredthsDeg: Int)
     private external fun nativeSetPadConnected(padIdx: Int, connected: Boolean)
@@ -725,29 +729,28 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
         val rx = filterNoiseFloor(pickDominantAxis(event.getAxisValue(MotionEvent.AXIS_Z), event.getAxisValue(MotionEvent.AXIS_RX)))
         val ry = filterNoiseFloor(pickDominantAxis(event.getAxisValue(MotionEvent.AXIS_RZ), event.getAxisValue(MotionEvent.AXIS_RY)))
 
-        nativeOnPadAxis(slot, 0, lx)
-        nativeOnPadAxis(slot, 1, ly)
-        nativeOnPadAxis(slot, 2, rx)
-        nativeOnPadAxis(slot, 3, ry)
-
         val lTrig = maxOf(event.getAxisValue(MotionEvent.AXIS_LTRIGGER), event.getAxisValue(MotionEvent.AXIS_BRAKE)).coerceIn(0f, 1f)
         val rTrig = maxOf(event.getAxisValue(MotionEvent.AXIS_RTRIGGER), event.getAxisValue(MotionEvent.AXIS_GAS)).coerceIn(0f, 1f)
 
-        if (!st.digitalL2Down) nativeOnPadAxis(slot, 4, if (lTrig < 0.03f) 0f else lTrig)
-        if (!st.digitalR2Down) nativeOnPadAxis(slot, 5, if (rTrig < 0.03f) 0f else rTrig)
-
         val l2Now = if (st.analogL2Down) (lTrig > 0.15f) else (lTrig > 0.25f)
         val r2Now = if (st.analogR2Down) (rTrig > 0.15f) else (rTrig > 0.25f)
-        if (l2Now != st.analogL2Down) { st.analogL2Down = l2Now; nativeOnPadButton(slot, 10, l2Now) }
-        if (r2Now != st.analogR2Down) { st.analogR2Down = r2Now; nativeOnPadButton(slot, 11, r2Now) }
-
         val hx = event.getAxisValue(MotionEvent.AXIS_HAT_X)
         val hy = event.getAxisValue(MotionEvent.AXIS_HAT_Y)
         st.hatLeft = hx < -0.5f; st.hatRight = hx > 0.5f
         st.hatUp = hy < -0.5f; st.hatDown = hy > 0.5f
-        updateGamepadPov(slot)
+        // Publish this sample once. A held digital trigger owns its axis.
+        st.lastPov = gamepadPov(st)
+        nativeOnPadMotion(slot, lx, ly, rx, ry,
+            if (st.digitalL2Down) -1f else filterNoiseFloor(lTrig),
+            if (st.digitalR2Down) -1f else filterNoiseFloor(rTrig),
+            triggerEdge(st.analogL2Down, l2Now), triggerEdge(st.analogR2Down, r2Now), st.lastPov)
+        st.analogL2Down = l2Now
+        st.analogR2Down = r2Now
         return true
     }
+
+    private fun triggerEdge(was: Boolean, now: Boolean) =
+        if (was == now) -1 else if (now) 1 else 0
 
     private fun mapGamepadButton(keyCode: Int): Int {
         return when (keyCode) {
@@ -799,16 +802,20 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
     private fun filterNoiseFloor(raw: Float) =
         if (abs(raw) < 0.03f) 0.0f else raw.coerceIn(-1.0f, 1.0f)
 
-    private fun updateGamepadPov(slot: Int) {
-        val st = padStates[slot]
+    private fun gamepadPov(st: PadSlotState): Int {
         val up = st.dpadUp || st.hatUp
         val right = st.dpadRight || st.hatRight
         val down = st.dpadDown || st.hatDown
         val left = st.dpadLeft || st.hatLeft
-        val pov = when {
+        return when {
             up && right -> 4500; down && right -> 13500; down && left -> 22500; up && left -> 31500
             up -> 0; right -> 9000; down -> 18000; left -> 27000; else -> -1
         }
+    }
+
+    private fun updateGamepadPov(slot: Int) {
+        val st = padStates[slot]
+        val pov = gamepadPov(st)
         if (pov != st.lastPov) {
             st.lastPov = pov
             nativeOnPadPov(slot, pov)

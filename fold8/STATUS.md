@@ -4,6 +4,15 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-pad"></a>
+## 26 December 2026 · Deliver a joystick sample together
+
+The [packet fix](#input-snapshot) still allowed a poll between the separate stick, trigger and hat updates from a single Android event. Pass [one MotionEvent](https://developer.android.com/games/sdk/game-controller/controller-input) through one [JNI call](https://developer.android.com/ndk/guides/jni-tips) and update all its fields under the existing lock. Keep trigger ownership, noise filters, hysteresis, button edges and D-pad ordering. Increment the packet once per accepted motion, including a repeat. Individual key events remain separate.
+
+**Host only.** A synthetic replay through Kotlin, JNI and C accepted 1,835 motions among 2,451 events. JNI calls for those motions fell from 10,772 to 1,835. On a poll at the first unlock, incomplete first-pad states fell from 1,520 to zero. End states, DirectInput, FIFO events and trace values matched. Rapid alternating samples gave 314,006 mixed observations in 600,000 reads before and zero after. This is a stress case. It cannot estimate a player's error rate or explain a missed turn.
+
+The [deterministic regression](checks/xinput_packet.c) failed 12/12 with the split writer and passed 12/12 with the change. Core's first separate compile omitted `GTA4_FOLD8_CE` and tested another stick response curve. With the CE flag and a one-increment check, five repeats each passed ASan/UBSan and TSan. Exercise the new path on a later campaign build. No physical gamepad or latency claim.
+
 <a id="lab-ten"></a>
 ## 26 December 2026 · Ten CPU hot functions on the common build
 

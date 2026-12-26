@@ -348,39 +348,42 @@ void gta4_input_inject_key(uint8_t dik_code, int down) {
     pthread_mutex_unlock(&g_inj_lock);
 }
 
+static void pad_button_locked(int pad_idx, int btn, int pressed) {
+    gta4_inj_pad_t *p = &g_inj_pads[pad_idx];
+    uint8_t nv = pressed ? 0x80u : 0x00u;
+    if (p->buttons[btn] != nv) {
+        p->buttons[btn] = nv;
+        edge_fifo_push(&g_pad_fifo[pad_idx], 0x30u + (uint32_t)map_abxy_btn_index(btn), nv, edge_now_ms());
+    }
+}
+
+static void pad_pov_locked(int pad_idx, int pov_deg_x100) {
+    gta4_inj_pad_t *p = &g_inj_pads[pad_idx];
+    uint32_t pv = (pov_deg_x100 < 0) ? 0xFFFFFFFFu : (uint32_t)pov_deg_x100;
+    if (p->pov != pv) {
+        p->pov = pv;
+        p->pov_active = (pv != 0xFFFFFFFFu);
+        edge_fifo_push(&g_pad_fifo[pad_idx], 0x20u, pv, edge_now_ms());
+    }
+}
+
 void gta4_input_inject_pad_button(int pad_idx, int btn, int pressed) {
     if (pad_idx < 0 || pad_idx >= GTA4_INPUT_MAX_PADS || btn < 0 || btn >= 32) return;
-    uint8_t nv = pressed ? 0x80u : 0x00u;
     pthread_mutex_lock(&g_inj_lock);
     gta4_inj_pad_t *p = &g_inj_pads[pad_idx];
-    p->connected = 1;
-    p->ever      = 1;
-    int changed = (p->buttons[btn] != nv);
-    p->buttons[btn] = nv;
+    p->connected = p->ever = 1;
+    pad_button_locked(pad_idx, btn, pressed);
     g_xinput_packet_seq[pad_idx]++;
-    if (changed) {
-        edge_fifo_push(&g_pad_fifo[pad_idx], 0x30u + (uint32_t)map_abxy_btn_index(btn), (uint32_t)nv, edge_now_ms());
-    }
     pthread_mutex_unlock(&g_inj_lock);
 }
 
 void gta4_input_inject_pad_axis(int pad_idx, int axis, float value) {
     if (pad_idx < 0 || pad_idx >= GTA4_INPUT_MAX_PADS || axis < 0 || axis >= 6) return;
-    int16_t iv;
-    if (axis >= 4) {
-        if (value < 0.0f) value = 0.0f;
-        if (value > 1.0f) value = 1.0f;
-        iv = (int16_t)llround((double)value * 32767.0);
-    } else {
-        if (value < -1.0f) value = -1.0f;
-        if (value >  1.0f) value =  1.0f;
-        iv = (int16_t)llround((double)value * 32767.0);
-    }
+    int16_t iv = float_to_s16(axis >= 4 && value < 0 ? 0 : value);
     pthread_mutex_lock(&g_inj_lock);
     gta4_inj_pad_t *p = &g_inj_pads[pad_idx];
-    p->connected         = 1;
-    p->ever              = 1;
-    p->axes[axis]        = iv;
+    p->connected = p->ever = 1;
+    p->axes[axis] = iv;
     p->axis_active[axis] = 1u;
     g_xinput_packet_seq[pad_idx]++;
     pthread_mutex_unlock(&g_inj_lock);
@@ -388,18 +391,31 @@ void gta4_input_inject_pad_axis(int pad_idx, int axis, float value) {
 
 void gta4_input_inject_pad_pov(int pad_idx, int pov_deg_x100) {
     if (pad_idx < 0 || pad_idx >= GTA4_INPUT_MAX_PADS) return;
-    uint32_t pv = (pov_deg_x100 < 0) ? 0xFFFFFFFFu : (uint32_t)pov_deg_x100;
     pthread_mutex_lock(&g_inj_lock);
     gta4_inj_pad_t *p = &g_inj_pads[pad_idx];
-    p->connected  = 1;
-    p->ever       = 1;
-    int changed   = (p->pov != pv);
-    p->pov        = pv;
-    p->pov_active = (pv != 0xFFFFFFFFu) ? 1u : 0u;
+    p->connected = p->ever = 1;
+    pad_pov_locked(pad_idx, pov_deg_x100);
     g_xinput_packet_seq[pad_idx]++;
-    if (changed) {
-        edge_fifo_push(&g_pad_fifo[pad_idx], 0x20u, pv, edge_now_ms());
+    pthread_mutex_unlock(&g_inj_lock);
+}
+
+void gta4_input_inject_pad_motion(int pad_idx, const float axes[6], int l2, int r2, int pov_deg_x100) {
+    if (pad_idx < 0 || pad_idx >= GTA4_INPUT_MAX_PADS || !axes) return;
+    int16_t values[6];
+    for (int i = 0; i < 6; ++i) values[i] = float_to_s16(axes[i]);
+
+    pthread_mutex_lock(&g_inj_lock);
+    gta4_inj_pad_t *p = &g_inj_pads[pad_idx];
+    p->connected = p->ever = 1;
+    for (int i = 0; i < 6; ++i) {
+        if (i >= 4 && axes[i] < 0) continue;
+        p->axes[i] = values[i];
+        p->axis_active[i] = 1u;
     }
+    if (l2 >= 0) pad_button_locked(pad_idx, 10, l2);
+    if (r2 >= 0) pad_button_locked(pad_idx, 11, r2);
+    pad_pov_locked(pad_idx, pov_deg_x100);
+    g_xinput_packet_seq[pad_idx]++;
     pthread_mutex_unlock(&g_inj_lock);
 }
 

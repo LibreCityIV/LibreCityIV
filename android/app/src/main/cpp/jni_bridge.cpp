@@ -1584,23 +1584,42 @@ Java_com_gta4recomp_MainActivity_nativeOnPadButton(
 #endif
 }
 
+#if defined(GTA4_FOLD8_CE) && defined(GTA4_ENABLE_DXVK_NATIVE)
+static void TracePadAxis(jint padIdx, jint axisIdx, jfloat value) {
+    uint32_t raw;
+    std::memcpy(&raw, &value, sizeof(raw));
+    gta4_fold_action("input.axis", (uint32_t(padIdx) << 16) | (axisIdx & 0xffff), raw);
+}
+#endif
+
+JNIEXPORT void JNICALL
+Java_com_gta4recomp_MainActivity_nativeOnPadMotion(
+    JNIEnv *env, jobject thiz, jint padIdx, jfloat lx, jfloat ly, jfloat rx, jfloat ry,
+    jfloat lt, jfloat rt, jint l2Edge, jint r2Edge, jint pov) {
+    if (!OwnsActivity(env, thiz)) return;
+    const float axes[] = {lx, ly, rx, ry, lt, rt};
+#if defined(GTA4_FOLD8_CE) && defined(GTA4_ENABLE_DXVK_NATIVE)
+    for (int i = 0; i < 6; ++i)
+        if (i < 4 || axes[i] >= 0) TracePadAxis(padIdx, i, axes[i]);
+    if (l2Edge >= 0) gta4_fold_action("input.button", (uint32_t(padIdx) << 16) | 10u, l2Edge);
+    if (r2Edge >= 0) gta4_fold_action("input.button", (uint32_t(padIdx) << 16) | 11u, r2Edge);
+#endif
+#if defined(GTA4_LINK_RUNTIME) && defined(GTA4_ENABLE_SDL2)
+    gta4_input_inject_pad_motion(padIdx, axes, l2Edge, r2Edge, pov);
+#else
+    (void)padIdx; (void)axes; (void)l2Edge; (void)r2Edge; (void)pov;
+#endif
+}
+
 JNIEXPORT void JNICALL
 Java_com_gta4recomp_MainActivity_nativeOnPadAxis(
     JNIEnv *env, jobject thiz, jint padIdx, jint axisIdx, jfloat value) {
     if (!OwnsActivity(env, thiz)) return;
 #if defined(GTA4_FOLD8_CE) && defined(GTA4_ENABLE_DXVK_NATIVE)
-    uint32_t raw;
-    std::memcpy(&raw, &value, sizeof(raw));
-    gta4_fold_action("input.axis", (uint32_t(padIdx) << 16) | (axisIdx & 0xffff), raw);
+    TracePadAxis(padIdx, axisIdx, value);
 #endif
 #if defined(GTA4_LINK_RUNTIME) && defined(GTA4_ENABLE_SDL2)
-    float clamped = static_cast<float>(value);
-    if (axisIdx == 4 || axisIdx == 5) {
-        clamped = std::clamp(clamped, 0.0f, 1.0f);
-    } else {
-        clamped = std::clamp(clamped, -1.0f, 1.0f);
-    }
-    gta4_input_inject_pad_axis(static_cast<int>(padIdx), static_cast<int>(axisIdx), clamped);
+    gta4_input_inject_pad_axis(padIdx, axisIdx, value);
 #else
     (void)padIdx; (void)axisIdx; (void)value;
 #endif

@@ -7,12 +7,18 @@ static int update_after_unlock(pthread_mutex_t *lock);
 #undef pthread_mutex_unlock
 
 static int pending;
+static gta4_xinput_state_t *sample;
 
 static int update_after_unlock(pthread_mutex_t *lock) {
     int rc = pthread_mutex_unlock(lock);
     if (!rc && lock == &g_inj_lock && pending) {
         pending = 0;
         gta4_input_inject_pad_axis(0, 0, -1.0f);
+    }
+    if (!rc && lock == &g_inj_lock && sample) {
+        gta4_xinput_state_t *dst = sample;
+        sample = NULL;
+        if (!gta4_sdl_get_xinput_state(0, dst)) abort();
     }
     return rc;
 }
@@ -32,6 +38,24 @@ int main(void) {
                 a.packet_number, a.thumb_lx, b.packet_number, b.thumb_lx, c.packet_number, c.thumb_lx);
         return 1;
     }
-    puts("PASS: CE joystick axis and XInput packet are sampled together");
+    /* Poll at the first unlock during a turn. Digital L2 stays held. */
+    const float axes[6] = {1, .5f, -1, -.5f, -1, .5f};
+    gta4_input_inject_pad_axis(0, 4, 1.0f);
+    if (!gta4_sdl_get_xinput_state(0, &c)) return 1;
+    sample = &a;
+    gta4_input_inject_pad_motion(0, axes, -1, 1, 4500);
+    if (sample || a.packet_number != c.packet_number + 1 ||
+        a.thumb_lx != 32767 || a.thumb_ly != -16384 ||
+        a.thumb_rx != -32767 || a.thumb_ry != 16384 ||
+        a.left_trigger != 255 || a.right_trigger != 127 ||
+        a.buttons != (GTA4_XINPUT_DPAD_UP | GTA4_XINPUT_DPAD_RIGHT)) return 1;
+    if (!gta4_sdl_get_xinput_state(0, &b) || b.packet_number != a.packet_number) return 1;
+
+    gta4_input_inject_pad_motion(0, axes, -1, -1, 4500);
+    gta4_input_edge_ev_t edges[3];
+    if (gta4_sdl_pop_pad_events(0, edges, 3, 0) != 2 ||
+        edges[0].ofs != 0x3b || edges[0].data != 0x80 ||
+        edges[1].ofs != 0x20 || edges[1].data != 4500) return 1;
+    puts("PASS: CE joystick axes, trigger edges and D-pad share one XInput snapshot");
     return 0;
 }
