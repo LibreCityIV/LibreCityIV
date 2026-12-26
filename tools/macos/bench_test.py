@@ -4,12 +4,14 @@ import fcntl
 import io
 import json
 from pathlib import Path
+import re
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 import bench
+from ce_hooks import DODGE, visual_hooks
 import scenes
 
 
@@ -18,6 +20,23 @@ class BenchTest(unittest.TestCase):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
+
+    def test_visual_hooks_follow_the_selected_runtime(self):
+        manifest = (bench.ROOT / "cmake/MacVisual.cmake").read_text()
+        sources = re.findall(r"runtime/(?:weather|motion)/\w+\.c", manifest)
+        for enabled in (False, True):
+            actual = sorted(name for src in sources
+                            if enabled or src != "runtime/motion/ce_dodge.c"
+                            for name in re.findall(r"void __wrap_(L_[0-9A-F]{8})\(", (bench.ROOT / src).read_text()))
+            self.assertEqual(visual_hooks(bench.ROOT, melee_dodge=enabled), actual)
+            self.assertEqual(DODGE in actual, enabled)
+        android = Path("android/app/src/main/cpp/CMakeLists.txt")
+        (self.root / android).parent.mkdir(parents=True)
+        raw = (bench.ROOT / android).read_text()
+        for bad in (raw.replace(DODGE, "absent"), raw + " --wrap=L_00123456"):
+            (self.root / android).write_text(bad)
+            with self.assertRaises(ValueError):
+                visual_hooks(self.root)
 
     def test_orders(self):
         for case in scenes.STOCK:

@@ -166,6 +166,56 @@ to use the project’s pinned downloads. Building never authorizes deploying.
 Follow the [device rules](../../fold8/STATUS.md#device-rules) and use only
 copies in the Motion package. Existing device tools target other IDs.
 
+### Mac Visual
+
+The Mac stock build still selects ten wrappers. The optional switch
+adds the same eleventh wrapper as Android. Both the archive producer and
+the host builder check [the same inventory](../macos/ce_hooks.py).
+Use a separate output per variant or let `--lift` update its own
+verified units. With `--archive`, the selected option must match the receipt.
+
+```sh
+bash tools/macos/build_visual.sh --out "$PRIVATE/mac-a" --deps "$MAC_DEPS" --lift "$PRIVATE_LIFT"
+bash tools/macos/build_visual.sh --out "$PRIVATE/mac-b" --deps "$MAC_DEPS" --lift "$PRIVATE_LIFT" --melee-dodge
+bash tools/macos/lift_test.sh "$PRIVATE/mac-b/lift/libgta4lifted.a"
+```
+
+The existing Mach-O fixtures cover the weather, contact and recovery
+paths. They check that those features still link. The dedicated dodge
+tests above check the input change.
+
+<a id="high-guard"></a>
+## Optional opponent high guard
+
+[Guard study and limits](../../docs/motion-high-guard.ru.md). Generate a
+private loose override from the owner's PC CE files. The parent of the
+new directory must exist. Do not put it inside Git or a game installation.
+
+```sh
+python3 -B tools/motion/guard.py --game "$IV_ROOT" --out "$PRIVATE/guard"
+python3 -B tools/motion/reference.py --source "$DELIRIUM" --responses \
+  --game "$IV_ROOT" --update "$PRIVATE/guard"
+```
+
+An optional `--update "$LOOSE"` on `guard.py` checks the effective
+bindings and table inputs with a mod applied. It never merges a different
+action table. The output contains game data. Keep it private.
+The [optional reference setup](#reference) compares 300 pre-contact
+decisions on stock IV. With this trial, expect four changed gang decisions,
+all four changing the guard flag, zero pedestrian changes and no changes
+to post-contact choices, counters, their recipients or damage.
+The check uses an isolated, pinned Delirium build. No Delirium code ships.
+
+On the CE build `update/` alone does not activate this override.
+In a separate offline Motion profile, the tested relative path under
+the app's files directory is `gta4_writable/common/data/action_table.csv`.
+Use a fresh profile with no existing override. Close the app between
+variants. The private file must match the generated SHA-256 before use
+and before removing just that file for rollback. The two Motion APKs
+share storage. Changing APK alone does not withdraw the override.
+The host test checks the actual CE path resolver, including fallback.
+No installation, transfer or device activity is part of these commands.
+
 <a id="ce-melee"></a>
 ## Optional original CE predicates on Mac
 

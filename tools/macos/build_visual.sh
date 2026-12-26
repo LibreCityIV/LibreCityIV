@@ -11,7 +11,6 @@ import json
 import os
 from pathlib import Path
 import platform
-import re
 import shutil
 import subprocess
 import sys
@@ -19,6 +18,8 @@ import tempfile
 
 script = Path(sys.argv[1]).resolve()
 tools, repo = script.parent, script.parents[2]
+sys.path.insert(0, str(tools))
+from ce_hooks import visual_hooks
 p = argparse.ArgumentParser(prog=script.name, description="Build Mac Visual offline from local inputs.")
 p.add_argument("--out", type=Path, required=True, help="dedicated external build directory")
 inputs = p.add_mutually_exclusive_group(required=True)
@@ -30,6 +31,7 @@ deps.add_argument("--deps", type=Path, default=repo / "build/deps_mac", help="in
 deps.add_argument("--sources", type=Path, help="local DXVK, DirectXMath, zlib-ng and OpenAL Soft trees")
 p.add_argument("--openal", type=Path, help="build OpenAL Soft locally instead of using installed library")
 p.add_argument("--opt", choices=["0", "1"], help="translation optimization level (default 1)")
+p.add_argument("--melee-dodge", action="store_true", help="include the optional CE player dodge hook")
 p.add_argument("--jobs", type=int, choices=range(1, 5), default=3)
 p.add_argument("--prefix", type=Path, default=os.getenv("GTA4_BREW_PREFIX", "/opt/homebrew"),
                help="prefix containing SDL2 and FFmpeg")
@@ -90,9 +92,8 @@ def check_archive(archive):
     proof = archive.with_name("lifted.json")
     require(archive.parent, [archive.name, proof.name])
     data = json.loads(proof.read_text())
-    hooks = re.findall(r"--wrap=(L_[0-9A-F]{8})",
-                       (repo / "android/app/src/main/cpp/CMakeLists.txt").read_text())
-    if (len(set(hooks)) != 10 or set(data.get("hooks", {})) != set(hooks)
+    hooks = visual_hooks(repo, melee_dodge=a.melee_dodge)
+    if (set(data.get("hooks", {})) != set(hooks)
             or data.get("archive") != sha(archive) or data.get("opt") not in ("0", "1")):
         p.error("CE archive or hook inventory does not match lifted.json")
     run("xcrun", "lipo", archive, "-verify_arch", "arm64")
@@ -163,7 +164,7 @@ try:
         sys.exit(0)
     if a.lift:
         run(sys.executable, "-B", tools / "lift.py", "--lift", a.lift.resolve(), "--out", out / "lift",
-            "--opt", a.opt or "1", "--jobs", jobs)
+            "--opt", a.opt or "1", "--jobs", jobs, *(["--melee-dodge"] if a.melee_dodge else []))
         archive = out / "lift/libgta4lifted.a"
         archive_hash = check_archive(archive)
     binary = out / "build"
@@ -173,6 +174,7 @@ try:
     if host.exists() and (not stamp.exists() or json.loads(stamp.read_text()) != [key, sha(host)]):
         host.unlink()  # Force relinking after an archive replacement preserving old timestamps.
     build(repo, binary, "mac_visual", "-DGTA4_MAC_VISUAL=ON", f"-DGTA4_LIFTED_ARCHIVE={archive}",
+          "-DGTA4_IV_DODGE=" + ("ON" if a.melee_dodge else "OFF"),
           f"-DGTA4_DEPS_MAC_DIR={deps_dir}", f"-DGTA4_BREW_PREFIX={prefix}")
     if sha(archive) != archive_hash:
         p.error("CE archive changed during link")

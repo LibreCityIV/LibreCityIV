@@ -243,6 +243,47 @@ fn replies(base: &Data, update: &Data) -> Check<Counters> {
     Ok(d)
 }
 
+// The pre-contact decision is different from reacting to an existing hit.
+// Reuse the same selector, including fallback on a missing target.
+fn before_hit(data: &Data, role: &[u8], id: u32, distance: f32, time: f32, draw: u32) -> Choice {
+    let player = person(data, true, b"unarmed_player", 200., &|_| true);
+    let task = (id != 0).then_some((id, Some((time, 0.))));
+    let opponent = Opponent { task, lies: delirium_data::kv!(1 int), crouched: false, ask: &player };
+    let point = [0., distance, 0.];
+    let target = Target {
+        entity_type: delirium_data::kv!(0 int),
+        point: &|_, _| Some(point),
+        opponent: Some(&opponent),
+        special: Special { point, forward: [0., -1., 0.], ..Default::default() },
+    };
+    let ask = Ask {
+        target: Some(target),
+        kind: Some(delirium_data::map::hash_bytes(b"Melee", 0)),
+        idle: Some(true),
+        lock_on: true,
+        ..person(data, false, role, 190., &|_| true)
+    };
+    let mut choice: Choice = melee::choose(&data.table, &ask, || draw).into();
+    choice.block = row(data, choice).is_some_and(|r| r.is_a_block);
+    choice
+}
+
+fn openings(base: &Data, update: &Data, ids: impl Iterator<Item = u32>) -> [Delta; 2] {
+    let mut delta = [Delta::default(), Delta::default()];
+    for id in ids.chain([0]) {
+        for (i, role) in [b"unarmed_ped" as &[u8], b"unarmed_gang"].into_iter().enumerate() {
+            for (distance, time) in [(0.95, 0.12), (1.27, 0.12), (1.34, 0.12), (1.65, 0.12), (1.27, 0.40)] {
+                // First two CRT draws from seed 1 in the paired CE calls.
+                for draw in [41, 18467] {
+                    let pick = |data: &Data| before_hit(data, role, id, distance, time, draw);
+                    delta[i].compare(base, update, pick(base), pick(update));
+                }
+            }
+        }
+    }
+    delta
+}
+
 enum Request {
     Contact { blocking: bool, pool: bool },
     Forced,
@@ -321,6 +362,7 @@ pub(super) fn compare(base: &Data, update: &Data) -> Check<()> {
         return Err("no unarmed player strikes in base".into());
     }
     let Counters { player: counter, recipient, changed_damage } = replies(base, update)?;
+    let [ped, gang] = openings(base, update, left.keys().filter(|id| right.contains_key(id)).copied());
     let mut diff = Delta::default();
     let mut blocked = 0;
     let mut switches = 0;
@@ -364,7 +406,8 @@ pub(super) fn compare(base: &Data, update: &Data) -> Check<()> {
     }
     println!(
         "response_strikes={} removed_strikes={} added_strikes={} changed_hit_damage={} changed_object_multiplier={} \
-         front_blocks={} side_switches={} \
+         opening_probes={} changed_ped_openings={} changed_ped_guards={} \
+         changed_gang_openings={} changed_gang_guards={} front_blocks={} side_switches={} \
          no_result_without_hits_pool={} matched_probes={} changed_choices={} changed_moves={} \
          changed_block_flags={} changed_physical={} changed_clips={} lost_moves={} \
          after_miss={} after_contact={} changed_after_miss={} changed_after_contact={} \
@@ -376,6 +419,11 @@ pub(super) fn compare(base: &Data, update: &Data) -> Check<()> {
         right.keys().filter(|id| !left.contains_key(*id)).count(),
         damage,
         multiplier,
+        ped.probes + gang.probes,
+        ped.rules,
+        ped.guards,
+        gang.rules,
+        gang.guards,
         blocked,
         switches,
         without,

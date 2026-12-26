@@ -4,6 +4,67 @@
 
 **Next independent result wanted** · Run [the clean checkout checks](../CONTRIBUTING.md). For Android, start with the empty fixture, then reproduce the mission and both cold loads on one identified build.
 
+## 26 December 2026 UTC · high guard during the opponent's wind-up
+
+The [optional data trial](../docs/motion-high-guard.ru.md) combines IV's
+high block, opponent clip window and a genuine jab alternative. Added
+a [builder](../tools/motion/guard.py) and a pre-contact check using the
+pinned Delirium reader. No new combat controller or asset in the tree.
+
+* Rejected a general idle block (11 of 64 with no swing), wider reach
+  (64 of 64 at 1.65 m) and matching by player move name alone (five
+  unwanted guards on an artificial NPC using a player's jab). Fixed a
+  missing ped method and initialized the actual pad history following
+  a failed emulated ARM read. Replayed both x86 tables with 222 cases
+  and two stances, 14,656 pairs. 353 jab/cross choices became blocks,
+  no differences for ordinary pedestrians or in final RNG state.
+* Moving the player test to the beginning retained all 14,656 choices
+  by name. It moves existing action indices by one. On a gang jab at
+  1.27 m it cut the added emulated AArch64 instructions from 101,682 to
+  40,166 on top of 518,894. These counts exclude real allocation, world
+  updates and streaming. No device performance estimate.
+* Replayed 896 decisions per table in each private APK library from
+  845455f. All 3,584 matched CE x86, including the final cheaper layout.
+  DLL loading, TLS and allocation are modelled. 300 pre-contact choices
+  per table also matched the independent upstream reader. SDK5, SDK6
+  and base effective inputs produced the same private override 567f91593ec9.
+  The CE host resolver preferred writable, ignored update and reverted
+  to stock on removal. Neither APK installs the override.
+* Discovered the added Android-only option broke Mac Visual's archive
+  inventory. Reproduced rejection of a real ten-hook Mach-O archive,
+  shared the inventory check and kept ten as default. Rebuilt with
+  that archive. The same archive is rejected with --melee-dodge.
+  Two fresh O1 builds from the same translation at 845455f differed
+  in two of 258 objects (chunk 247 and lift_wrap). Mac archive prefixes
+  b10bba8148e596ae and d76d7882a33c6ace. Both passed lift_test.sh.
+* 41 focused tests, 25 Mac supervisor/scene/movie tests, 11 upstream
+  comparison tests, all 66 portable checks and verify.py --host
+  (670 run, 3 private trace checks skipped). No phone, reference 150,
+  save, installation or Core worktree changes. Next, does a guard
+  actually reach the fighter's forearms before contact in a live scene?
+
+## 26 December 2026 · independent Motion package, no device use
+
+Two [private APKs](../tools/motion/README.md#dodge) built at 845455f
+as `com.gta4recomp.fold8.motion`. Both have the same diagnostic O2
+precise CE archive `0e6b0340f9e4`, game DXVK, NDK 28, platform 29,
+Kotlin, local debug identity and host ThinLTO. No PGO. The sole input
+difference was `melee_dodge`. Control APK `bd513e25c73a2f46`,
+candidate `7de576363b93e43e` (SHA-256 prefixes). Both verified,
+38,483,088 bytes each. Only the runtime DSO and signature metadata
+differed inside the packages. Candidate .text grew by 832 bytes.
+
+Rechecked both unstripped libraries against their APKs. The only load
+segment differences after stripping were header section-table fields.
+A private call through the two built DSOs warmed only the synthetic
+virtual methods for health and clip evaluation. All 140 results matched
+the [same 70 x86 pairs](checks/motion_dodge.py), including register,
+stack and memory checks. In the main grid the ordinary accepted path
+cost 40 more emulated instructions, the still-expired path 117, the
+successful extra path 2,595 including the remaining game checks.
+No Android lifecycle or live input was exercised. Compare short tap vs
+held guard in the actual combat task before deciding to promote.
+
 ## 26 December 2026 · first player-facing combat option, unarmed dodge
 
 [Why and where](../docs/motion-input.ru.md#lab) · [How to compare](../tools/motion/README.md#dodge).

@@ -3,8 +3,10 @@ import importlib.util
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
+from unittest import mock
 
 LAB = Path(__file__).resolve().parents[2] / "tools/motion"
 spec = importlib.util.spec_from_file_location("pose_measure", LAB / "measure.py")
@@ -13,6 +15,10 @@ spec.loader.exec_module(measure)
 spec = importlib.util.spec_from_file_location("roster", LAB / "roster.py")
 roster = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(roster)
+spec = importlib.util.spec_from_file_location("motion_guard", LAB / "guard.py")
+guard = importlib.util.module_from_spec(spec)
+with mock.patch.dict(sys.modules, roster=roster):
+    spec.loader.exec_module(guard)
 
 
 @unittest.skipUnless(shutil.which("cc"), "requires a C11 compiler")
@@ -25,6 +31,107 @@ class DodgeTest(unittest.TestCase):
                             "fold8/checks/ce_dodge.c", "runtime/motion/ce_dodge.c", "-o", exe],
                            cwd=root, check=True, timeout=60)
             subprocess.run([exe], check=True, timeout=10)
+
+
+class GuardTest(unittest.TestCase):
+    @staticmethod
+    def inputs():
+        # Synthetic rows with distinctive values in every untouched column.
+        def rule(name, tag):
+            return b",".join([name.encode(), *(f"{tag}{i}".encode() for i in range(1, 42))]) + b"\r\n"
+
+        rules = [rule("Test_is_opponent_ai_Act", "check"), rule("Tough_Block_High_Intro_Act", "guard"),
+                 rule("Tough_Block_Kick_Act", "kick"), rule("Tough_Jab_Act", "jab")]
+        rules += [rule(f"Dodge_{move}_Act", tag) for tag, move, _ in guard.MOVES]
+        raw = b"// RESULTS:\r\n\xfe\r\n// ACTIONS:\r\n" + b"".join(rules) + b"// RESULTS:\r\n\xff"
+        defaults = b"".join(f"{tag} common:/data/{name}\n".encode() for tag, name in roster.BOUND.items())
+        return {guard.TABLE: raw, "meleeanims.dat": b"demo", "default.dat": defaults}
+
+    def test_only_new_defensive_choices(self):
+        raw = self.inputs()[guard.TABLE]
+        old, new = (data.splitlines(True) for data in (raw, guard.insert(raw)))
+        self.assertEqual(new[:3] + new[4:-6] + new[-2:], old)
+        check = new[3].decode().strip().split(",")
+        rules = [line.decode().strip().split(",") for line in new[-6:-2]]
+        self.assertEqual([check[i] for i in (0, 3, 4)], ["MotionCheckPlayer", "MotionFilter", "player"])
+        self.assertEqual([x[0] for x in rules], ["MotionGuardHookL", "MotionGuardHookR",
+                                                "MotionGuardJab", "MotionGuardCross"])
+        for i, row in enumerate(rules):
+            expected = old[4].decode().strip().split(",")
+            tag = row[0].removeprefix("MotionGuard")
+            expected[0], expected[5], expected[9] = row[0], "1", "1.0 : 500.0"
+            expected[28:32] = [tag + "28", tag + "29", tag + "30", "kick31"]
+            expected[34:37] = ["1.0 : 1.4" if i < 2 else "1.1 : 1.3", tag + "35", check[0]]
+            expected[38] = "Tough_Jab_Act"
+            self.assertEqual(row, expected)
+        for bad in (old[4] + raw, raw.replace(b"guard41", b",x"), raw.replace(b"Dodge_Jab", b"Missing")):
+            with self.assertRaises(ValueError):
+                guard.insert(bad)
+
+    def test_pin_inputs_and_keep_outputs_private(self):
+        files = self.inputs()
+        trial = guard.insert(files[guard.TABLE])
+
+        def digest(name):
+            return guard.sha256(files[name]).hexdigest()
+
+        with tempfile.TemporaryDirectory() as work, mock.patch.multiple(
+                guard, BASE=digest(guard.TABLE), GROUPS=digest("meleeanims.dat"),
+                TRIAL=guard.sha256(trial).hexdigest()):
+            root = Path(work)
+            game, mod = root / "game", root / "mod"
+            data = Path("common/data")
+            for folder in (game, mod):
+                (folder / data).mkdir(parents=True)
+            for name, raw in files.items():
+                (game / data / name).write_bytes(raw)
+            (mod / data / "other").write_bytes(b"untouched")
+            out = root / "trial"
+            self.assertEqual(guard.build(game, out, [mod]).read_bytes(), trial)
+            self.assertEqual(out.stat().st_mode & 0o077, 0)
+            for name in files:
+                conflict = mod / data / name
+                conflict.write_bytes(b"conflict")
+                with self.assertRaises(ValueError):
+                    guard.build(game, root / "bad", [mod])
+                self.assertFalse((root / "bad").exists())
+                conflict.unlink()
+            (root / "repo/.git").mkdir(parents=True)
+            link = root / "alias"
+            link.symlink_to(game, target_is_directory=True)
+            for bad in (out, game / "new", mod / "new", link / "new", root / "repo/new"):
+                with self.assertRaises(ValueError):
+                    guard.build(game, bad, [mod])
+            self.assertEqual(roster.loose(game), files)
+            with mock.patch.object(guard, "TRIAL", "wrong"):
+                with self.assertRaises(ValueError):
+                    guard.generate(files)
+
+    @unittest.skipUnless(sys.platform == "darwin" and shutil.which("clang"), "Apple linker required")
+    def test_ce_override_and_clean_rollback(self):
+        from profiles_host import HARNESS, ROOT
+        with tempfile.TemporaryDirectory() as work:
+            tmp = Path(work)
+            exe = tmp / "resolve"
+            subprocess.run(["clang", "-DGTA4_FOLD8_CE=1", "-std=c11", "-O1", "-Wl,-dead_strip",
+                            "-x", "c", "-", "runtime/win32/kernel32_shim.c", "-o", exe],
+                           input=HARNESS, cwd=ROOT, check=True, text=True, timeout=60)
+            rel = Path("common/data") / guard.TABLE
+            guest = "C:\\GTAIV\\" + str(rel).replace("/", "\\")
+
+            def selects(folder):
+                result = subprocess.check_output([exe, guest, guest.upper(), str(rel)], cwd=tmp,
+                                                 env={"HOME": work}, text=True, timeout=10)
+                self.assertEqual(result.splitlines(), [str(folder / rel)] * 3)
+
+            game, writable = Path("game"), Path("writable")
+            for folder in [game, game / "update", writable]:
+                path = tmp / folder / rel
+                path.parent.mkdir(parents=True)
+                path.write_bytes(b"demo")
+                selects(writable if folder == writable else game)
+            (tmp / writable / rel).unlink()
+            selects(game)
 
 
 class RegistrationTest(unittest.TestCase):
