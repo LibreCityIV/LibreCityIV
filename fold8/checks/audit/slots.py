@@ -48,6 +48,10 @@ struct { bool active() const { return state == 1; } } g_session;
 static bool OwnsActivity(JNIEnv *, jobject) { return state != 2; }
 extern "C" JNIEXPORT void JNICALL
 Java_com_gta4recomp_MainActivity_fakeState(JNIEnv *, jclass, jint value) { state = value; }
+extern "C" JNIEXPORT void JNICALL
+Java_com_gta4recomp_MainActivity_lastEpisode(JNIEnv *, jclass, jint value) {
+    gta4_trilogy_set_episode(static_cast<gta4_episode_t>(value));
+}
 '''
     driver += function("std::string JStringToStd(") + "\n" + function("std::string JoinPath(")
     driver += '\nextern "C" ' + function("JNIEXPORT jstring JNICALL\nJava_com_gta4recomp_MainActivity_nativeImportSlot(")
@@ -81,6 +85,7 @@ def main():
         tmp = Path(folder)
         cp, stdlib = apk.kotlin(args.cache or tmp / "kotlin", offline=not args.fetch)
         (tmp / "fixture").write_bytes(fixture())
+        (tmp / "next").write_bytes(fixture(missions=2))
         (tmp / "episode").write_bytes(fixture("TLAD - Synthetic"))
         (tmp / "limit").write_bytes(fixture(size=16 << 20))
         compile_import(tmp, home)

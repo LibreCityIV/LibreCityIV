@@ -1191,8 +1191,8 @@ Java_com_gta4recomp_MainActivity_nativeImportSlot(
     std::unique_lock<std::mutex> guard(g_slot_launch_mutex, std::try_to_lock);
     if (!guard.owns_lock() || !OwnsActivity(env, thiz) || g_session.active())
         return env->NewStringUTF("ERROR: Import cancelled. Stop the game and retry.");
-    if (gta4_atomic_write_file(path.c_str(), data.get(), size))
-        return env->NewStringUTF("ERROR: Import unconfirmed. Check SGTA400 before retrying.");
+    if (gta4_import_iv_slot(path.c_str(), data.get(), size))
+        return env->NewStringUTF("ERROR: Import unconfirmed. Check SGTA400 and its backup before retrying.");
     return env->NewStringUTF("Imported SGTA400. Load it in-game to verify progress.");
 #else
     return env->NewStringUTF("ERROR: Import requires the CE runtime");

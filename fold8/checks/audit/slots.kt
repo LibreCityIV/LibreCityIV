@@ -14,6 +14,7 @@ object contentResolver {
 private lateinit var profile: File
 private fun getInternalSaveDir() = profile
 private external fun fakeState(value: Int)
+private external fun lastEpisode(value: Int)
 
 class Intent(val action: String) {
     companion object {
@@ -92,6 +93,26 @@ fun main(args: Array<String>) {
         reject("busy-$state", input.inputStream())
     }
     fakeState(0)
+    val replacement = File(args.single(), "next").readBytes()
+    for (episode in 0..2) {
+        lastEpisode(episode)
+        val damaged = setup("last-$episode")
+        val good = File(profile, "SGTA400.bak")
+        damaged.writeBytes(replacement.copyOf().apply { this[lastIndex] = 1 })
+        good.writeBytes(input)
+        repeat(2) {
+            check(importSaveFromUri(Uri(replacement.inputStream())).startsWith("Imported SGTA400"))
+            check(damaged.readBytes().contentEquals(replacement))
+            check(good.readBytes().contentEquals(input)) { "Lost backup after episode $episode" }
+        }
+    }
+    lastEpisode(0)
+    val otherCampaign = setup("existing-episode")
+    val episodeBytes = File(args.single(), "episode").readBytes()
+    otherCampaign.writeBytes(episodeBytes)
+    check(!importSaveFromUri(Uri(input.inputStream())).startsWith("Imported"))
+    check(otherCampaign.readBytes().contentEquals(episodeBytes))
+    check(File(profile, "SGTA400.bak").readText() == "previous")
     val previous = setup("retry")
     previous.writeBytes(input)
     repeat(2) {
