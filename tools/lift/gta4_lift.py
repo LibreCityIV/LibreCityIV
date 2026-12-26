@@ -55,7 +55,8 @@ _jumps = lift_inputs.helper("jump_tables")
 _registers = lift_inputs.helper("registers")
 SCAN_LIMIT, resolve_jumptable, scan_limit = _jumps.SCAN_LIMIT, _jumps.resolve_jumptable, _jumps.scan_limit
 RegisterPlan, skip_reason, leaf_clobbers = _registers.RegisterPlan, _registers.skip_reason, _registers.leaf_clobbers
-lower_sse = lift_inputs.helper("ordered_sse").lower_sse
+_ordered_sse = lift_inputs.helper("ordered_sse")
+lower_sse = _ordered_sse.lower_sse
 lower_addresses = lift_inputs.helper("guest_address").lower_addresses
 
 from capstone.x86 import X86_OP_IMM, X86_OP_MEM, X86_OP_REG, X86_REG_ESP, X86_REG_SP
@@ -293,7 +294,7 @@ class GTA4Lifter(Lifter):
 
         # The inherited lowering takes the low half of rdxm. A volatile
         # 16-byte load would fault on a valid m64 at the end of a page.
-        if (self.promote_registers == "precise-ordered" and m in ("movq", "cvtdq2pd")
+        if (self.promote_registers in lift_inputs.ORDERED_MEMORY and m in ("movq", "cvtdq2pd")
                 and s.type == X86_OP_MEM and self._is_xmm(d)):
             src = f"rd64({self.addr_expr(insn, s)})"
             dst = f"c->xmm[{self._xi(d)}]"
@@ -897,7 +898,7 @@ class GTA4Lifter(Lifter):
             self.stat_dead_flags += 1
             self.stat_dead_cmp_test += 1
             if ah_dead and not af_clear:
-                if self.promote_registers == "precise-ordered" and ops0[1].type == X86_OP_MEM:
+                if self.promote_registers in lift_inputs.ORDERED_MEMORY and ops0[1].type == X86_OP_MEM:
                     return [f"(void){b_expr};"]
                 return ["/* fused dead comiss+lahf+test */"]
             return [f"{{ {ctype} _a = {a_expr}, _b = {b_expr};{ah_set}{af_clear} }}"]
@@ -988,7 +989,7 @@ class GTA4Lifter(Lifter):
         m = insn.mnemonic
         ops = insn.operands
 
-        if self.promote_registers == "precise-ordered":
+        if self.promote_registers in lift_inputs.ORDERED_MEMORY:
             # A dead result or a false condition does not cancel the load.
             if m in ("cmp", "test") and not (live_after & (ALL_FLAGS if m == "cmp" else LOGIC_FLAGS)):
                 for op in ops:
@@ -1540,7 +1541,7 @@ class GTA4Lifter(Lifter):
         # synchronization points in the same pass as instruction selection.
         plan = None
         precise = self.promote_registers in lift_inputs.PRECISE
-        ordered = self.promote_registers == "precise-ordered"
+        ordered = self.promote_registers in lift_inputs.ORDERED_MEMORY
         if self.promote_registers:
             reason = skip_reason(insns, experimental_fp=self.promote_registers == "experimental-fp",
                                  ordered_sse=precise)
@@ -1629,13 +1630,17 @@ class GTA4Lifter(Lifter):
             init, save, load = plan.transfers()
             out.extend(init)
             if precise:
-                # Never share an address base across a label or a CPU barrier.
+                # Never share an address base or scalar chain across a label or a CPU barrier.
+                chains = self.promote_registers == "precise-chain"
                 first = 0
                 for pos in range(len(body) + 1):
                     if pos < len(body) and not isinstance(body[pos], str) and body[pos][1] is not None:
                         continue
-                    if pos - first >= 6:
+                    if pos - first >= (2 if chains else 6):
                         group = lower_addresses([entry[1] for entry in body[first:pos]])
+                        if chains:
+                            saved = _ordered_sse.lower_scalar_chains(group, first)
+                            self.register_stats["merged_nan_checks"] += saved
                         for k, lowered in enumerate(group, first):
                             body[k] = (body[k][0], lowered, *body[k][2:])
                     first = pos + 1
@@ -2620,6 +2625,7 @@ def selftest():
     registers_test.run()
     registers_test.run("precise")
     registers_test.run("precise-ordered")
+    registers_test.run("precise-chain")
 
     # 5. Inter-procedural two-pass EFLAGS DCE + 12,000 randomized execution equivalence checks
     _run_dce_fuzz_equivalence(lf)
@@ -2854,8 +2860,9 @@ def main():
     modes = ap.add_mutually_exclusive_group()
     modes.add_argument("--ordered-sse", action="store_true", help="Preserve Intel NaN selection on SIMD arithmetic")
     modes.add_argument("--promote-registers", nargs="?", const="on", choices=lift_inputs.PROMOTIONS[1:],
-                       help="Local registers. precise includes ordered SSE and local flags. precise-ordered also "
-                            "orders guest accesses (experimental). experimental-fp may change NaNs")
+                       help="Local registers. precise includes ordered SSE and local flags. Experimental "
+                            "precise-ordered orders guest accesses and precise-chain also shares scalar NaN "
+                            "checks. experimental-fp may change NaNs")
     args = ap.parse_args()
 
     lift(args, pefile.PE(args.pe, fast_load=True))
