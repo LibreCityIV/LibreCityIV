@@ -17,7 +17,10 @@ You should see passing tests and two rows of [display timing results](fold8/evid
 | Python or testing | [Save fixtures](fold8/checks/iv_save_test.py) | [Reject malformed inputs safely](https://github.com/LibreCityIV/LibreCityIV/issues/1) |
 | Performance | [Frame intervals](fold8/checks/cadence_test.py) | [Report p99 without changing the default CSV](https://github.com/LibreCityIV/LibreCityIV/issues/3) |
 | Graphics | [shadow passes](fold8/checks/scene_passes_test.py) | [Test ambiguous clears](https://github.com/LibreCityIV/LibreCityIV/issues/2) |
-| Mods | [Rain and ripples](fold8/mods/README.md) | Test one effect on wet pavement and dry ground |
+| Engine profiling | [Shadow batching](fold8/checks/batch_perf.py) | [Measure CPU time per draw saved](https://github.com/LibreCityIV/LibreCityIV/issues/4) |
+| Android frame pacing | [Scheduler report](fold8/checks/deadline_runqueue.py) | [Distinguish late buffers from late presentation requests](https://github.com/LibreCityIV/LibreCityIV/issues/5) |
+| Weather effects | [Footstep ripples](fold8/mods/README.md) | [Test a puddle beside a curb on a slope](https://github.com/LibreCityIV/LibreCityIV/issues/6) |
+| Mod compatibility | [Rain settings](fold8/checks/rain_xml.py) | [Preserve FusionFix settings when changing rain speed](https://github.com/LibreCityIV/LibreCityIV/issues/7) |
 | The feel of IV | [Describe a scene](https://github.com/LibreCityIV/LibreCityIV/issues/new?template=scene.yml) | One specific mismatch and a way to judge it in motion |
 | Android or C++ | [Build instructions](docs/build.md) and [source map](ARCHITECTURE.md) | Reproduce an issue on one build with one setting changed |
 

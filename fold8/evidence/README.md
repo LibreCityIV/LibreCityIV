@@ -20,8 +20,12 @@ One drive per build gave 40 pairs of moving windows on the 100–750 m stretch. 
 
 Run `python3 -B fold8/evidence/report.py` from the repository root to reproduce the table. The [script](report.py) checks the totals against three distance bands in the [exported summaries](deep-pairs.csv). The raw traces are private.
 
+Can the [scheduler report distinguish a late buffer from a late presentation request](https://github.com/LibreCityIV/LibreCityIV/issues/5)?
+
 ## Fewer draw calls cost more CPU time
 
 On build `2fa9ac06`, FoldBatch combined shadow draws. [All 12 shadow maps](engine-shadow.csv) matched across three frames. That check covers only the shadow passes. In a separate [fixed-camera test](engine-plain.csv), batching removed 349,581 of 1,377,742 D3D9 draws (25.37%). Mean render-thread CPU time between Present calls rose from 14.725 to 15.430 ms. Each mode contributed 480 frames and 476 within-block intervals across two A–B–B–A cycles. No display or battery gain was established.
+
+Which stage costs the most per draw saved? [Extend the batch report using synthetic data](https://github.com/LibreCityIV/LibreCityIV/issues/4).
 
 A separate [control run](integrated-runs.json) without profile-guided optimization (`ba54bf67`, entry `control`) stopped showing new frames in windows 36–42. The last telemetry frame was 4,413 and shutdown timed out. The cause remains unknown.
