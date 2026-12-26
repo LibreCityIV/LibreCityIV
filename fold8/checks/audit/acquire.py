@@ -46,13 +46,17 @@ CPP = Template(r"""
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
+#include <future>
 #include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 #define __ANDROID__ 1
@@ -101,6 +105,9 @@ struct DeviceFn {
     VkResult status = VK_SUCCESS, result = VK_SUCCESS, presentResult = VK_SUCCESS;
     uint32_t nextIndex = 1;
     std::array<bool, 3> signaled{};
+    std::array<bool, 5> graphicsBusy{};
+    std::array<int, 5> releases{};
+    std::function<void(std::string_view)> enter = [](auto) {};
     void plan(int delay, VkResult outcome, uint32_t index = 1) {
         attempts = 0; timeouts = delay; result = outcome; nextIndex = index;
     }
@@ -113,6 +120,7 @@ struct DeviceFn {
 #endif
         CHECK(chain && ns == 50000000 && (sem == 1 || sem == 2) && !fence);
         CHECK(!signaled.at(sem) && ++attempts <= 40);
+        enter("acquire");
         if (attempts == changeAt) { ++generation; changeAt = 0; }
         if (attempts <= timeouts) return VK_TIMEOUT;
         if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR) *index = nextIndex;
@@ -125,12 +133,17 @@ struct DeviceFn {
         CHECK(leases > 0);
 #endif
         CHECK(!signaled.at(*fence));
-        signaled.at(*fence) = true;
+        enter("queue-present");
+        // An allocation failure can leave the presentation unqueued.
+        signaled.at(*fence) = presentResult != VK_ERROR_OUT_OF_HOST_MEMORY
+                           && presentResult != VK_ERROR_OUT_OF_DEVICE_MEMORY;
         ++presents;
         return presentResult;
     }
     VkResult vkWaitForFences(int, int n, const int* fence, int, uint64_t) {
         CHECK(n == 1 && signaled.at(*fence));
+        enter("present-fence");
+        graphicsBusy.at(*fence + 2) = false;
         ++waits;
         return VK_SUCCESS;
     }
@@ -139,10 +152,20 @@ struct DeviceFn {
         ++resets;
         return VK_SUCCESS;
     }
-    void waitForIdle() { ++idles; }
-    void vkDestroySemaphore(int, int, void*) {}
+    void waitForIdle() {
+        enter("teardown-idle");
+        graphicsBusy.fill(false);
+        ++idles;
+    }
+    void vkDestroySemaphore(int, int sem, void*) {
+        CHECK(!graphicsBusy.at(sem));
+        CHECK(++releases.at(sem) == destroyed + 1);
+    }
     void vkDestroyFence(int, int fence, void*) { CHECK(!signaled.at(fence)); }
-    void vkDestroySwapchainKHR(int, int, void*) { ++destroyed; }
+    void vkDestroySwapchainKHR(int, int chain, void*) {
+        CHECK(chain == ++destroyed);
+        for (int sem = 1; sem <= 4; ++sem) CHECK(releases.at(sem) == destroyed);
+    }
     void vkDestroySurfaceKHR(int, int, void*) {}
     struct Features { bool extHdrMetadata; };
     Features features() { return {}; }
@@ -152,8 +175,7 @@ struct DeviceFn {
 }
 $helper
 
-// All simulated submissions complete synchronously. A closed predicate can
-// never make progress; report it immediately instead of hanging the test.
+// No background thread advances these predicates in the fixture.
 struct Gate {
     struct Blocked {};
     template<class L, class F> void wait(L&, F predicate) {
@@ -217,6 +239,9 @@ struct Presenter {
     VkResult complete() {
         CHECK(m_presentPending);
         PresenterSync& currSync = m_semaphores.at(m_frameIndex);
+        // D3D9 submits the blit before it queues the present. The graphics
+        // submission can still own the render-finished semaphore on failure.
+        CHECK(!std::exchange(driver.graphicsBusy.at(currSync.present), true));
         int info = currSync.fence, latencyFrameId = 0, frameId = 1;
         struct { bool presentStageQueries = false; } timingInfo;
         $queue
@@ -309,6 +334,92 @@ void teardownAfterTimeout() {
     std::puts("repeated timeouts, immediate teardown, missing window and lost device: OK");
 }
 
+// A driver call that never returns is different from a returned VK_TIMEOUT.
+// Hold it until the test observes ownership, then let the driver return.
+template<class Call>
+void hold(Presenter& p, std::string_view stage, Call call) {
+    std::promise<void> entered, resume;
+    auto reached = entered.get_future(), proceed = resume.get_future();
+    bool armed = true;
+    p.driver.enter = [&](auto name) {
+        if (stage == name && std::exchange(armed, false)) {
+            entered.set_value();
+            proceed.wait();
+        }
+    };
+    std::thread worker(call);
+    CHECK(reached.wait_for(std::chrono::seconds(2)) == std::future_status::ready);
+    CHECK(p.m_swapchain && !p.driver.destroyed && !p.driver.idles);
+    CHECK(leases == int(stage != "teardown-idle"));
+    std::printf("held=%s leases=%d destroyed=0\n", stage.data(), leases);
+    window = false;
+    ++generation;
+    resume.set_value();
+    worker.join();
+    p.driver.enter = [](auto) {};
+    CHECK(!leases && !p.m_presentPending);
+}
+
+void cancelAndRestart(std::string_view stage) {
+    Presenter p;
+    PresenterSync sync{};
+    Rc<DxvkImage> image = nullptr;
+    auto& d = p.driver;
+    if (stage == "acquire") {
+        d.plan(40, VK_TIMEOUT);
+        hold(p, stage, [&] { CHECK(p.acquireNextImage(sync, image) == VK_NOT_READY); });
+        CHECK(d.attempts == 1 && !image && !sync.acquire && !d.presents);
+    } else {
+        CHECK(dispatch(p.acquireNextImage(sync, image)));
+        // Teardown must wait for the pending submission before touching its resources.
+        CHECK(!Gate::run([&] { p.destroyResources(); }) && !d.destroyed);
+        if (stage == "teardown-idle") {
+            window = false;
+            CHECK(p.complete() == VK_ERROR_SURFACE_LOST_KHR && !d.presents);
+            hold(p, stage, [&] { p.destroyResources(); });
+            CHECK(d.idles == 1 && !d.waits);
+        } else {
+            if (stage == "present-fence")
+                p.m_semaphores[1].fenceSignaled = d.signaled[2] = true;
+            hold(p, stage, [&] { CHECK(p.complete() == VK_SUCCESS); });
+            CHECK(d.presents == 1 && d.attempts == 1 && p.m_dirtySurface);
+            // A present waiter still owns its frame, even after submission returned.
+            ++p.m_frameQueuePushId;
+            CHECK(!Gate::run([&] { p.destroyResources(); }) && !d.destroyed);
+            ++p.m_frameQueuePopId;
+        }
+    }
+    p.destroyResources();
+    CHECK(d.destroyed == 1 && !p.m_surface && !p.m_swapchain && !leases);
+    window = true;
+    retry(p);
+    CHECK(p.m_androidSurfaceGen == generation && p.creates == 2);
+    p.destroyResources();
+    CHECK(d.destroyed == 2 && !leases && d.waits == d.resets);
+}
+
+void failedPresent(VkResult error, bool queued, bool teardown) {
+    Presenter p;
+    auto& d = p.driver;
+    PresenterSync sync{};
+    Rc<DxvkImage> image = nullptr;
+    CHECK(dispatch(p.acquireNextImage(sync, image)));
+    d.presentResult = error;
+    CHECK(p.complete() == error && !p.m_presentPending && !leases);
+    CHECK(d.presents == 1 && !d.idles && !d.waits);
+    std::printf("present=%d queued=%d drain=%d teardown=%d\n", error, queued, p.m_androidDrainGraphics, teardown);
+    if (teardown) {
+        p.destroyResources();
+        p.destroyResources();
+        CHECK(d.destroyed == 1 && !p.m_androidDrainGraphics && !leases);
+    }
+    // Either explicit destruction or the next acquire must retire the old chain once.
+    retry(p);
+    p.destroyResources();
+    CHECK(d.idles == int(!queued) && d.waits == int(queued) + 2 && d.resets == d.waits);
+    CHECK(d.destroyed == 2 && !p.m_androidDrainGraphics && !leases);
+}
+
 int main() try {
 #ifdef FOLD8_WINDOW_API
     CHECK(gta4_dxvk_window_api_v1() == 1);
@@ -324,6 +435,14 @@ int main() try {
     trial("window-changed", false, 40, VK_TIMEOUT, VK_NOT_READY, 3);
     trial("window-changed@40", false, 40, VK_TIMEOUT, VK_NOT_READY, 40);
     teardownAfterTimeout();
+    for (auto stage : {"acquire", "queue-present", "present-fence", "teardown-idle"})
+        cancelAndRestart(stage);
+    for (bool teardown : {false, true}) {
+        failedPresent(VK_ERROR_SURFACE_LOST_KHR, true, teardown);
+        failedPresent(VK_ERROR_OUT_OF_DATE_KHR, true, teardown);
+        failedPresent(VK_ERROR_OUT_OF_HOST_MEMORY, false, teardown);
+        failedPresent(VK_ERROR_OUT_OF_DEVICE_MEMORY, false, teardown);
+    }
     CHECK(!leases);
     return 0;
 } catch (Gate::Blocked) {
@@ -341,7 +460,7 @@ def main():
         code = harness(Path(os.environ["FOLD8_ANDROID_DXVK"]) / "src")
         with tempfile.TemporaryDirectory(prefix="fold8-acquire-") as work:
             exe = Path(work) / "acquire"
-            subprocess.run(["clang++", "-std=c++17", "-x", "c++", "-", "-o", exe],
+            subprocess.run(["clang++", "-std=c++17", "-pthread", "-x", "c++", "-", "-o", exe],
                            input=code, text=True, check=True, timeout=30)
             result = subprocess.run([exe], timeout=5)
             if result.returncode not in (0, 1):
