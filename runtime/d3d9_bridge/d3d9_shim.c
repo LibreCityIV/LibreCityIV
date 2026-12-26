@@ -1669,19 +1669,30 @@ static uint64_t g_last_present_ns = 0ull;
 #include "fold8_work.h"
 #endif
 #if defined(GTA4_FOLD8_CE) && defined(GTA4_ENABLE_DXVK_NATIVE)
+#include "fold8_frame.h"
 #include "fold8_present.h"
 extern int gta4_fold_present(uint32_t frame, uint32_t hr, uint32_t draws,
         uint32_t tex, uint32_t vb, uint32_t ib, uint32_t rt, uint32_t vs, uint32_t ps,
         uint64_t states, uint64_t hits, uint64_t constants);
 #endif
 
+static uint32_t d3d9_present_frame(int swapchain) {
+    uint32_t frame = __atomic_add_fetch(&g_d3d9_frames, 1u, __ATOMIC_RELAXED);
+#if defined(GTA4_FOLD8_CE) && defined(GTA4_ENABLE_DXVK_NATIVE)
+    fold_frame_event(FOLD8_FRAME_BEGIN, frame, swapchain, 0, 0);
+#else
+    (void)swapchain;
+#endif
+    return frame;
+}
+
 static void d3d9_present_pre_hook(uint32_t *out_frame, uint32_t *out_fdraws,
-                                  uint64_t *out_pre_wall, uint64_t *out_pre_cpu) {
+                                  uint64_t *out_pre_wall, uint64_t *out_pre_cpu, int swapchain) {
     const uint64_t tid = get_sc_tid();
     const int same_thread = __atomic_exchange_n(&g_present_tid, tid, __ATOMIC_ACQ_REL) == tid;
     gta4_d3d9_flush_pending_draws_state();
 
-    uint32_t frame = __atomic_add_fetch(&g_d3d9_frames, 1u, __ATOMIC_RELAXED);
+    uint32_t frame = d3d9_present_frame(swapchain);
 #if defined(__x86_64__) && defined(__linux__) && !defined(__ANDROID__)
     if (gta4_prof_on_render_frame) gta4_prof_on_render_frame(frame);
 #endif
@@ -1933,7 +1944,7 @@ static void sc_Present(CPU *c) {
 
     uint32_t frame = 0, fdraws = 0;
     uint64_t t_pre_wall = 0, t_pre_cpu = 0;
-    d3d9_present_pre_hook(&frame, &fdraws, &t_pre_wall, &t_pre_cpu);
+    d3d9_present_pre_hook(&frame, &fdraws, &t_pre_wall, &t_pre_cpu, 1);
 
     uint32_t hr = GTA4_S_OK;
     const gta4_d3d9_backend_ops_t *be = gta4_be_active_fast();
@@ -1944,6 +1955,7 @@ static void sc_Present(CPU *c) {
     if (be) hr = be->sc_present(self, src_rect, dst_rect, hwnd_ovr, dirty, flags, frame);
     int called = be != NULL;
 #if defined(GTA4_FOLD8_CE) && defined(GTA4_ENABLE_DXVK_NATIVE)
+    fold_frame_event(FOLD8_FRAME_END, frame, 1, called, hr);
     if (session) fold_backend_end(&sample);
     called = gta4_fold_present(frame, hr, fdraws, g_stat_tex, g_stat_vb, g_stat_ib, g_stat_rt,
                                g_stat_vs, g_stat_ps, g_stat_state_calls, g_stat_state_hits, g_stat_const_writes);
@@ -4821,7 +4833,7 @@ static void dev_DrawIndexedPrimitiveUP(CPU *c) {
 static void dev_Present(CPU *c) {
     uint32_t frame = 0, fdraws = 0;
     uint64_t t_pre_wall = 0, t_pre_cpu = 0;
-    d3d9_present_pre_hook(&frame, &fdraws, &t_pre_wall, &t_pre_cpu);
+    d3d9_present_pre_hook(&frame, &fdraws, &t_pre_wall, &t_pre_cpu, 0);
 
     uint32_t hr = GTA4_S_OK;
     const gta4_d3d9_backend_ops_t *be = gta4_be_active_fast();
@@ -4840,6 +4852,7 @@ static void dev_Present(CPU *c) {
     if (be) hr = be->dev_present(self, src_rect, dst_rect, hwnd_ovr, dirty, frame);
     int called = be != NULL;
 #if defined(GTA4_FOLD8_CE) && defined(GTA4_ENABLE_DXVK_NATIVE)
+    fold_frame_event(FOLD8_FRAME_END, frame, 0, called, hr);
     if (session) fold_backend_end(&sample);
     called = gta4_fold_present(frame, hr, fdraws, g_stat_tex, g_stat_vb, g_stat_ib, g_stat_rt,
                                g_stat_vs, g_stat_ps, g_stat_state_calls, g_stat_state_hits, g_stat_const_writes);
