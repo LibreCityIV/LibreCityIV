@@ -4,6 +4,7 @@ Simulate only same-path replacements of the base gta.dat map list. Never open
 IMG archives or infer a live instance, collision, or break event from a name.
 """
 import argparse
+import ast
 from collections import Counter, defaultdict
 from hashlib import sha256
 import math
@@ -22,7 +23,7 @@ def model_id(name):
     return (h ^ h >> 11) * 32769 & 0xffffffff
 
 
-def groups(data):
+def groups(data, names=None):
     # Count declarations in loose CE text. Check the two scalar fields at
     # their own group depth without interpreting the rest of the physics.
     stack = []
@@ -38,6 +39,10 @@ def groups(data):
                 raise ValueError("unexpected fragment field")
             stack[-1].add(token)
         if "{" in parts:
+            if token == "group" and names is not None:
+                if len(parts) != 3 or parts[-1] != "{":
+                    raise ValueError("expected named group")
+                names.append(parts[1])
             stack.append(set() if token == "group" else None)
             n += token == "group"
             children += token == "child"
@@ -52,7 +57,7 @@ def groups(data):
     return n, children
 
 
-def definitions(data):
+def definitions(data, sections=("objs", "anim", "tobj")):
     section = None
     for line in data.lower().splitlines():
         line = line.strip()
@@ -60,8 +65,63 @@ def definitions(data):
             continue
         if "," not in line:
             section = line
-        elif section in ("objs", "anim", "tobj"):
+        elif section in sections:
             yield section, tuple(part.strip() for part in line.split(","))
+
+
+def sollumz_tag(root):
+    """Run only the reviewed static method, without importing Blender or the addon."""
+    # Sollumz/Sollumz dab54992e392347006cf693dc04a79fd074fe977, GPL-3.0-or-later.
+    source = (root / "ydr/properties.py").read_bytes()
+    if sha256(source).hexdigest() != "d5e12e3f2ef44e59b5b10d9d92d3039216abee5868294e08737b33bccd730f45":
+        raise ValueError("expected the reviewed Sollumz dab5499 ydr/properties.py")
+    cls, = (c for c in ast.parse(source).body
+            if isinstance(c, ast.ClassDef) and c.name == "BoneProperties")
+    method, = (m for m in cls.body if isinstance(m, ast.FunctionDef) and m.name == "calc_tag_hash")
+    method.decorator_list = []
+    scope = {"__builtins__": dict(str=str, int=int, ord=ord)}
+    exec(compile(ast.Module([method], []), "ydr/properties.py", "exec"), scope)
+    return scope["calc_tag_hash"]
+
+
+def effect_row(row):
+    if len(row) <= 9 or not row[9].startswith(("brk_", "dst_")):
+        return None
+    if len(row) != 18:
+        raise ValueError("unexpected IV fragment effect columns")
+    # Positions can change while a binding stays the same. Keep duplicates.
+    return row[0], row[9], int(row[10]), int(row[11])
+
+
+def effect_catalog(data):
+    limits = {"fragmentfx_break": 25, "fragmentfx_destroy": 52}
+    loaded, sizes = set(), Counter()
+    section = None
+    for line in data.lower().splitlines():
+        fields = line.split()
+        if not fields or fields[0].startswith(("#", ";", "//")):
+            continue
+        token = fields[0]
+        if token.endswith("_start"):
+            section = token.removesuffix("_start")
+        elif token.endswith("_end"):
+            section = None
+        elif section in limits:
+            sizes[section] += 1
+            if sizes[section] <= limits[section]:
+                loaded.add((section, token))
+    if sizes.keys() != limits.keys():
+        raise ValueError("missing IV fragment effect section")
+    return loaded, sizes
+
+
+def binding_status(tags, model, number):
+    if model not in tags:
+        return "missing_tune"
+    if number in (-1, 0):
+        return "wildcard" if number == -1 else "zero"
+    matches = tags[model][number]
+    return "ambiguous" if matches > 1 else "matched" if matches else "unresolved"
 
 
 def unpack_pose(raw):
@@ -117,7 +177,7 @@ def files(root, subdir, extensions):
     return result
 
 
-def survey(game, update=None):
+def survey(game, update=None, tag=None):
     base = files(game, "pc/data/maps", {".ide", ".wpl"})
     overrides = files(update, "pc/data/maps", {".ide", ".wpl"}) if update else {}
     tunes = files(game, "common/data/fragments", {".tune"})
@@ -128,16 +188,21 @@ def survey(game, update=None):
         tunes.update(replacements)
     if not tunes:
         raise ValueError("no fragment metadata")
-    counts, digests = {}, {}
+    counts, digests, tags = {}, {}, {}
     for key, p in tunes.items():
         name, raw = Path(key).stem, p.read_bytes()
-        counts[name] = groups(raw.decode("latin1"))
+        bones = [] if tag else None
+        counts[name] = groups(raw.decode("latin1"), bones)
+        if tag:
+            tags[name] = Counter(map(tag, bones))
         digests[name] = sha256(raw).digest()
     if len(counts) != len(tunes):
         raise ValueError("ambiguous tuning name")
     catalog = (game / "common/data/gta.dat").read_text("latin1").lower()
     entries = re.findall(r"^[ \t]*(ide|ipl)\s+platform:/(data/maps/\S+)", catalog, re.M)
     rows = defaultdict(Counter)
+    effects = Counter()
+    sections = ("objs", "anim", "tobj") + (("2dfx",) if tag else ())
     poses = defaultdict(Counter)
     used = Counter()
     replaced = Counter()
@@ -149,8 +214,12 @@ def survey(game, update=None):
         used[kind] += 1
         replaced[kind] += key in overrides
         if kind == "ide":
-            for section, row in definitions(source.read_text("latin1")):
-                rows[row[0]][key, section, row] += 1
+            for section, row in definitions(source.read_text("latin1"), sections):
+                if section == "2dfx":
+                    if binding := effect_row(row):
+                        effects[(key, *binding)] += 1
+                else:
+                    rows[row[0]][key, section, row] += 1
         else:
             for mid, pose in instances(source.read_bytes()):
                 poses[mid][key, pose] += 1
@@ -161,9 +230,44 @@ def survey(game, update=None):
     if len(ids) != len(names):
         raise ValueError("ambiguous model ID")
     placed = {ids[mid]: ps for mid, ps in poses.items() if mid in ids}
-    return dict(counts=counts, rows=rows, placed=placed, digests=digests,
+    catalog_fx = None
+    if tag:
+        path = "common/data/effects"
+        indexes = files(game, path, {".dat"})
+        if update:
+            indexes.update(files(update, path, {".dat"}))
+        catalog_fx = effect_catalog(indexes[path + "/entityfx.dat"].read_text("latin1"))
+    return dict(counts=counts, rows=rows, placed=placed, digests=digests, tags=tags,
+                effects=effects, catalog_fx=catalog_fx,
                 ide=used["ide"], wpl=used["ipl"], overlay_ide=replaced["ide"],
                 overlay_wpl=replaced["ipl"], instances=sum(p.total() for p in poses.values()))
+
+
+def report_effects(result, control, selected):
+    bindings = result["effects"]
+    old = control["effects"]
+    names, sizes = result["catalog_fx"]
+    missing = Counter()
+    statuses = Counter()
+    matched = defaultdict(set)
+    counts = Counter()
+    mismatched_type = 0
+    for _, model, effect, kind, number in bindings.elements():
+        status = binding_status(result["tags"], model, number)
+        statuses[status] += 1
+        if status == "matched":
+            matched[model].add(number)
+            counts[model] += 1
+        event = "fragmentfx_break" if effect.startswith("brk_") else "fragmentfx_destroy"
+        mismatched_type += kind != (3 if event == "fragmentfx_break" else 4)
+        if (event, effect) not in names:
+            missing[effect] += 1
+    print("fx", dict(sizes), "outside_table", dict(missing), "other_type", mismatched_type)
+    print("bindings", bindings.total(), dict(statuses), "models", len(matched),
+          "distinct_parts", sum(map(len, matched.values())),
+          "removed", (old - bindings).total(), "added", (bindings - old).total())
+    for name in sorted(set(selected or ())):
+        print("fx_model", name, "matched", counts[name], "distinct_parts", len(matched[name]))
 
 
 def report(result, control, selected):
@@ -200,10 +304,14 @@ if __name__ == "__main__":
     parser.add_argument("game", type=Path)
     parser.add_argument("--update", type=Path, help="directory above pc/data/maps")
     parser.add_argument("--model", action="append", type=str.lower)
+    parser.add_argument("--sollumz", type=Path, help="include effect bindings with Sollumz dab5499")
     args = parser.parse_args()
-    control = survey(args.game)
-    result = survey(args.game, args.update) if args.update else control
+    tag = sollumz_tag(args.sollumz) if args.sollumz else None
+    control = survey(args.game, tag=tag)
+    result = survey(args.game, args.update, tag) if args.update else control
     for key in args.model or []:
         if key not in result["counts"]:
             parser.error(f"unknown tuning name: {key}")
     report(result, control, args.model)
+    if tag:
+        report_effects(result, control, args.model)

@@ -4,6 +4,63 @@
 
 **Next independent result wanted** · Run [the clean checkout checks](../CONTRIBUTING.md). For Android, start with the empty fixture, then reproduce the mission and both cold loads on one identified build.
 
+## 26 December 2026 · removal of one part, its collision and its effect
+
+The [native path](../docs/motion-fragments.ru.md) now replaces the
+custom sign solver as the first choice to investigate for IV. The
+[short private check](../tools/motion/README.md#ce-fragments) matched
+139 original PC x86 calls to the current precise translation on emulated
+ARM64. It uses two synthetic spheres, an inert notification callback,
+an unchanged bounding box, and the project's real skeleton and matrix
+overrides. An initial attempt to call the translated matrix wrappers as
+fallbacks recursed. Linked the existing C++ implementations. Rechecked
+the 649 melee, step and event calls with the shared build helper.
+
+A first version with a blank query lost eight front hits on the tip
+and all 13 reverse hits on the support. Both architectures agreed on
+the wrong answer. Using stock request setup, 1082 calls matched, including
+an 11 by 11 grid in both directions. Each way 45 rays lost the removable
+part, 13 still hit the support and 63 stayed clear. The two-sphere run
+sets damage directly. It does not test contact generation or walking
+through an opening. A second series of 155 damage calls carried state
+across impacts. In 215 dispatch checks, a missing and a duplicate tag
+gave zero and two lookups. The empty effect dictionary ends the path.
+
+[Loose effects](../docs/motion-fragments.ru.md#effects) used the reviewed
+Sollumz tag calculation. 483 bindings matched unique part names in CE,
+523 in each SDK5 and SDK6 overlay. The two changed IDE files match
+VolumetricLights after newline conversion. Both stock effect tables
+are full. Ten x86 loader controls used simulated token input, numbers
+and string comparisons. Appending did not register a new name. Prepending
+displaced another. Next compare actual instance, effect and level
+collision on an original map when the main project admits this work.
+No change to the APK, the main branch, assets or device.
+
+## 26 December 2026 · CE contact glass and fragment queries
+
+On this Motion branch only, 528 calls on synthetic objects matched
+the pinned PC x86 in Unicorn and the freshly lifted precise ARM64 in
+emulation. Four queries cover 132 states including mask boundaries,
+ambiguous defaults and single lost leaves. 21 of the 22 bus-stop
+panes are indistinguishable by these queries even with mass.
+The first link missed two tail targets. Included their translations.
+
+In nine x86-only tests with a simulated world query, the script command
+reported success after finding the model even with no physics or a full
+queue. A first pass stopped upon enqueue. Repeated to return with replay
+off. A different path from pedestrian contact includes position, normal
+and two indices. The initial counter read the script queue by mistake.
+The contact queue starts at a different location. Added both its slot
+and the reference counter to compared outputs after the write guard
+caught them. 705 further x86 / emulated ARM64 calls matched across 21
+instruction-count pairs. In 167 pairs of IDE fields the fifth field
+selects type 2 for that check. The fourth field alone cannot separate
+bm_busstop6 and bm_busstop7. Recounted SDK5 and SDK6 after the first
+run assumed the same object row count. 106 qualifying rows in each
+of 24,781 / 24,790 / 24,790, with only 32 loose placements in two models.
+No level load, destruction, GPU costs or device tests here. Next check
+the separate fragment event for the other panes before adding effects.
+
 ## 26 December 2026 · CE feet, body height and reply conditions
 
 The question after [comparing ready solutions](../docs/motion-reuse.ru.md)

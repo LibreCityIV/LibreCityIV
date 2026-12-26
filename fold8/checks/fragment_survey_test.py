@@ -6,7 +6,8 @@ import struct
 import tempfile
 import unittest
 
-from fragment_survey import definitions, groups, instances, model_id, pose_changes, survey
+from fragment_survey import (binding_status, definitions, effect_catalog, effect_row,
+                             groups, instances, model_id, pose_changes, sollumz_tag, survey)
 
 
 def pose(x=0, angle=0):
@@ -20,6 +21,45 @@ def wpl(*poses):
 
 
 class Survey(unittest.TestCase):
+    def test_fragment_bindings(self):
+        names = []
+        block = "minDamageForce 1\ndamageHealth 2\nchild { }\n"
+        groups("fragments\n{\ngroup post {\n" + block + "group tip {\n" + block + "}\n}\n}", names)
+        self.assertEqual(names, ["post", "tip"])
+        tags = {"post": Counter([55, 60, 60])}
+        self.assertEqual([binding_status(tags, "post", n) for n in (-1, 0, 55, 60, 1)],
+                         ["wildcard", "zero", "matched", "ambiguous", "unresolved"])
+        self.assertEqual(binding_status(tags, "missing", 55), "missing_tune")
+        row = "POST," + " 0," * 8 + " DST_TIP,4,55," + "1," * 5 + "1"
+        data = "objs\nother,0\nend\n2dfx\n" + row + "\n" + row + "\nend"
+        a = Counter(effect_row(r) for _, r in definitions(data, ("2dfx",)))
+        self.assertEqual(a, {("post", "dst_tip", 4, 55): 2})
+        self.assertIsNone(effect_row(("post", "0")))
+        with self.assertRaisesRegex(ValueError, "columns"):
+            effect_row(tuple(field.strip() for field in row.lower().split(",")[:11]))
+
+    def test_effect_catalog_limits(self):
+        catalog = ""
+        for section, n in [("BREAK", 25), ("DESTROY", 52)]:
+            catalog += "FRAGMENTFX_" + section + "_START\n# comment\n"
+            catalog += "".join(f"name{i} effect{i} 1\n" for i in range(n + 1))
+            catalog += "FRAGMENTFX_" + section + "_END\n"
+        kept, counts = effect_catalog(catalog)
+        self.assertEqual(counts, {"fragmentfx_break": 26, "fragmentfx_destroy": 53})
+        self.assertEqual(len(kept), 77)
+        self.assertNotIn(("fragmentfx_break", "name25"), kept)
+        self.assertIn(("fragmentfx_destroy", "name25"), kept)
+        with self.assertRaises(ValueError):
+            effect_catalog("no sections")
+
+    def test_unreviewed_addon_is_never_loaded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "ydr").mkdir()
+            (root / "ydr/properties.py").write_text("raise AssertionError()")
+            with self.assertRaisesRegex(ValueError, "reviewed"):
+                sollumz_tag(root)
+
     def test_sections(self):
         self.assertEqual(model_id("AdDeR"), 0xb779a091)
         rows = list(definitions("objs\nBoard, A\nend\n2dfx\nboard, 0\nend\nmlo\nstand, 1"))

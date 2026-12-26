@@ -282,14 +282,15 @@ L_012ED5C0 L_013808C0
 """.split()
 
 
-def build(root, work, image, records):
+def build(root, work, image, records, *, virtual=VIRTUAL, unused=UNUSED, native=()):
+    """Keep the original dispatch targets and trap unexercised dependencies."""
     info, _ = lift.checked(root)
     chunks = root / "chunks"
     calls = {case["va"] for case, _ in records}
     for _, result in records:
         calls.update(ce_compare.x86_calls(image, result["path"]))
     names = {f"{address:08X}" for address in calls}
-    if any("L_" + x in UNUSED for x in names) or any(BASE + x not in calls for x in VIRTUAL):
+    if any("L_" + x in unused for x in names) or any(BASE + x not in calls for x in virtual):
         raise ValueError("a virtual target was not exercised or a blocked call was reached")
     units = port_codegen.locate_leaves(chunks.glob("gta4_chunk_*.c"), dict.fromkeys(names))
     cc = ce_toolchain.toolchain() / ce_toolchain.CC
@@ -300,6 +301,14 @@ def build(root, work, image, records):
         obj = work / path.with_suffix(".o").name
         subprocess.run([cc, *flags, "-c", path, "-o", obj], check=True)
         objects.append(obj)
+    for source in native:
+        # Some lifted entry points forward to an existing project override.
+        path = ce.ROOT / "runtime/native_overrides" / source
+        obj = work / path.with_suffix(".o").name
+        cpp = [flag for flag in flags if flag != "-std=c11"]
+        subprocess.run([cc, *cpp, "-std=c++17", "-fno-exceptions", "-fno-rtti",
+                        "-c", path, "-o", obj], check=True)
+        objects.append(obj)
     shim = work / "dispatch.c"
     with shim.open("w") as src:
         src.write("""#include "cpu.h"
@@ -308,17 +317,17 @@ uint8_t *g_gta4_mem_base;
 void dispatch_jmp(CPU *c, uint32_t va) { __builtin_trap(); }
 void gta4_dispatch_ic_slow(CPU *c, uint32_t va, gta4_ic_slot_t *slot) {
 """)
-        for rva in VIRTUAL:
+        for rva in virtual:
             src.write(f" if (va == 0x{BASE + rva:08X}) return L_{BASE + rva:08X}(c);\n")
         src.write(" __builtin_trap();\n}\n")
-        for symbol in UNUSED:
+        for symbol in unused:
             src.write(f"void __wrap_{symbol}(CPU *c) {{ __builtin_trap(); }}\n")
     lib = work / "selected.elf"
     roots = [f"-Wl,-u,L_{addr:08X}" for addr in sorted({case["va"] for case, _ in records})]
     # A different partition can place an unused callee in a selected unit.
-    guards = [f"-Wl,--wrap={name}" for name in UNUSED]
+    guards = [f"-Wl,--wrap={name}" for name in unused]
     subprocess.run([cc, *flags, "-nostdlib", "-static", "-Wl,--gc-sections", *roots, *guards,
-                    f"-Wl,-e,L_{BASE + SPECIAL:08X}", *objects, shim, "-o", lib], check=True)
+                    f"-Wl,-e,L_{records[0][0]['va']:08X}", *objects, shim, "-o", lib], check=True)
     return lib
 
 

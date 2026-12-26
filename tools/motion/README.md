@@ -151,6 +151,30 @@ separate position query with fresh and cached values. This isolates a
 It cannot establish update order during a live fight.
 The separate ARM64 research series exercised the single leg function only.
 
+<a id="ce-fragments"></a>
+## Optional original CE part removal and local line tests
+
+Use the [same private inputs](#ce-melee) and the existing CE comparison.
+
+```sh
+python3 -B fold8/checks/motion_fragment.py --pe "$IV_ROOT/GTAIV.exe"
+python3 -B fold8/checks/motion_fragment.py --pe "$IV_ROOT/GTAIV.exe" --lift "$PRIVATE_LIFT"
+```
+
+[The fixture](../../fold8/checks/motion_fragment.py) supplies two spheres,
+two bones, a fixed enclosing box, an inert level slot and an empty effect
+dictionary. Damage starts at the selected child. Reuse the resulting object
+state across contacts. Probe both directions with the CE segment routine,
+including its own request setup. Check active shape, material, mask, mass,
+bone transform and the number of lookups. A removed part can be invisible to
+collision even when its effect name is absent. A repeated binding can request
+two effects. Neither case starts a renderer.
+The optional ARM64 pass builds the branch's two native matrix and skeleton
+translation units along with the selected lifted code. The only extra guest
+writes outside the common guard are the eight explicitly compared random state
+bytes. No level, original asset, falling character or device is simulated.
+See [how the controls differ from the map survey](../../docs/motion-fragments.ru.md).
+
 <a id="reference"></a>
 ## Optional upstream data comparison
 
