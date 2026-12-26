@@ -74,7 +74,7 @@ public:
 // the private pair sees the proposed submission. "abba" and "on" use the
 // very same submitter on the game's pair, with no readback or duplication.
 class Submitter {
-    enum class Mode { Off, Check, Abba, On };
+    enum class Mode { Off, Check, Post, Abba, On };
     Mode mode = Mode::Off;
     static constexpr uint32_t block = 150, total = 8 * block;
     std::recursive_mutex gate;
@@ -97,7 +97,6 @@ class Submitter {
     uint32_t timedPass = 0;
     bool attached = false;
     std::string request;
-    std::atomic<bool> postOnly{false};
     bool requested(uint32_t n) const {
         return n % 8 == 0 && !unlink(request.c_str());
     }
@@ -211,6 +210,18 @@ class Submitter {
 public:
     std::atomic<bool> active{false}, inside{false}, phaseActive{false};
     std::atomic<uint32_t> postCheckFrame{0};
+    template<class F> bool comparePost(uint32_t n, F compare) {
+        std::lock_guard lock(gate);
+        // A replay would change an open occlusion query. Hold the existing
+        // dispatch gate across the temporary target and all state restoration.
+        if (!n || n != postCheckFrame || recording || !queries.empty() || device) return false;
+        uint32_t expected = 1;
+        if (!calls.compare_exchange_strong(expected, Gated | 1, std::memory_order_acq_rel))
+            return false;
+        const bool ok = compare();
+        calls.fetch_and(~Gated, std::memory_order_release);
+        return ok;
+    }
     class Dispatch {
         Submitter *owner;
         std::unique_lock<std::recursive_mutex> guard;
@@ -240,15 +251,12 @@ public:
         if (value == "check") mode = Mode::Check;
         else if (value == "abba") mode = Mode::Abba;
         else if (value == "on") mode = Mode::On;
-        else if (value != "post") return;
+        else if (value == "post") mode = Mode::Post;
+        else return;
         if (recorder.active || !access((std::string(root) + "/fold-watch").c_str(), F_OK)) return;
         request = std::string(root) + "/fold-measure";
-        // A post-processing readback needs no shadow passes or batch tracking.
-        if (value == "post") {
-            postOnly = true;
-            return;
-        }
-        if (mode != Mode::On) {
+        // Post uses query tracking but never enables shadow batching.
+        if (mode == Mode::Check || mode == Mode::Abba) {
             const auto pathOut = std::string(root) + (mode == Mode::Check ? "/fold-shadow-" : "/fold-perf-") +
                                  std::to_string(fold_trace::now()) + ".csv";
             int fd = open(pathOut.c_str(), O_WRONLY | O_CLOEXEC | O_CREAT | O_EXCL, 0600);
@@ -295,7 +303,6 @@ public:
     }
     void close() {
         std::lock_guard lock(gate);
-        postOnly = false;
         postCheckFrame.store(0, std::memory_order_release);
         // Keep Dispatch taking the gate through the last deferred draw.
         end(false);
@@ -567,14 +574,14 @@ public:
         return hr;
     }
     void present(uint32_t n, uint32_t hr, uint32_t count, bool called = true) {
-        if (!active && !postOnly) return;
+        if (!active) return;
         std::lock_guard lock(gate);
-        if (postOnly) {
+        if (!active) return;
+        if (mode == Mode::Post) {
             postCheckFrame.store(n && called && !hr && requested(n) ? n + 1 : 0,
                                  std::memory_order_release);
             return;
         }
-        if (!active) return;
         end(false);
         if (timings) {
             if (measuring && (timedPass != 4 || attached)) fail("timing_end");

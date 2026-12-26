@@ -3861,8 +3861,9 @@ uint32_t gta4_dxvk_dev_draw_primitive(uint32_t dev_va, uint32_t prim_type, uint3
 #if defined(GTA4_FOLD8_CE) && defined(__ANDROID__)
     if (fold8_post_control && prim_count == 2 && SUCCEEDED(hr)) {
         const auto check = fold_batch::gpu.postCheckFrame.load(std::memory_order_acquire);
-        if (check && fold8_post_control(2) &&
-            !fold_batch::postCompare(dev, type, start_vertex, prim_count, check))
+        if (check && fold8_post_control(2) && !fold_batch::gpu.comparePost(check, [&] {
+                return fold_batch::postCompare(dev, type, start_vertex, prim_count, check);
+            }))
             __android_log_print(ANDROID_LOG_ERROR, "Fold8PostCheck", "unverified frame=%u", check);
     }
 #endif

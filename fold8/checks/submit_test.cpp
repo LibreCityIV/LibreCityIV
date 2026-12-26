@@ -168,10 +168,23 @@ static void post_only() {
     s.start(".");
     marker("fold-measure");
     s.present(8, 0, 0, false);
-    assert(!s.postCheckFrame && !s.active);
+    assert(!s.postCheckFrame && s.active);
     for (UINT n : {16u, 24u}) {
         s.present(n, 0, 0);
-        assert(!s.active && s.postCheckFrame == n + 1);
+        assert(!s.inside && s.postCheckFrame == n + 1);
+        {
+            Submitter::Dispatch draw(s, "dev_draw_primitive");
+            auto blocked = [&] { assert(!s.comparePost(n + 1, [] { assert(false); return true; })); };
+            s.query(42, D3DISSUE_BEGIN);
+            blocked();
+            s.query(42, D3DISSUE_END);
+            s.stateBlock(true);
+            blocked();
+            s.stateBlock(false);
+            { Submitter::Dispatch other(s, "query_issue"); blocked(); }
+            assert(!s.comparePost(n + 1, [] { return false; }));
+            assert(s.comparePost(n + 1, [] { return true; }));
+        }
         s.present(n + 1, 0, 0);
         assert(!s.postCheckFrame);
         if (n == 16) marker("fold-measure");
