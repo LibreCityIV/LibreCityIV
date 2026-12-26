@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -21,11 +22,51 @@ def check_public_links(tracked):
         elif url.startswith("https://"):
             continue
         else:
-            path, _, anchor = ("site/" + url).partition("#")
+            page, _, anchor = url.partition("#")
+            path = "site/" + (page or "index.html")
         if path not in tracked:
             sys.exit(f"Broken project website or catalog link: {url}")
         if anchor and f'id="{anchor}"' not in (ROOT / path).read_text(encoding="utf-8"):
             sys.exit(f"Broken project website or catalog link: {url}")
+
+
+def check_site_charts(tracked):
+    images = {}
+    for name in sorted(tracked):
+        if name.startswith("site/") and name.endswith(".svg"):
+            try:
+                images[name] = ET.parse(ROOT / name).getroot()
+            except ET.ParseError as error:
+                sys.exit(f"Invalid XML in {name}: {error}")
+
+    evidence = (ROOT / "fold8/evidence/README.md").read_text(encoding="utf-8")
+    rows = re.findall(r"^\| \[(long0[1-4])\][^|]*\| ([\d,.]+) s \|", evidence, re.M)
+    if [run for run, _ in rows] != ["long01", "long02", "long03", "long04"]:
+        sys.exit("Expected four measured drives in fold8/evidence/README.md")
+    page = (ROOT / "site/index.html").read_text(encoding="utf-8")
+    timers = re.findall(r'aria-controls="(long0[1-4])".*?--seconds:([\d.]+)".*?<b>(\d+:\d+)</b>', page)
+    expected = []
+    for run, value in rows:
+        seconds = float(value.replace(",", ""))
+        minute, second = divmod(round(seconds), 60)
+        expected.append((run, seconds, f"{minute:02}:{second:02}"))
+    if [(run, float(duration), time) for run, duration, time in timers] != expected:
+        sys.exit("Interactive drive times disagree with fold8/evidence/README.md")
+    for suffix in ("", "-ru"):
+        drives, saves = f"site/drives{suffix}.svg", f"site/saves{suffix}.svg"
+        if drives not in images or saves not in images:
+            sys.exit(f"Missing tracked chart: {drives} or {saves}")
+        groups = images[drives].findall(".//{*}g[@data-run]")
+        if [g.get("data-run") for g in groups] != [run for run, _ in rows]:
+            sys.exit(f"Drive labels disagree with the evidence in {drives}")
+        for group, (run, seconds, time) in zip(groups, expected):
+            widths = [bar.get("width") for bar in group.findall("{*}rect")]
+            if (time not in group.itertext()
+                    or widths != ["450", f"{seconds * 450 / 1260:.2f}"]):
+                sys.exit(f"Wrong measured time or bar width for {run} in {drives}")
+        labels = " ".join(node.text or "" for node in images[saves].findall(".//{*}text"))
+        if re.findall(r"\b(\d+)\s+[sс]\b", labels) != ["62", "69"]:
+            sys.exit(f"Check cold load times against m16 and m17 in {saves}")
 
 
 def check_tree():
@@ -36,6 +77,7 @@ def check_tree():
     if ignored:
         sys.exit(f"Tracked private or build files: {ignored.split(chr(0))[:-1]}")
     check_public_links(tracked)
+    check_site_charts(tracked)
     # Check the files Android and the Mac harness compile, even on a host without an NDK.
     inventory = (ROOT / "cmake/Runtime.cmake").read_text()
     inventory += (ROOT / "android/app/src/main/cpp/CMakeLists.txt").read_text()

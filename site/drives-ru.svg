@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="350" viewBox="0 0 800 350" role="img" aria-labelledby="name desc">
+<title id="name">Время измерений в четырёх заездах</title>
+<desc id="desc">В первом заезде застряла машина, два остановили при 45 °C. Четвёртый завершён. Разные сборки.</desc>
+<rect width="800" height="350" rx="16" fill="#121e2c"/>
+<g font-family="Helvetica,Arial,sans-serif" fill="#fff8e9">
+<defs>
+ <pattern id="finish" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M0 0h5v5H0zM5 5h5v5H5z" fill="#9eaab6"/></pattern>
+</defs>
+<path d="M226 68v235M376 68v235M526 68v235M676 68v235" stroke="#405061" stroke-dasharray="3 5"/>
+<rect x="674" y="87" width="10" height="216" fill="url(#finish)"/>
+<text x="26" y="40" font-weight="bold" font-size="24">Время измерений в четырёх заездах</text>
+<text x="772" y="40" text-anchor="end" fill="#aabecd" font-size="19">мин</text>
+<g fill="#c2cfdd" font-size="19" text-anchor="middle">
+ <text x="226" y="78">0</text><text x="376" y="78">7</text><text x="526" y="78">14</text><text x="678" y="78">21</text>
+</g>
+<g transform="translate(0 110)" data-run="long01" fill="#bdccde">
+ <text x="26" y="8" font-size="20" font-weight="bold" fill="#a0b2c4">01</text>
+ <text x="71" y="8" font-size="23" font-weight="bold">Застряли</text>
+ <rect x="226" y="-7" width="450" height="14" rx="7" fill="#29384a"/>
+ <rect x="226" y="-7" width="189.42" height="14" rx="7"/>
+ <path d="M227 0h186.42" stroke="#121e2c" stroke-dasharray="8 8" stroke-width="2"/>
+ <circle cx="415.42" cy="0" r="8" fill="#121e2c" stroke="#bdccde" stroke-width="4"/>
+ <text x="772" y="8" text-anchor="end" font-family="Menlo,Consolas,monospace" font-size="24" font-weight="bold">08:50</text>
+</g>
+<g transform="translate(0 165)" data-run="long02" fill="#ffb365">
+ <text x="26" y="8" font-size="20" font-weight="bold" fill="#a0b2c4">02</text>
+ <text x="71" y="8" font-size="23" font-weight="bold">Нагрев</text>
+ <rect x="226" y="-7" width="450" height="14" rx="7" fill="#29384a"/>
+ <rect x="226" y="-7" width="200.35" height="14" rx="7"/>
+ <path d="M227 0h197.35" stroke="#121e2c" stroke-dasharray="8 8" stroke-width="2"/>
+ <circle cx="426.35" cy="0" r="8" fill="#121e2c" stroke="#ffb365" stroke-width="4"/>
+ <text x="772" y="8" text-anchor="end" font-family="Menlo,Consolas,monospace" font-size="24" font-weight="bold">09:21</text>
+</g>
+<g transform="translate(0 220)" data-run="long03" fill="#ffb365">
+ <text x="26" y="8" font-size="20" font-weight="bold" fill="#a0b2c4">03</text>
+ <text x="71" y="8" font-size="23" font-weight="bold">Нагрев</text>
+ <rect x="226" y="-7" width="450" height="14" rx="7" fill="#29384a"/>
+ <rect x="226" y="-7" width="293.25" height="14" rx="7"/>
+ <path d="M227 0h290.25" stroke="#121e2c" stroke-dasharray="8 8" stroke-width="2"/>
+ <circle cx="519.25" cy="0" r="8" fill="#121e2c" stroke="#ffb365" stroke-width="4"/>
+ <text x="772" y="8" text-anchor="end" font-family="Menlo,Consolas,monospace" font-size="24" font-weight="bold">13:41</text>
+</g>
+<g transform="translate(0 275)" data-run="long04" fill="#6bdebc">
+ <text x="26" y="8" font-size="20" font-weight="bold" fill="#a0b2c4">04</text>
+ <text x="71" y="8" font-size="23" font-weight="bold">Финиш</text>
+ <rect x="226" y="-7" width="450" height="14" rx="7" fill="#29384a"/>
+ <rect x="226" y="-7" width="443.21" height="14" rx="7"/>
+ <path d="M227 0h440.21" stroke="#121e2c" stroke-dasharray="8 8" stroke-width="2"/>
+ <circle cx="669.21" cy="0" r="8" fill="#121e2c" stroke="#6bdebc" stroke-width="4"/>
+ <text x="772" y="8" text-anchor="end" font-family="Menlo,Consolas,monospace" font-size="24" font-weight="bold">20:41</text>
+</g>
+<text x="26" y="329" font-size="20" fill="#c2cfdd">У каждого заезда своя сборка. Начальные условия различались.</text>
+</g>
+</svg>

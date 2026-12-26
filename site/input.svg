@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="288" viewBox="0 0 800 288" role="img" aria-labelledby="name desc">
+<title id="name">Missed 16 ms inputs at three polling rates</title>
+<desc id="desc">Out of 100 trials, 52 missed at 30 Hz, 4 at 60 Hz and 0 at 120 Hz. Each dot stands for one trial, sorted by outcome.</desc>
+<defs>
+ <pattern id="grid" width="15" height="15" patternUnits="userSpaceOnUse"><circle cx="7.5" cy="7.5" r="5.6" fill="#63869b"/></pattern>
+ <pattern id="miss" width="15" height="15" patternUnits="userSpaceOnUse"><circle cx="7.5" cy="7.5" r="5.6" fill="#ffb365"/></pattern>
+</defs>
+<rect width="800" height="288" rx="16" fill="#121e2c"/>
+<g fill="#fff8e9" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="26" font-weight="bold">
+ <g transform="translate(58 65)">
+  <text x="75" y="-22">30 Hz</text>
+  <rect width="150" height="150" fill="url(#grid)"/>
+  <path d="M0 0H150V75H30V90H0Z" fill="url(#miss)"/>
+  <text x="75" y="195"><tspan fill="#ffb365" font-size="35">52</tspan> / 100</text>
+ </g>
+ <g transform="translate(325 65)">
+  <text x="75" y="-22">60 Hz</text>
+  <rect width="150" height="150" fill="url(#grid)"/>
+  <rect width="60" height="15" fill="url(#miss)"/>
+  <text x="75" y="195"><tspan fill="#ffb365" font-size="35">4</tspan> / 100</text>
+ </g>
+ <g transform="translate(592 65)">
+  <text x="75" y="-22">120 Hz</text>
+  <rect width="150" height="150" fill="url(#grid)"/>
+  <text x="75" y="195"><tspan fill="#ffb365" font-size="35">0</tspan> / 100</text>
+ </g>
+</g>
+</svg>

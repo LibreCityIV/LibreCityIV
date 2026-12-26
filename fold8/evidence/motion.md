@@ -1,6 +1,6 @@
 # Motion & Physics · what the original game already does
 
-[Project scope](../../RECOMP-PLAN.md#city) · [Fold8 results](README.md) · [Describe a scene](https://github.com/LibreCityIV/LibreCityIV/issues/new?template=scene.yml)
+[Project scope](../../RECOMP-PLAN.md#city) · [Android results](README.md) · [Describe a scene](https://github.com/LibreCityIV/LibreCityIV/issues/new?template=scene.yml)
 
 **26 December 2026 · Mac research, local snapshot `6ca86ff`.** These are selected findings from a separate research branch. The tests used synthetic poses and inputs, isolated calls into a privately supplied PC Complete Edition 1.2.0.59 and, in selected comparisons, emulated ARM64. This checkout contains the summary. It does not include that branch's fixtures, private inputs or experimental runtime changes. No change to combat, controls, recovery or destructible objects has been qualified on Android.
 
@@ -12,7 +12,11 @@ Beside a synthetic 16 cm step, two trials started the ankle 11 mm apart horizont
 
 ## A dodge, a counter and a camera turn
 
-Before extending the counter window, check whether the game saw the button press. In 100 evenly shifted tests of a 16 ms press, a snapshot of controller state missed the press 52 times at 30 polls per second, four at 60 and zero at 120. The event queue retained both edges in these tests. The live input path and polling rate still need to be observed. The [packet consistency fix](../STATUS.md#input-snapshot) addresses a separate race when reading the controller state.
+Before extending the counter window, check whether the game saw the button press. In 100 evenly shifted tests of a 16 ms press, a snapshot of controller state missed the press 52 times at 30 polls per second, four at 60 and zero at 120.
+
+![Missed 16 ms presses in orange. 52 of 100 missed at 30 Hz, 4 at 60 Hz and 0 at 120 Hz.](../../site/input.svg)
+
+The event queue retained both edges in these tests. The live input path and polling rate still need to be observed. The [packet consistency fix](../STATUS.md#input-snapshot) addresses a separate race when reading the controller state.
 
 With a half-stick input and release over 200 ms, the original melee camera changed pitch by 2.46° at 30 updates per second and 11.35° at 120. The [FusionFix 5.1.2 zoom adjustment](https://github.com/ThirteenAG/GTAIV.EFLC.FusionFix/blob/cad0970e2c82712d86c849974b62d078331ddd88/source/frameratevigilante.ixx#L938) restored the field of view in this test. Pitch still changed by 12.39° at 120. A separate prototype matched pitch for aligned inputs at six rates, but increased the error on a reversal between samples at 40 Hz from 0.16° to 0.51°.
 

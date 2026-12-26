@@ -3,96 +3,152 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GTA IV on Android ARM64 | LibreCity IV · Native port</title>
-<meta name="description" content="An experimental native Android port of Grand Theft Auto IV. See campaign progress, Fold8 measurements and independent research into motion and physics.">
+<title>LibreCity IV · GTA IV on Android ARM64</title>
+<meta name="description" content="An experimental native port of Grand Theft Auto IV for Android ARM64 phones and tablets. Explore the first mission, saved games, four long drives and input research.">
 <link rel="canonical" href="https://librecityiv.github.io/LibreCityIV/">
 <meta property="og:url" content="https://librecityiv.github.io/LibreCityIV/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="LibreCity IV · GTA IV on Android ARM64">
-<meta property="og:description" content="Follow the first mission, save recovery and long-drive tests on Fold8. Reproduce a comparison without a phone or game files.">
+<meta property="og:description" content="Can you reload a mission? How long can the game hold 30 FPS? Follow the tests behind a native Android port.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<style>
-*{box-sizing:border-box}
-body{margin:0;background:#111720;color:#e6e8ed;font:17px/1.58 system-ui,sans-serif}
-main{width:min(100% - 36px,960px);margin:32px auto 60px}img{width:100%;height:auto;display:block}
-header{margin:38px 0 30px}h1,h2{color:#fffaf1;letter-spacing:-.04em;line-height:1.12;margin:0 0 .45em}
-h1{font-size:clamp(34px,5.6vw,57px)}h2{font-size:clamp(24px,3vw,32px)}
-p{max-width:74ch;margin:.7em 0}a{color:#ffc079;text-underline-offset:4px}a:hover{color:white}
-nav{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;margin-top:24px}
-nav a:first-child{background:#ffb35f;color:#151c27;border-radius:6px;display:inline-block;padding:10px 19px;font-weight:700;text-decoration:none}
-section,footer{border-top:1px solid #38404c;padding:25px 0 21px}
-h3{font-size:17px;font-weight:600;margin:0}article p{margin:6px 0 0}aside,footer{font-size:15px;color:#bdc8d6}
-aside{margin-top:16px}strong{color:#ffcb90}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(350px,100%),1fr));gap:22px 40px}
-pre{overflow-x:auto;background:#202936;padding:15px 19px;border-radius:6px;font-size:15px;color:#ffcb90}
-.eyebrow{font-size:13px;font-weight:650;letter-spacing:.11em;text-transform:uppercase;color:#ffcb90;margin:0 0 12px}
-h2 + .grid{margin-top:22px}
-figure{margin:8px 0 0;padding:19px 22px;background:#1a2330;border-radius:8px;font-variant-numeric:tabular-nums}
-figcaption{font-size:16px;font-weight:650;color:#fffaf1}
-.meter{display:grid;grid-template-columns:64px 1fr 62px;gap:12px;align-items:center;font-size:15px;margin-top:12px}
-.meter span{height:10px;background:#354251;border-radius:3px;overflow:hidden}
-.meter i{display:block;height:100%;background:#ffb35f}
-.meter b{text-align:right}
-.grid + h3{margin-top:24px}
-figure small{display:block;margin-top:13px;color:#bdc8d6}
-@media(max-width:560px){main{margin:18px auto 28px}header{margin:22px 0}nav{gap:12px 18px}pre{white-space:pre-wrap;overflow-wrap:anywhere}}
-</style>
+<link rel="stylesheet" href="city.css">
 </head>
-<body>
-<main>
-<img src="mark.svg" width="1120" height="200" alt="LibreCity IV · Native port · Android ARM64">
-<header>
-<h1>GTA IV on Android ARM64</h1>
-<p>LibreCity IV is an experimental native port of <b>Grand Theft Auto IV</b>. We want to keep Liberty City’s muted light, heavy cars and unpredictable streets. The first goal is to play the original campaign offline, keep your progress and hold 30 FPS after warm-up.</p>
-<aside><strong>No public ARM64 APK.</strong> You need your own PC Complete Edition 1.2.0.59. Earlier releases are for Winlator.</aside>
-<nav aria-label="Project"><a href="https://github.com/LibreCityIV/LibreCityIV">View source on GitHub ↗</a><a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/RECOMP-PLAN.md#first">Project plan</a><a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/evidence/README.md#lab">Test results</a><a lang="ru" href="https://github.com/LibreCityIV/LibreCityIV/blob/main/docs/ru.md">По-русски</a></nav>
+<body id="top">
+<header class="wrap">
+ <a class="brand" href="#top"><img src="icon.svg" width="36" height="36" alt=""><span><em>Libre</em>City IV</span></a>
+ <nav aria-label="Project">
+  <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/RECOMP-PLAN.md#first">Roadmap</a>
+  <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/evidence/README.md#lab">Test log</a>
+  <a lang="ru" href="https://github.com/LibreCityIV/LibreCityIV/blob/main/docs/ru.md">По-русски</a>
+  <a class="source" href="https://github.com/LibreCityIV/LibreCityIV">GitHub ↗</a>
+ </nav>
 </header>
-<section>
-<p class="eyebrow">Galaxy Z Fold8 · 26 December 2026</p>
-<h2>The first mission survives both restarts</h2>
-<div class="grid">
-<article><h3>Campaign control · M1 complete</h3>
-<p>On <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/STATUS.md#lab-first-save">one offline build</a>, we drove Roman home from a new game, restarted with just the autosave and saved at the bed. We restarted with only that manual slot and could still walk after returning from the home screen. Two <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/STATUS.md#lab-control">repeat drives</a> each had one 50 ms gap in 5,100 intervals.</p></article>
-<article><h3>What still needs testing</h3>
-<p>A test program sent keyboard and joystick events to the game. It crashed on exit after the game logged a clean stop. Both cold loads ran without it. We still need to check physical controls, folding, audible playback and later missions. The original campaign comes first.</p></article>
-</div>
-</section>
-<section>
-<h2>8.27 km in 21 minutes</h2>
-<div class="grid">
-<article><h3>Sustained play · M2 in progress</h3>
-<p>A <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/STATUS.md#lab-21">different build</a> completed the full route. We measured 29.999 FPS across 37,229 display intervals. Of those, 33 exceeded 49.9 ms. The longest gap reached 149.68 ms. Surface temperature peaked at 44.8 °C and audio underruns increased.</p>
-<p><a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/evidence/README.md#lab">Read the four drive reports</a></p>
-</article>
-<figure>
-<figcaption>Time covered by display measurements</figcaption>
-<div class="meter">long01<span aria-hidden="true"><i style="width:42.09%"></i></span><b>530 s</b></div>
-<div class="meter">long02<span aria-hidden="true"><i style="width:44.52%"></i></span><b>561 s</b></div>
-<div class="meter">long03<span aria-hidden="true"><i style="width:65.17%"></i></span><b>821 s</b></div>
-<div class="meter">long04<span aria-hidden="true"><i style="width:98.49%"></i></span><b>1,241 s</b></div>
-<small>Target route · 1,260 s. The car got stuck once and the thermal guard stopped two runs. Builds and starting conditions varied.</small>
-</figure>
-</div>
-<h3>What did the street look like?</h3>
-<p>The completed drive used <strong>Low textures</strong> with experimental timing and shader settings. In a separate <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/STATUS.md#lab-visual">Hove Beach comparison</a>, High textures brought back the grain of the asphalt, worn paint and lettering. A <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/STATUS.md#lab-high">short drive on High</a> held 30 FPS. We still need repeat sessions at that quality, with audio and input checks.</p>
-</section>
-<section>
-<h2>Inside the engine</h2>
-<div class="grid">
-<article><h3><a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/ARCHITECTURE.md">Recompilation and rendering</a></h3>
-<p>We recompile the PC game for ARM64 and translate Direct3D 9 to Vulkan through DXVK. Two <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/STATUS.md#lab-blocks">shader trials</a> reduced estimated GPU cycles per displayed frame by just over 8%. Active time barely changed. Energy savings remain unverified.</p></article>
-<article><h3><a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/evidence/motion.md">Motion &amp; Physics</a></h3>
-<p>Why can two steps end in the same pose on different surfaces? How does the camera follow a dodge? We study IV’s own behavior in separate Mac experiments. The campaign keeps its original controls. <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/mods/README.md">Weather effects</a> are optional and off by default.</p></article>
-</div>
-</section>
-<section>
-<h2>Contribute without the game</h2>
-<p>With Git and Python 3.10+ on macOS or Linux, reproduce the short-drive tables and test save handling and package comparisons.</p>
-<pre><code>git clone https://github.com/LibreCityIV/LibreCityIV.git
+<main>
+ <section class="hero">
+  <div class="wrap">
+   <div class="intro">
+    <p class="label">Experimental port &nbsp; / &nbsp; ARM64</p>
+    <h1>GTA IV<br>on <em>Android</em></h1>
+    <p>We’re bringing the original campaign to phones and tablets. The goal is to play offline, keep your saves and hold 30 FPS.</p>
+    <div class="actions"><a class="primary" href="#campaign">Explore the tests &nbsp;↓</a>
+    <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/docs/build.md">Build guide ↗</a></div>
+   </div>
+   <img class="art" src="harbor.svg" alt="" width="1100" height="600">
+  </div>
+ </section>
+ <div class="notice"><div class="wrap"><b>No public APK yet.</b> You need your own PC Complete Edition 1.2.0.59. The test build uses Turnip for Adreno A8xx. <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/docs/build.md#android-target">Compatibility ↗</a></div></div>
+
+ <section class="wrap chapter" id="campaign">
+  <div class="label"><span>M1</span> Campaign &nbsp; / &nbsp; Verified on one build</div>
+  <h2>Can you pick up where you left off?</h2>
+  <p>We started from scratch and drove Roman home. Then we restarted twice, with just one save available each time.</p>
+  <div class="stops">
+   <img src="saves.svg" width="800" height="203" alt="First launch, drove Roman home. With only the autosave, the apartment appeared after 62 seconds. With only the manual save, it appeared after 69 seconds.">
+   <ol class="small-stops" aria-label="Three launches on one build">
+    <li><b>New game</b>We drove Roman home.</li>
+    <li><b>Autosave only</b>The apartment appeared after 62 s.</li>
+    <li><b>Manual save only</b>Back in the apartment after 69 s.</li>
+   </ol>
+  </div>
+  <div class="outcome"><b>Both times, the apartment and $25 were still there.</b> We could walk after returning from the home screen.</div>
+  <details><summary>Test setup and limits</summary>
+   <p>The campaign and driving tests here used one Galaxy Z Fold8. Other Android devices need their own checks. A test program supplied input for the opening mission. It crashed on exit after the game closed cleanly. Both restarts ran without it. Physical controls, audible playback and later missions still need testing.</p>
+   <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/STATUS.md#lab-first-save">Open the campaign log ↗</a>
+  </details>
+ </section>
+
+ <section class="wrap chapter" id="drives">
+  <div class="label"><span>M2</span> Sustained play &nbsp; / &nbsp; In progress</div>
+  <h2>Four drives. One finish.</h2>
+  <p>The route takes 21 minutes. Choose a drive to see why it ended and the longest gap between frames.</p>
+  <div class="drives">
+   <fieldset>
+    <legend>Time covered by display measurements</legend>
+    <div class="axis" aria-hidden="true"><span>0</span><span>7</span><span>14</span><span>21 min</span></div>
+    <label><input type="radio" name="drive" value="long01" aria-controls="long01"><span>01</span><span>Car stuck</span><span class="meter" style="--seconds:530.37" aria-hidden="true"></span><b>08:50</b></label>
+    <label><input type="radio" name="drive" value="long02" aria-controls="long02"><span>02</span><span>Heat limit</span><span class="meter" style="--seconds:560.97" aria-hidden="true"></span><b>09:21</b></label>
+    <label><input type="radio" name="drive" value="long03" aria-controls="long03"><span>03</span><span>Heat limit</span><span class="meter" style="--seconds:821.10" aria-hidden="true"></span><b>13:41</b></label>
+    <label><input type="radio" name="drive" value="long04" aria-controls="long04" checked><span>04</span><span>Finished</span><span class="meter" style="--seconds:1240.99" aria-hidden="true"></span><b>20:41</b></label>
+    <small>Four different builds on one device. The measured windows exclude startup. Traffic and starting temperatures varied.</small>
+   </fieldset>
+   <div class="readout" aria-live="polite">
+    <article id="long01">
+     <h3>01 &nbsp; / &nbsp; Blocked route</h3>
+     <div class="stat">62.48 <small>ms</small></div>
+     <b>Longest gap between frames</b>
+     <p>4 of 15,911 intervals exceeded 49.9 ms. The car got stuck. The screen kept updating.</p>
+     <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/STATUS.md#lab-long">Drive 01 log ↗</a>
+    </article>
+    <article id="long02">
+     <h3>02 &nbsp; / &nbsp; Thermal stop</h3>
+     <div class="stat">54.17 <small>ms</small></div>
+     <b>Longest gap between frames</b>
+     <p>2 of 16,829 intervals exceeded 49.9 ms. The device reached the 45 °C stop limit 625 seconds after launch.</p>
+     <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/STATUS.md#lab-heat">Drive 02 log ↗</a>
+    </article>
+    <article id="long03">
+     <h3>03 &nbsp; / &nbsp; Thermal stop</h3>
+     <div class="stat">133.07 <small>ms</small></div>
+     <b>Longest gap between frames</b>
+     <p>18 of 24,633 intervals exceeded 49.9 ms. The device reached 45 °C about 890 seconds after launch.</p>
+     <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/STATUS.md#lab-continuous">Drive 03 log ↗</a>
+    </article>
+    <article id="long04">
+     <h3>04 &nbsp; / &nbsp; Full route</h3>
+     <div class="stat">149.68 <small>ms</small></div>
+     <b>Longest gap between frames</b>
+     <p>33 of 37,229 intervals exceeded 49.9 ms. The device stayed just 0.2 °C below the thermal limit.</p>
+     <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/STATUS.md#lab-21">Drive 04 log ↗</a>
+    </article>
+   </div>
+  </div>
+  <h3 class="sub">Drive 04 &nbsp; / &nbsp; At the finish line</h3>
+  <dl>
+   <div><dt>Distance</dt><dd>8.27 <small>km</small></dd></div>
+   <div><dt>Average display rate</dt><dd>29.999 <small>FPS</small></dd></div>
+   <div><dt>Peak surface temperature</dt><dd>44.8 <small>°C</small></dd></div>
+   <div><dt>Audio underrun counter</dt><dd>1 <small>→</small> 15</dd></div>
+  </dl>
+  <p>Drive 04 used Low textures and two experimental settings. We don’t know whether the audio underruns were audible. <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/STATUS.md#lab-visual">High textures brought back the grain of the asphalt</a> and held 30 FPS on <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/STATUS.md#lab-high">one short drive</a>. Next we’ll repeat the full route on High and check sound and input response.</p>
+ </section>
+
+ <section class="wrap chapter" id="motion">
+  <div class="label"><span>Lab</span> Motion &amp; physics &nbsp; / &nbsp; Mac</div>
+  <h2>Can a button press go unnoticed?</h2>
+  <div class="research">
+   <div>
+    <p>We simulated a 16 ms button press at 100 different start times. Reading the controller at fixed intervals sometimes missed the whole press.</p>
+    <p>Queuing the press and release preserved both events in this test. We still need to trace real gameplay on Android.</p>
+    <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/evidence/motion.md">Explore movement, impacts and recovery ↗</a>
+   </div>
+   <figure>
+    <figcaption>Missed presses out of 100</figcaption>
+    <div class="dots"><b>30 Hz</b><i style="--miss:52%" aria-hidden="true"></i><strong>52</strong></div>
+    <div class="dots"><b>60 Hz</b><i style="--miss:4%" aria-hidden="true"></i><strong>4</strong></div>
+    <div class="dots"><b>120 Hz</b><i style="--miss:0%" aria-hidden="true"></i><strong>0</strong></div>
+    <small><i></i> Missed <i></i> Detected &nbsp; · &nbsp; Hz = polls per second</small>
+   </figure>
+  </div>
+ </section>
+
+ <section class="wrap chapter help">
+  <div class="label">Contribute</div>
+  <h2>Test the port on another device</h2>
+  <p>Already running a private build? Report your device model, GPU, Android version and active Vulkan driver. The first error is useful even if the game never starts.</p>
+  <div class="actions"><a class="primary" href="https://github.com/LibreCityIV/LibreCityIV/issues/new?template=result.yml">Report a test ↗</a><a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/CONTRIBUTING.md">Choose a task ↗</a></div>
+  <details><summary>Run checks without a game or device</summary>
+   <p>With Git and Python 3.10+ on macOS or Linux, reproduce short-drive comparisons and test save handling.</p>
+   <pre><code>git clone https://github.com/LibreCityIV/LibreCityIV.git
 cd LibreCityIV
 python3 -B tools/check.py</code></pre>
-<p><a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/CONTRIBUTING.md">Choose a first task</a> · <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/docs/build.md">Android build guide</a> · <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/STATUS.md">Development log</a></p>
-</section>
-<footer>Unofficial community project. Independent of Rockstar Games and Take-Two. <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/notices/README.md">Credits and permissions</a></footer>
+  </details>
+ </section>
 </main>
+<footer class="wrap">Unofficial community project. Independent of Rockstar Games and Take-Two.
+ <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/RECOMP-PLAN.md#first">Roadmap</a>
+ <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/evidence/README.md#lab">Test log</a>
+ <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/ARCHITECTURE.md">Architecture</a>
+ <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/notices/README.md">Credits and permissions</a>
+</footer>
 </body>
 </html>
