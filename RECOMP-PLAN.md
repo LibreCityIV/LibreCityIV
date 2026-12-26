@@ -24,13 +24,13 @@ Core can change the order, assignments, experiments and technical approach withi
 <a id="first"></a>
 ## Establish the IV control
 
-**M1 is active.** [M0 passed on the host](fold8/STATUS.md#host-m0), with three private trace replays unavailable. Run two player outcomes in parallel. Finish and resume a real mission from a fresh start. Find a configuration that can sustain 30 FPS for 20 minutes without a thermal stop. Test sustained play early enough to change direction. Neither outcome substitutes for the other.
+**M1 is active.** [M0 passed on the host](fold8/STATUS.md#host-m0), with three private trace replays unavailable. [The opening mission, both cold loads and a return from suspension passed on one build](fold8/STATUS.md#lab-first-save). Repeat its warm controls. In parallel find a configuration that can sustain 30 FPS for 20 minutes without a thermal stop. Test sustained play early enough to change direction.
 
 **Round two.** Start at [IV Lab `0d9bc27`](fold8/STATUS.md#present-counter) in the `869c2bd` tree. Use **Clip Capture off**, stock shader, absolute sleep and the default worker wake. Keep [`59aa821`](fold8/STATUS.md#lab-save-retry) as the previous save control. Keep the original profile untouched. Separate [earlier recording-on runs](fold8/STATUS.md#lab-replay). Do not spend more time on recording.
 
 | Work in parallel | What closes it on this build |
 | --- | --- |
-| [Campaign and persistence](#release) | Complete The Cousins Bellic from a new game. Cold load the resulting autosave, create a manual save, cold load with just that slot and verify progress and control each time. |
+| [Campaign and persistence](#release) | Keep the fresh autosave and manual load chain reproducible. Check a later checkpoint and mission activity as an independent test of the next integrated build. |
 | [Lifecycle and recovery](#reliability) | Check dialogue and sound, control paths, an intentional suspend and return, normal exit and restart. Investigate any loss of control, failed write or failed handoff. Keep coverage gaps explicit. |
 | [Repeat controls](#measure) | Repeat a warm drive with the same APK and profile, estimate variation and identify the causes of the worst intervals. Confirm critical observations with light collection. Keep ongoing diagnostic builds separate. |
 
@@ -40,7 +40,7 @@ Core can change the order, assignments, experiments and technical approach withi
 
 **Next checks.** Keep [targeted exit wakeups](fold8/STATUS.md#lab-exit-default) enabled for IV. The rollback reproduced the timeout. Check exit again after sustained play. Investigate the separate [query handoff](fold8/STATUS.md#query-overlap) on the device. Capture Main, Render and query workers on the next foreground stall. For [navigation waits](fold8/STATUS.md#lab-navigation), identify the caller before changing any sleeps. Loading a section already requests an interruption and the measured overlap was only 1.4 ms.
 
-The [manual save, cold load and failed overwrite](fold8/STATUS.md#lab-save-retry) passed again after tightening recovery. Keep the two-slot retry and visible warning. The [new-game run](fold8/STATUS.md#lab-campaign) still needs a complete drive with responsive steering and a fresh autosave.
+Keep the [two-slot retry and visible warning](fold8/STATUS.md#lab-save-retry). Separate the [input runner's exit error](fold8/STATUS.md#lab-first-save) from a guest hang. Verify changed controls on the integrated revision. The prior mission run used the earlier packet reader.
 
 The [absolute sleep](fold8/STATUS.md#lab-sleep) cut parked process CPU per displayed interval by 8–10% in both orders. On the [road](fold8/STATUS.md#lab-road-sleep) it saved 2.6–8.5% with more long intervals in both orders and incomplete route matching. Keep both waits selectable for tests. Check whether critical threads lose too much time at lower frequencies. The compact Lab clock held a common phase with the three-frame limit, but re-entry can shorten the next frame budget. Keep it experimental. Check transitions and end-to-end response before changing the default.
 

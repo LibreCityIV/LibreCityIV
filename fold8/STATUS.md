@@ -4,6 +4,30 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-first-save"></a>
+## 26 December 2026 · First IV mission from an empty slot list
+
+**m15.** Same signed [`0d9bc27`](#lab-r2), stock shader and clock, absolute sleep, Clip Capture off. Started with no save files in a disposable copy of the Lab profile. The previous Lab template was kept separately. A temporary offline Android instrumentation package targeted only Lab. It sent keyboard and [joystick events](https://developer.android.com/games/sdk/game-controller/controller-input) to the game's normal input handlers. No scripted mission state, teleport or FoldDrive. This run predates [the input snapshot fix](#input-snapshot).
+
+Observed the new-game text, **The Cousins Bellic** and the drive from the docks. Saw the controller prompts and a response to trigger and steering changes. The first drive tipped the car near the ramp. After the passenger was left behind the mission restarted at the docks. Used keyboard and analog controls, followed the route into Hove Beach and stopped on the destination. Saw the arrival scene, apartment tutorial, $25 and the R icon. Used normal cutscene skips. The game created `SGTA412`. Subsequent movement worked. Verified one mission and 1,982,878 bytes after exit.
+
+At 1,001 s, peak SKIN 44.2 °C, status 2. One guest start, 29,736 CPU Presents, no skipped or failed ones, no two-second interval. The mixer counter stayed at six over 495 samples. F10 returned and the app logged a clean stop. As on [m10](#lab-campaign), Android reported the instrumentation process crashed on exit. This is a limitation of that run. Removed the test package before both cold loads.
+
+**m16.** New process. Only the new `SGTA412` was present. A successful load message, the apartment and $25 were visible after 62 s. Walked back to the bed, used F and confirmed an empty manual slot 1. After the save indicator cleared, the game returned control. The original autosave stayed byte-identical. `SGTA400` was new and distinct from both the autosave and the earlier trial slot. One mission, 1,982,878 bytes, peak 39.4 °C at status 0.
+
+**m17.** Third independent launch with the new manual slot alone. Apartment and $25 visible at 69 s. Walked through the door to the landing, returned to the launcher for a planned 65 s and resumed. Native pause to resume took 67.03 s including transitions. AAudio stop and successful start, same guest process, same landing, then walked back through the door. One pause pair. Peak 38.3 °C at status 0. No slot change. Both uninstrumented launches closed cleanly. The mixer counter stayed at seven over 64 samples in each. We did not listen to the output.
+
+Verified the three entry and exit manifests and the restored settings and template. No transient slot files. The solo slot, visible load result and input response establish the loads. The log does not identify a file read directly. No physical gamepad, fold transition, full touch coverage or later mission claim. These launches cover the first mission and its two cold loads on one APK only.
+
+<a id="lab-r2"></a>
+## 26 December 2026 · IV Lab on the atomic Present counter build
+
+**Separate installation.** `0d9bc275e`, signed Lab APK SHA-256 `63b3ee045efbc39f55ce99bf1b517e19ee97ea94ffc58f34fda0590f0f0093d1`, DXVK `9251f1732e19`, pinned Turnip `bea4a64ad6bf`. Same offline Fold8, unfolded, brightness 1, USB connected, 60 Hz. Original application, 13 profile files, reference 150 and its 18 files, and owner settings still matched the [previous session](#lab-finish). Started with Lab and the test runner absent. Verified all 5,017 files, provisioned only the disposable slot and test preferences. IV, stock shader, Clip Capture off, absolute sleep, default worker wake. No Samsung game category, ADPF or alternate clock.
+
+**Initial failure.** I omitted the [original PC dependency](../docs/build.md) in the new installation. r2road01 timed out before the menu. r2init01 showed Social Club code 1. Both closed cleanly. The unmodified, fingerprinted dependency from the owner's PC installation restored the launch. Neither startup counts as gameplay.
+
+**First successful launch, r2road02.** Loaded the apartment and completed the 190 s drive. In the 170 s sample, 5,101 displayed frames matched the SurfaceFlinger trace, with 5,100 intervals at 30.00 Hz and zero gaps above 49.9 ms. Maximum rounded to 33.33 ms. Median request to display 14.37 ms, queue to display 36.83 ms. These are parts of response time. CPU 71.38 ms and 114.62 estimated Mcycles per display. GPU 9.041 Mcycles at 349 MHz, 25.92 ms active. Live SKIN at startup 29.1 °C compared with cached 37.9 °C. Peak 38.6 °C, status 0. Mixer counter stayed at six over 123 samples. Clean F10. The game created three profile files matching the earlier Lab template exactly. The copied slot and preset matched. Keep this cold initialization out of paired results because its entry profile and temperature differ.
+
 <a id="input-snapshot"></a>
 ## 26 December 2026 · A consistent controller reading
 
