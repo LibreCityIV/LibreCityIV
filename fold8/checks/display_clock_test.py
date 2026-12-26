@@ -46,6 +46,41 @@ class DisplayClockTest(unittest.TestCase):
         return files[0].read_text()
 
     @unittest.skipUnless(os.getenv("FOLD8_ANDROID_DXVK"), "requires DXVK sources")
+    def test_present_reads_live_window_size_after_lookup_miss(self):
+        from audit.acquire import method
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            self.patched_android(root)
+            wsi = (root / "src/wsi/sdl2/wsi_window_sdl2.cpp").read_text()
+            getter = method(wsi, "static void gta4GetAndroidWindowSize(")
+            probe = """
+#include <cassert>
+#include <cstdint>
+#include <cstring>
+unsigned lookups = 0, reads = 0;
+void size(uint32_t* w, uint32_t* h) { *w = ++reads; *h = 2 * reads; }
+void* gta4AndroidWindowSym(const char* name) {
+  assert(!std::strcmp(name, "gta4_android_get_window_size"));
+  return ++lookups == 1 ? nullptr : reinterpret_cast<void*>(size);
+}
+""" + getter + """
+int main() {
+  uint32_t w, h;
+  gta4GetAndroidWindowSize(&w, &h);
+  assert(w == 1920 && h == 1080);
+  for (unsigned i = 1; i <= 5100; ++i) {
+    gta4GetAndroidWindowSize(&w, &h);
+    assert(w == i && h == 2 * i);
+  }
+  return lookups != 2;
+}
+"""
+            exe = root / "size"
+            subprocess.run(["clang++", "-std=c++17", "-x", "c++", "-", "-o", exe],
+                           input=probe, text=True, check=True, timeout=30)
+            subprocess.run([exe], check=True, timeout=5)
+
+    @unittest.skipUnless(os.getenv("FOLD8_ANDROID_DXVK"), "requires DXVK sources")
     def test_presenter_wait_keeps_the_same_deadline(self):
         from audit.acquire import method
         with tempfile.TemporaryDirectory() as work:
