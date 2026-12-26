@@ -4,6 +4,13 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-road-phases"></a>
+## 26 December 2026 · timing across launches
+
+The [driving measurements](evidence/lab-drive.csv) now include the active wait and shader switches, median requested-to-actual display time and GPU work. A retrospective split of 12 Clip Capture off runs through postroad02 found 59 gaps above 49.9 ms in 20,399 intervals when the median was under 6 ms. The eight other runs had 15 in 40,799. This split excludes the [category-on trials](#lab-booster) and the [present-timing pair](#lab-no-timing), where timing was disabled or the phase moved during the run.
+
+The cutoff was selected after seeing the data. Builds, traffic, instrumentation and waits varied. This supports testing a shared phase in the [clock experiment](#lab-display-phase), without predicting an effect size or attributing a single gap. Check actual Queue and Acquire fences independently.
+
 <a id="iv-reflection-readers"></a>
 ## 26 December 2026 · consumers of the IV reflection targets
 
