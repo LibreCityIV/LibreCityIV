@@ -69,6 +69,13 @@ static _Thread_local uint32_t g_tls_stack_size      = 0u;
 static uint32_t               g_next_tid            = 2000u;
 
 static int                    g_shutting_down       = 0;
+#ifdef GTA4_FOLD8_CE
+static int g_ce_close_wake;
+
+void gta4_win32_enable_close_wake(void) {
+    __atomic_store_n(&g_ce_close_wake, 1, __ATOMIC_RELEASE);
+}
+#endif
 /* High word: first caller (zero if none). Low word: the complete DWORD.
  * Publish them together, even if a worker exits while main is unwinding. */
 static uint64_t               g_guest_exit          = 0;
@@ -1646,6 +1653,9 @@ typedef struct kobj {
             uint32_t        start_va;
             uint32_t        param;
             uint32_t        exit_code;
+#ifdef GTA4_FOLD8_CE
+            uint64_t        retiring_wait; /* CE work semaphore and worker, scoped to this thread */
+#endif
             int             suspended;
             int             exited;
             int             cleanup_ready;
@@ -2688,7 +2698,11 @@ static void make_abs_timeout(struct timespec *ts, uint32_t timeout_ms) {
     }
 }
 
-static uint32_t wait_handle_impl(uint32_t handle, uint32_t timeout_ms, int *loader) {
+static uint32_t wait_handle_impl(uint32_t handle, uint32_t timeout_ms, int *loader,
+                                 uint32_t ce_worker) {
+#ifndef GTA4_FOLD8_CE
+    (void)ce_worker;
+#endif
     flush_self_qos_if_pending();
     if (gta4_win32_is_shutting_down()) {
         gta4_win32_maybe_unwind_worker();
@@ -2754,6 +2768,16 @@ static uint32_t wait_handle_impl(uint32_t handle, uint32_t timeout_ms, int *load
     } else if (obj->kind == HOBJ_SEMAPHORE) {
         pthread_mutex_lock(&obj->u.sem.mtx);
         while (obj->u.sem.count <= 0 && !gta4_win32_is_shutting_down()) {
+#ifdef GTA4_FOLD8_CE
+            /* The retiring worker checks its stop bit on the timeout path.
+             * Leave real work, all peers and their original deadlines alone. */
+            if (ce_worker && g_tls_thread_obj &&
+                __atomic_load_n(&g_tls_thread_obj->u.thread.retiring_wait, __ATOMIC_ACQUIRE)
+                    == (((uint64_t)handle << 32) | ce_worker)) {
+                res = GTA4_WAIT_TIMEOUT;
+                break;
+            }
+#endif
             if (timeout_ms == 0u) { res = GTA4_WAIT_TIMEOUT; break; }
             int rc = has_deadline
                 ? cond_timedwait_monotonic_abs(&obj->u.sem.cv, &obj->u.sem.mtx, &deadline)
@@ -2785,7 +2809,7 @@ static uint32_t wait_handle_impl(uint32_t handle, uint32_t timeout_ms, int *load
 }
 
 uint32_t gta4_wait_handle(uint32_t handle, uint32_t timeout_ms) {
-    return wait_handle_impl(handle, timeout_ms, NULL);
+    return wait_handle_impl(handle, timeout_ms, NULL, 0);
 }
 
 static pthread_mutex_t *wait_lock(kobj_t *o) {
@@ -2999,6 +3023,9 @@ int gta4_win32_is_shutting_down(void) {
 
 void gta4_win32_set_main_exit_jmpbuf(void *jmpbuf_ptr, int valid) {
     if (valid && jmpbuf_ptr) {
+#ifdef GTA4_FOLD8_CE
+        __atomic_store_n(&g_ce_close_wake, 0, __ATOMIC_RELEASE);
+#endif
         __atomic_store_n(&g_shutting_down, 0, __ATOMIC_SEQ_CST);
         g_tls_main_exit_jmpbuf = (jmp_buf *)jmpbuf_ptr;
         __atomic_store_n(&g_has_main_exit_jmpbuf, 1, __ATOMIC_RELEASE);
@@ -4775,9 +4802,52 @@ static uint64_t stream_now_ns(void) {
     return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
 }
 
+static int ce_readable(uint32_t addr, uint32_t bytes) {
+    uint32_t base, size;
+    int prot;
+    return addr && addr <= UINT32_MAX - (bytes - 1) &&
+           gta4_mem_query(addr, &base, &size, &prot) == 1 && (prot & GTA4_PROT_READ) &&
+           addr >= base && addr - base < size && bytes <= size - (addr - base);
+}
+
+/* CE 1.2.0.59 stops the pool one worker at a time under its lock. Main has
+ * set this worker's stop bit and is about to wait for its private completion.
+ * Broadcast with a thread-specific predicate, never add a shared permit.
+ * Pin all three objects before taking the queue lock. The completion and
+ * subsequent thread join still go through their normal Win32 waits. */
+static void ce_notify_retiring_worker(CPU *c, uint32_t done) {
+    uint32_t pool = c->ebx, worker = c->edi;
+    if (!ce_readable(pool, 0x4c) || !ce_readable(worker, 0x19) ||
+        rd32(worker) != pool || rd32(worker + 0x0c) != done ||
+        !(rd8(worker + 0x18) & 1u)) return;
+    uint32_t work = rd32(pool + 0x48), tid = rd32(worker + 4);
+    if (work == done) return;
+    kobj_t *queue = htbl_acquire(work);
+    kobj_t *thread = htbl_acquire(tid);
+    kobj_t *ack = htbl_acquire(done);
+    if (queue && queue->kind == HOBJ_SEMAPHORE && thread && thread->kind == HOBJ_THREAD &&
+        ack && ack->kind == HOBJ_SEMAPHORE) {
+        pthread_mutex_lock(&queue->u.sem.mtx);
+        __atomic_store_n(&thread->u.thread.retiring_wait,
+                         ((uint64_t)work << 32) | worker, __ATOMIC_RELEASE);
+        pthread_cond_broadcast(&queue->u.sem.cv);
+        pthread_mutex_unlock(&queue->u.sem.mtx);
+    }
+    htbl_release(ack);
+    htbl_release(thread);
+    htbl_release(queue);
+}
+
 static uint32_t stream_wait(CPU *c) {
     const uint32_t handle = GTA4_ARG(c, 0), ms = GTA4_ARG(c, 1);
     g_stream_timeout_cpu = NULL;
+    /* A worker can already be asleep when WM_CLOSE arrives. */
+    if (ms == 1000 && c->ebx && rd32(c->esp) == 0x0120E977u)
+        return wait_handle_impl(handle, ms, NULL, c->ebx);
+    if (ms == UINT32_MAX && g_tls_main_exit_jmpbuf &&
+        __atomic_load_n(&g_ce_close_wake, __ATOMIC_ACQUIRE) &&
+        rd32(c->esp) == 0x0120E728u)
+        ce_notify_retiring_worker(c, handle);
     if ((!g_stream_enabled && !g_stream_trace) || ms || !handle ||
         c->esp > UINT32_MAX - 19u || rd32(c->esp) != 0x00D93CA4u ||
         rd32(c->esp + 12u) != 0x016EB31Eu || rd32(c->esp + 16u) != handle)
@@ -4785,7 +4855,7 @@ static uint32_t stream_wait(CPU *c) {
 
     uint64_t start = g_stream_trace ? stream_now_ns() : 0;
     int loader = 1;
-    uint32_t result = wait_handle_impl(handle, g_stream_enabled ? 10u : 0u, &loader);
+    uint32_t result = wait_handle_impl(handle, g_stream_enabled ? 10u : 0u, &loader, 0);
     if (!loader) return result;
     if (g_stream_trace) {
         __atomic_fetch_add(&g_stream_stats.wait_ns, stream_now_ns() - start, __ATOMIC_RELAXED);

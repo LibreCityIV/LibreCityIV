@@ -144,6 +144,9 @@ BatteryMeter g_battery;
 FrameTimes g_frame_times;
 thread_local uint64_t g_present_segment = 0;
 gta4::Session g_session;
+#ifdef GTA4_FOLD8_CE
+std::atomic<bool> g_wake_on_stop{false};
+#endif
 
 int64_t MonotonicNowNs() {
     struct timespec ts{};
@@ -1358,6 +1361,7 @@ Java_com_gta4recomp_MainActivity_nativeStartGame(
         hooks.configure = [&] {
 #ifdef GTA4_FOLD8_CE
             gta4_stream_wait_configure(wait_enabled, wait_trace);
+            g_wake_on_stop.store(marker("fold-stop-wake"));
             fold8_adpf::configure(adpf_requested ? fold8_adpf::load() : fold8_adpf::Api{});
             GTA4_JNI_LOGI("FoldStream enabled=%d trace=%d FoldADPF requested=%d available=%d",
                           wait_enabled, wait_trace, adpf_requested, fold8_adpf::api.complete());
@@ -1523,6 +1527,10 @@ Java_com_gta4recomp_MainActivity_nativeStopGame(
         gta4_audio_set_paused(0);
 #ifdef GTA4_FOLD8_CE
         gta4_bink_set_paused(0);
+        if (g_wake_on_stop.load()) {
+            gta4_win32_enable_close_wake();
+            GTA4_JNI_LOGI("FoldStop wake enabled");
+        }
         GTA4_JNI_LOGI("WM_CLOSE requested");
         gta4_user32_request_close();
 #else

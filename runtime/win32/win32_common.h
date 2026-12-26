@@ -187,6 +187,7 @@ typedef struct {
     uint64_t waits, timeouts, failures, skipped_sleeps, wait_ns, sleep_ns;
 } gta4_stream_wait_stats_t;
 void gta4_stream_wait_configure(int enabled, int trace);
+void gta4_win32_enable_close_wake(void);
 void gta4_stream_wait_get_stats(gta4_stream_wait_stats_t *out);
 #endif
 uint32_t gta4_wait_multiple(uint32_t count, const uint32_t *handles, int wait_all, uint32_t timeout_ms);
