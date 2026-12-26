@@ -4,6 +4,45 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-finish"></a>
+## 26 December 2026 · Fold8 handback
+
+The original IV application and reference 150 remained installed. Confirmed the signed disposable Lab build, its stopped state, separate UID, original test profile and private file inventory before removal. At 15:56 UTC both Lab packages and the disposable external directory were absent. The protected APKs, 13 profile files, 18 reference files and owner settings matched the initial checks. [Samsung and Android settings](#lab-booster) were restored earlier. The shared reservation was released with no pending handoff. No publication.
+
+<a id="present-counter"></a>
+## 26 December 2026 · cross-thread frame number
+
+While checking the [long interval](#lab-continuous), we found a separate race. Present incremented `g_d3d9_frames` atomically while the polling getter performed a plain read. The existing [native test](checks/present_runtime.c) now reads during a second thread's Present, verifies the joined value and checks for zero after shutdown. On Mac, `python3 -B fold8/checks/present_test.py --thread` reproduced a ThreadSanitizer race in the real Present hook before the fix. It passed after `0d9bc27`. Use the same relaxed operations for the count, including reset, and sample once for both telemetry averages. The count advances at entry. It does not publish other frame data or guarantee a consistent snapshot of unrelated counters. No attribution of the 133 ms interval to this defect.
+
+**Mac arm64 15.7.9.** 72 portable checks, 740/743 plus native probes and sanitizers passed. Two private A5 tests and one rate1 test skipped. Two independent clean checkouts used separate existing dependency builds and offline compiler caches. Both linked the empty Android fixture. All 12 uncompressed payload members matched, map SHA-256 `a5c6a807e78a6a46da4cc83d70b64d73e02aa313a85dc85293e43ca29bd90470`. Signed APKs differed. Neither fixture was installed. No phone run includes this commit.
+
+**Next private Lab candidate.** Built the ordinary IV variant of `0d9bc27` with the same game archive as [the save retest](#lab-save-retry). APK SHA-256 `63b3ee045efbc39f55ce99bf1b517e19ee97ea94ffc58f34fda0590f0f0093d1`, runtime build ID `8789b1aba50e872176a53b0c50cba08d35d7eef2`. Checked the offline package, signing identity, AArch64 link, 26 JNI methods and 13 hooks. The only changed file among 13 unsigned payload members was `libgta4recomp.so`. Built after handback and kept private. The [campaign tests](#lab-campaign), saved-game tests and drives concern earlier builds.
+
+<a id="lab-continuous"></a>
+## 26 December 2026 · IV with the centre path throughout the drive
+
+**long03.** Use the [same isolated APK](#lab-cue) as the [within-drive comparison](#lab-blocks), `ce5ac5780`. Keep the 60 Hz grid, absolute sleep and the exact PS12 substitution active. No block switching, phase recorder, readbacks, hint session or Samsung game category. Main IV, Clip Capture off, warm caches, same copied slot and route. Use FoldProfiler, display history, system counters and memory totals. Keep the 21-minute request and the [thermal stop](#device-rules). Check whether the lower GPU work per display persists without switches. This is a joint test of the clock and shader.
+
+For a workload check, take the common prefix of each pair of routes. Use the existing [chronological matcher](checks/drive_pairs.py) on moving 1.7 s windows against [long02](#lab-heat). Require the same goal, at most 10 m between positions, 3 m/s speed difference and 10° difference in vehicle heading. Intersect the two matches on long02 and apply the same limits between the outer drives. Pool disjoint meter deltas. Do not select on performance. [long01](#lab-long) used the original presenter wait. The two older drives used stock PS12, different APKs and no grid. Even matched windows do not control the camera, traffic or starting temperature.
+
+**Thermal stop after 889.72 s from launch.** Status first reached 1 at 116 s and 2 at 293 s. Live SKIN at startup was 35.9 °C and the cached value 37.9 °C. Both reached 45.0 °C at status 3, ending the run automatically. The 21-minute route did not finish. Do not treat 264 extra seconds vs long02 as an effect of the shader. The starting live temperatures, traffic, camera, timing and builds were not matched.
+
+**483 complete windows, 821.10 s.** 30.00 displayed FPS, 18/24,633 intervals over 49.9 ms, two over 66.5 ms, no consecutive misses or replacements. p99 33.33 ms, max 133.07 ms. Median requested lead 6.257 ms. All 395 periodic shader records through substitution 25,216 reported the centre path, exact constant and no force. Audio counters stayed unchanged across 441 samples. RSS grew from 1,378 to 1,821 MiB, peak 1,823. Swap remained at 21 MiB. No audio listening or power measurement.
+
+The first 360 windows had 4/18,360 long intervals. The last 123 had 14/6,273, all 50 ms, with p99 rising to 37.50 ms. GPU work rose from 8.32 to 8.72 estimated Mcycles per display and the busy-weighted clock from 325 to 340 MHz. Aggregate CPU occupancy across the device went from 36.6% to 38.9%. No matched warm lap identifies how much of this was heat rather than scene load.
+
+**Common route.** The partial log ended at 827.26 s of driving after 5,819 m, approaching goal 18. The marker cleanup after cooling restored the test preset. The copied slot and protected files matched. Profile output from the forced stop is incomplete. Pair drive timestamps to the median difference between the recorded Present return and the elapsed route time. One final drive sample has no profile record. Absolute timing residuals on long03 were 0.25 ms at the median, 2.38 ms at p99 and 83.18 ms at worst.
+
+| Drive | Comparable moving windows / eligible | Display intervals | GPU MHz | Estimated GPU Mcycles / display | Active ms / display |
+|---|---:|---:|---:|---:|---:|
+| long01 | 95 / 191 | 4,846 | 347.9 | 9.003 | 25.88 |
+| long02 | 95 / 205 | 4,846 | 347.8 | 9.010 | 25.91 |
+| long03 | 95 / 193 | 4,851 | 321.5 | 8.144 | 25.33 |
+
+The estimated reduction was 9.5–9.6% overall. Both halves favoured long03. Only five triples had a spread of at most 5 MHz. None spent at least 95% of busy time in the same frequency bin. Comparing long02 and long03 alone retained 179/235 windows and gave 9.277 vs 8.390 Mcycles per display. This supports a reduction in GPU work, with low coverage and little evidence at comparable frequencies. The unmatched intervals still count toward session acceptance.
+
+**Worst pause.** The 133.07 ms interval at 297.4 s is absent from both selections with heading constraints. It remains in the 188 pairs matched only by location and speed. The requested time advanced 121.42 ms. Nearby, before Present 10,767, Render spent 99.56 ms outside the backend and profiler, using just 15.58 ms of thread CPU. The preceding drive sample at 10,766 had the largest clock residual. There is no frame-number trace or scheduler stack on this run. Inspect Main, Render and worker waits on a repeat before attributing the pause.
+
 <a id="lab-secondary-grid"></a>
 ## 26 December 2026 · IV secondary recording on the same display grid
 
@@ -14,6 +53,10 @@ Keep FrameTracer, scheduler, GPU process memory and the recording timer. Replace
 **B, [secroad04](evidence/lab-drive.csv).** Of 5,100 intervals in 170 s, 12 exceeded 49.9 ms, max 58.31 ms. All 12 buffers entered Queue by the nominal slot but Acquire missed it. The [polling proxy](#lab-fences) alone detected only seven. Median Queue to display was 24.45 ms with 39.42 ms available from the previous backend return. The command thread used 7.41 CPU ms per interval. Its highest between-Queue CPU time was 20.19 ms.
 
 The command thread accounted for 524 increases of 33.10 MiB in total, 27.18 MiB in the first half and 5.92 in the second. GPU memory peaked at 1,409 MiB. All three recordings ≥16 ms were the first scene pass. None contained a positive GPU memory delta on that thread. The longest took 19.78 ms with 12.87 ms of CPU time. Buffer 4236 entered Queue 3.88 ms later and the display interval reached 50 ms. No audio counter growth, live SKIN 36.2 to 42.3 °C. Clean exit with verified settings and files.
+
+**A, secroad05.** Reversed the order on the same APK. The ordinary driver log confirmed reuse off. Trace Processor reported 28 lost perf records (8 on CPU 4, 20 on CPU 5). Reject the trace for cross-thread analysis, memory comparisons and the series CSV. Keep the independent run result. The copied profile, FoldProfiler, audio counters and exit checks passed. Live SKIN 36.9 to 43.3 °C. The car covered 986 m compared with 1,143 m on B.
+
+SurfaceFlinger history had 8/5,096 intervals over 49.9 ms, p99 33.33 ms, max 70.83 ms, no replacements and a 6.252 ms median request lead. The independent timer logged 21.04 and 43.62 ms recordings. The next display after the latter had a 70.83 ms interval. Time proximity cannot assign the stall to a specific allocation. B did not produce fewer missed displays. Keep stock DXVK. If the allocation stalls recur, repeat the reversal with allocation events alone, without stack sampling.
 
 <a id="lab-navigation"></a>
 ## 26 December 2026 · IV Main blocked while worker 2017 sleeps
