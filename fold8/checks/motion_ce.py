@@ -24,15 +24,17 @@ import port_codegen
 # tests in the game. A direct call only answers the individual predicate.
 SPECIAL, POSITION, WINDOW = 0x8D4750, 0x99FC70, 0x99DD70
 VECTOR_MASK = BASE + 0x13AD148
+MOVE_QUEUE, ADD_PUSH = BASE + 0x131BFB0, 0x354BB0
 ADVANCE, UNION, COUNT, FIRST = 0x863030, 0x862360, 0x861EE0, 0x8620A0
 A, B, C, D, E, F, G, H, I, J = (DATA + 0x2000 * i for i in range(10))
 # Invented vtables in the test arena, with just the slots exercised here.
 # An unexpected virtual call sees a null slot on both architectures.
-PED, ANIM_PLAYER, MELEE_TASK, RAW_INT, PLAYER, MOVE_BLEND = (
-    DATA + 0x18000 + 0x200 * i for i in range(6))
+PED, ANIM_PLAYER, MELEE_TASK, RAW_INT, PLAYER, MOVE_BLEND, COLLIDER = (
+    DATA + 0x18000 + 0x200 * i for i in range(7))
 METHODS = {PED + 40 * 4: 0x1D4FC0, PED + 0x128: 0x16D0, ANIM_PLAYER + 2 * 4: 0x8624F0,
            MELEE_TASK + 3 * 4: 0xC4010, RAW_INT + 5 * 4: 0x29B070,
-           PLAYER + 0x12C: 0x62B3A0, MOVE_BLEND + 0x4C: 0x8BFD80}
+           PLAYER + 0x12C: 0x62B3A0, MOVE_BLEND + 0x4C: 0x8BFD80,
+           COLLIDER + 0x70: ADD_PUSH}
 
 
 def sample(rva, name, this, args, mem, out=()):
@@ -448,7 +450,7 @@ def shoves(image):
 def strafes(image):
     # Ask the original queue for its empty state. Feed only the result of
     # dictionary discovery. No pose, player input or animation files here.
-    queue = BASE + 0x131BFB0
+    queue = MOVE_QUEUE
     region = (queue, 4 + 9 * 32)
     # The mixer also writes a mode flag, a scalar and the resulting vector.
     outputs = [region, (queue - 0x1A, 1), (queue - 0xC, 4), (queue + 0x128, 8)]
@@ -482,6 +484,43 @@ def strafes(image):
         yield case, result
 
 
+def turn_pushes(image):
+    """CE turn requests, two saved samples and a single-slot physics level."""
+    queue = MOVE_QUEUE
+    # Each call starts with an independent push, e.g. from another contact.
+    # Later processing of the vector by the world is outside this comparison.
+    for axis, pending, live in product(((1., 0., 0.), (0., -1., 0.), (.6, .8, 0.)),
+                                      (0., .1, -.1), (False, True)):
+        previous = last = 0.
+        for tick, turn in enumerate((.3, .3, -.15, 0., 0., 0.)):
+            rows = {queue + 24 + 32 * i: floats(turn * w)
+                    for i, w in enumerate((.25, .125, .125, .5))}
+            mem = {**rows, queue: words(4), A + 0x24: words(B), A + 0x60: floats(last, previous),
+                   B + 0x20: words(C), C: floats(*axis, 0.), B + 0x38: words(G if live else 0),
+                   G + 8: words(0), BASE + 0xEB9C7C: words(D), D + 4: words(D + 0x100),
+                   D + 0x126: struct.pack("<H", 1), D + 0x170: words(D + 0x600),
+                   D + 0x180: words(D + 0x800),
+                   D + 0x800: words(E), E: words(COLLIDER),
+                   E + 0x190: floats(pending, 0., 0.)}
+            name = f"turn/{axis}/{pending}/{live}/{tick}"
+            case = sample(0x8BE990, name, A, [], mem, [(A + 0x60, 8), (E + 0x190, 12)])
+            result = reference(case, image)
+            history, vector = result["out"]
+            increment = .333 * (last - previous) if live else 0.
+            # IV suppresses a push along an existing positive projection,
+            # even if the new contribution is larger. The transverse part survives.
+            x = increment * axis[0]
+            y = increment * axis[1]
+            x = pending if pending * x > 0 else pending + x
+            got = struct.unpack("<5f", history + vector)
+            want = turn, last, x, y, 0.
+            if result["path"].count(BASE + ADD_PUSH) != int(live) or not all(
+                    abs(a - b) < 2e-6 for a, b in zip(got, want)):
+                raise ValueError(f"{name} expected {want} observed {got}")
+            yield case, result
+            previous, last = got[1], got[0]
+
+
 def check(image):
     nominal = Counter()
     for series in (commands(image), positions(), sectors(), selectors(), windows(), presses(), events()):
@@ -508,7 +547,7 @@ def check(image):
         raise ValueError(f"boundary distribution changed {nominal}")
     yield from approaches(image)
     yield from steps(image)
-    for series in (shoves(image), cameras(image), strafes(image)):
+    for series in (shoves(image), cameras(image), strafes(image), turn_pushes(image)):
         for i, record in enumerate(series):
             if not i % 12:
                 gc.collect()
@@ -534,6 +573,7 @@ L_015F2D40 L_013CB4A0 L_01790EBA L_015F3910 L_015F34A0 L_015F2BC0 L_015F2C80 L_0
 L_014E6170 L_015F2070 L_0172EF20 L_0172EF30
 L_014BF940 L_015F2AB0
 L_01655590 L_01402DC0 L_014865D0 L_00E0C2E0 L_012869E0 L_014E5C70 L_0164F000
+L_00D9E020 L_00D9E040
 """.split()
 
 
@@ -626,13 +666,18 @@ def main():
             lib = build(args.lift.resolve(strict=True), Path(work), image, records)
             symbols = ce_aot._read_elf(lib, lib.stat().st_mtime_ns, lib.stat().st_size, True)[1]
             audio_entry = symbols[f"L_{AUDIO:08X}"][0]
+            push_entry = symbols[f"L_{BASE + ADD_PUSH:08X}"][0]
             for i, (case, result) in enumerate(records):
                 if not i % 12:
                     gc.collect()
                 answer = ce_aot.run(case, image, lib, probe=True)
                 validate_translation(case, result, answer)
-                if case["name"].startswith("strafe/") and result["scratch"] != answer["scratch"]:
+                if (case["name"].startswith(("strafe/", "turn/"))
+                        and result["scratch"] != answer["scratch"]):
                     raise ValueError(f"{case['name']} guest stack changed")
+                if (case["name"].startswith("turn/")
+                        and result["path"].count(BASE + ADD_PUSH) != answer["path"].count(push_entry)):
+                    raise ValueError(f"{case['name']} physics call count changed")
                 if case["name"].startswith("steps/"):
                     if (result["path"].count(AUDIO) != answer["path"].count(audio_entry)
                             or result["scratch"] != answer["scratch"]):

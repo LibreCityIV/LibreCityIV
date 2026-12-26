@@ -11,7 +11,7 @@ All commands run from the repository root. Start with `python3 -B tools/check.py
 | Rain rendering and footstep ripples | `python3 -B fold8/checks/rain_paths_test.py` and `python3 -B fold8/checks/iv_ripple_draw_test.py` |
 | Do the leg lock and unarmed response preserve lengths, contact and timing? | `python3 -B fold8/checks/motion_lab_test.py` (C++17). [Controls and labelled input](../../tools/motion/README.md) |
 | Which model gait or stance would a loose update change? | [`roster.py --gaits`](../../tools/motion/README.md#gaits) compares each overlay separately. `motion_lab_test.py` covers partial updates with synthetic data. |
-| Do translated CE melee, strafe, shove, camera, event and footstep calls match x86? | Optional [private PC controls](../../tools/motion/README.md#ce-melee) using `motion_ce.py`, a verified local executable and an isolated translation |
+| Do translated CE melee, strafe, turn, shove, camera, event and footstep calls match x86? | Optional [private PC controls](../../tools/motion/README.md#ce-melee) using `motion_ce.py`, a verified local executable and an isolated translation |
 | Does a pedestrian step lose its clip at a sector boundary? | Optional [stock and experimental CE comparison](../../tools/motion/README.md#ce-step) with `motion_avoid.py`. |
 | Which contact makes it into the damage queue? | Optional [CE limb sweeps and GJK](../../tools/motion/README.md#ce-hit) with a single synthetic target, two moving parts and an optional isolated ARM64 comparison |
 | Can a shoulder withdraw from a wall and then make fresh contact? | [Recovery controls](../../tools/motion/README.md#recovery) cover path grouping, initial overlap in CE and fallback on an unknown reply |

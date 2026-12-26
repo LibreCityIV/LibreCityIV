@@ -152,7 +152,8 @@ dispatches trap. The suite has 75 command, 307 position, 108 angular sector,
 120 player selection, 95 timing, 120 button history, 72 event queries, 12 clip ticks,
 30 [approach](../../docs/motion-spacing.ru.md#gap), 100 footstep,
 27 [shove choices and 18 interruptions](../../docs/motion-bump.ru.md),
-128 [strafe cases](../../docs/motion-gaits.ru.md#directions) and
+128 [strafe cases](../../docs/motion-gaits.ru.md#directions),
+108 [turn corrections](../../docs/motion-turns.ru.md#repeat) and
 129 [camera cases](../../docs/motion-camera.ru.md). These last
 cases cover mode selection, a held stick and the shared field of view
 update. The [offline timing comparison](framing.hpp) runs separately in
@@ -174,7 +175,10 @@ the guest stack for these cases. The controls
 do not parse mods, run a physics solver or measure device performance.
 The strafe check supplies the movement flags after dictionary discovery.
 It compares the request queue, mode, scalar, vector and guest stack
-against x86. It does not reproduce the private model and clip trials.
+against x86. The turn cases track two previous offsets, the pending
+vector and calls to the collider across six samples, including an
+independent contact along one axis and a missing collider. These tests
+exclude the private model and clip trials.
 The [separate study](../../docs/motion-counters.ru.md) also tested the
 26 original incoming windows using private local table inputs.
 

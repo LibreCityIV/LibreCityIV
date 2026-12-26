@@ -4,6 +4,26 @@
 
 **Next independent result wanted** · Run [the clean checkout checks](../CONTRIBUTING.md). For Android, start with the empty fixture, then reproduce the mission and both cold loads on one identified build.
 
+## 26 December 2026 · carry lateral correction through entry to melee
+
+[Turn to stance](../docs/motion-turns.ru.md) on Mac. In 54 synthetic
+starts on the same axis the accumulated offset in the test collider
+returned to zero. Discarding the two previous samples on group change
+left up to 55.08 mm in 24 starts. Three stances agreed. A second push
+along the same axis made call order matter in 28 cases. The first
+control expected the larger of two aligned pushes. CE retained the
+first, including when it was smaller. A transverse request survived.
+No evidence that a real change of task resets this history.
+
+CE controller, synthetic rigs and FusionFix movement data. In 26,136
+calls the heel substitution changed lateral correction by up to 27.13 mm.
+Keep IV's phase. The optional test covers 108 calls from the queue to
+physics. All 1,449 controls matched x86 on emulated ARM64 in this tree's
+`precise` and Core `22e8753` in `off` and `precise-ordered`. Another 108
+apply and clear controls agreed in `precise`. Full transition trials
+were x86 only. No device change. Verify the foot in world space if testing
+a new step. First pursue combat input response at the 30 Hz target.
+
 ## 26 December 2026 · check which gait and fighting stance actually play
 
 [Model and strafe comparison](../docs/motion-gaits.ru.md) on Mac. Same
