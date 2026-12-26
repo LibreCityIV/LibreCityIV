@@ -55,17 +55,17 @@ and [foot locking](https://www.theorangeduck.com/page/inverse-kinematics-foot-lo
 The measurements compare the longest drift **inside a single continuous
 marker phase**. An injected offset across the entire step is a different quantity.
 
+<a id="recovery"></a>
 ## Recovery clearance
 
-[Clearance](clearance.c) exercises the unchanged CE sweep with synthetic
-sphere and plane responses, seven poses per path. Use the same portable
-test command above. Compare a widened sweep against one call per original
-segment. At tangency, try one float step of radius inflation on just the
-widened query. Recheck positive results against the unexpanded segments.
-This hypothesis depends on how an initially overlapping query behaves.
-The skip-overlap control disproves it for one possible policy. Keep stock
-until actual query behavior is known. Passing the test means that the
-counterexample was **detected**.
+[Clearance](clearance.c) exercises the optional [CE path check](../../runtime/motion/ce_sweep.c)
+with synthetic sphere and plane responses. The portable tests above compare
+seven poses against six individual segments under both initial-overlap policies.
+Only the moving shoulder should reach the query, always at its original
+radius. Keep an existing contact free to withdraw and detect a later return.
+The [CE comparison below](#ce-hit) independently checks the query policy.
+The [study](../../docs/motion-recovery.ru.md) covers the failed broad phase,
+the increase in clear-path calls and the limits of older Fold8 observations.
 
 For the existing macOS CE selector harness, with trusted private inputs,
 use a new path outside the checkout:
@@ -74,8 +74,11 @@ use a new path outside the checkout:
 python3 -B fold8/checks/getup_demo.py --chunks "$PRIVATE_CHUNKS" --html "$NEW_OUTPUT"
 ```
 
-Even the linked test supplies synthetic poses, task state and collision
-responses. It cannot certify what a player does in a running campaign.
+The linked test supplies synthetic poses, fit errors, task state and collision
+responses. It checks both signs of a 15 mm bend and injects one failed
+reply at a time, including after a valid alternative. These assertions run
+in addition to the illustrated large-bend case. This does not enable the
+option in the game or certify gameplay.
 
 ## Unarmed registrations
 
@@ -159,8 +162,13 @@ eight-entry history deliberately. The latter is a counterexample to
 assuming one event per target under all conditions. No presentation or
 health change is inferred from the number of records.
 
-With `--lift`, replay the in-memory GJK inputs independently. Check the
-detector and manifold against the original call in context before comparing
+The same command exercises the original CE world query against a box
+and a sphere. Compare a moving sphere, capsule overlap and explicit initial
+overlap. The identical widened chord for opposite bends loses information.
+The individual inward segment should hit two thirds of the way along.
+
+With `--lift`, replay the in-memory GJK and recovery shape inputs independently.
+Check the buffers against the original calls in context before comparing
 the standalone ARM64 translation. Also run the existing support-point and
 GJK controls with native vector and tolerance initialisation. All comparisons
 are in emulation. The complete damage dispatch runs only on x86.

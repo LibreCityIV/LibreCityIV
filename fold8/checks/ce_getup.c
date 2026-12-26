@@ -16,7 +16,15 @@ enum { SP = 0x40000, FRAME = SP + 0xcc, CHOOSE = FRAME + 0xe4,
        TASK = 0x10000, PED = 0x11000, MAT = CHOOSE + 0x70, TIB = 0x12000 };
 
 static int occupied, probes, wall, casts;
-static const float wall_x = -.45f;
+static float wall_x = -.45f, swing = .30f;
+static unsigned queries, fail_at;
+static int report_paths;
+
+static void query_reply(CPU *c, int value) {
+    /* A non-boolean reply means the result of the query is unknown. */
+    c->eax = ++queries == fail_at ? 2 : value;
+    c->esp += 4;
+}
 enum { LIVE = 0x50000, REF = 0x54000, MODEL = 0x58000, ANIM = 0x59000,
        ITEMS = 0x5a000, POOLS = 0x5b000, MEM_SIZE = 0x2500000 };
 static unsigned slot, frames, appends;
@@ -32,7 +40,7 @@ static CEPose pose(float t, int local) {
     CEPose p = {0};
     float z = local ? 0 : 1;
     for (unsigned i = 0; i < CE_POSE_COUNT; ++i) p.points[i].z = z + t*.25f;
-    p.points[CE_POSE_L_SHOULDER].x = -.2f - (local && !slot && t > .3f && t < .7f ? .3f : 0);
+    p.points[CE_POSE_L_SHOULDER].x = -.2f - (local && !slot && t > .3f && t < .7f ? swing : 0);
     p.points[CE_POSE_R_SHOULDER].x = .2f;
     return p;
 }
@@ -103,7 +111,7 @@ int demo_sweep(CPU *c, uint32_t tmp, uint32_t ped, const CEPose *path, unsigned 
     hit_count = 0;
     int before = casts;
     int clear = gta4_ce_sweep(c, tmp, ped, path, n, floor_z);
-    if (!wall) return clear;
+    if (!report_paths) return clear;
     /* Each fixture cloud has a unique fitted root translation. */
     unsigned clip = 0;
     for (unsigned i = 0; i < 4; ++i) {
@@ -133,17 +141,19 @@ static void outcome(const char *scenario) {
 void L_013E35E0(CPU *c) {
     uint32_t a = rd32(c->esp+4), b = rd32(c->esp+8);
     assert(rd32(c->esp+16) == PED && rd32(c->esp+24) == 0x8e);
+    assert(rd32(c->esp+32) == 1 && rd32(c->esp+36) == 0);
     ++casts;
-    float edge = fminf(rdss(a), rdss(b)) - rdss(c->esp+12);
-    c->eax = wall && edge < wall_x;
+    float r = rdss(c->esp+12);
+    /* CE's moving sphere skips initial overlaps. */
+    query_reply(c, wall && rdss(a)-r >= wall_x && rdss(b)-r < wall_x);
 #ifdef FOLD8_GETUP_DEMO
+    float edge = fminf(rdss(a), rdss(b)) - r;
     if (edge < closest) {
         closest = edge;
-        radius_at_closest = rdss(c->esp+12);
+        radius_at_closest = r;
     }
     hit_count += c->eax;
 #endif
-    c->esp += 4;
 }
 
 void L_01206F80(CPU *c) {
@@ -170,8 +180,7 @@ void L_013E4510(CPU *c) {
     wr32(hit + 16, rd32(rd32(c->esp + 4)));
     wr32(hit + 20, 0);
     wr32(hit + 24, 0);
-    c->eax = 1;
-    c->esp += 4;
+    query_reply(c, 1);
 }
 
 void L_013E8F50(CPU *c) {
@@ -179,10 +188,9 @@ void L_013E8F50(CPU *c) {
     assert(rd32(rd32(c->esp + 8)) == PED && rd32(c->esp + 16) == 0xae);
     assert(rdf32(m + 0x38) == 1.0f);
     ++probes;
-    c->eax = occupied == 2 || (occupied && rdf32(m + 0x30) == 0);
+    query_reply(c, occupied == 2 || (occupied && rdf32(m + 0x30) == 0));
     c->ebx = 0xdeadbeef;
     FS_WR32(c, GTA4_TIB_OFF_LAST_ERROR, 9);
-    c->esp += 4;
 }
 
 static unsigned choose_with(uint32_t clip, uint32_t group) {
@@ -191,6 +199,7 @@ static unsigned choose_with(uint32_t clip, uint32_t group) {
     cpu.ebx = 123;
     cpu.edi = LIVE;
     casts = probes = 0;
+    queries = 0;
     wr32(TASK + 0x28, clip);
     wr32(TASK + 0x2c, group);
     __wrap_L_016013E0(&cpu);
@@ -273,7 +282,9 @@ int main(void) {
     assert(choose() == 0x5c && probes == 1);
     outcome("open");
     wall = 1;
+    report_paths = 1;
     assert(choose() == 0x5d && casts && probes == 2);
+    report_paths = 0;
     outcome("wall");
     printf("getup shoulder=1 enabled=1 clip=%x casts=%u probes=%u\n",rd32(TASK+0x28),casts,probes);
     gta4_getup_start(0);
@@ -282,6 +293,27 @@ int main(void) {
     printf("getup shoulder=1 enabled=0 clip=%x casts=%u probes=%u\n",rd32(TASK+0x28),casts,probes);
     gta4_getup_start(1); /* Previous session's phase cache is invalid. */
     assert(choose() == 0x5c && !casts);
+    wall_x = -.31f;
+    swing = -.015f;
+    for (unsigned i = 0; i < 4; ++i) reference(i, CE_GETUP_SAMPLES);
+    assert(choose() == 0x5c && probes == 1 && casts);
+    swing = .015f;
+    reference(0, CE_GETUP_SAMPLES);
+    assert(choose() == 0x5d && probes == 2 && casts);
+    unsigned complete = queries;
+    for (fail_at = 1; fail_at <= complete; ++fail_at) {
+        assert(choose() == 0x5c && queries == fail_at);
+        assert(rdss(FRAME + 0x80) == .01f && rdss(MAT + 0x30) == 0);
+    }
+    /* An even better fit becomes available after a valid candidate.
+     * The next floor query fails. Discard the partial decision too. */
+    wrf32(POOLS + 2*0x80, .013f);
+    assert(choose() == 0x5c && queries == complete + 1);
+    fail_at = 0;
+    assert(choose() == 0x5e);
+    for (unsigned i = 1; i < 4; ++i) wrf32(POOLS + i*0x80, .03f);
+    assert(choose() == 0x5c && probes == 1);
+    printf("recovery: both bends and %u unknown replies checked\n", complete + 1);
     wr32(TASK + 0x24, 5);
     assert(choose() == 0x5c && !probes);
     free(g_gta4_mem_base);

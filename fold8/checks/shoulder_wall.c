@@ -52,8 +52,7 @@ int main(void) {
         unsigned full_casts = casts;
         int split = check(path, 1);
         assert(split == (bend_mm[i] != -15));
-        assert(full == 0 || full == split);
-        if (!bend_mm[i]) assert(full == 1);
+        assert(full == split && full_casts == casts && full_margin == margin);
         printf("bend=%+d mm  full clear=%d gap=%+.1f mm casts=%u  "
                "split clear=%d gap=%+.1f mm casts=%u\n", bend_mm[i],
                full, 1000*full_margin, full_casts, split, 1000*margin, casts);

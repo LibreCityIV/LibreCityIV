@@ -144,7 +144,7 @@ static int match_one(CPU *c, uint32_t sp, uint32_t tmp, uint32_t item, int commi
     push32(c, rd32(sp + 4));
     push32(c, 0x015FF524u);
     __real_L_016013E0(c);
-    return c->esp == tmp - 28 && R8L(c->eax);
+    return c->esp == tmp - 28 && R8L(c->eax) == 1;
 }
 
 /* Mirror 0167640B and 0167649F on a scratch copy. The caller still runs
@@ -167,7 +167,7 @@ static int clearance(CPU *c, uint32_t tmp, uint32_t ped, float *ground) {
     push32(c, pos);
     push32(c, 0x01676410u);
     L_013E4510(c);
-    if (c->esp != tmp - 24 || !R8L(c->eax)) return -1;
+    if (c->esp != tmp - 24 || R8L(c->eax) != 1) return -1;
     *ground = rdf32(hit + 0x18);
     if (!isfinite(*ground) || !isfinite(rdf32(hit + 16)) || !isfinite(rdf32(hit + 20)))
         return -1;
@@ -183,7 +183,8 @@ static int clearance(CPU *c, uint32_t tmp, uint32_t ped, float *ground) {
     push32(c, tmp + MATRIX);
     push32(c, 0x016764A4u);
     L_013E8F50(c);
-    return c->esp == tmp - 20 ? !R8L(c->eax) : -1;
+    if (c->esp != tmp - 20 || R8L(c->eax) > 1) return -1;
+    return !R8L(c->eax);
 }
 
 /* IV has fitted the root to the current ragdoll and adjusted its height
@@ -225,6 +226,8 @@ static void check_alternatives(CPU *c, uint32_t sp) {
         GETUP_NOTE("skip=skeleton clip=%x", clip);
         return;
     }
+    IVGetupEntry stock = {rdss(rd32(sp + 24)), 0};
+    if (!isfinite(stock.error) || stock.error < 0) return;
     uint32_t tmp = (sp - FRAME_SIZE) & ~15u;
     float floor_z;
     memcpy(GTA4_PTR(tmp + MATRIX), GTA4_PTR(matrix), 64);
@@ -232,7 +235,6 @@ static void check_alternatives(CPU *c, uint32_t sp) {
     int sweep = standing == 1 ? motion_clear(c, tmp, ped, items[clip - 0x5c], &current, floor_z) : -1;
     GETUP_NOTE("clip=%x standing=%d sweep=%d", clip, standing, sweep);
     if (standing < 0 || (standing && sweep != 0)) return;
-    IVGetupEntry stock = {rdss(rd32(sp + 24)), 0};
     uint32_t best = 0;
     float best_error = INFINITY;
     for (unsigned i = 0; i < 4; ++i) {
@@ -243,29 +245,35 @@ static void check_alternatives(CPU *c, uint32_t sp) {
         }
         float error = rdss(tmp + ERROR);
         /* Don't run limb sweeps for a worse fit than a known clear path. */
+        if (!isfinite(error) || error < 0) return;
         if (!(error < best_error)) continue;
-        /* Stay within the first ordinary 20 cm displacement tried by IV.
+        /* Keep the 20 cm limit even where IV tries a larger player step.
          * Discard steps and drops instead of forcing a new support height. */
         float x = rdf32(tmp + MATRIX + 0x30) - rdf32(matrix + 0x30);
         float y = rdf32(tmp + MATRIX + 0x34) - rdf32(matrix + 0x34);
-        if (!(x*x + y*y <= 0.20f * 0.20f)) {
+        if (!isfinite(x) || !isfinite(y)) return;
+        if (x*x + y*y > 0.20f * 0.20f) {
             GETUP_NOTE("skip=distance candidate=%x", 0x5c+i);
+            continue;
+        }
+        /* Would this pose qualify even with a free exit? Ask before
+         * touching the level. Actual floor and exit tests still follow. */
+        IVGetupEntry pair[] = {stock, {error, 1}};
+        if (!iv_getup_entry(pair, 2, 0)) {
+            GETUP_NOTE("skip=fit candidate=%x error=%.5f", 0x5c+i, error);
             continue;
         }
         float z;
         int clear = clearance(c, tmp, ped, &z);
         if (clear != 1 || fabsf(z - floor_z) > 0.05f) {
             GETUP_NOTE("skip=exit candidate=%x standing=%d", 0x5c+i, clear);
-            continue;
-        }
-        IVGetupEntry pair[] = {stock, {error, clear}};
-        if (!iv_getup_entry(pair, 2, 0)) {
-            GETUP_NOTE("skip=fit candidate=%x error=%.5f", 0x5c+i, error);
+            if (clear < 0) return;
             continue;
         }
         int clear_path = motion_clear(c, tmp, ped, items[i], &current, z);
         GETUP_NOTE("candidate=%x sweep=%d error=%.5f", 0x5c+i, clear_path, error);
-        if (clear_path != 1) continue;
+        if (clear_path < 0) return;
+        if (!clear_path) continue;
         best_error = error;
         best = items[i];
     }
@@ -297,7 +305,7 @@ void __wrap_L_016013E0(CPU *c) {
                    ordinary, free_roam(), !!R8L(c->eax), !!c->fs_base, c->esp == sp+4);
     }
 #endif
-    if (!eligible || !R8L(c->eax) || c->esp != sp + 4) return;
+    if (!eligible || R8L(c->eax) != 1 || c->esp != sp + 4) return;
 
     /* Preserve the original return state, including x87 and SIMD. The
      * trailing per-thread dispatch cache contains no guest registers. */

@@ -4,6 +4,63 @@
 
 **Next independent result wanted** · Run [the clean checkout checks](../CONTRIBUTING.md). For Android, start with the empty fixture, then reproduce the mission and both cold loads on one identified build.
 
+## 26 December 2026 · let the shoulder leave a wall and catch its return
+
+Isolated option, still off. [Results and controls](../docs/motion-recovery.ru.md).
+In the old [Fold studio series](evidence/studio-fold.json), six selections
+were outside the option and four lacked a viable replacement. No clip
+changed. The original CE PC exit search already tries eight directions.
+A player in the sampled task tried 25 cm then 35 cm, an ordinary NPC
+with these clips tried 20 cm. Retained the existing 20 cm option cap.
+On identical synthetic inputs, Delirium and CE agreed on 96 nearby
+pairs. They diverged on 14 near-ties at each of two larger world offsets.
+The CE selector itself agreed across 364 x86 and emulated ARM64 calls.
+
+On Mac, running the C requests through the original CE world query
+on synthetic shapes found 8,875 missing and 9,904 excess blocks on
+83,040 paths. A first experimental switch to composite bounds left a
+stale shape pointer in the reusable scene. Rejected that run, reset it
+at every scene change and repeated all seven series. Removed path merging.
+The linked selector with a supplied fit and original CE queries changed
+164 missed intersections and 157 false blocks on 1,242 non-tangent cases.
+A 15 mm inward bend now selects 5d, outward keeps 5c. Forced bad replies
+on an alternative used to allow another choice in 48 of 55 segment tests.
+All 60 injected failures in the linked fixture now preserve stock.
+
+Earlier fit rejection cut exit probe pairs from 2,208 to 1,260 on
+1,260 deliberately unsuitable sets. The clear control rose from 12 to
+40 limb queries and the large bend from 19 to 55. Disabled stayed at zero.
+Clang ASan and UBSan passed for the option and fixtures. Cross-compiled
+both C units with and without trial logging. The optional CE contact test
+passed 35 world queries plus 31 melee cases on x86 and 151 isolated
+geometry comparisons on emulated ARM64. Repository checks
+passed (66), as did the contact and motion suites (3 and 11). Full
+host verification passed, 661 tests with three private traces skipped.
+No build installed. Next, only
+after options reopen, find an eligible matched pose with a viable second
+choice, verify the actual contact and measure the cost of the clear path.
+
+## 26 December 2026 · what the CE recovery query sees at the start
+
+Mac only, isolated options branch at `437882a`. Passed the existing
+[shoulder probe](../runtime/motion/ce_sweep.c) calls into the original
+CE PC query with one synthetic level candidate. Supplied the level
+iterator and box allocation. Reusing the scene matched 60 fresh runs
+for contact, fraction, point and normal (coordinates to four decimals).
+The widened moving sphere skipped a 5 mm incursion because it overlapped
+at the start. Against six separate moves, the merged path missed 2,238
+of 2,610 wall contacts and 4 of 3,614 sphere contacts on two 10,080-path
+grids. The wall misses reproduced at four other world offsets. This is
+a problem in the optional grouping, not a finding about ordinary IV.
+Replaying 28 isolated shape calls agreed on x86 and emulated ARM64.
+
+A temporary CE static capsule with 1 mm clearance followed by original
+segments on hits agreed on both grids. It then missed 13 contacts on a
+13,200-path edge test. Even a moving query with explicit start overlap
+took 57,607 candidate searches at that edge against 42,040 for separate
+moves. Next, remove grouping in the isolated branch and check selection,
+withdrawal, cost and unchanged fallback. No APK, phone or game file changes.
+
 ## 26 December 2026 · what an attacker's follow-up actually changes
 
 Isolated CE PC on Mac. [Native melee continuation](../docs/motion-recoil.ru.md)

@@ -1,5 +1,5 @@
-/* Compare the CE path probe with its unmerged segments. All collision
- * responses come from this fixture. No change to a task, clip or runtime. */
+/* Check the requests of the optional CE recovery selector. Geometry and
+ * collision responses are synthetic. See motion_hit.py for CE itself. */
 #include "../../runtime/motion/ce_sweep.h"
 #include <assert.h>
 #include <stdio.h>
@@ -8,7 +8,7 @@ uint8_t *g_gta4_mem_base;
 uint32_t g_image_delta;
 enum { PED = 0x10000, TMP = 0x20000, N = 7 };
 static CPU cpu;
-static int casts, fail_at, ignore_initial, spherical, round_out;
+static int casts, fail_at, ignore_initial, spherical;
 static IVGetupVec obstacle; /* plane normal or sphere centre */
 static double offset;      /* plane displacement or sphere radius */
 
@@ -36,9 +36,8 @@ void L_013E35E0(CPU *c) {
     const IVGetupVec a=point(rd32(c->esp+4)), b=point(rd32(c->esp+8));
     double start;
     float r=rdss(c->esp+12);
-    // Only the left shoulder moves in this fixture. Perturb the *widened*
-    // casts by one float step to isolate boundary-rounding disagreements.
-    if (round_out && r > .10f) r=nextafterf(r,INFINITY);
+    assert(rd32(c->esp+32)==1 && rd32(c->esp+36)==0);
+    assert(r==.10f);  /* only the left shoulder moves */
     const double gap=clearance(a,b,r,&start);
     c->eax = ++casts == fail_at ? 2 : gap < 0 && !(ignore_initial && start < 0);
     c->esp += 4;
@@ -52,13 +51,6 @@ static int segmented(const CEPose *path, unsigned n) {
     return 1;
 }
 
-// A host-only hypothesis. A non-hit on the wider shape is conclusive only
-// when the query reports overlaps at the start of its travel.
-static int review(const CEPose *path, unsigned n) {
-    int broad = gta4_ce_sweep(&cpu,TMP,PED,path,n,0);
-    return broad==0 && n>2 ? segmented(path,n) : broad;
-}
-
 static void setup(CEPose *p) {
     for (int i=0; i<N; ++i)
         for (int k=0; k<CE_POSE_COUNT; ++k)
@@ -70,31 +62,35 @@ static void boundaries(CEPose *path) {
     for (int i=0; i<3; ++i)
         path[i].points[CE_POSE_L_SHOULDER]=(IVGetupVec){.11f,0,1+i*.1f};
     path[1].points[CE_POSE_L_SHOULDER].x=.125f;
-    assert(gta4_ce_sweep(&cpu,TMP,PED,path,3,0)==0);
-    assert(review(path,3)==1);
-    for (int i=1; i<=3; ++i) {
+    ignore_initial=1;
+    assert(gta4_ce_sweep(&cpu,TMP,PED,path,3,0)==1);
+    for (int i=1; i<=2; ++i) {
         casts=0; fail_at=i;
-        assert(review(path,3)==-1 && casts==i);
+        assert(gta4_ce_sweep(&cpu,TMP,PED,path,3,0)==-1 && casts==i);
     }
     fail_at=0;
     path[1].points[CE_POSE_L_SHOULDER].x=.095f;
-    assert(review(path,3)==0);
-    // Disabling overlap hits can hide a real inward move: at the start
-    // r=.115 overlaps, r=.10 does not. This is a hypothetical engine policy.
-    ignore_initial=1;
-    assert(review(path,3)==1 && segmented(path,3)==0);
-    ignore_initial=0;
-    path[0].points[CE_POSE_L_SHOULDER].x=NAN;
+    assert(gta4_ce_sweep(&cpu,TMP,PED,path,3,0)==0);
+    // Initial contact allows withdrawal. A later re-entry still blocks.
+    path[0].points[CE_POSE_L_SHOULDER].x=.095f;
+    path[1].points[CE_POSE_L_SHOULDER].x=.11f;
+    assert(gta4_ce_sweep(&cpu,TMP,PED,path,3,0)==1);
+    path[2].points[CE_POSE_L_SHOULDER]=path[0].points[CE_POSE_L_SHOULDER];
     casts=0;
-    assert(review(path,3)==-1 && !casts);
-    puts("boundary: preserved unknowns, initial-overlap counterexample reproduced");
+    assert(gta4_ce_sweep(&cpu,TMP,PED,path,3,0)==0 && casts==2);
+    path[1]=path[0];
+    casts=0;
+    assert(gta4_ce_sweep(&cpu,TMP,PED,path,3,0)==1 && !casts);
+    path[1].points[CE_POSE_L_SHOULDER].x=.11f;
+    path[2].points[CE_POSE_HEAD].x=NAN;
+    assert(gta4_ce_sweep(&cpu,TMP,PED,path,3,0)==-1 && !casts);
+    setup(path);
+    puts("boundary: preserved unknowns, withdrawal and re-entry");
 }
 
-static void cases(CEPose *path, int omit, int rounded) {
-    int n=0, widened_only=0, missed=0, broad_calls=0, direct_calls=0, extra_calls=0;
-    int hits=0, away_from_tangent=0;
+static void cases(CEPose *path, int omit) {
+    int n=0, hits=0, total=0;
     ignore_initial=omit;
-    round_out=rounded;
     for (int angle=0; angle<180; angle+=9) {
         double phi=angle*.017453292519943295;
         const double c=cos(phi),s=sin(phi);
@@ -113,33 +109,19 @@ static void cases(CEPose *path, int omit, int rounded) {
                 }
                 ++n;
                 casts=0;
-                int broad=gta4_ce_sweep(&cpu,TMP,PED,path,N,0);
-                broad_calls+=casts;
+                int full=gta4_ce_sweep(&cpu,TMP,PED,path,N,0);
+                int queries=casts;
                 casts=0;
                 int direct=segmented(path,N);
-                direct_calls+=casts;
-                extra_calls+=broad==0 ? casts : 0;
-                assert(broad>=0 && direct>=0);
+                assert(direct>=0 && full==direct && casts==queries);
                 hits+=direct==0;
-                widened_only+=broad==0 && direct==1;
-                missed+=broad==1 && direct==0;
-                if (broad && !direct && gap!=-bend) ++away_from_tangent;
-                if (!omit && rounded) assert(review(path,N)==direct);
+                total+=casts;
             }
         }
     }
-    if (!omit) {
-        assert(widened_only && !away_from_tangent);
-        if (rounded) assert(!missed);
-    } else if (!spherical) {
-        assert(away_from_tangent>0);
-    }
-    printf("%s initial=%s ulp=%d cases=%d direct_hits=%d widened_only=%d missed=%d "
-           "missed_non_tangent=%d "
-           "broad_casts=%d direct_casts=%d review_casts=%d\n",
-           spherical?"sphere":"wall",omit?"skip":"hit",rounded,n,hits,widened_only,missed,
-           away_from_tangent,
-           broad_calls,direct_calls,broad_calls+extra_calls);
+    assert(n==10080 && hits>0 && hits<n);
+    printf("%s initial=%s cases=%d hits=%d casts=%d\n",
+           spherical?"sphere":"wall",omit?"skip":"hit",n,hits,total);
 }
 
 int main(void) {
@@ -150,9 +132,8 @@ int main(void) {
     setup(path);
     boundaries(path);
     for (spherical=0; spherical<2; ++spherical) {
-        cases(path,0,0);
-        cases(path,0,1);
-        cases(path,1,1);
+        cases(path,0);
+        cases(path,1);
     }
     free(g_gta4_mem_base);
 }

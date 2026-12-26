@@ -36,6 +36,7 @@ class ContactProbes(unittest.TestCase):
         report = self.run_probe("shoulder_wall", "runtime/motion/ce_sweep.c")
         self.assertIn("bend=-15 mm  full clear=0", report)
         self.assertIn("bend=+0 mm  full clear=1", report)
+        self.assertIn("bend=+15 mm  full clear=1 gap=+10.0 mm", report)
 
 
 if __name__ == "__main__":
