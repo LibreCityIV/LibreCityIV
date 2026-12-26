@@ -167,9 +167,11 @@ void StopSurfaceWaits() {
 
 void RevokeWindow() {
     SetTelemetryActive(false);
+    const uint32_t generation = g_window.generation();
+    const int64_t start = MonotonicNowNs();
     auto *old = static_cast<ANativeWindow *>(g_window.revoke(
-        std::chrono::milliseconds(1500), [](uint32_t pending) {
-            GTA4_JNI_LOGE("Surface retirement timed out: %u active users", pending);
+        std::chrono::milliseconds(1500), [generation](uint32_t pending) {
+            GTA4_JNI_LOGE("Surface retirement timed out: gen=%u users=%u", generation, pending);
             g_session.surfaceTimeout([] {
                 StopSurfaceWaits();
 #ifdef GTA4_LINK_RUNTIME
@@ -179,10 +181,23 @@ void RevokeWindow() {
         }));
     if (!old) return;
 #if defined(GTA4_LINK_RUNTIME) && defined(GTA4_ENABLE_DXVK_NATIVE)
-    gta4_dxvk_wait_idle_for_surface_loss();
+    GTA4_JNI_LOGI("Surface gen=%u users=0 retire_ms=%.3f", generation, (MonotonicNowNs() - start) / 1e6);
+    // A native event only covers work preceding it. A timeout does not
+    // authorize dropping a borrow, and a signal does not confirm display.
+    const int64_t query = MonotonicNowNs();
+    const auto event = gta4_dxvk_wait_for_surface_event();
+    const double wait_ms = (MonotonicNowNs() - query) / 1e6;
+    if (event == GTA4_DXVK_WAIT_EVENT_SIGNALED || event == GTA4_DXVK_WAIT_NO_DEVICE) {
+        GTA4_JNI_LOGI("Surface gen=%u event=%s wait_ms=%.3f", generation,
+                      event == GTA4_DXVK_WAIT_EVENT_SIGNALED ? "signaled" : "no_device", wait_ms);
+    } else {
+        GTA4_JNI_LOGW("Surface gen=%u event=unconfirmed code=%d wait_ms=%.3f",
+                      generation, static_cast<int>(event), wait_ms);
+    }
     gta4_dxvk_notify_surface_changed(g_window.generation());
 #endif
     ANativeWindow_release(old);
+    GTA4_JNI_LOGI("Surface gen=%u released total_ms=%.3f", generation, (MonotonicNowNs() - start) / 1e6);
 }
 
 void ApplyNativeWindowFrameRate(ANativeWindow *win) {
