@@ -4,6 +4,22 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-fences"></a>
+## 26 December 2026 · what actually reached the display
+
+**IV, clips off, [same Fold8 setup](#lab-control).** Drive 11 on `d5a63d8` completed 190 s. Its [170 s display sample](evidence/lab-drive.csv) had zero long intervals out of 5,100 and a peak of 39.3 °C, status 0. The separate freeze below remains unresolved.
+
+Park 1 and 2 used `3b6ce5b`, Lab APK SHA-256 `933dc25d326c42605b945df568555ec8bba6457fb0603dbbb0821b40afb69408`, DXVK `5d7772c6970f`, the same Turnip, settings and copied slot. The [parked protocol](#parked) matched 1,700/1,700 observations at 10 Hz. Maximum camera difference 2.1 cm and 0.233°, same car position, time, FOV and weather. Median other loaded vehicles differed, 19 vs 7. Both completed 5,700 samples in 190 s and closed cleanly. The third attempt without Perfetto lost focus during setup. The guard stopped the Lab app before measurement at 37.7 °C, status 0. Once idle, verified the package and slot, recovered only known test outputs and restored the Lab preset. Protected fingerprints matched.
+
+| Sample | Display intervals | >49.9 ms | KGSL busy | GPU MHz | SKIN start → peak | Third latency field matches acquire / Queue |
+| --- | ---: | ---: | ---: | ---: | --- | ---: |
+| Park 1 | 5,100 | 1 | 74.2% | 341.5 | 37.7 → 38.3 °C, status 0 | 2,727 / 2,374 |
+| Park 2 | 5,101 | 1 | 74.0% | 341.6 | 37.7 → 38.9 °C, status 0 | 0 / 5,102 |
+
+**Cross-check.** [FrameTracer](checks/sf_frames.sql) queues fell inside same-numbered Presents in 5,340, 5,339 and 5,340 cases respectively. The last five display fences in each trace were missing. The interior windows had exact display matches for 5,101 + 5,101 + 5,102 timestamps, including the initial boundary. Drive 11 also matched every acquire fence. In the two parks the third `--latency` field sometimes matched Queue instead, a median 16.08 and 14.94 ms before acquire for those samples. [Exact fence checks](checks/sf_frames.py) reclassify the second park's 50 ms gap from both on time to late acquire, request on time against the previous display plus 1/30 s. Keep earlier readiness figures as proxies. Compare a lighter control and a different scene before assigning costs. USB telemetry correctly left watts unavailable.
+
+In all 7,476 Queue substitutions the acquire fence signaled after latch, by a median 1.19 and 3.33 ms respectively. The [Android implementation](https://android.googlesource.com/platform/frameworks/native/+/refs/heads/main/services/surfaceflinger/FrameTimeline/FrameTimeline.cpp#378) can store Queue while the fence is pending. The reverse implication is unsafe. In park 1, 197 exact acquire matches were up to 0.296 ms after latch.
+
 <a id="lab-off"></a>
 ## 26 December 2026 · IV baseline with Clip Capture off
 
@@ -11,6 +27,7 @@ The [Lab control](#lab-control) keeps its original installation, copied slot and
 
 * **Foreground freeze.** In drive 10 FoldDrive failed its driver/car check 26.666 s after starting, frame 2,406 at a traffic light. The next 69 Presents succeeded. Frame 2,475 was the last. SurfaceFlinger stopped advancing for over 150 s while audio callbacks continued. SKIN peaked at 37.7 °C, status 0. Scheduler tracing recorded 2,989 sleeps of 48–52 ms on Main and repeated four-second sleeps on Render. No later submissions, Vulkan errors or loss of app focus were observed. F10 posted WM_CLOSE without a recorded dispatch. The timeout woke the guest. The app closed with the copied slot and protected installations intact. Count this as a failed trial. Do not compute a tail percentile from just the completed frames.
 * **Exit controls.** Two fresh processes at the apartment and just after the same drive marker as run 9 both exited cleanly. [Perfetto switch samples](https://perfetto.dev/docs/case-studies/scheduling-blockages) and scheduling records show Main waiting on a Win32 handle. Worker 2000 woke it after 582 and 175 ms respectively. In the second run it also waited 1,000 ms for worker 2001. The first loss counter summed to 19, the second to zero with a larger buffer. These waits do not identify the cause of the freeze. Test the actual blocked callers before changing wait semantics or the stop timeout.
+* **Third exit.** Repeating the transition reproduced the timeout with clips off. WM_CLOSE dispatched after 208 ms. Switch samples without reported loss show Main waiting 889 ms for worker 2000 and another 862 ms for 2001 before forced shutdown. Both had been waiting up to 1 s on the idle work queue. CE sets each stop bit separately and waits for completion before requesting the next stop. Test a targeted wake using the existing condition variable, preserving the permit count, real acknowledgments, thread joins and three-second limit. Compare with the disabled path in the same APK. The [Wine pool](https://github.com/wine-mirror/wine/blob/master/dlls/ntdll/threadpool.c) also wakes workers when retiring them. Here the queue and stop bit belong to the game.
 * **Use system events first.** [FrameTimeline](https://perfetto.dev/docs/data-sources/frametimeline) returned no matching Lab rows in drive 10. The next exit probe used SurfaceFlinger's [FrameTracer](https://android.googlesource.com/platform/frameworks/native/+/refs/heads/main/services/surfaceflinger/FrameTracer/FrameTracer.cpp). In `frame_slice`, 114 distinct numbered queues fell inside Present calls with the same number. All had acquire and latch observations. Only 109 had presentation fences. Inspect the missing tail independently. This is a consistency check on one surface, not a universal mapping of game frames to buffer IDs. Keep the optional ticket experiment outside the active build. Preserve the Turnip retry fix and its own test.
 * **Transition exit.** In run 9 the game consumed the one-shot drive marker before the host rechecked it. The CSV confirms the loaded stage. F10 during that transition dispatched WM_CLOSE after 158 ms but reached the three-second stop timeout. The guest then exited, with no late workers, surface timeout or change to the copied slot or original fingerprints. This is a real shutdown failure under an interrupted setup. Check the game state at exit before changing a timeout. The controller now checks exclusive creation and observed progress instead of requiring a consumed marker to remain.
 * **Excluded attempts.** In run 8 simpleperf counted 44,101 samples without reported loss. The file failed the transfer size check, so no CPU attribution or complete drive result is available. Both 8 and 9 had recording on.
@@ -28,6 +45,7 @@ The [Lab control](#lab-control) ran FoldDrive from the same copied slot with a w
 
 These are diagnostic runs. Distances and traffic differed, the camera was unobserved, and the 100 ms meter-to-display alignment check failed in runs 2 and 3. Their motion fields are empty. Run 7 stopped before sampling because the thread lookup was ambiguous. F10 closed it cleanly. The launch record and live task list resolved the lookup in run 8.
 
+<a id="parked"></a>
 ## 26 December 2026 · parked scene and surface retirement
 
 The parked control in `cecd46e` passed the 64 CE registration checks, five thunk probes and 15 synthetic scenarios. Preselect a single parked car, no mission, no gap of 500 ms or more and the first 170 s of display measurements starting 5 s after seating. Match the same weather, game time within 2 minutes, position and camera within 1 m, angles within 2°, FOV within 1°, speed below 0.3 m/s, initial SKIN within 0.5 °C and status 0. Compare loaded vehicle counts separately. They do not measure visible traffic. Use unmatched views for diagnosis only.

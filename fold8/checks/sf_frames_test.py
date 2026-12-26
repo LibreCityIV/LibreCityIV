@@ -24,11 +24,24 @@ class FramesTest(unittest.TestCase):
         times = [(30*MS, 0, 24*MS), (96*MS, 0, 90*MS+1)]
         result = sf.summarize(CLOCK, rows, inputs()[0], (LAYER, times))
         self.assertEqual(result['queue_in_present'], 3)
-        self.assertEqual(result['history'], dict(displays=2, exact_shown=2, exact_pairs=1))
+        self.assertEqual(result['history']['exact_pairs'], 1)
+        self.assertEqual(result['history']['queue_as_ready'], 0)
         shown = result['stages'][sf.SHOWN]
         self.assertEqual(shown['missing'], [[2, 2], [4, 4]])
         self.assertEqual(shown['intervals'], 0)
         self.assertEqual(shown['long_frames'], [])
+
+    def test_queue_is_not_an_acquire(self):
+        times = [(30*MS, 0, 20*MS+1), (96*MS, 42*MS, 86*MS+1)]
+        result = sf.summarize(CLOCK, ROWS, inputs()[0], (LAYER, times))['history']
+        self.assertEqual(result['queue_as_ready'], 2)
+        self.assertEqual(result['exact_pairs'], 0)
+        self.assertEqual(result['queue_to_acquire_ms'], [3.999999]*3)
+        self.assertEqual(result['acquire_split']['long_ready_late_request_by_slot'], 1)
+        partial = [r for r in ROWS if r['f'] != 3 or r['name'] != sf.READY]
+        result = sf.summarize(CLOCK, partial, inputs()[0], (LAYER, times))['history']
+        self.assertEqual(result['observed_acquire'], 1)
+        self.assertNotIn('acquire_split', result)
 
     def test_no_reassignment(self):
         for ts in (BOOT+20*MS, BOOT+53*MS+1):

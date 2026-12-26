@@ -28,8 +28,10 @@ def ranges(count, per_window):
 
 
 def long_intervals(times):
-    """Split long gaps by actual buffer readiness and requested display.
+    """Split long gaps by reported buffer readiness and requested display.
 
+    The third --latency field can be Queue. Use sf_frames.py --history
+    with a FrameTracer recording to cross-check against the acquire fence.
     The reference is one nominal frame after the *previous actual display*.
     It is not a hardware latch deadline. These counts do not infer which
     upstream component blocked or whether an earlier buffer was replaced.

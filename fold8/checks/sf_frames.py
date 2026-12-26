@@ -1,8 +1,8 @@
 """Check FrameTracer coverage against FoldProfiler for one numbered SurfaceView.
 
 Queue inside the same-numbered Present checks consistency of independent counters.
---history compares exact (shown, ready) pairs only. Keep requested times and
-replacement groups in deadline_audit. No timestamps are assigned to missing events.
+--history checks exact display timestamps. The third latency column can match
+Queue instead of AcquireFenceSignaled. Never fill gaps from a nearby timestamp.
 """
 import argparse
 import csv
@@ -12,6 +12,7 @@ from pathlib import Path
 import cadence
 import deadline_audit
 import present
+import road
 
 
 QUEUE, READY, LATCH, SHOWN = STAGES = ('Queue', 'AcquireFenceSignaled', 'Latch', 'PresentFenceSignaled')
@@ -86,9 +87,21 @@ def summarize(clock, rows, profile, history=None):
         if (len({f for f, _, _ in exact}) != len(exact) or
                 len({s for _, s, _ in exact}) != len(exact)):
             raise ValueError('ambiguous display timestamps')
-        result['history'] = dict(
-            displays=len(times), exact_shown=len(exact),
-            exact_pairs=sum(events[READY].get(f) == ready[s]+d for f, s, d in exact))
+        acquire = {s: events[READY][f]-d for f, s, d in exact if f in events[READY]}
+        # A queued buffer can still be rendering. Classify a queue substitution
+        # only with a distinct, observed acquire timestamp on this exact frame.
+        queued = [acquire[s]-ready[s] for f, s, d in exact
+                  if s in acquire and ready[s] == events[QUEUE][f]-d < acquire[s]]
+        result['history'] = summary = dict(
+            displays=len(times), exact_shown=len(exact), observed_acquire=len(acquire),
+            exact_pairs=sum(t == ready[s] for s, t in acquire.items()),
+            queue_as_ready=len(queued),
+            queue_to_acquire_ms=deadline_audit.distribution(queued))
+        if len(acquire) == len(times) and all(0 < t <= s for s, t in acquire.items()):
+            summary['acquire_to_show_ms'] = deadline_audit.distribution(
+                [s-t for s, t in acquire.items()])
+            summary['acquire_split'] = road.long_intervals(
+                [(s, request, acquire[s]) for s, request, _ in times])
     return result
 
 
