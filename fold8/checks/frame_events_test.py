@@ -10,8 +10,12 @@ mono is Android monotonic time. No conversion for local:9 is available here.
 * window starts a surface generation with the indicated foreground state.
 * begin marks Present entry with render frame, input sample and simulation tick IDs.
 * queue marks QueuePresentKHR entry. submit and present identify work and
-  presentation separately. target_ns, clock_version, branch and limiter are
-  the decision at source, never inferred from spacing.
+  presentation separately. limiter is the effective limiter. For an explicitly
+  linked FoldPresentClock::lastDecision copy version, frameId, domainId,
+  sampleNs, targetNs and branch to clock_version, clock_frame, clock_domain,
+  sample_ns, target_ns and branch (IDs in deadline_audit.py). The DXVK frame
+  and clock sample are independent of frame and ts_ns. Zero is a real return.
+  Leave unverified links null, including when deadline() was bypassed.
 * feedback is a DXVK report with its raw stage and present ID.
 * shown is offline SurfaceFlinger evidence. ts_ns is actual display time,
   token identifies the composition, set_buffers lists ordered BLAST numbers
@@ -52,7 +56,8 @@ class FrameEventsTest(unittest.TestCase):
         for event in self.rows("begin"):
             self.assertTrue({"frame", "input", "tick"} <= event.keys())
         for event in self.rows("queue"):
-            self.assertTrue({"submit", "target_ns", "clock_version", "branch", "limiter"} <= event.keys())
+            self.assertTrue({"submit", "target_ns", "clock_version", "clock_frame", "clock_domain",
+                             "sample_ns", "branch", "limiter"} <= event.keys())
         for event in self.rows("feedback"):
             self.assertIn("stage", event)
         last, missing = {}, []
