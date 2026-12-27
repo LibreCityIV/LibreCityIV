@@ -4,6 +4,55 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-mixer"></a>
+## 27 December 2026 · Tie the IV stream to mixer progress
+
+**What changed.** The DirectSound bridge generates events independently of the OpenAL timeline, with an initial eight silence buffers and five event credits. After a Stop and a new table at the old cursor the lead can persist anywhere from one to seven pulls. At 44.1 kHz stereo with 512 frames per slot, one slot is **11.61 ms**. The first event's index matters because the writer waits on any of seven auto-reset events, ignores its preceding index (initially 1), then writes to the slot before the signalled one. [Wine's cursor model](https://github.com/wine-mirror/wine/blob/master/dlls/dsound/mixer.c) suggested anchoring to the position. That alone kept the long, independently clocked queue.
+
+In B, keep four buffers including the one being mixed. Reclaim with AL_BUFFERS_PROCESSED and observe the beginning of a slot with AL_SAMPLE_OFFSET. Notify at most once per slot, with a credit also for a slot that passed entirely between polls. The regular 1.5 ms poll still runs. This trial applies only to the observed aligned IV ring. A seek or incompatible setup retains the original clock path. This replaces speculative startup work for the experiment. No change to music, effects or volume.
+
+**Experiment.** Three local Lab APKs on the same ordered lift, DXVK `035e9ad4efcb`. Only the DirectSound object differed among the 39 compiled objects. Same High IV drive with sleep, reserve, PS12, no Clip Capture, no stack sampling. Each fresh launch counts complete slot writes from Unlock until OpenAL reports the queued buffer processed. This includes the remainder of the block, polling and scheduling delay. It excludes downstream hardware latency. No claim about time to the speaker. Starting at the first two-second report, target ≥99.5% reaching the queue on the third pull, ≥15 ms less mean delay, no new misses or source stops and unchanged display p99. Keep all early misses.
+
+| Build | Revision | APK SHA-256 | Game library build ID |
+| --- | --- | --- | --- |
+| A · queue control | `dc26d78` | `a5ca626b543e76c7eb270c287bb9fc3e2958b27ac44654257bca107ec3491832` | `a5c8e0bc7acdc029337f988f1c4b2fd6b1a53c37` |
+| B · mixer cursor | `45659f1` | `b80caec9a4459ec8d1f5fdfa953216e5e58a9b6c2bc1a2967a04708f1f4f9ac2` | `bbff9f55868d1702f61d340dc1ab08f790f50ede` |
+| C · completion hints | `a33e3c2` | `af3ca53d1b8d32ca9dcdbff7a5fab3d0a5dfea2e6a1cc0570f9a344fbebeaf3b` | `917cc0051983cfad8928f89033cf6ae4224f0c38` |
+
+**Counterexample.** On Mac OpenAL Soft 1.24.3 loopback, a synthetic marker first appeared after 86–156 ms in A and 67–70 ms in B over seven phases. Delaying the writer by 16.5 ms caused a miss and overwrite in 3/21 A schedules and 0/21 B. A 33 ms delay produced 6/21 and 0/21. At 36 ms that reversed to 7/21 and 12/21. A 40 ms stall of the DMA thread showed the same trade-off (7/21 and 11/21). These are artificial stalls with a single delayed operation. The marker time is distinct from the whole-buffer measurement on Fold.
+
+**B → C question.** Use [AL_SOFT_events](https://openal-soft.org/openal-extensions/SOFT_events.txt) only to wake DMA, following [OpenAL Soft's example](https://github.com/kcat/openal-soft/blob/1.24.3/examples/alffplay.cpp#L923-L934). Keep the same consumption check. Fall back to polling on a lost hint or an existing callback. Target at least half the combined wakeups of the helper and DMA thread, lower CPU time and no additional misses. Count the AAudio mixer separately. On Mac all 15 lifecycle cases passed both ASan/UBSan and TSan. Loss of every eleventh callback increased signal delay in loopback. A shorter queue and less frequent waking need a combined check on the phone.
+
+**Fold8 results.** In run order, after the first report per launch. The lead count includes writes still waiting for the mixer at the end. N counts completions. Run mix02 had one lead of five pulls in addition to the 21,027 at six. Run mix03 had one at four alongside 20,855 at five. Two mix04 writes arrived one pull later than intended. The shorter queue met the write and delay targets in both orders.
+
+| Run | Build | Cursor at replacement (bytes) | Third pull / all pulls with new writes | N | Mean / last minute (ms) | All misses (start → end) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| mix01 | B | 10,240 | 20,854 / 20,854 | 20,854 | 80.04 / 79.87 | 9 → 9 |
+| mix02 | A | 0 | 0 / 21,028 | 21,027 | 174.98 / 175.70 | 6 → 6 |
+| mix03 | A | 2,048 | 0 / 20,856 | 20,854 | 163.39 / 164.18 | 5 → 5 |
+| mix04 | B | 8,192 | 20,852 / 20,854 | 20,854 | 80.08 / 79.92 | 10 → 10 |
+| mix05 | C | 6,144 | 20,931 / 20,932 | 20,932 | 80.09 / 79.95 | 9 → 9 |
+
+**Why the difference is large.** The inherited queue-depth comment assumes ten blocks take 58 ms. On this IV stream ten blocks take **116.10 ms**. A reported 8–10 blocks on two-second polls. B and C reported four. There is also the time between the title writing its slot and the bridge pulling it, which changes by 11.61 ms for each slot of lead. Swapping the two-second report with the instantaneous queue at the second Set would hide this distinction.
+
+**Starting the stream.** In A the initial eight silent blocks bypass the missing-write counter. In both B launches four unfilled slots were counted together on the first tick before a writer had been notified, then one at about 12 and 24 ms. Three more were observed in the first B and four in the second after the stopped table replacement. All were within 241 ms of the first batch. All five or six counted misses in A were within 58 ms of the first miss. No subsequent counter growth in these four trials. An initial pending write was overwritten once on each A, never on B. No stopped source, ordering fault, reported deadlock or AL error. The only AAudio xrun count in the log was at stream creation. This does not establish audible startup or in-game continuity.
+
+**Completion hints on Fold.** In C after the first two-second report, 20,932 new notifications, 20,932 waits, 81 timeouts and 550 fallback polls. One write took two pulls and the rest took three. All nine missing slots were in the first 203 ms. The two launches differed by 0.01 ms in mean delay. The OpenAL event worker inherited the name `GTA4_Main`. We separated it by TID from the main game thread. It was created beside the AAudio thread and was the dominant recorded DMA waker. Count all its work against C. The regular polling runs had no such active worker.
+
+| 170 s sample | Helper + DMA runnable wakes/s | Helper + DMA CPU ms/s | AAudio CPU ms/s | All app CPU ms/display | Over 49.9 ms / intervals | Max ms | Live start → peak SKIN °C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| mix01 B | 674.98 | 9.24 | 29.02 | 65.27 | 2 / 5,099 | 108.15 | 35.7 → 40.5 |
+| mix02 A | 674.77 | 9.02 | 29.29 | 65.48 | 0 / 5,101 | 33.33 | 36.0 → 40.8 |
+| mix03 A | 674.38 | 9.05 | 30.59 | 65.08 | 0 / 5,101 | 37.50 | 35.8 → 41.0 |
+| mix04 B | 673.67 | 8.93 | 28.84 | 64.09 | 1 / 5,100 | 108.15 | 32.3 → 39.5 |
+| mix05 C | 184.72 | 5.34 | 29.55 | 64.08 | 2 / 5,100 | 54.17 | 34.8 → 40.1 |
+
+In mix04 → mix05 wakeups fell by 72.6% and CPU by 40.2% for DMA plus the event helper. The combined saving was only 3.60 ms each second, about 0.12 ms per displayed frame. AAudio rose by 0.72 ms/s. There was no visible whole-process CPU improvement. This is one B → C pair.
+
+**Limits.** All five runs covered the moving sector and showed 29.99–30.00 FPS rounded to two decimals, p99 33.33 ms. The two A runs had zero long intervals. In both B runs the worst was 108.15 ms. The three B long intervals coincided with three replaced buffers. For each of those buffers Present returned around 25 ms after the preceding display, Queue arrived at 48–67 ms and `dxvk-cs` ran for 49–69 ms in the interval since the preceding Queue. No stack or reclaim trace to attribute these stalls. In C the two gaps were 50.00 and 54.17 ms with no replacements. CPU on 11 and 8 frequency-matched moving window pairs A → B was 65.57 → 65.52 and 65.98 → 64.09 ms/display. Temperatures differed at launch. Maximum status was 1 except mix04 at 0. No pacing, thermal or energy claim. All five exited cleanly with Lab settings restored, original and reference checks unchanged.
+
+**Decision.** Retest the mixer clock under load and pause with the [drained queue correction](#lab-play-end). Keep completion hints experimental. Both local candidates passed 72 project tests, 744 of 747 on the prepared Mac with three missing traces and all native checks. Only the DirectSound object differed between B and C among the 39 checked.
+
 <a id="lab-play-end"></a>
 ## 27 December 2026 · Repeated Play after the last sample
 
