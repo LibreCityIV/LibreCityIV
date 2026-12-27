@@ -4,6 +4,20 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-precache"></a>
+## 27 December 2026 · Does IV need to create thousands of resources at load?
+
+**Use the engine switch first.** Applied Runtime's `d9dca05` trial to Core `fa7ef95`. A private, empty Lab file selects IV's `-noprecache` switch. One APK `0f863f8fa9a5`, commit `ec440cc`, build ID `95ff0bb89373d476dd1b5621384111f29cdcd4c0`. High textures, ordered guest, aligned DXVK, PS12, sleep, reserve, Clip Capture off. Verify the argument was requested and parsed, and that stock pool initialization started (A 0/0/1) or did not (B 1/1/0). This includes the [new sample mixer](#lab-wave), without attributing differences between these runs to it.
+
+**First A/B.** The app could read RSS but not uptime in `pre01`. The host sampler aborted before the menu and the early shutdown was unconfirmed. Excluded it. Switched that sampler only to host monotonic time. The driver memory snapshots are per-process GPU totals in Perfetto, separate from RSS. Do not add them on unified memory. `pre02` and `pre03` confirmed both switch states, finished the route and shut down cleanly. The B car travelled 1,145 m vs 939 m on A. The 19 matched moving windows show 97.696 → 95.038 estimated Mcycles per display and no long gaps, but the **whole session** includes two B gaps outside those matches.
+
+| Fresh process | D3D9 textures / vertex / index buffers at exit | RSS at drive start / last sample, MiB | GPU near start / end, MiB | >49.9 ms / max ms | SKIN start → peak °C |
+|---|---|---|---|---|---|
+| pre02 A | 9,903 / 12,888 / 7,658 | 1,511 / 1,992 | 1,522 / 1,551 | 0 of 5,100 / 33.33 | 33.5 → 40.1 |
+| pre03 B | 4,553 / 5,837 / 5,711 | 1,375 / 1,995 | 839 / 1,515 | 2 of 5,099 / 91.55 | 35.6 → 40.4 |
+
+**The two +256 MiB events on B coincide with both long gaps.** On Render at +22.605 and +75.602 s these events occurred just 3.45 and 3.55 ms before Presents 2,557 and 4,146. Render used 48.84 and 79.63 ms of CPU before submission. The first frame was replaced, with 83.24 ms between its neighbours. The second showed after 91.55 ms. In contrast +64 MiB twice on B coincided with 33.33 and 37.5 ms. A had no such increases in the observed window. At the end B retained only 36 MiB of the initial 683 MiB GPU difference. Monitor status reached 1, p99 was 33.33 ms and DMA counts remained flat (7 / 6). Protected files matched after all three runs. Keep normal preloading while testing the reverse order. A GPU counter change alone does not measure allocator duration.
+
 <a id="lab-vkclock"></a>
 ## 27 December 2026 · A driver can load IV and still break presentation timing
 
