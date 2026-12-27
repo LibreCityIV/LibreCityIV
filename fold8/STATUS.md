@@ -4,6 +4,13 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-wave"></a>
+## 27 December 2026 · Correct an eight-sample mix and remove scalar work
+
+**CE, ARM64 emulation and host only.** At `01213F30` the [scalar version](https://github.com/haha2345/gta4-recomp/blob/529148e/runtime/native_overrides/rage_hash_math.cpp#L859) could contract a multiply and add. Even with contraction disabled a write could change another input in the block. The [OpenAL Soft mixer](https://github.com/kcat/openal-soft/blob/1.24.3/core/mixer/mixer_neon.cpp#L92) uses a different gain progression and multiply-accumulate policy. Keep IV's progression and padded rows, copy both halves before writing, reuse the existing four-lane type and keep [strict rounding and operand order](https://clang.llvm.org/docs/LanguageExtensions.html#extensions-to-specify-floating-point-behavior) local. [The regression](checks/wave_mix.cpp) failed first on rounding, then on overlap even with contraction disabled. It now passes including an unaligned buffer, stereo ramps and a padded ninth sample.
+
+Against CE across 144 ordinary cases the original differed on 1,930 of 10,152 output words, the replacement on zero. For 160 extreme cases 638 of 17,472 differences remain, all invalid-operation NaN sign. Handling that separately grew one ARM64 build from 324 to 824 bytes and cost about 20% at 128 × 2 on Mac. Leave it out for now. This checks output data, not temporary registers or the three scratch argument words. In the NDK comparison the function shrank 392 → 324 bytes and executed 1,384 → 541 emulated instructions at 128 × 2. A separate ThinLTO check found no fused operations in this function. ASan and UBSan passed. Mac checks passed 72/72 and 744/747 with three unavailable trace fixtures, plus native tests. Measure its share again in the combined game. Neither audio latency nor Fold speed follows from these counts.
+
 <a id="lab-xm-train"></a>
 ## 27 December 2026 · Independent training for vector transfers and arithmetic chains
 

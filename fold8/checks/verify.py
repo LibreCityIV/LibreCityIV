@@ -120,6 +120,9 @@ def check_fold_runtime(tmp):
           "xinput_packet.c", "-o", tmp / "xinput"])
     print(call([tmp / "xinput"]).strip())
     runtime = ROOT / "runtime"
+    call(["clang++", "-std=c++17", *flags, "-fvisibility=hidden", "-Wl,-dead_strip",
+          "wave_mix.cpp", runtime / "native_overrides/rage_hash_math.cpp", "-o", tmp / "wave"])
+    print(call([tmp / "wave"]).strip())
     call(["clang", "-O1", "-std=gnu11", "-D_DARWIN_C_SOURCE", "-DGTA4_FOLD8_CE=1",
           "-Wl,-dead_strip", "-fvisibility=hidden", "-fsanitize=undefined",
           "-fno-sanitize-recover=all", ROOT / "tests/win32_worker_shutdown_test.c",
