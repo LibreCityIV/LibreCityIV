@@ -2157,7 +2157,8 @@ static void dsbuf_Play(CPU *c) {
             /* Repeated DirectSound Play updates flags. OpenAL Play would rewind. */
             ALint state = AL_INITIAL;
             if (b->al_q_count) alGetSourcei(b->al_source, AL_SOURCE_STATE, &state);
-            if (b->al_q_count == 0u) {
+            /* Prime only an empty queue with no prior completions. */
+            if (!b->al_q_count && !b->stream_completed_bytes) {
                 b->dma_pull_pos = 0u;
                 b->play_cursor = 0u;
                 b->write_cursor = b->buf_bytes ? (b->dma_slice_bytes % b->buf_bytes) : 0u;
@@ -2169,7 +2170,7 @@ static void dsbuf_Play(CPU *c) {
                 b->dma_last_frame[1] = 0;
                 b->dma_notify_credits = (b->dma_ring_count >= 5u) ? 5u : ((b->dma_ring_count > 0u) ? 1u : 0u);
                 dma_prime_silence_locked(b, 8u);
-            } else if (state == AL_PAUSED || state == AL_INITIAL) {
+            } else if (b->al_q_count && (state == AL_PAUSED || state == AL_INITIAL)) {
                 b->dma_last_tick_ns = dma_now_ns();
             }
             /* A drained source still holds its processed buffers. Let DMA

@@ -108,6 +108,13 @@ int main(void) {
     dsbuf_Play(&c);
     reclaim_stream_buffers_locked(b);
     ok = ok && b->playing && b->al_q_count == 0 && b->dma_last_tick_ns == tick && !g_dma_al_err;
+    /* Play after the completed buffers have been removed must still leave
+     * recovery to DMA. No new priming, credits, clock or pull reset. */
+    uint32_t credits = b->dma_notify_credits;
+    c.esp = sp;
+    dsbuf_Play(&c);
+    ok = ok && b->playing && !b->al_q_count && b->dma_last_pull_bytes == 4 &&
+         b->dma_notify_credits == credits && b->dma_last_tick_ns == tick && !g_dma_al_err;
     alDeleteSources(1, &b->al_source);
     alDeleteBuffers(GTA4_DS_STREAM_QUEUE_BUFS, b->al_queue_bufs);
     assert(alGetError() == AL_NO_ERROR);

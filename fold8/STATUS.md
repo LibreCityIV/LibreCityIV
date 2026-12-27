@@ -4,6 +4,23 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-xm-train"></a>
+## 27 December 2026 · Independent training for vector transfers and arithmetic chains
+
+**One valid profile.** Used the existing [Clang workflow](#lab-training) on Lab revision `7d6ce44`, with the [command alignment fix](#lab-alignment), High textures, PS12, sleep, reserve and Clip Capture off. This is the ordered lift with short, proven-dead register intermediates kept local and packed transfers expressed as vector loads and stores. The instrumented archive (194,903,020 bytes) had SHA-256 `4fcc11248228e672aaf36dc50fba865e9485a1496ec6fbd4ef867123a22aba69`. APK SHA-256 `70b8c2336031a3e3ce3fdc4c3d1e41ade7b56e99b5f7e02b6629b4e47b410bd7`, game library build ID `674e4802ed23f732349e4fe3e656448fe66a6d3d`.
+
+* Excluded `xmtrain01`. The user activity guard stopped Lab at 00:26:29 UTC, last drive row at 76.264 s. SKIN 35.2 → 40.2 °C. No orderly guest exit. After the idle and reservation checks, collected the partial trial and verified the restored preset and slot at 00:27:51 UTC.
+* `xmtrain02` completed 190.068 s and exited cleanly. SKIN 33.8 → 41.2 °C. Exactly one new 10,085,888-byte profile from the closing process matched the training APK, build ID and recipe. Merged profile SHA-256 `4cf0d449b99ad56a91e9222973dbb2b0abf8f908fcbe82975787fffcf8581101`. No other runs in the merge. Both trials had maximum status 1, no rotation or pause and a mixer count of five throughout. Protected data unchanged. No timing comparisons with instrumented code.
+
+<a id="lab-play-empty"></a>
+## 27 December 2026 · An empty DirectSound queue can also be a resumed stream
+
+**Mac.** [The first correction](#lab-play-end) closes replay while completed blocks are still attached. Removing all those blocks before another Play exposed the other side. The code treated zero queue depth as a new stream. It reset the pull position and credits, and primed eight silent blocks. Require zero previous completed bytes as well. This existing counter resets on entering streaming and includes the initial queued silence.
+
+The extended [loopback test](checks/dma_play.c) failed 3/3 on `86bc5d6`, then passed 3/3 with ASan and UBSan and 3/3 under TSan. Across 462 paired schedules covering seven positions and Stop, table replacement and Play, an additional Play changed the result in 42 pairs before and none after. Still open if the mixer drains exactly while the DMA thread is appending a block. This is separate from changing the queue clock on Fold.
+
+All 72 project tests passed. On the prepared Mac 744 of 747 tests and all native checks passed, with three private traces unavailable. The training build predates these fixes.
+
 <a id="lab-shot-end"></a>
 ## 27 December 2026 · A shot reached only part of its intended path
 
