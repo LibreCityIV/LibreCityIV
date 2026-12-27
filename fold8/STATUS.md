@@ -4,6 +4,17 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-lap-use"></a>
+## 27 December 2026 · Run the combined build beyond the training district
+
+On `03fc895`, combine the [vector transfers and ordered arithmetic](#lab-xm-use), audio fixes through [the sample mixer](#lab-wave), the current texture bindings and the [traffic stop guard](#lab-cycling). Rebuilt the CE translation with 47,333 functions. Confirmed all 258 generated files and 257 plain ARM64 objects match the arithmetic experiment. Plain archive 81,938,416 bytes. The training signature changed after the flag-liveness correction. Use a new profile for this source. Reserve and sleep, Turnip, PS12, High and Clip Capture off on each trial. The four-buffer audio option, manual launcher pause and the newer notification recheck are separate.
+
+**Before the first lap.** The Lab-only `lap21` request turns back to goal 2 after reaching goal 6 within the normal 23 m. Keep traffic, signals, the first district and the rest of the 21-minute session. Retain every failed attempt. Stop a local loop that cannot travel beyond 23 m for 78 s. Keep the existing route and controls for comparison. Host checks covered 13 driving and eight parked scenarios, actual slow-traffic sequences, native registration and the five CE entry points, 72 portable checks and 744/747 Mac plus native checks. Three private traces unavailable.
+
+The primary profile test is process CPU time per displayed frame during a 17 s descent before the first arrival at goal 6. Check actual distance from training and match position, direction and speed. Use the same process counter every 1.7 s near that section and every 10.2 s otherwise. Seek at least 3% less work beyond A/A variation. Keep the entire display series, CPU frequency limits, late laps, stops, audio, memory, temperature and worst gaps visible. If cars do not reach the same section or the samples cannot bracket it, withhold that comparison. No default decision from a training run.
+
+**`jttrain01`.** New signed GEN `95ea9e8ad7be`, build ID `7ff29c0b4dc19815e5deccf9b5971a1f75068b6c`. Ordinary 190 s drive, 893 m, reached goal index 2. Live SKIN 36.9 → peak 42.5 °C, status 2. Five long intervals in 5,100, maximum 58.32 ms, audio stable at 6. Confirmed reserve at frame 31, sleep and all 96 PS12 reports. Guest exit, slot and settings checks passed. One 10,084,000-byte profile `ce3655579398`, merged to `60d7f37efa3d`. Counts from this instrumented run train the build only. The ordinary control APK is `0241dd586848`, build ID `7bcb3be75722e394837fe2c6182d8cbfee3554cf`, packaged DXVK `035e9ad4efcb`.
+
 <a id="lab-vkroad"></a>
 ## 27 December 2026 · Sample the command thread on both drivers
 
