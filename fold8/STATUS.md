@@ -4,6 +4,15 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-nav-stalls"></a>
+## 27 December 2026 · A long critical-section wait can include several timed sleeps
+
+**Why the apparent 50 ms timeout is misleading.** In [xmm01](#lab-freq) the two sleeps belong to a 63.68 ms episode with only 76 µs between them. Five 10 ms sleeps on worker 2017 overlap it by 47.22 ms. A second example, `cue03` #3,492, shows Main woken by 2017 after 34.66 ms, waiting again after 2.09 ms and hitting the original deadline 50.14 ms from the first wait. The full episode was 120.33 ms with 0.11 ms Main CPU. This is consistent with retrying the same lock in `cs_wait_contended`. Shortening its shutdown poll would leave the owner asleep.
+
+Across 69 completed scheduler traces with a verified time mapping, 23 episodes had at least 1 ms of waiting with a direct wake from 2017. Eleven exceeded 10 ms and five of those coincided with a display interval over 49.9 ms. Of 407.11 ms in the eleven, 281.94 ms overlap 2017's timed sleeps. All eleven begin within 1 ms of a wake from workers 2004–6. On separate samples this phase aligns with navigation unload. In the two traces with worker switch stacks, 42/42 and 67/67 IRQ-terminated 9.95–10.35 ms sleeps in this thread lead to `0174D6A0` with return `0174E41D`. The short load path has an additional 1 ms sleep after unlock. No direct stack proves the unload caller on #4,719.
+
+Keep the general lock and cancellation protocol. Test the existing `26a275a` IV Lab trial that signals just this delay while Main waits for the same critical section. Neither a missing collision in a run nor a change in total wake count can prove the stalls are fixed.
+
 <a id="lab-precache"></a>
 ## 27 December 2026 · Does IV need to create thousands of resources at load?
 
