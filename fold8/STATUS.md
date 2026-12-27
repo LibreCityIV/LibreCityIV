@@ -4,6 +4,27 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-xm-use"></a>
+## 27 December 2026 · Break down the ordered transfers, arithmetic and profile
+
+**One forward pass.** Same High IV route, bundle and markers as [training](#lab-xm-train), 5,100 display intervals in 170 s per new run, 30 fps and p99 33.33 ms. The two new register variants use the ordered ARM64 guest path, with no change to default builds. Vector transfers avoid volatile stack copies in the compiler. The arithmetic variant shares NaN checks in chains whose intermediate scalar values cannot escape. Compared to the ordered control the lifted archive shrank from 86,710,080 bytes to 83,487,352 with transfers, 81,938,416 with both and 82,564,730 with both plus the profile. NDK O1/O2 ordered checks passed 12,288 and 13,836 cases respectively by variant, including known Intel/Unicorn differences. All 203 guest access and arithmetic probes passed for each.
+
+| Trial / revision / APK prefix | Change | Process CPU ms / estimated Mcycles per display | >49.9 ms / max ms | SKIN start → peak °C / status |
+|---|---|---|---|---|
+| [align02](#lab-profile-use) | ordered control | 65.438 / 92.855 | 0 / 41.67 | 35.5 → 40.6 / 1 |
+| lean01 / `2a5135b` / `33d23b7a54c9` | vector transfers | 63.361 / 91.553 | 0 / 37.5 | 36.5 → 40.9 / 1 |
+| xmm01 / `7d6ce44` / `b5dbe9f7f57d` | add scalar chains | 62.809 / 88.894 | 2 / 91.56 | 36.9 → 40.8 / 1 |
+| xmuse01 / `7d6ce44` / `8c764ebe3839` | add one training profile | 59.615 / 86.899 | 1 / 50.0 | 33.0 → 39.5 / 0 |
+
+In matched moving windows with mean CPU and active GPU clocks within 5%, cycles went 93.363 → 93.242 (14 windows), 91.483 → 89.321 (12) and 88.405 → 85.484 (12) in the three adjacent pairs. No matches remain in the middle pair when also matching Main and Render clocks and big-core shares. With that restriction the final pair retained eight windows, 60.572 → 58.137 CPU ms and 87.978 → 84.046 Mcycles. Versus the previous profile `use02`, 11 strict matches yielded 92.269 → 88.063 Mcycles. Different training recordings and start temperatures, no independent route and no reverse order yet. The colder run stayed above 2.1 GHz in sampled ceilings throughout. Treat this as a candidate for extended play, with no energy, cooling or pacing verdict. No rotation or slot changes. Audio counters stayed flat at 6, 7 and 7. Restored Lab settings and verified protected data.
+
+<a id="lab-freq"></a>
+## 27 December 2026 · Direct CPU limits and the wait behind a 91.56 ms frame
+
+**The ceiling itself changes.** Added the existing `power/cpu_frequency_limits` event and two [policy limits](https://docs.kernel.org/admin-guide/pm/cpufreq.html) to the same 1.7 s meter snapshots. On the idle launcher the two policy maxima equalled the hardware maxima of 3,628.8 and 4,742.4 MHz. During the 170 s moving window of `lean01`, with WALT, the observed limits were initially 2,496 and 2,438.4. They moved both ways, fell to 1,996.8 and 1,977.6 at +63.16 s and stayed at 1,785.6 and 1,747.2 from +69.43 s. The first status 1 sample was at +64 s. The same final limits appeared by +68 s on `xmm01` after status 1 at +51.6 s. These are imposed limits. Actual frequency can be lower. The data do not identify the limiter, energy or why status and caps move at different times.
+
+**Frame 4,719 of `xmm01`.** The largest displayed gap of 91.56 ms spans 70.22 ms between the end of one Present and the start of the next. Render spent 54.05 ms asleep until Main woke it. The command thread slept 74.90 ms until Render woke it. Main had started a 50.14 ms sleep 23.26 ms before that Present returned, then slept another 13.47 ms until worker 2017 woke it. The first wake was in interrupt context. A 50 ms timeout during a longer critical-section wait could yield that pattern. The worker has 10 ms sleeps here. Look for an equivalent sampled wait before changing the timeout. A [busy kernel allocation](#lab-origin) on the command thread would not explain this one.
+
 <a id="lab-wave"></a>
 ## 27 December 2026 · Correct an eight-sample mix and remove scalar work
 
