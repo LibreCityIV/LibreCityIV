@@ -4,6 +4,15 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-ir-profile"></a>
+## 27 December 2026 · Reject stale optimizer counters at compilation
+
+An NDK 28.2 two-way branch gave a warning but still produced an object after changing the control-flow hash (19 counts discarded). Keeping the correct hash but omitting the indirect call site did the same. `-Werror=profile-instr-out-of-date` alone missed both. Both diagnostics came through [Clang's backend warning group](https://clang.llvm.org/docs/DiagnosticsReference.html#wbackend-plugin). Make that group fatal for CE USE compilation only. It also rejects other backend warnings. A matching synthetic profile produced identical ARM64 objects. The [PGO test](checks/pgo_probe.py) changes the branch after training and requires an actual hash mismatch failure.
+
+* 72/72 portable, 744/747 Mac plus native checks, three private traces missing. The two-root synthetic Android test reproduced all 11 outputs with ThinLTO on and off, including the compiler runtime exercised under Unicorn. The optional local-register reuse test rejected a rewritten input at `010BEBB0`. The unmodified baseline passed all 12 leaves.
+* The ordinary checkout rejected the experimental generator and the strict script rejected a profile from the old script. Expected provenance checks. **Rebuild and retrain for a new recipe.** For the already built [combined comparison](#lab-lap-use), kept its original scripts and recompiled all 257 ARM64 objects individually with the added warning flag. All 257 matched byte for byte. All 771 compiler logs for the three device USE builds were empty.
+* The [combined](#lab-lap-use) USE archive `ec41b0fd3542` has 82,553,122 bytes. APK `686864e20003`, build ID `21e6a3265680b755bf2d041efa1b828ab463fc92`. Only the game library changed among 13 payloads. Compare the signed pair from `03fc895` on device separately.
+
 <a id="lab-lap-use"></a>
 ## 27 December 2026 · Run the combined build beyond the training district
 
