@@ -82,9 +82,11 @@ int main(int argc, char **argv) try {
     // The host never accepts arbitrary loose tables from another profile.
     static constexpr struct { const char *name; size_t length; uint64_t hash; } rules[] = {
         {"stock", 469881, 0xfcfdbbdbdbe43e27ull},
-        {"guard", 471310, 0x78e18b80eca05cbbull},
+        {"guard", 471579, 0x548b8b985301d8f6ull},
         {"reply", 470762, 0xdc2c4d77f0360b24ull},
-        {"both",  472191, 0x52cf3d59a754e8daull},
+        {"both",  472460, 0x01259024020109c1ull},
+        {"feint", 470455, 0x52b128ef5e7d3317ull},
+        {"full",  472776, 0x9529dfd3768594c2ull},
     };
     auto *selected = &rules[0];
     if (trial) {

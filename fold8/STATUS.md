@@ -4,6 +4,51 @@
 
 **Next independent result wanted** · Run [the clean checkout checks](../CONTRIBUTING.md). For Android, start with the empty fixture, then reproduce the mission and both cold loads on one identified build.
 
+## 27 December 2026 UTC · manual feint, guard timing and an actual paired knockout
+
+* [Manual feint](../docs/motion-feint.ru.md). Compared 1,520 live
+  definitions against the 26-sheet local workbook. The older 11 sheets
+  include three feints but the required clips were not in the live
+  registry. Reused the spare second branch in both straight punches,
+  retaining their higher-priority recoil. A first version accepted some
+  simultaneous inputs with uneven steps. Compared seven lower limits.
+  At 134 ms, 0/444 earlier and 0/222 simultaneous presses started a
+  guard, 1,026/2,208 subsequent ones did. In a separate set 123/728
+  enabled one, all 276 already struck cases retained original recoil.
+* [High guard](../docs/motion-high-guard.ru.md#phase). The AI now uses
+  IV's 0.30 s held pose without looping. The original 334 result indices
+  are unchanged. NPC choice, block and RNG agreed with the last version
+  on 14,656 x86 decisions and 896 cases per APK library. First take
+  missed the action. In a second one it reached full weight 96 ms before
+  a jab. Both the incoming times and distances changed, so the wrist
+  heights do not establish an independent gain from the new phase.
+* Live Mac Visual: the ten A commands after a straight on the original
+  table yielded no early block. On the final tables 4/4 and 3/3 moved
+  from an active straight to a guarded pose. No strike markers or
+  contacts from that arm in the following 400 ms. One feint led to
+  guarding a cross, a manually initiated left hook and an interruption.
+  The original fixed camera lost the fighters, so subsequent takes used
+  the existing tracking helper. Excluded an occupied slot, stale poses
+  and two unexplained health drops with an extra actor in frame.
+* [Counter](../docs/motion-live.ru.md#flags). In a clean camera-follow
+  take both paired damage ticks aligned with the recipient's 0x200,
+  transition to applied and loss of HP. At KO the closest sampled wrist
+  to head approach came 166 ms earlier. Do not retime damage from that.
+* Validated final full and single feint calls against x86 in both
+  21f92fc libraries (728 and 112 per DSO). The two loose packs yielded
+  identical bytes on each of five profiles. Corrected the Delirium
+  comparison to read the block flag from the linked result. It found
+  six guards out of 1,200 wind-up cases only on feint and full. Repeated
+  on CE for full. Twelve upstream reader tests passed. Rechecked five
+  private exports and both APK sums. No game inputs or captures in Git.
+  The Mac host exercised game logic, not the Android installation.
+* Source checks, 26 Mac tests, 43 focused checks and prepared verify.py
+  --host passed. 672 tests with three private trace skips. No Fold trial.
+
+Next check the transition to physics after a paired knockout against the
+already available FusionFix behavior. The live test currently ends on
+the zero-HP tick and cannot show a delayed get-up.
+
 ## 27 December 2026 UTC · first manual hit and a late NPC guard
 
 * [Manual response](../docs/motion-reply.ru.md). On the same Mac host,

@@ -29,7 +29,7 @@ class BenchTest(unittest.TestCase):
             "weather gusts=0 reflections=0", "ripple_start enabled=0", "getup_start enabled=0",
             "duel_spawn ms=1 rules=1191", "duel ms=2 lock=1 hp=99,99 block=0 moves=00000000,00000000",
             "duel_key ms=3 key=1", "duel_press ms=4 control=59 before=3 press=4",
-            "duel_choice ms=45 act=e0db2c4b npc=1 result=97c2e608", "duel_pose ms=50",
+            "duel_choice ms=45 act=e0db2c4b npc=1 result=985d384a", "duel_pose ms=50",
             "duel_clip ms=50 events=00000200 applied=0,0",
             "duel ms=51 lock=1 hp=99,99 block=0 moves=2a8b556e,00000000",
             "duel_contact ms=61 npc=0 part=2 known=0",
@@ -55,6 +55,12 @@ class BenchTest(unittest.TestCase):
         events["duel_spawn"][0]["rules"]="1186"
         with self.assertRaisesRegex(ValueError,"unexpected guard"):
             duel.summarize(events,False)
+        events["duel"].extend(dict(ms=i+80,moves=m+",00000000",hp="99,99",block="0")
+                              for i,m in enumerate(("c43ca0e8","e015df2b","9c896fef","00000000","e015df2b")))
+        for mode, count in (("full",1195), ("guard",1191)):
+            events["duel_spawn"][0]["rules"]=str(count)
+            report=duel.summarize(events,*duel.guard.options(mode))
+            self.assertEqual(report["straight_to_guard_ms"], [81])
 
     def test_visual_hooks_follow_the_selected_runtime(self):
         manifest = (bench.ROOT / "cmake/MacVisual.cmake").read_text()

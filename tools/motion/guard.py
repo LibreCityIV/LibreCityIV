@@ -9,9 +9,11 @@ TABLE = "action_table.csv"
 BASE = "95371069174da92fd60b1142e0a9e68ab1a66c30b53830d09d035666fa6141ad"
 GROUPS = "56b144b4f9a4122c2bed0597c5c86debc676ef97cfd78caad73c153b52896209"
 TABLES = {
-    "guard": "e8f1d14ce4d87073a20b13821529a33bbd1c58e9f84c155faa9be2ab814ead9d",
+    "guard": "e7548653a1e49dea486d7b6ed3f20593d56893ef6db8e7068416f12e0a5bbeef",
     "reply": "ea48245bf6ab121063b4b3256ad0437dca2ee7c6a5f03c127458e493dbf5a421",
-    "both": "d0aa10afe1525ea2341640c06aaac2ec989cb796a88b1673c38e87f3a97e091a",
+    "both": "abec8f4404f27dbee39f57f9116e1fedb818deea9b705f5db2470794bb0c2ca2",
+    "feint": "c57f6125763e9e724c6b219343065a7c1dbaf43ffe2c6aad5c60139bb31d7016",
+    "full": "59d21dff86a17067dadbdbb0104c8a0674788c98a8e240f8847140d573601e29",
 }
 # These are names of existing decisions. Borrow the opponent move, time
 # window and relative height. The defender never receives the player's inputs.
@@ -29,6 +31,11 @@ def high_guard(fields):
     check[0], check[3], check[4] = "MotionCheckPlayer", "MotionFilter", "player"
     added = []
     block = fields("Tough_Block_High_Intro_Act")
+    # Enter the same clip at IV's held-guard position. Preserve the AI's
+    # blend, finite playback and exit, without affecting guards vs kicks.
+    cover = fields(block[39])
+    cover[0] = "MotionCover_Res"
+    cover[5] = fields("Block_High_Loop_Res")[5]
     kick = fields("Tough_Block_Kick_Act")
     # Give a viable block the weight of one jab. Retain the stock priority,
     # so a higher priority response still wins and a block is never forced.
@@ -44,19 +51,24 @@ def high_guard(fields):
         # Both tests go through IV's selector. Requiring a viable jab stops
         # the block from winning by default when the punch group isn't loaded.
         rule[36], rule[38] = check[0], "Tough_Jab_Act"
+        rule[39] = cover[0]
         added.append(rule)
-    return check, added
+    return check, added, cover
 
 
-def replies(fields, rows):
-    # Reuse the two follow-ups to an ordinary straight. The extra condition
-    # checks the opponent's weapon. Many bladed attacks share the block hit.
+def bare_opponent(fields):
+    # Many bladed attacks share the block hit.
     check = fields("Test_is_opponent_ai_Act")
     check[0], check[3], check[9], check[13] = "MotionBareOpponent", "MotionFilter", "1.0 : 500.0", "unarmed"
+    return check
+
+
+def replies(fields, rows, check):
+    # Reuse the two follow-ups to an ordinary straight.
     released = fields("Block_High_Outro_p_Act")
     locked = fields("LockOn_Jab_Act")
     standing = fields("Tough_Block_Kick_Act")[31]
-    rules = [check]
+    rules = []
     for side in ("R", "L"):
         rule = fields(f"hook_{side}_Act")
         rule[0], rule[4], rule[7], rule[9] = "MotionReply" + side, "player", "1", "1.0 : 500.0"
@@ -70,14 +82,40 @@ def replies(fields, rows):
         if result[36] != "None" or result[38] != "None":
             raise ValueError("occupied block continuation")
         # Last quarter of the recoil, before IV's held-block continuation.
-        result[36:40] = [rules[1][0], "0.297 : 0.396", rules[2][0], "0.297 : 0.396"]
+        result[36:40] = [rules[0][0], "0.297 : 0.396", rules[1][0], "0.297 : 0.396"]
         rows[i] = encode(result)
     return rules
+
+
+def feint(fields, rows, check):
+    # A fresh press can turn a committed straight into IV's normal guard.
+    # Leave the higher-priority recoil in slot 0 if a contact came first.
+    rule = fields("Block_High_Intro_p_Act")
+    rule[0], rule[5], rule[9], rule[19] = "MotionFeint", "0", "1.0 : 500.0", "0.067"
+    rule[25:27] = fields("LockOn_Jab_Act")[25:27]
+    rule[31], rule[32] = fields("Tough_Block_Kick_Act")[31], "1"
+    rule[35], rule[36] = "-0.30 : 0.30", check[0]
+    for move, window in (("Jab_Res", "0.134 : 0.155"), ("cross_R_Res", "0.134 : 0.220")):
+        result = fields(move)
+        i = rows.index(encode(result))
+        if result[36] != "None":
+            raise ValueError("occupied straight continuation")
+        result[36:38] = [rule[0], window]
+        rows[i] = encode(result)
+    return rule
+
+
+def options(profile):
+    if profile != "stock" and profile not in TABLES:
+        raise ValueError("unknown melee profile")
+    return (profile in ("guard", "both", "full"), profile in ("reply", "both", "full"),
+            profile in ("feint", "full"))
 
 
 def insert(raw, profile="guard"):
     if profile not in TABLES:
         raise ValueError("unknown melee profile")
+    guard, reply, cancel = options(profile)
     rows = raw.splitlines(keepends=True)
     first = next(i for i, line in enumerate(rows) if line.count(b",") == 41 and not line.startswith(b"//"))
     at = max(i for i, line in enumerate(rows) if line.startswith(b"// RESULTS:"))
@@ -92,11 +130,19 @@ def insert(raw, profile="guard"):
 
     # Name lookup is linear. Front-load predicates and named follow-ups.
     # Idle AI candidates stay after the original tie-breakers.
-    early = replies(fields, rows) if profile in ("reply", "both") else []
-    if profile in ("guard", "both"):
-        check, actions = high_guard(fields)
+    early = []
+    if reply or cancel:
+        check = bare_opponent(fields)
+        early.append(check)
+        if reply:
+            early.extend(replies(fields, rows, check))
+        if cancel:
+            early.append(feint(fields, rows, check))
+    if guard:
+        check, actions, cover = high_guard(fields)
         early.append(check)
         rows[at:at] = [encode(rule) for rule in actions]
+        rows.append(encode(cover))
     rows[first:first] = [encode(rule) for rule in early]
     return b"".join(rows)
 

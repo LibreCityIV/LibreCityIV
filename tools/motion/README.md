@@ -215,6 +215,15 @@ host with and without `--after-block`. Add `--guard` separately to test
 the opponent. These input schedules are artificial. The drill never
 calls the action selector on behalf of the controller.
 
+For the [manual feint](../../docs/motion-feint.ru.md), repeat `--input feint`
+once with `--profile stock` and once with `--profile feint` on the same host.
+The drill taps A after the observed jab or right straight starts and
+the attack button has been released. Check `straight_to_guard_ms` against
+clip events, button edges and contacts. It records adjacent task changes,
+including any in stock. The idle selector can miss a continuation.
+The tracking take keeps its heading while following the fighters' midpoint.
+Reject off-camera or stale poses.
+
 Keep `duel.json`, `main.log`, `frames.csv`, `source.mkv` and all staged or
 generated data private. Qualification checks are intentionally limited.
 Correlate the decision with the two live tasks, pose, animation and health
@@ -223,7 +232,7 @@ chance of guarding when eligible. Do not rank takes by total damage unless
 the input, distance and opponent action also match.
 
 <a id="high-guard"></a>
-## Optional opponent high guard and manual replies
+## Optional high guard, replies and feints
 
 [Guard study and limits](../../docs/motion-high-guard.ru.md). Generate a
 private loose override from the owner's PC CE files. The parent of the
@@ -233,8 +242,11 @@ new directory must exist. Do not put it inside Git or a game installation.
 python3 -B tools/motion/guard.py --game "$IV_ROOT" --out "$PRIVATE/guard"
 python3 -B tools/motion/guard.py --game "$IV_ROOT" --out "$PRIVATE/reply" --profile reply
 python3 -B tools/motion/guard.py --game "$IV_ROOT" --out "$PRIVATE/both" --profile both
+python3 -B tools/motion/guard.py --game "$IV_ROOT" --out "$PRIVATE/feint" --profile feint
+python3 -B tools/motion/guard.py --game "$IV_ROOT" --out "$PRIVATE/full" --profile full
 python3 -B tools/motion/reference.py --source "$DELIRIUM" --responses \
-  --game "$IV_ROOT" --update "$PRIVATE/guard" --update "$PRIVATE/reply" --update "$PRIVATE/both"
+  --game "$IV_ROOT" --update "$PRIVATE/guard" --update "$PRIVATE/reply" --update "$PRIVATE/both" \
+  --update "$PRIVATE/feint" --update "$PRIVATE/full"
 ```
 
 An optional `--update "$LOOSE"` on `guard.py` checks the effective
@@ -246,9 +258,12 @@ all four changing the guard flag, zero pedestrian changes and no changes
 to immediate hit reactions, dodge counters, their recipients or damage.
 The [optional post-block response](../../docs/motion-reply.ru.md)
 adds 16 short hooks in 900 independent probes, zero forced pairs.
-With both profiles verify both differences. Pick just one table for the
+`both` combines the guard and the post-block response. The extra `feint`
+branch gives six guard transitions in 1,200 point-in-time probes and no
+forced pair. `full` combines all three options. Only `guard`, `both` and
+`full` add a 335th result. Pick just one table for the
 live game. Installing a second loose file at the same path replaces the
-first, so use the generated combined file when comparing both features.
+first, so use the generated combined file to compare multiple features.
 The check uses an isolated, pinned Delirium build. No Delirium code ships.
 
 On the CE build `update/` alone does not activate this override.

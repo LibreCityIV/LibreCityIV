@@ -71,10 +71,11 @@ impl From<melee::Reaction<'_>> for Choice {
     }
 }
 
-impl From<Option<&Action>> for Choice {
-    fn from(a: Option<&Action>) -> Self {
-        Self { rule: a.map(|r| r.name), result: a.map(|r| r.move_).filter(|&id| id != 0), ..Self::default() }
-    }
+fn chosen(data: &Data, a: Option<&Action>) -> Choice {
+    let rule = a.map(|r| r.name);
+    let result = a.map(|r| r.move_).filter(|&id| id != 0);
+    let block = result.is_some_and(|id| data.table.results.iter().any(|r| r.name == id && r.is_a_block));
+    Choice { rule, result, block, ..Choice::default() }
 }
 
 fn person<'a>(data: &Data, player: bool, role: &[u8], health: f32, loaded: &'a dyn Fn(i32) -> bool) -> Ask<'a> {
@@ -123,7 +124,7 @@ fn follow(data: &Data, id: u32, ask: &Ask, time: f32) -> Choice {
         .filter_map(|&(_, name, _)| melee::hud_action(&data.table, name))
         .filter(|a| melee::action_test(a, &data.table, ask))
         .collect();
-    melee::pick(actions, || 41).into()
+    chosen(data, melee::pick(actions, || 41))
 }
 
 // Compare the native continuation candidates using the upstream mapper,
@@ -206,7 +207,7 @@ impl Counters {
     }
 }
 
-fn replies(base: &Data, update: &Data) -> Check<(Counters, Counters)> {
+fn replies(base: &Data, update: &Data) -> Check<(Counters, Counters, Counters)> {
     // Face-button bindings for the pinned default controller layout.
     // The logical actions are named by plugin-sdk's InputType enum.
     let mut buttons = vec![0];
@@ -229,7 +230,24 @@ fn replies(base: &Data, update: &Data) -> Check<(Counters, Counters)> {
     }
     let mut d = Counters::default();
     let mut guarded = Counters::default();
+    let mut windup = Counters::default();
     for button in buttons {
+        // A 33 ms sample before the press plus 34/35 ms of history
+        // straddles the optional early guard's 67 ms lookback.
+        for age in [0, 34, 35] {
+            let pad = press(button, age);
+            for name in [b"Jab_Res" as &[u8], b"cross_R_Res"] {
+                let id = delirium_data::map::hash_bytes(name, 0);
+                for lock in [false, true] {
+                    for time in [0., 0.12, 0.145, 0.19, 0.30] {
+                        for (y, z) in [(0.39, 0.), (1.27, 0.), (2.1, 0.), (1.27, 0.31)] {
+                            let query = |data| reply(data, id, &pad, 200., [0., y, z], time, lock);
+                            windup.record(base, update, query(base), query(update));
+                        }
+                    }
+                }
+            }
+        }
         for age in [0, 167, 168] {
             let pad = press(button, age);
             for &id in &ids {
@@ -255,7 +273,7 @@ fn replies(base: &Data, update: &Data) -> Check<(Counters, Counters)> {
             }
         }
     }
-    Ok((d, guarded))
+    Ok((d, guarded, windup))
 }
 
 // The pre-contact decision is different from reacting to an existing hit.
@@ -278,9 +296,7 @@ fn before_hit(data: &Data, role: &[u8], id: u32, distance: f32, time: f32, draw:
         lock_on: true,
         ..person(data, false, role, 190., &|_| true)
     };
-    let mut choice: Choice = melee::choose(&data.table, &ask, || draw).into();
-    choice.block = row(data, choice).is_some_and(|r| r.is_a_block);
-    choice
+    chosen(data, melee::choose(&data.table, &ask, || draw))
 }
 
 fn openings(base: &Data, update: &Data, ids: impl Iterator<Item = u32>) -> [Delta; 2] {
@@ -324,7 +340,7 @@ fn response(data: &Data, id: u32, role: &[u8], health: f32, point: [f32; 3], req
         // Delirium's Pick::Forced. The ordinary hit dispatcher requires
         // an idle response and can return a different reaction entirely.
         let kind = Some(delirium_data::map::hash_bytes(b"HitReaction", 0));
-        return melee::choose(&data.table, &Ask { kind, ..query }, || 41).into();
+        return chosen(data, melee::choose(&data.table, &Ask { kind, ..query }, || 41));
     }
     // Same post-hit health, combat active, no retreat, admission allowed
     // and a fixed first draw in both files. No runtime damage calculation.
@@ -376,7 +392,7 @@ pub(super) fn compare(base: &Data, update: &Data) -> Check<()> {
     if left.is_empty() {
         return Err("no unarmed player strikes in base".into());
     }
-    let (Counters { player: counter, recipient, changed_damage }, guarded) = replies(base, update)?;
+    let (Counters { player: counter, recipient, changed_damage }, guarded, windup) = replies(base, update)?;
     let [ped, gang] = openings(base, update, left.keys().filter(|id| right.contains_key(id)).copied());
     let mut diff = Delta::default();
     let mut blocked = 0;
@@ -430,7 +446,8 @@ pub(super) fn compare(base: &Data, update: &Data) -> Check<()> {
          lost_replies={} gained_replies={} paired_responses={} changed_paired_choices={} \
          changed_paired_moves={} changed_paired_clips={} changed_paired_damage={} lost_pairs={} gained_pairs={} \
          post_block_probes={} post_block_moves={} changed_post_block_choices={} gained_post_block_moves={} \
-         lost_post_block_moves={} changed_post_block_clips={} post_block_pairs={}",
+         lost_post_block_moves={} changed_post_block_clips={} post_block_pairs={} \
+         windup_probes={} windup_moves={} changed_windup_guards={} windup_pairs={}",
         right.len(),
         left.keys().filter(|id| !right.contains_key(*id)).count(),
         right.keys().filter(|id| !left.contains_key(*id)).count(),
@@ -476,6 +493,10 @@ pub(super) fn compare(base: &Data, update: &Data) -> Check<()> {
         guarded.player.missing,
         guarded.player.clips,
         guarded.recipient.present,
+        windup.player.probes,
+        windup.player.present,
+        windup.player.guards,
+        windup.recipient.present,
     );
     Ok(())
 }
@@ -484,6 +505,16 @@ pub(super) fn compare(base: &Data, update: &Data) -> Check<()> {
 mod tests {
     use super::*;
     use crate::actiontable::ActionTable;
+
+    #[test]
+    fn a_follow_up_can_select_a_block_before_any_contact() {
+        let mut data = crate::tests::example();
+        assert!(!chosen(&data, Some(&data.table.actions[0])).block);
+        data.table.results[0].is_a_block = true;
+        assert!(chosen(&data, Some(&data.table.actions[0])).block);
+        assert!(!chosen(&data, Some(&data.table.actions[1])).block);
+        assert_eq!(chosen(&data, None), Choice::default());
+    }
 
     #[test]
     fn compare_pane_and_person_inputs_even_when_their_product_matches() {

@@ -43,16 +43,22 @@ class GuardTest(unittest.TestCase):
         rules = [rule("Test_is_opponent_ai_Act", "check"), rule("Tough_Block_High_Intro_Act", "guard"),
                  rule("Tough_Block_Kick_Act", "kick"), rule("Tough_Jab_Act", "jab")]
         rules += [rule(f"Dodge_{move}_Act", tag) for tag, move, _ in guard.MOVES]
-        raw = b"// RESULTS:\r\n\xfe\r\n// ACTIONS:\r\n" + b"".join(rules) + b"// RESULTS:\r\n\xff"
+        rules[1] = rules[1].replace(b",guard39,", b",Block_High_Res,")
+        results = b"".join(guard.encode([name] + [tag+str(i) for i in range(1,43)])
+                           for name, tag in [("Block_High_Res", "ai"), ("Block_High_Loop_Res", "hold")])
+        raw = b"// RESULTS:\r\n\xfe\r\n// ACTIONS:\r\n" + b"".join(rules) + b"// RESULTS:\r\n\xff\r\n" + results
         defaults = b"".join(f"{tag} common:/data/{name}\n".encode() for tag, name in roster.BOUND.items())
         return {guard.TABLE: raw, "meleeanims.dat": b"demo", "default.dat": defaults}
 
     def test_only_new_defensive_choices(self):
         raw = self.inputs()[guard.TABLE]
         old, new = (data.splitlines(True) for data in (raw, guard.insert(raw)))
-        self.assertEqual(new[:3] + new[4:-6] + new[-2:], old)
+        self.assertEqual(new[:3] + new[4:-9] + new[-5:-1], old)
+        cover = old[-2].decode().strip().split(",")
+        cover[0], cover[5] = "MotionCover_Res", "hold5"
+        self.assertEqual(new[-1], guard.encode(cover))
         check = new[3].decode().strip().split(",")
-        rules = [line.decode().strip().split(",") for line in new[-6:-2]]
+        rules = [line.decode().strip().split(",") for line in new[-9:-5]]
         self.assertEqual([check[i] for i in (0, 3, 4)], ["MotionCheckPlayer", "MotionFilter", "player"])
         self.assertEqual([x[0] for x in rules], ["MotionGuardHookL", "MotionGuardHookR",
                                                 "MotionGuardJab", "MotionGuardCross"])
@@ -64,6 +70,7 @@ class GuardTest(unittest.TestCase):
             expected[2] = "jab2"
             expected[34:37] = ["1.0 : 1.4" if i < 2 else "1.1 : 1.6", tag + "35", check[0]]
             expected[38] = "Tough_Jab_Act"
+            expected[39] = cover[0]
             self.assertEqual(row, expected)
         for bad in (old[4] + raw, raw.replace(b"guard41", b",x"), raw.replace(b"Dodge_Jab", b"Missing")):
             with self.assertRaises(ValueError):
@@ -108,6 +115,35 @@ class GuardTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     guard.generate(files)
 
+    def test_feint_only_during_straights_and_no_second_opponent_check(self):
+        names = ("LockOn_Jab_Act", "Block_High_Intro_p_Act", "Block_High_Outro_p_Act",
+                 "hook_R_Act", "hook_L_Act")
+        actions = {name: [name] + [f"a{i}_{j}" for j in range(1, 42)] for i,name in enumerate(names)}
+        results = {}
+        for name in ("Jab_Res", "cross_R_Res", "DAM_Block_Left_Res", "DAM_Block_Right_Res"):
+            result = [name] + [f"r{i}" for i in range(1, 43)]
+            result[36] = result[38] = "None"
+            results[name] = result
+        records = b"".join(guard.encode(row) for row in [*actions.values(), *results.values()])
+        raw = self.inputs()[guard.TABLE].replace(b"\xff", records+b"\xff")
+        rule = actions[names[1]].copy()
+        rule[0],rule[5],rule[9],rule[19] = "MotionFeint","0","1.0 : 500.0","0.067"
+        rule[25:27] = ["a0_25", "a0_26"]
+        rule[31],rule[32],rule[35],rule[36] = "kick31","1","-0.30 : 0.30","MotionBareOpponent"
+        for mode in ("full","feint"):
+            rows = guard.insert(raw, mode)
+            self.assertEqual(rows.count(b"\r\nMotionBareOpponent,"), 1)
+            self.assertEqual(rows.count(guard.encode(rule)), 1)
+            self.assertEqual(rows.count(b"\r\nMotionCover_Res,"), int(mode=="full"))
+            for name, window in (("Jab_Res","0.134 : 0.155"), ("cross_R_Res","0.134 : 0.220")):
+                orig = results[name].copy()
+                orig[36:38] = [rule[0], window]
+                self.assertIn(guard.encode(orig), rows)
+            for name in ("DAM_Block_Left_Res", "DAM_Block_Right_Res"):
+                self.assertEqual(guard.encode(results[name]) in rows, mode=="feint")
+        with self.assertRaisesRegex(ValueError, "occupied straight"):
+            guard.insert(raw.replace(b",None,r37", b",other,r37",1), "feint")
+
     def test_manual_replies_use_two_spare_slots_and_keep_the_hold(self):
         actions = ["Block_High_Outro_p_Act", "LockOn_Jab_Act", "hook_R_Act", "hook_L_Act"]
         rows = {name: [name] + [f"a{i}_{j}" for j in range(1,42)] for i,name in enumerate(actions)}
@@ -127,8 +163,9 @@ class GuardTest(unittest.TestCase):
         for mode in ("reply", "both"):
             with self.subTest(mode=mode):
                 result = table(mode)
-                self.assertEqual(len(result), len(expected) + (3 if mode=="both" else -2))
+                self.assertEqual(len(result), len(expected) + (3 if mode=="both" else -3))
                 self.assertEqual("MotionGuardJab" in result, mode=="both")
+                self.assertEqual("MotionCover_Res" in result, mode=="both")
                 check = result["MotionBareOpponent"]
                 self.assertEqual([check[i] for i in (3,9,13)], ["MotionFilter", "1.0 : 500.0", "unarmed"])
                 for side in ("L", "R"):

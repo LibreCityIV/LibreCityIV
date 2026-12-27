@@ -23,7 +23,7 @@ static struct fold_duel_state {
     uint32_t born, start, release, next;
     uint32_t last, answer, react;
     unsigned presses;
-    int pad, button, counter, early, delayed, reply;
+    int pad, button, counter, early, delayed, reply, feint;
 } duel;
 
 /* Only the result (e.g. Block_High) survives into the task. Record the
@@ -233,10 +233,11 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
         const char *input=getenv("GTA4_MAC_DUEL_INPUT");
         duel.delayed=input && !strcmp(input,"read");
         duel.reply=input && !strcmp(input,"reply");
+        duel.feint=input && !strcmp(input,"feint");
         duel.counter=duel.delayed || duel.reply || (input && !strcmp(input,"counter"));
         duel.early=input && !strcmp(input,"early");
-        /* Turn the existing camera away from the car gate once, leaving a
-         * fixed view of both actors. Allow the root camera to settle. */
+        /* Turn the existing camera away from the car gate. Allow the
+         * root camera to settle before tracking the two actors. */
         fold_drive_position(d,0);
         if (s->error) return;
         const float eye[]={s->pos[0]-2.85f,s->pos[1]-2.75f,s->pos[2]+.85f};
@@ -295,6 +296,12 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
     float pos[3]={rdf32(out),rdf32(out+4),rdf32(out+8)};
     float distance=fold_drive_distance(pos,s->pos);
     if (!(distance<6.f)) {fold_drive_fail("duel-distance");return;}
+    /* Reuse the tracking take's camera. The two actors can cross the
+     * whole street in 12 s. Off camera the observed pose can go stale. */
+    const float x=(pos[0]+s->pos[0])*.5f, y=(pos[1]+s->pos[1])*.5f, z=(pos[2]+s->pos[2])*.5f;
+    const float eye[]={x-2.85f,y-3.40f,z+.85f};
+    pass953_aim(d,pass953.cam,eye,x,y,z+.10f);
+    if (s->error) return;
     memcpy(GTA4_PTR(out),"MELEE_UNARMED_BASE",sizeof "MELEE_UNARMED_BASE");
     memcpy(GTA4_PTR(out+20),"Block",sizeof "Block");
     int block=!!FD(IS_CHAR_PLAYING_ANIM,npc,out,out+20);
@@ -309,9 +316,20 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
     }
     if (duel.counter) {
         duel_counter(ms,own,other,lock && FD(IS_PLAYER_CONTROL_ON,s->id));
-    } else if (ms>=duel.next && (duel.early || distance<=1.55f) &&
-               lock && FD(IS_PLAYER_CONTROL_ON,s->id)) {
-        duel_press(ms,(duel.presses++ & 1) ? 3 : 1);
-        duel.next=ms+1050;
+    } else {
+        /* One tap while starting a jab/cross. Only input changes here.
+         * The action table and the game decide whether to take the branch. */
+        if (duel.feint && own!=duel.last) {
+            duel.last=own;
+            duel.react=(own==0xC43CA0E8u || own==0x9C896FEFu) ? ms+45 : 0;
+        }
+        if (duel.react && ms>=duel.react && !duel.release) {
+            duel.react=0;
+            if (lock && FD(IS_PLAYER_CONTROL_ON,s->id)) duel_press(ms,0);
+        } else if (ms>=duel.next && (duel.early || distance<=1.55f) &&
+                   lock && FD(IS_PLAYER_CONTROL_ON,s->id)) {
+            duel_press(ms,(duel.presses++ & 1) ? 3 : 1);
+            duel.next=ms+1050;
+        }
     }
 }
