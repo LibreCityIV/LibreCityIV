@@ -4,6 +4,16 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-pause-credit"></a>
+## 27 December 2026 · Preserve a pending audio notification across pause
+
+The DMA thread drops the OpenAL lock before it asks Win32 about pending events. The buffer can still be valid when the app has paused or shutdown has begun. Recheck both under the same lock as the credit and index. Keep the system calls outside the lock. The [Wine mixer](https://github.com/wine-mirror/wine/blob/master/dlls/dsound/mixer.c) ties notifications to playback progress. This race is in our split check, after accounting for progress.
+
+* With the production DMA loop, synchronous OpenAL Soft 1.24.3 and a pause inside the Win32 query, the old path admitted one signal while paused and spent the last credit. Now zero and one credit held. Both reached 24 notifications in order after resume.
+* [Loopback test](checks/dma_play.c) failed on the old check and passed with the new one, including shutdown, under ASan and UBSan. ARM64 ThinLTO compiled. 72/72 portable, 744/747 Mac plus native checks, three private traces unavailable.
+
+This does not recall a signal already admitted before pause. No claim about glitches on device. The previously built combined image and its four-buffer experiment predate this change.
+
 <a id="lab-localclock"></a>
 ## 27 December 2026 · Use presentation-stage times directly in both driver trials
 

@@ -1014,6 +1014,41 @@ typedef struct {
     uint32_t     next_ev;
 } dma_fire_cand_t;
 
+/* Win32 event hooks must run without the OpenAL lock. */
+static void dma_dispatch_notification(const dma_fire_cand_t *c) {
+    if (!c->next_ev) return;
+    /* Sequential single-event dispatch: never signal if ANY ring event is still signaled */
+    for (uint32_t r = 0u; r < c->ring_count; ++r) {
+        if (c->ring_events[r] && gta4_audio_is_event_signaled(c->ring_events[r])) {
+            return;
+        }
+    }
+
+    uint32_t ev_to_signal = 0u;
+    pthread_mutex_lock(&g_al_lock);
+    ds_buffer_t *b = c->buf;
+    /* Pause or shutdown can win the lock during the event queries. */
+    if (!g_dma_stop && !g_al_paused && b->used && b->gen == c->gen &&
+        b->playing && b->is_dma_ring &&
+        b->dma_notify_credits > 0u && b->dma_ring_count == c->ring_count) {
+        uint32_t idx = b->dma_next_notify_idx % b->dma_ring_count;
+        if (b->dma_has_fired_once && idx != ((b->dma_last_fired_idx + 1u) % b->dma_ring_count)) {
+            g_dma_out_of_order++;
+        }
+        b->dma_last_fired_idx = idx;
+        b->dma_has_fired_once = 1;
+        b->dma_next_notify_idx = (idx + 1u) % b->dma_ring_count;
+        b->dma_notify_credits--;
+        g_notify_events_fired++;
+        ev_to_signal = b->dma_ring_notifies[idx].event_handle;
+    }
+    pthread_mutex_unlock(&g_al_lock);
+
+    if (ev_to_signal) {
+        gta4_audio_signal_event(ev_to_signal);
+    }
+}
+
 static void *dma_thread_main(void *arg) {
     (void)arg;
 #if defined(__linux__) || defined(__ANDROID__)
@@ -1172,39 +1207,7 @@ static void *dma_thread_main(void *arg) {
         if (cand_cnt > 0 && !g_dma_stop) {
             pthread_mutex_unlock(&g_al_lock);
             for (int k = 0; k < cand_cnt; ++k) {
-                dma_fire_cand_t *c = &cands[k];
-                if (!c->next_ev) continue;
-                /* Sequential single-event dispatch: never signal if ANY ring event is still signaled */
-                int any_sig = 0;
-                for (uint32_t r = 0u; r < c->ring_count; ++r) {
-                    if (c->ring_events[r] && gta4_audio_is_event_signaled(c->ring_events[r])) {
-                        any_sig = 1;
-                        break;
-                    }
-                }
-                if (any_sig) continue;
-
-                uint32_t ev_to_signal = 0u;
-                pthread_mutex_lock(&g_al_lock);
-                ds_buffer_t *b = c->buf;
-                if (b->used && b->gen == c->gen && b->playing && b->is_dma_ring &&
-                    b->dma_notify_credits > 0u && b->dma_ring_count == c->ring_count) {
-                    uint32_t idx = b->dma_next_notify_idx % b->dma_ring_count;
-                    if (b->dma_has_fired_once && idx != ((b->dma_last_fired_idx + 1u) % b->dma_ring_count)) {
-                        g_dma_out_of_order++;
-                    }
-                    b->dma_last_fired_idx = idx;
-                    b->dma_has_fired_once = 1;
-                    b->dma_next_notify_idx = (idx + 1u) % b->dma_ring_count;
-                    b->dma_notify_credits--;
-                    g_notify_events_fired++;
-                    ev_to_signal = b->dma_ring_notifies[idx].event_handle;
-                }
-                pthread_mutex_unlock(&g_al_lock);
-
-                if (ev_to_signal) {
-                    gta4_audio_signal_event(ev_to_signal);
-                }
+                dma_dispatch_notification(&cands[k]);
             }
             pthread_mutex_lock(&g_al_lock);
         }

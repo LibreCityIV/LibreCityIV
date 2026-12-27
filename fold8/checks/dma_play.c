@@ -17,6 +17,34 @@ static ALint offset(ALuint src) {
     return x;
 }
 
+static int pause_on_query(uint32_t event) {
+    assert(event == 7 || event == 8);
+    gta4_audio_set_paused(1);
+    return 0;
+}
+
+static void check_admission(ds_buffer_t *b) {
+    b->dma_ring_count = 2;
+    b->dma_ring_notifies[0].event_handle = 7;
+    b->dma_ring_notifies[1].event_handle = 8;
+    b->dma_next_notify_idx = 0;
+    b->dma_notify_credits = 1;
+    dma_fire_cand_t c = {.buf = b, .gen = b->gen, .ring_count = 2,
+                         .ring_events = {7, 8}, .next_ev = 7};
+    uint64_t before = g_notify_events_fired;
+    gta4_audio_register_event_query_hook(pause_on_query);
+    dma_dispatch_notification(&c);
+    assert(gta4_audio_is_paused() && b->dma_notify_credits == 1 && !b->dma_next_notify_idx);
+    gta4_audio_register_event_query_hook(NULL);
+    gta4_audio_set_paused(0);
+    g_dma_stop = 1;
+    dma_dispatch_notification(&c);
+    assert(g_notify_events_fired == before && b->dma_notify_credits == 1);
+    g_dma_stop = 0;
+    dma_dispatch_notification(&c);
+    assert(g_notify_events_fired == before + 1 && !b->dma_notify_credits && b->dma_next_notify_idx == 1);
+}
+
 int main(void) {
     const uint32_t obj = GTA4_COM_ARENA_BASE, sp = 0x12000;
     g_gta4_mem_base = mmap(NULL, obj + 16384, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
@@ -115,6 +143,7 @@ int main(void) {
     dsbuf_Play(&c);
     ok = ok && b->playing && !b->al_q_count && b->dma_last_pull_bytes == 4 &&
          b->dma_notify_credits == credits && b->dma_last_tick_ns == tick && !g_dma_al_err;
+    check_admission(b);
     alDeleteSources(1, &b->al_source);
     alDeleteBuffers(GTA4_DS_STREAM_QUEUE_BUFS, b->al_queue_bufs);
     assert(alGetError() == AL_NO_ERROR);
