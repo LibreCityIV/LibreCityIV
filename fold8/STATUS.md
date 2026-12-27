@@ -4,6 +4,16 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-shot-end"></a>
+## 27 December 2026 · A shot reached only part of its intended path
+
+**Rejected.** Fold IV Lab `31c2702` from `ef374e7`, APK SHA-256 `889fcfc7cdf028ba16f1d9c987a5396c49a2f7793443b3b02f7b6467451fc16f`, game library build ID `e7a8be2a0e611264fd084e530a31becac4adf5e7`. Same High preset and [parked test](#lab-action), sleep, reserve, PS12, no Clip Capture. Includes [mixer control A](#lab-mixer). 72 project tests, 749 of 752 on the prepared Mac with the same three unavailable traces and all native checks passed.
+
+* `evt06` reached the apartment without a recognized loading frame. The route guard ended the trial before parking. Live SKIN 36.9 → 37.5 °C.
+* `evt07` at 5,025 ms, row 154, issued once and found one segment without an actor. It began at (962, −630, 16) and ended at (965.823, −626.908, 14.724), about 48% of the way to (970, −623.5, 13.3). The check correctly returned `shot-end`. No identification of the obstruction. Keep the 1 m endpoint limit and choose a different segment. The 475 display intervals included the recovery after the rejection. None exceeded 33.34 ms. Six missing slots at startup stayed flat. Live SKIN 36.0 → 38.7 °C.
+
+Maximum status 0 in both. Clean guest exits, original and reference checks unchanged, Lab settings restored. No cost or repeatability claim for gunfire.
+
 <a id="lab-mixer"></a>
 ## 27 December 2026 · Tie the IV stream to mixer progress
 
