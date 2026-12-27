@@ -4,6 +4,16 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-vkclock"></a>
+## 27 December 2026 · A driver can load IV and still break presentation timing
+
+**Reject the first comparison.** Lab `8bc0770`, APK `f53cca885d23`, game build ID `918bcf1f7aa5f7f2fbe978d08d2247d3c90c3b33`, diagnostic DXVK `f715084fe9e2`. Same offline package and lifted archive as the [ordered, aligned control](#lab-alignment), an explicit driver choice per fresh process and separate app caches. The driver trial leaves PS12 off on both paths. Both loaded the same IV apartment with High textures and Clip Capture off, accepted the shutdown chain and restored the Lab profile. Both created Vulkan devices on the expected GPU (ID `0x44050a31`). Device creation alone does not qualify the driver.
+
+* `vkbt01`, Mesa driver ID 18. Reports memory budget and multi-draw. Calibration actually failed with −1. Local fallback at frame 24, reserve active at 31. SKIN 35.7 → 38.5 °C.
+* `vkbq01`, Qualcomm driver ID 8, `0x8034a013`. Neither memory budget nor multi-draw. Despite the same local fallback message at 24, no active reserve. The app log contains **1,280,888** unknown-domain reports and 3,244 rejected future targets in a single short session. Domain `0x3b9df680` is [VK_TIME_DOMAIN_PRESENT_STAGE_LOCAL_EXT](https://docs.vulkan.org/spec/latest/chapters/synchronization.html), the per-stage clock. DXVK could keep trying to calibrate across domains when the local report alone was sufficient. SKIN 35.4 → 38.0 °C. Do not rank the drivers by this run.
+
+The next comparison uses only stage-local presentation times in **both** variants. Reject any repeated domain errors, future targets or missing reserve. Device and owner protections, the normal driver and all non-Lab packages remain unchanged.
+
 <a id="lab-xm-use"></a>
 ## 27 December 2026 · Break down the ordered transfers, arithmetic and profile
 
