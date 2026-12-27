@@ -4,6 +4,20 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-localclock"></a>
+## 27 December 2026 · Use presentation-stage times directly in both driver trials
+
+**Boot and apartment.** Keep first-pixel timing reports, omit the conversion to host time and run the already-tested local fallback explicitly for both drivers. This experiment on `d5504df` changes the diagnostic DXVK library and the game library that checks its digest. Same CE, DEX and 11/13 APK payloads as [the driver test](#lab-vkclock), signed APK `887d15844720`, build ID `ea31597f6c3e5fa791c0449a48d6705576acc7ad`, packaged DXVK `5110753db6bd`. The two drivers still report 4,084 MiB to D3D9. The Qualcomm stack uses the fallback budget.
+
+* `vkbq02` Qualcomm, SKIN 35.8 → 37.8 °C. Local fallback at 26, reserve at 34. No unknown domains or future targets, down from 1,280,888 and 3,244. The complete app log fell from 163,314,739 to 219,724 bytes.
+* `vkbt02` Turnip, 34.9 → 37.4 °C. Local fallback at 24, reserve at 31. Zero of both errors. Both reached apartment, closed cleanly, stayed at thermal status 0 and restored the profile. 72/72 portable, 744/747 Mac checks with three missing traces, native checks and both driver identity controls passed. Measure sustained behaviour separately.
+
+**Do not count `vkdq01`.** The first system drive left the controlled state at 144.252 s, x 1,214.29 y −147.55, 2.45 m from the earlier [Turnip failure](#lab-wait-mask) at 144.265 s. The exact world predicate remains unknown. No rotation or lifecycle pause. All 7,079 CPU Presents succeeded. Clean exit, slot intact, no post-exit settings export for this failed drive. The Lab copy was restored and protected data verified.
+
+Through the last successful drive sample, before the state change, 64 of 4,130 intervals exceeded 49.9 ms. 29 of those were in the first 30 s. During 138.86 s the command thread spent 6.454 s in direct reclaim and recorded 17,878 positive GPU memory changes (1,112 MiB cumulative, 16,904 of 64 KiB). Only 18 of 64 delayed Queue spans overlapped over 5 ms of reclaim. **The six largest gaps each overlap less than 5 ms of reclaim**. The longest gap (340.72 ms, #3,307 → 3,308) had a 337.70 ms Queue step, with 315.91 ms of command thread CPU and just 2.30 ms of reclaim. Repeated allocation is expensive, but cannot account for this spike. Check a fresh process with a warm cache and CPU samples.
+
+**First complete drive.** `vkdt01`, Turnip, same image, High, reserve and sleep on, PS12 off on both drivers. 1,100.5 m. 5,099 intervals in 169.967 s, 30.00 FPS, p99 33.33 ms, maximum 37.50 ms. No replacements, recording, thermal stop or rise in the underrun counter (4). Live SKIN 35.9 → peak 41.2 °C, status 1. Command thread 38.813 s running, 36.4 ms in direct reclaim, 691 positive GPU memory changes for 45.03 MiB. Keep the rejected system trip out of a paired comparison. Repeat with stack sampling on both drivers.
+
 <a id="lab-nav-stalls"></a>
 ## 27 December 2026 · A long critical-section wait can include several timed sleeps
 
