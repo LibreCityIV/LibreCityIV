@@ -4,6 +4,16 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-system-vulkan"></a>
+## 27 December 2026 · System Vulkan can enter a separate Lab trial
+
+A read-only feature query on the offline Fold8 used the [Android loader](https://developer.android.com/games/develop/vulkan/native-engine-support) in a fresh shell process. No game, profile, display surface, logical device or command submission. The NDK 28.2 API 28 PIE was independently rebuilt to SHA-256 `470bec30880f65deecb0d722348f0dcbecc21b8e17f242687756000cdec79005`. The host mock covered 68 cases with 49 mandatory features extracted from the Android build of DXVK `19ed75f`, including failures with each feature removed. The temporary file and directory were removed. The app, reference and settings still matched.
+
+* Loader 1.4.0, device Adreno 840, Vulkan 1.4.295, vendor `0x5143`, Qualcomm driver ID 8, version `0x8034a013`, build `2e66171171`. Four graphics queues in family 0 with 48 valid timestamp bits.
+* The feature check, WSI entry points and four simultaneous color target limits passed. All 26 tested optimal image format and usage combinations were reported, including BC1–5, FP16, 10-bit color, D24S8 and D32S8 with depth and sampling. Address binding reports were advertised.
+
+Compare in isolated Lab with separate caches and a verified driver ID. Both implementations have a tiled path. Keep command recording policy fixed first. Watch actual startup, rendering, presentation and direct reclaim. [A Qualcomm report on other games](https://github.com/doitsujin/dxvk/issues/5899) motivates a short trial. Compatibility and frame time on IV are still open. Keep the production Turnip selection intact.
+
 <a id="lab-interval"></a>
 ## 26 December 2026 · Interrupted before the target sector
 
