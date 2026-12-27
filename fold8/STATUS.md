@@ -4,6 +4,26 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-vkroad"></a>
+## 27 December 2026 · Sample the command thread on both drivers
+
+Same [local clock](#lab-localclock), new processes, driver-specific cache directories, no resets. Check physical ID, local fallback, reserve, sleep and PS12 off. Add 251 Hz app CPU sampling to the 170 s scheduler, device memory and reclaim capture. Both drivers advertise graphics pipeline libraries. Both reported 627 cached shaders on the second road launch. That count alone says nothing about pipeline creation during play.
+
+* **Reject `vkdq02`.** Lost the `IS_CHAR_IN_CAR` predicate at 21.563 s. The heading changed by about 62° and speed fell below 0.1 m/s before the failure. No pause, rotation or thermal stop. Reason for leaving undetermined. Only 16.20 s / 484 display intervals before the last good sample. Exclude **all** later data from driving. Clean guest close and Lab restore.
+* Five intervals exceeded 49.9 ms in that short prefix. From one Queue to the next, 18/27 command-thread samples during the 137.22 ms gap (#2,185 → 2,187) passed through Qualcomm's `vkCreateGraphicsPipelines`. No direct reclaim there. Another 9/11, 5/8 and 5/9 on three smaller gaps. At #1,925 → 1,927, 91.55 ms, 28.91 ms reclaim, 7/9 in ioctl. Two different mechanisms with the same clock. Sampling cannot provide exact subcall durations.
+* **`vkdt02` Turnip** covered 928 m, 5,101 intervals in 170.033 s. Like `vkdt01`, 30 FPS, p99 33.33 ms, max 37.50 ms and zero long intervals. SKIN 35.8 → 41.4 °C, status 1, audio stable at 6. 554 positive memory changes (41.41 MiB) and 51.9 ms direct reclaim on the command thread. Estimated process Mcycles per display without → with sampling 96.477 → 96.386. 17 matched windows 95.534 → 94.623. Do not compare Turnip and system symbol counts directly. Unwinding stopped in 3,677 of 8,957 Turnip command-thread stacks.
+
+**Complete sampled pair.** `vkdq03` confirmed Qualcomm driver ID 8, `0x8034a013`, and the same 627 cached shaders. 939.6 m, actual SKIN 36.5 → 42.3 °C, status 2. Underruns stayed at 7. Both completed and restored the Lab copy and protected files. 251 Hz samples on both. Turnip first. This ranks the two available stacks for this device and workload, including their different Vulkan capabilities. One order cannot estimate energy or thermal benefit.
+
+| 170 s | Display intervals | FPS | p99 / max ms | >49.9 / >66.5 / >100 ms | CPU ms / Mcycles per display | Command CPU ms per display |
+| --- | ---: | ---: | --- | --- | --- | ---: |
+| vkdt02 | 5,101 | 30.00 | 33.33 / 37.50 | 0 / 0 / 0 | 66.55 / 96.39 | 7.21 |
+| vkdq03 | 5,053 | 29.72 | 58.32 / 404.17 | 67 / 48 / 18 | 70.06 / 107.19 | 11.70 |
+
+**What stalled.** 21,979 positive command-thread GPU memory changes for 1,366.77 MiB cumulative on Qualcomm, 20,829 at 64 KiB, 654.5 ms direct reclaim. Only six long Queue intervals overlapped more than 5 ms of reclaim. Of 14,771 command-thread CPU samples, 803 were in `vkCreateGraphicsPipelines`. 792 of those fell between Queue calls bracketing the 67 late displays. All 18 gaps over 100 ms had a majority of samples there (435 of 606 across the 18). The longest, #5,998 → 6,000, had 345.33 ms command CPU in a 366.91 ms Queue step, 0.14 ms of reclaim and 63 of 86 samples in pipeline creation. This explains a recurring cost on the system stack. No inference about the earlier unsampled #3,307. There is also regular descriptor work, 3,400 samples under `vkAllocateDescriptorSets`, 2,435 of those in Scudo.
+
+**Location cross-check.** At #5,999 the log-to-route interpolation was 225 ms off the median inside a 538 ms sample interval. The 251 ms range failed the 150 ms check, so discard that alignment. Use the independent end of Present (`start_ns + backend_ns`) for every sampled route frame minus elapsed time. Range 8.68 ms on `vkdq03`. Median within 0.85 ms of the direct start log on both, log duration within 1 ms of elapsed. In 41 moving pairs at the same goal, within 10 m, 3 m/s and 10°, there were 0/2,091 → 36/2,080 long intervals. Active GPU clocks 348 → 399 MHz, no equal-clock claim. Keep Turnip and prioritize its command allocations. Leave the alternative and its clock change in Lab.
+
 <a id="lab-pause-credit"></a>
 ## 27 December 2026 · Preserve a pending audio notification across pause
 
