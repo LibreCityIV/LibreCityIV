@@ -4,6 +4,15 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-play-end"></a>
+## 27 December 2026 · Repeated Play after the last sample
+
+**Mac.** A second case beyond [Play on an active source](#lab-dma). A drained OpenAL queue still contains the processed buffers. Calling Play before the next DMA tick restarts the queued audio. The [OpenAL Soft implementation](https://github.com/kcat/openal-soft/blob/1.24.3/al/source.cpp) and a loopback marker confirmed the repeat. With one marker in a running eight-block stream, 160 ms of mixer progress without DMA and another Play, all 557 marked output samples repeated. No extra underrun was counted. Without Play there were zero repeats.
+
+Allow a direct start on a fresh or paused DMA source. For a stopped source with queued buffers, leave retirement and restart to DMA without changing its clock. [Loopback test](checks/dma_play.c) failed 3/3 on `e00c861` and passed 3/3 after the change with ASan and UBSan, then 3/3 under TSan. The marker replay disappeared in the host probe. The ordinary pause and resume still returned offset 384. This covers Play before a tick. Exhaustion inside a tick and overwriting a paused ring need separate checks. No Fold attribution. The mixer trials used earlier APKs.
+
+The project check passed 72 tests. The prepared Mac passed 744 of 747 tests with three private trace skips. All native checks passed.
+
 <a id="lab-system-vulkan"></a>
 ## 27 December 2026 · System Vulkan can enter a separate Lab trial
 

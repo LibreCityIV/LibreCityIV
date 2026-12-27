@@ -96,6 +96,18 @@ int main(void) {
     dma_pull_one_slice_locked(b, 1);
     ok = ok && b->dma_slice_fresh[0] && b->dma_last_pull_bytes == 4;
     b->al_queue_bufs[b->al_q_tail] = slot;
+    /* Drain before DMA's next tick. A repeated Play must not send already
+     * processed audio back to the mixer. */
+    for (unsigned i = 0; i < 8; ++i) alcRenderSamplesSOFT(g_al_device, samples, 384);
+    ALint processed = 0, state = 0;
+    alGetSourcei(b->al_source, AL_SOURCE_STATE, &state);
+    alGetSourcei(b->al_source, AL_BUFFERS_PROCESSED, &processed);
+    assert(state == AL_STOPPED && processed > 0 && (unsigned)processed == b->al_q_count);
+    tick = b->dma_last_tick_ns;
+    c.esp = sp;
+    dsbuf_Play(&c);
+    reclaim_stream_buffers_locked(b);
+    ok = ok && b->playing && b->al_q_count == 0 && b->dma_last_tick_ns == tick && !g_dma_al_err;
     alDeleteSources(1, &b->al_source);
     alDeleteBuffers(GTA4_DS_STREAM_QUEUE_BUFS, b->al_queue_bufs);
     assert(alGetError() == AL_NO_ERROR);

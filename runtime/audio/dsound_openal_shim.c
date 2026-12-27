@@ -1101,7 +1101,7 @@ static void *dma_thread_main(void *arg) {
                 if (dt_ns > 50000000ull) dt_ns = 50000000ull;
                 b->dma_last_tick_ns = now_ns;
 
-                /* Crystal-smooth PLL pacing around target q_depth == 10 (58 ms > CoreAudio 32 ms) */
+                /* Keep 9 to 11 slices queued. At 512 frames and 44.1 kHz each takes 11.61 ms. */
                 uint32_t q = b->al_q_count;
                 double rate_scale = 1.0;
                 if (q <= 5u) rate_scale = 1.015;
@@ -2169,10 +2169,12 @@ static void dsbuf_Play(CPU *c) {
                 b->dma_last_frame[1] = 0;
                 b->dma_notify_credits = (b->dma_ring_count >= 5u) ? 5u : ((b->dma_ring_count > 0u) ? 1u : 0u);
                 dma_prime_silence_locked(b, 8u);
-            } else if (state != AL_PLAYING) {
+            } else if (state == AL_PAUSED || state == AL_INITIAL) {
                 b->dma_last_tick_ns = dma_now_ns();
             }
-            if (b->al_q_count > 0u && state != AL_PLAYING) {
+            /* A drained source still holds its processed buffers. Let DMA
+             * retire those before restarting, or Play will replay them. */
+            if (b->al_q_count && (state == AL_INITIAL || state == AL_PAUSED)) {
                 alSourcePlay(b->al_source);
                 record_al_err_locked();
             }
