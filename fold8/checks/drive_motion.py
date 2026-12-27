@@ -37,6 +37,7 @@ def clocks(tool, trace):
 
 
 def arm_start(root, first_epoch, zone):
+    """Return epoch, anchor count (2 direct, >=100 legacy) and spread in ms."""
     with (root/"fold-drive.csv").open() as stream:
         rows = list(csv.DictReader(stream))
     result = (root/"fold-drive.result").read_text().split()
@@ -47,26 +48,71 @@ def arm_start(root, first_epoch, zone):
     if any(b[0] <= a[0] for a, b in zip(frames, frames[1:])):
         raise ValueError("nonmonotone driver frame counter")
     # Logcat threadtime lacks a year. Resolve Dec/Jan against the first meter.
-    year = datetime.fromtimestamp(first_epoch, zone).year
-    pattern = re.compile(r"(\d\d-\d\d \d\d:\d\d:\d\d\.\d+) .*?\[FOLD8_TELEM\] frame=(\d+)")
-    estimates = []
+    ref = datetime.fromtimestamp(first_epoch, zone)
+
+    def epoch(stamp):
+        year = ref.year + (ref.month == 12 and stamp.startswith("01-")) - (
+            ref.month == 1 and stamp.startswith("12-"))
+        return datetime.strptime(f"{year}-{stamp}", "%Y-%m-%d %H:%M:%S.%f").replace(tzinfo=zone).timestamp()
+
+    date = r"(\d\d-\d\d \d\d:\d\d:\d\d\.\d+)"
+    boundary = re.compile(date + r"\s+([1-9]\d*)\s+([1-9]\d*)\s+I\s+FoldDrive\s*:\s*"
+                                 r"(start|done) frame=(\d+)(?:\s|$)")
+    pattern = re.compile(date + r" (?: *(\d+)\s+\d+\s+)?.*?\[FOLD8_TELEM\] frame=(\d+)")
+    marks, telemetry = [], []
     with (root/"run.log").open(errors="replace") as stream:
         for line in stream:
-            match = pattern.match(line)
-            if not match:
-                continue
-            frame = int(match[2])
-            j = bisect_left(frames, (frame, 0))
-            if not 0 < j < len(frames):
-                continue
-            a, ma = frames[j-1]
-            b, mb = frames[j]
-            elapsed = ma + (mb-ma)*(frame-a)/(b-a)
-            stamp = datetime.strptime(f"{year}-{match[1]}", "%Y-%m-%d %H:%M:%S.%f")
-            logged = stamp.replace(tzinfo=zone).timestamp()
-            if abs(logged-first_epoch) > 86400:
-                logged = stamp.replace(year=year+(1 if logged < first_epoch else -1), tzinfo=zone).timestamp()
-            estimates.append(logged-elapsed/1000)
+            if "FoldDrive" in line and re.search(r"\bFoldDrive\s*:", line):
+                mark = boundary.match(line)
+                if not mark or line.count("frame=") != 1:
+                    raise ValueError("invalid FoldDrive boundary")
+                marks.append(mark)
+            elif "[FOLD8_TELEM]" in line and (match := pattern.match(line)):
+                telemetry.append(match)
+    if marks:
+        # fold_drive_note logs the same counter as its CSV row. The final
+        # drive and done share one poll, even when release work delays logging.
+        if [m[4] for m in marks] != ["start", "done"] or marks[0][3] != marks[1][3]:
+            raise ValueError("ambiguous FoldDrive boundaries")
+        first, last = (int(m[5]) for m in marks)
+        endpoints = [(r["phase"], int(r["frame"])) for r in rows if r["phase"] in ("start", "done")]
+        if (endpoints != [("start", first), ("done", last)] or rows[-1]["phase"] != "done"
+                or frames[0] != (first, 0) or frames[-1] != (last, int(rows[-1]["elapsed_ms"]))):
+            raise ValueError("mismatched FoldDrive boundaries")
+        pids = {m[2] for m in marks}
+        pids.update(m[2] for m in telemetry if m[2])
+        for path in root.glob("fold-profiler-*.csv"):
+            if name := re.fullmatch(r"fold-profiler-(\d+)-\d+\.csv", path.name):
+                pids.add(name[1])
+        if (root/"pid").is_file():
+            pids.add((root/"pid").read_text().strip())
+        if len(pids) != 1:
+            raise ValueError("mixed FoldDrive processes")
+        start, done = (epoch(m[1]) for m in marks)
+        # Both CLOCK_MONOTONIC and threadtime are truncated to milliseconds.
+        drift = abs(round(done*1000)-round(start*1000)-frames[-1][1])
+        if drift > 2 or not start <= first_epoch <= done:
+            raise ValueError("inconsistent FoldDrive clocks")
+
+    estimates = []
+    for match in telemetry:
+        frame = int(match[3])
+        j = bisect_left(frames, (frame, 0))
+        if not 0 < j < len(frames):
+            continue
+        a, ma = frames[j-1]
+        b, mb = frames[j]
+        logged = epoch(match[1])
+        if marks:
+            # Catch a common shift of both marks. The frame counter can
+            # stall anywhere between polls, so check only the bracket.
+            if not ma-150 <= round((logged-start)*1000) <= mb+150:
+                raise ValueError("telemetry outside FoldDrive interval")
+            continue
+        elapsed = ma + (mb-ma)*(frame-a)/(b-a)
+        estimates.append(logged-elapsed/1000)
+    if marks:
+        return start, 2, drift
     if len(estimates) < 100 or max(estimates)-min(estimates) > .150:
         raise ValueError("insufficient or inconsistent telemetry anchors")
     return median(estimates), len(estimates), 1000*(max(estimates)-min(estimates))
