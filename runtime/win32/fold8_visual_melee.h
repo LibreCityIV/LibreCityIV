@@ -23,7 +23,7 @@ static struct fold_duel_state {
     uint32_t born, start, release, next;
     uint32_t last, answer, react;
     unsigned presses;
-    int pad, button, counter, early, delayed;
+    int pad, button, counter, early, delayed, reply;
 } duel;
 
 /* Only the result (e.g. Block_High) survives into the task. Record the
@@ -108,6 +108,31 @@ static uint32_t duel_result(uint32_t ptr) {
     return 0;
 }
 
+/* Observe the action task in IV's own update of paired damage. The public
+ * task list above contains only a summary. Do not treat it as the live
+ * clip owner or infer that a marker by itself caused damage. */
+void __real_L_01664590(CPU *c);
+void __wrap_L_01664590(CPU *c) {
+    const uint32_t npc=__atomic_load_n(&duel_participants[1],__ATOMIC_ACQUIRE);
+    if (!npc) { __real_L_01664590(c); return; }
+    const uint32_t player=__atomic_load_n(&duel_participants[0],__ATOMIC_ACQUIRE);
+    const uint32_t task=c->ecx, actor=rd32(STACK_BASE(c)+c->esp+4);
+    if ((actor!=npc && actor!=player) || !task || !fold_trip_readable(task,0x5d)) {
+        __real_L_01664590(c);
+        return;
+    }
+    const uint32_t result=rd32(task+0x14), clip=rd32(task+0x24);
+    const uint32_t id=result && fold_trip_readable(result,4) ? rd32(result) : 0;
+    const unsigned before=rd8(task+0x5c)>>7;
+    const uint32_t ms=rd32(GVA(0x01B035B4u));
+    const int live=clip && fold_trip_readable(clip,0x78) && rd16(clip+0x44)==1 && rd32(clip+0x40);
+    const uint32_t events=live ? rd32(clip+0x74) : 0;
+    const float t=live ? rdf32(clip+0x4c) : -1.f, w=live ? rdf32(clip+0x58) : 0.f;
+    __real_L_01664590(c);
+    PASS953_LOG("duel_clip ms=%u npc=%d result=%08x phase=%.5f weight=%.5f events=%08x applied=%u,%u",
+                ms,actor==npc,id,t,w,events,before,(unsigned)(rd8(task+0x5c)>>7));
+}
+
 /* Use the selector's own read-only pad lookup. Script press time, CPad
  * sample time and the first accepted move can be three different ticks. */
 void L_013BB350(CPU *c);
@@ -169,10 +194,14 @@ static void duel_counter(uint32_t ms, uint32_t player, uint32_t npc, int ready) 
     duel.last=npc;
     if (npc!=old || player || !ready || duel.release) duel.react=0;
     int dodge=player==0x08244132u || player==0x4B84D107u;
-    if (!ready || !dodge) duel.answer=0;
+    int blocked=player==0x2A8B556Eu || player==0x167CD08Fu;
+    int answer=duel.reply ? blocked : dodge;
+    if (!ready || !answer) duel.answer=0;
     if (!ready || duel.release) return;
-    if (dodge) {
-        if (!duel.answer) duel.answer=ms+550;
+    if (answer) {
+        /* In the block drill, tap once while the arms are still recoiling.
+         * Never force the response, or repeat it after recovery. */
+        if (!duel.answer) duel.answer=ms+(duel.reply ? 125u : 550u);
         if (ms>=duel.answer) {
             duel_press(ms,(duel.presses++ & 1) ? 3 : 1);
             duel.answer=UINT32_MAX;
@@ -203,7 +232,8 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
         duel.model=model;
         const char *input=getenv("GTA4_MAC_DUEL_INPUT");
         duel.delayed=input && !strcmp(input,"read");
-        duel.counter=duel.delayed || (input && !strcmp(input,"counter"));
+        duel.reply=input && !strcmp(input,"reply");
+        duel.counter=duel.delayed || duel.reply || (input && !strcmp(input,"counter"));
         duel.early=input && !strcmp(input,"early");
         /* Turn the existing camera away from the car gate once, leaving a
          * fixed view of both actors. Allow the root camera to settle. */

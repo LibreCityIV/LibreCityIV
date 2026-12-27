@@ -162,7 +162,7 @@ fn press(button: u32, age: u32) -> Controls {
     pad
 }
 
-fn reply(data: &Data, id: u32, pad: &Controls, hp: f32, point: [f32; 3]) -> (Choice, Choice) {
+fn reply(data: &Data, id: u32, pad: &Controls, hp: f32, point: [f32; 3], time: f32, lock_on: bool) -> (Choice, Choice) {
     let target = Ask { pos: point, ..person(data, false, b"unarmed_ped", hp, &|_| true) };
     let opponent = Opponent { task: None, lies: delirium_data::kv!(1 int), crouched: false, ask: &target };
     let aim = Target {
@@ -173,12 +173,13 @@ fn reply(data: &Data, id: u32, pad: &Controls, hp: f32, point: [f32; 3]) -> (Cho
     };
     let actor = Ask {
         target: Some(aim),
-        lock_on: true,
+        lock_on,
+        blocking: data.table.results.iter().any(|r| r.name == id && r.is_a_block),
         impulses: true,
         controls: Some(pad),
         ..person(data, true, b"unarmed_player", 200., &|_| true)
     };
-    let first = follow(data, id, &actor, 0.65);
+    let first = follow(data, id, &actor, time);
     let Some(source) = row(data, first).filter(|r| r.force_immediate_reaction) else {
         return (first, Choice::default());
     };
@@ -205,7 +206,7 @@ impl Counters {
     }
 }
 
-fn replies(base: &Data, update: &Data) -> Check<Counters> {
+fn replies(base: &Data, update: &Data) -> Check<(Counters, Counters)> {
     // Face-button bindings for the pinned default controller layout.
     // The logical actions are named by plugin-sdk's InputType enum.
     let mut buttons = vec![0];
@@ -227,20 +228,34 @@ fn replies(base: &Data, update: &Data) -> Check<Counters> {
         return Err("no unarmed dodge results in base".into());
     }
     let mut d = Counters::default();
+    let mut guarded = Counters::default();
     for button in buttons {
         for age in [0, 167, 168] {
             let pad = press(button, age);
             for &id in &ids {
                 for hp in [169., 170.] {
                     for point in [[0., 1.1, 0.], [0., 1.4, 0.], [0., 1.1, 0.16]] {
-                        let query = |data| reply(data, id, &pad, hp, point);
+                        let query = |data| reply(data, id, &pad, hp, point, 0.65, true);
                         d.record(base, update, query(base), query(update));
+                    }
+                }
+            }
+            // These are hit reactions shared by many attackers. Keep the
+            // choice to punch separate from an automatic paired takedown.
+            for name in [b"DAM_Block_Left_Res" as &[u8], b"DAM_Block_Right_Res"] {
+                let id = delirium_data::map::hash_bytes(name, 0);
+                for lock in [false, true] {
+                    for time in [0.20, 0.31, 0.40] {
+                        for (y, z) in [(0.69, 0.), (0.95, 0.), (1.3, 0.), (1.41, 0.), (0.95, 0.35)] {
+                            let query = |data| reply(data, id, &pad, 200., [0., y, z], time, lock);
+                            guarded.record(base, update, query(base), query(update));
+                        }
                     }
                 }
             }
         }
     }
-    Ok(d)
+    Ok((d, guarded))
 }
 
 // The pre-contact decision is different from reacting to an existing hit.
@@ -361,7 +376,7 @@ pub(super) fn compare(base: &Data, update: &Data) -> Check<()> {
     if left.is_empty() {
         return Err("no unarmed player strikes in base".into());
     }
-    let Counters { player: counter, recipient, changed_damage } = replies(base, update)?;
+    let (Counters { player: counter, recipient, changed_damage }, guarded) = replies(base, update)?;
     let [ped, gang] = openings(base, update, left.keys().filter(|id| right.contains_key(id)).copied());
     let mut diff = Delta::default();
     let mut blocked = 0;
@@ -413,7 +428,9 @@ pub(super) fn compare(base: &Data, update: &Data) -> Check<()> {
          after_miss={} after_contact={} changed_after_miss={} changed_after_contact={} \
          reply_probes={} replies={} changed_reply_choices={} changed_reply_moves={} changed_reply_clips={} \
          lost_replies={} gained_replies={} paired_responses={} changed_paired_choices={} \
-         changed_paired_moves={} changed_paired_clips={} changed_paired_damage={} lost_pairs={} gained_pairs={}",
+         changed_paired_moves={} changed_paired_clips={} changed_paired_damage={} lost_pairs={} gained_pairs={} \
+         post_block_probes={} post_block_moves={} changed_post_block_choices={} gained_post_block_moves={} \
+         lost_post_block_moves={} changed_post_block_clips={} post_block_pairs={}",
         right.len(),
         left.keys().filter(|id| !right.contains_key(*id)).count(),
         right.keys().filter(|id| !left.contains_key(*id)).count(),
@@ -452,6 +469,13 @@ pub(super) fn compare(base: &Data, update: &Data) -> Check<()> {
         changed_damage,
         recipient.missing,
         recipient.added,
+        guarded.player.probes,
+        guarded.player.present,
+        guarded.player.rules,
+        guarded.player.added,
+        guarded.player.missing,
+        guarded.player.clips,
+        guarded.recipient.present,
     );
     Ok(())
 }

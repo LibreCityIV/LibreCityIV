@@ -4,6 +4,106 @@
 
 **Next independent result wanted** · Run [the clean checkout checks](../CONTRIBUTING.md). For Android, start with the empty fixture, then reproduce the mission and both cold loads on one identified build.
 
+## 27 December 2026 UTC · first manual hit and a late NPC guard
+
+* [Manual response](../docs/motion-reply.ru.md). On the same Mac host,
+  stock gave two exits to idle after B and Y. With only the reply table,
+  B, Y and B after three block reactions produced right, left and right
+  hooks. The first landed after 457 ms, costing the opponent 11 HP.
+  The opponent interrupted the next two. Full takes lasted 12.017 and
+  12.006 seconds. Different opponents' actions preclude a balance claim.
+  In the second take 117 candidates yielded seven new contacts but only
+  six HP changes. One was a shove. No automatic reply or health write.
+* [Guard](../docs/motion-high-guard.ru.md#live). A separate 12.001 s
+  Mac take selected MotionGuardJab, blended Block_High_Res for 99 ms,
+  registered a jab through guard (200 to 197), then took a later direct
+  hit without guard. Both hand origins were 18 cm below the head origin
+  at contact. Left reached that height two steps later. Saw the late
+  movement on the captured frames too. This is a timing failure for
+  the intended pose, despite a working decision and game response.
+  The exported reply and guard files each matched their staged bytes.
+* Prepared host suite initially lost a cached DXVK header. Restored the
+  seven verified local dependencies, reran the four affected cases and
+  the full suite. 671 tests, three private trace skips. Source checks,
+  26 Mac and 42 focused tests passed. No device use.
+
+Next check the entry phase against IV's own held guard, avoiding its
+loop flag. Trace the paired hit flag on the same Mac host.
+
+## 27 December 2026 UTC · manual reply on a successful block, Mac and ARM64
+
+[Player replies](../docs/motion-reply.ru.md). IV's two block-hit results
+offer an ordinary return to held guard after 0.396 s. There is no strike
+branch. In eight of nine earlier block reactions the two fighters were
+too close for the normal jab around 0.30 s, but all nine fit an existing
+hook. Reused the two hooks, player control conditions, lock and defender
+checks. A first version still allowed a reply after losing lock. Fixed
+by taking the two distinct requirements from IV's locked jab. Only the
+optional generated table changes. Never publish it or overlay a mod's
+custom table.
+
+* Old and new PC CE in Unicorn: 336 cases each, after-block enabled
+  gained 148 manually requested hooks. All eight held blocks retained.
+  Both ARM64 libraries in the private 21f92fc pair matched all 336 calls
+  on each of stock, reply and combined tables (2,016 total). For a right
+  hook, moving linked rows to the front reduced one emulated query from
+  201,816 to 16,800 instructions. One idle query rose from 635,935 to
+  636,499. These are counts at particular sites, not cycles or Fold FPS.
+* Expanded the guard candidate to the real 1.60 m straight-punch reach
+  and weight of one jab. At 1.27 m selected 92 blocks, 83 jabs, 81 crosses
+  in 256 conditions. The 7,328 ordinary stance decisions were identical,
+  the tough stance changed 1,122/7,328, always jab or cross to block.
+  Each of the 14,656 decisions matched the combined profile by name,
+  block flag and resulting RNG state. Both APK libraries matched x86 on
+  3,584 calls (stock and guard, 896 cases per DSO per table).
+* Repeated original Delirium reader tests after restoring its evicted
+  temporary sources from the pinned offline cache. Eleven passed. The
+  response check added 900 probes after a block per input. Stock, local
+  SDK5, SDK6 and guard had no new moves in that set. Reply and combined
+  added 16 with no forced pair. Original CE independently gave zero and
+  16 with eight each way. Both loose packs yielded identical output for
+  all three profiles. No mod stack or sustained performance claim.
+* Live Mac Visual: one block, two dodges and two paired replies in each
+  delayed A take on the original table. No input advantage demonstrated
+  in these particular fights. A first attempt to read phase treated a
+  task summary as a live task. All 285 phase pairs were absent. Dropped
+  them and the associated flag observations, moved the read to IV's
+  actual paired damage update. In the stock after-block drill, 12.017 s,
+  364 poses, two commands B/Y seen 162/163 ms after recoil began. Neither
+  produced a swing. Seven fresh contacts and seven health changes. Eleven
+  marker samples in 527 clip updates, no paired damage flag change.
+
+Next compare the same manual reply schedule, NPC guard poses and paired
+clip marks on the same host. Retain the original table as control.
+
+## 27 December 2026 UTC · current Motion pair and stock counterattacks
+
+* Rebuilt both offline Motion lab APKs at 21f92fc, including the Core
+  query fix. APK digests start d9c8b2cd5ff36f1f and 2f9679d6bd8b8490.
+  Same identity as the old pair, same lifted archive and DEX. Verified
+  the two input ELF digests from their records, identical executable
+  content after stripping, 12/16 matching ZIP entries. Only the main
+  DSO (+736 packaged bytes, +672 text) and signature metadata differ.
+  On the same two warmed virtual sites as before, 140 ARM64-emulated
+  calls from these builds matched x86 or its one changed decision.
+  Rechecked both private exports. Older 845455f APKs remain superseded.
+* 21f92fc passed 26 Mac tests, source checks and prepared verify.py
+  --host (670 tests, three unavailable private traces). The worker
+  shutdown check reported no failure. No Fold trial.
+* Stock read-and-answer case on Mac: three A presses after a requested
+  160 ms delay led to one high block and two right dodges. Five inputs
+  and five registered presses over 9.958 s. The two paired replies
+  reduced NPC health from 200 to 140 to 0 without passing through the
+  ordinary contact callback. The ordinary contacts agreed with the two
+  earlier changes in player health. Guest 223285 to 223450 ms: 14 to
+  69 cm between right wrist and head origins, with health changing at
+  the later frame. No sound timing measured. Read the actual paired
+  marker before designing any additional impact response.
+* A concurrent Mac take acquired the host lock during the first attempt
+  to launch the modified control. The host refused before the scene
+  began. Keep the shared lock. Await a free slot for the paired input
+  comparison and NPC guard check.
+
 ## 27 December 2026 UTC · observe the actual IV street fight
 
 [Mac melee notes](../docs/motion-live.ru.md). Rebuilt both Mac ARM64 O1

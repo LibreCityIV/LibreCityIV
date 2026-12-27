@@ -61,7 +61,8 @@ class GuardTest(unittest.TestCase):
             tag = row[0].removeprefix("MotionGuard")
             expected[0], expected[5], expected[9] = row[0], "1", "1.0 : 500.0"
             expected[28:32] = [tag + "28", tag + "29", tag + "30", "kick31"]
-            expected[34:37] = ["1.0 : 1.4" if i < 2 else "1.1 : 1.3", tag + "35", check[0]]
+            expected[2] = "jab2"
+            expected[34:37] = ["1.0 : 1.4" if i < 2 else "1.1 : 1.6", tag + "35", check[0]]
             expected[38] = "Tough_Jab_Act"
             self.assertEqual(row, expected)
         for bad in (old[4] + raw, raw.replace(b"guard41", b",x"), raw.replace(b"Dodge_Jab", b"Missing")):
@@ -77,7 +78,7 @@ class GuardTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as work, mock.patch.multiple(
                 guard, BASE=digest(guard.TABLE), GROUPS=digest("meleeanims.dat"),
-                TRIAL=guard.sha256(trial).hexdigest()):
+                TABLES={"guard": guard.sha256(trial).hexdigest()}):
             root = Path(work)
             game, mod = root / "game", root / "mod"
             data = Path("common/data")
@@ -103,9 +104,53 @@ class GuardTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     guard.build(game, bad, [mod])
             self.assertEqual(roster.loose(game), files)
-            with mock.patch.object(guard, "TRIAL", "wrong"):
+            with mock.patch.dict(guard.TABLES, guard="wrong"):
                 with self.assertRaises(ValueError):
                     guard.generate(files)
+
+    def test_manual_replies_use_two_spare_slots_and_keep_the_hold(self):
+        actions = ["Block_High_Outro_p_Act", "LockOn_Jab_Act", "hook_R_Act", "hook_L_Act"]
+        rows = {name: [name] + [f"a{i}_{j}" for j in range(1,42)] for i,name in enumerate(actions)}
+        for side in ("Left", "Right"):
+            name = f"DAM_Block_{side}_Res"
+            row = [name] + [f"r{i}" for i in range(1,43)]
+            row[36] = row[38] = "None"
+            rows[name] = row
+        extra = b"".join(guard.encode(row) for row in rows.values())
+        raw = self.inputs()[guard.TABLE].replace(b"\xff", extra + b"\xff")
+
+        def table(mode):
+            records = guard.insert(raw, mode).decode("latin1").splitlines()
+            return {r.split(",")[0]: r.split(",") for r in records if "," in r}
+
+        expected = table("guard")
+        for mode in ("reply", "both"):
+            with self.subTest(mode=mode):
+                result = table(mode)
+                self.assertEqual(len(result), len(expected) + (3 if mode=="both" else -2))
+                self.assertEqual("MotionGuardJab" in result, mode=="both")
+                check = result["MotionBareOpponent"]
+                self.assertEqual([check[i] for i in (3,9,13)], ["MotionFilter", "1.0 : 500.0", "unarmed"])
+                for side in ("L", "R"):
+                    move = rows[f"hook_{side}_Act"].copy()
+                    move[0], move[4], move[7], move[9] = "MotionReply" + side, "player", "1", "1.0 : 500.0"
+                    move[20:25] = rows[actions[0]][15:20]
+                    move[25:27] = rows[actions[1]][25:27]
+                    move[31], move[35], move[36] = "kick31", "-0.30 : 0.30", "MotionBareOpponent"
+                    self.assertEqual(result[move[0]], move)
+                for name,row in result.items():
+                    if name.startswith("Motion"):
+                        continue
+                    old = expected[name].copy()
+                    if name.startswith("DAM_Block_"):
+                        old[36:40] = ["MotionReplyR", "0.297 : 0.396", "MotionReplyL", "0.297 : 0.396"]
+                    self.assertEqual(row, old)
+        with self.assertRaisesRegex(ValueError, "occupied"):
+            guard.insert(raw.replace(b",None,r37", b",reserved,r37"), "reply")
+        with self.assertRaisesRegex(ValueError, "43-column"):
+            guard.insert(raw.replace(b"r42\r", b"x,x\r"), "both")
+        with self.assertRaisesRegex(ValueError, "profile"):
+            guard.insert(raw, "unsafe")
 
     @unittest.skipUnless(sys.platform == "darwin" and shutil.which("clang"), "Apple linker required")
     def test_ce_override_and_clean_rollback(self):

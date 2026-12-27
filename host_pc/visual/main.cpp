@@ -78,15 +78,24 @@ int main(int argc, char **argv) try {
     if (data.empty()) throw std::runtime_error("CE 1.2.0.59 image missing or different");
 #ifdef GTA4_MAC_DUEL_PROBE
     const char *trial = getenv("GTA4_MAC_DUEL");
-    const bool guard_table = trial && !strcmp(trial, "guard");
+    // Pin both the staged file and the override actually resolved at load.
+    // The host never accepts arbitrary loose tables from another profile.
+    static constexpr struct { const char *name; size_t length; uint64_t hash; } rules[] = {
+        {"stock", 469881, 0xfcfdbbdbdbe43e27ull},
+        {"guard", 471310, 0x78e18b80eca05cbbull},
+        {"reply", 470762, 0xdc2c4d77f0360b24ull},
+        {"both",  472191, 0x52cf3d59a754e8daull},
+    };
+    auto *selected = &rules[0];
     if (trial) {
-        if ((!guard_table && strcmp(trial, "stock")) || getenv("GTA4_MAC_MANUAL") ||
+        for (const auto &rule : rules) if (!strcmp(trial, rule.name)) selected = &rule;
+        if (strcmp(trial, selected->name) || getenv("GTA4_MAC_MANUAL") ||
             !fs::is_regular_file(files / "fold-pass953-actors") ||
             !fs::is_regular_file(files / "fold-pass953"))
             throw std::runtime_error("expected a dedicated melee trial");
-        if (guard_table) {
+        if (selected != &rules[0]) {
             const auto table = files / "motion-guard.csv";
-            if (!fs::is_regular_file(fs::symlink_status(table)) || fs::file_size(table) != 471318)
+            if (!fs::is_regular_file(fs::symlink_status(table)) || fs::file_size(table) != selected->length)
                 throw std::runtime_error("missing melee trial data");
             fs::create_directories(write / "common/data");
             fs::copy_file(table, write / "common/data/action_table.csv");
@@ -133,8 +142,8 @@ int main(int argc, char **argv) try {
             const bool wave = has("iv-contact-ripples");
             if (has("iv-obstacle-getup")) return -1;
 #ifdef GTA4_MAC_DUEL_PROBE
-            if (trial && !visual_asset("common/data/action_table.csv", guard_table ? 471318 : 469881,
-                             guard_table ? 0xb7f322f485a962abull : 0xfcfdbbdbdbe43e27ull)) return -1;
+            if (trial && !visual_asset("common/data/action_table.csv", selected->length, selected->hash))
+                return -1;
 #endif
             if (((wet || wave) && !visual_asset("common/shaders/win32_30_nv8/deferred_lighting.fxc",
                                                   107962, 0x02ead8b1096d6d5full)) ||

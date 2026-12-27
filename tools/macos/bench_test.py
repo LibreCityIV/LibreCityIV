@@ -27,22 +27,31 @@ class BenchTest(unittest.TestCase):
             import duel
         lines = [
             "weather gusts=0 reflections=0", "ripple_start enabled=0", "getup_start enabled=0",
-            "duel_spawn ms=1 rules=1191", "duel ms=2 lock=1 hp=99,99 block=0",
+            "duel_spawn ms=1 rules=1191", "duel ms=2 lock=1 hp=99,99 block=0 moves=00000000,00000000",
             "duel_key ms=3 key=1", "duel_press ms=4 control=59 before=3 press=4",
             "duel_choice ms=45 act=e0db2c4b npc=1 result=97c2e608", "duel_pose ms=50",
-            "duel ms=51 lock=1 hp=99,99 block=0", "duel_contact ms=61 npc=0 part=2 known=0",
-            "duel ms=70 lock=1 hp=99,99 block=0"]
+            "duel_clip ms=50 events=00000200 applied=0,0",
+            "duel ms=51 lock=1 hp=99,99 block=0 moves=2a8b556e,00000000",
+            "duel_contact ms=61 npc=0 part=2 known=0",
+            "duel ms=70 lock=1 hp=99,99 block=0 moves=31f6bfed,00000000"]
         events = scenes.iv_trial.parse("IvTrial: "+s for s in lines)
         report = duel.summarize(events,True)
         self.assertEqual(report["guard_ms"], [45])
         self.assertEqual(report["block_samples"], 0)
         self.assertEqual(report["contacts"], 1)
         self.assertEqual(report["fresh_ms"], [61])
+        self.assertEqual(report["recoil_exits"], [dict(ms=70,before="2a8b556e",after="31f6bfed")])
+        self.assertEqual(report["marker_samples"], 1)
+        self.assertEqual(report["applied_ms"], [])
         self.assertFalse(report["health_change_ms"])
         self.assertEqual(report["health"], ["99,99","99,99"])
-        for marker in ("duel_spawn", "duel_pose", "duel_choice", "duel_press"):
+        for marker in ("duel_spawn", "duel_pose", "duel_choice", "duel_press", "duel_clip"):
             with patch.dict(events,{marker: []}), self.assertRaises(ValueError):
                 duel.summarize(events,True)
+        events["duel_spawn"][0]["rules"]="1194"
+        self.assertEqual(duel.summarize(events,True,True)["guard_ms"], [45])
+        with self.assertRaisesRegex(ValueError,"action count"):
+            duel.summarize(events,True)
         events["duel_spawn"][0]["rules"]="1186"
         with self.assertRaisesRegex(ValueError,"unexpected guard"):
             duel.summarize(events,False)

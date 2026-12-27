@@ -192,7 +192,7 @@ Mac Visual config for the verified CE input, Vulkan, support library and
 disposable slot. Supply an empty output name per take, outside Git, the
 install and support directories. Keep the system's single-session lock.
 No other take may be active. A shared Mac can be busy with Core or another
-researcher. Each host below needs the extra pair of Mac-only hooks.
+researcher. Both hosts need the same three Mac-only observation hooks.
 Use the same CE lift for both.
 
 ```sh
@@ -209,7 +209,11 @@ the same stock table. The diagnostic sends a one-tick A on the observed
 start of a tough jab, cross or hook when the player is idle. The same
 drill with `--input read` waits 160 ms and cancels the tap on a different
 move, loss of lock or player action. Both try a reply only during an
-actual side dodge. These schedules are artificial.
+actual side dodge. Use `--input reply` to tap B or Y once after 125 ms
+of an observed block reaction. Compare that same schedule on the same
+host with and without `--after-block`. Add `--guard` separately to test
+the opponent. These input schedules are artificial. The drill never
+calls the action selector on behalf of the controller.
 
 Keep `duel.json`, `main.log`, `frames.csv`, `source.mkv` and all staged or
 generated data private. Qualification checks are intentionally limited.
@@ -219,7 +223,7 @@ chance of guarding when eligible. Do not rank takes by total damage unless
 the input, distance and opponent action also match.
 
 <a id="high-guard"></a>
-## Optional opponent high guard
+## Optional opponent high guard and manual replies
 
 [Guard study and limits](../../docs/motion-high-guard.ru.md). Generate a
 private loose override from the owner's PC CE files. The parent of the
@@ -227,17 +231,24 @@ new directory must exist. Do not put it inside Git or a game installation.
 
 ```sh
 python3 -B tools/motion/guard.py --game "$IV_ROOT" --out "$PRIVATE/guard"
+python3 -B tools/motion/guard.py --game "$IV_ROOT" --out "$PRIVATE/reply" --profile reply
+python3 -B tools/motion/guard.py --game "$IV_ROOT" --out "$PRIVATE/both" --profile both
 python3 -B tools/motion/reference.py --source "$DELIRIUM" --responses \
-  --game "$IV_ROOT" --update "$PRIVATE/guard"
+  --game "$IV_ROOT" --update "$PRIVATE/guard" --update "$PRIVATE/reply" --update "$PRIVATE/both"
 ```
 
 An optional `--update "$LOOSE"` on `guard.py` checks the effective
 bindings and table inputs with a mod applied. It never merges a different
 action table. The output contains game data. Keep it private.
 The [optional reference setup](#reference) compares 300 pre-contact
-decisions on stock IV. With this trial, expect four changed gang decisions,
+decisions on stock IV. With the high guard, expect four changed gang decisions,
 all four changing the guard flag, zero pedestrian changes and no changes
-to post-contact choices, counters, their recipients or damage.
+to immediate hit reactions, dodge counters, their recipients or damage.
+The [optional post-block response](../../docs/motion-reply.ru.md)
+adds 16 short hooks in 900 independent probes, zero forced pairs.
+With both profiles verify both differences. Pick just one table for the
+live game. Installing a second loose file at the same path replaces the
+first, so use the generated combined file when comparing both features.
 The check uses an isolated, pinned Delirium build. No Delirium code ships.
 
 On the CE build `update/` alone does not activate this override.
