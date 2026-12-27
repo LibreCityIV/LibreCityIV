@@ -184,6 +184,40 @@ The existing Mach-O fixtures cover the weather, contact and recovery
 paths. They check that those features still link. The dedicated dodge
 tests above check the input change.
 
+<a id="duel"></a>
+### Live, private Mac melee comparison
+
+[What each observation means](../../docs/motion-live.ru.md). Use the existing
+Mac Visual config for the verified CE input, Vulkan, support library and
+disposable slot. Supply an empty output name per take, outside Git, the
+install and support directories. Keep the system's single-session lock.
+No other take may be active. A shared Mac can be busy with Core or another
+researcher. Each host below needs the extra pair of Mac-only hooks.
+Use the same CE lift for both.
+
+```sh
+bash tools/macos/build_visual.sh --out "$PRIVATE/observe" --deps "$MAC_DEPS" --lift "$PRIVATE_LIFT" --duel
+bash tools/macos/build_visual.sh --out "$PRIVATE/dodge" --deps "$MAC_DEPS" --lift "$PRIVATE_LIFT" --duel --melee-dodge
+python3 -B tools/motion/duel.py --config "$PROFILE" --host "$PRIVATE/observe/build/mac_visual" --out "$PRIVATE/close-a"
+python3 -B tools/motion/duel.py --config "$PROFILE" --host "$PRIVATE/observe/build/mac_visual" --out "$PRIVATE/close-b" --guard
+```
+
+`--input close` waits until the opponent is at most 1.55 m away before
+sending each alternating B/Y command. `--input early` uses time alone
+after acquiring the target. For `--input counter` compare both hosts with
+the same stock table. The diagnostic sends a one-tick A on the observed
+start of a tough jab, cross or hook when the player is idle. The same
+drill with `--input read` waits 160 ms and cancels the tap on a different
+move, loss of lock or player action. Both try a reply only during an
+actual side dodge. These schedules are artificial.
+
+Keep `duel.json`, `main.log`, `frames.csv`, `source.mkv` and all staged or
+generated data private. Qualification checks are intentionally limited.
+Correlate the decision with the two live tasks, pose, animation and health
+by game time. Missing a decision opportunity says nothing about the
+chance of guarding when eligible. Do not rank takes by total damage unless
+the input, distance and opponent action also match.
+
 <a id="high-guard"></a>
 ## Optional opponent high guard
 

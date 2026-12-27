@@ -14,6 +14,10 @@ add_library(visual_runtime STATIC ${visual_src}
     runtime/weather/iv_weather.c runtime/weather/ripple_contacts.c runtime/weather/ce_ripple_edge.c runtime/weather/iv_ripples.c
     runtime/motion/ce_getup.c runtime/motion/ce_pose.c runtime/motion/ce_sweep.c runtime/motion/ce_phases.c runtime/motion/iv_getup.c)
 option(GTA4_IV_DODGE "CE player dodge window from first pressed sample" OFF)
+option(GTA4_MAC_DUEL_PROBE "Observe melee choices during the Mac-only sparring take" OFF)
+if(GTA4_MAC_DUEL_PROBE)
+    target_compile_definitions(visual_runtime PUBLIC GTA4_MAC_DUEL_PROBE=1)
+endif()
 if(GTA4_IV_DODGE)
     target_sources(visual_runtime PRIVATE runtime/motion/ce_dodge.c)
 endif()

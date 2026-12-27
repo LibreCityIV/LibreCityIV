@@ -5,13 +5,14 @@ import io
 import json
 from pathlib import Path
 import re
+import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 import bench
-from ce_hooks import DODGE, visual_hooks
+from ce_hooks import DODGE, DUEL, visual_hooks
 import scenes
 
 
@@ -20,6 +21,31 @@ class BenchTest(unittest.TestCase):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
+
+    def test_sparring_observations_do_not_imply_damage(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        lines = [
+            "weather gusts=0 reflections=0", "ripple_start enabled=0", "getup_start enabled=0",
+            "duel_spawn ms=1 rules=1191", "duel ms=2 lock=1 hp=99,99 block=0",
+            "duel_key ms=3 key=1", "duel_press ms=4 control=59 before=3 press=4",
+            "duel_choice ms=45 act=e0db2c4b npc=1 result=97c2e608", "duel_pose ms=50",
+            "duel ms=51 lock=1 hp=99,99 block=0", "duel_contact ms=61 npc=0 part=2 known=0",
+            "duel ms=70 lock=1 hp=99,99 block=0"]
+        events = scenes.iv_trial.parse("IvTrial: "+s for s in lines)
+        report = duel.summarize(events,True)
+        self.assertEqual(report["guard_ms"], [45])
+        self.assertEqual(report["block_samples"], 0)
+        self.assertEqual(report["contacts"], 1)
+        self.assertEqual(report["fresh_ms"], [61])
+        self.assertFalse(report["health_change_ms"])
+        self.assertEqual(report["health"], ["99,99","99,99"])
+        for marker in ("duel_spawn", "duel_pose", "duel_choice", "duel_press"):
+            with patch.dict(events,{marker: []}), self.assertRaises(ValueError):
+                duel.summarize(events,True)
+        events["duel_spawn"][0]["rules"]="1186"
+        with self.assertRaisesRegex(ValueError,"unexpected guard"):
+            duel.summarize(events,False)
 
     def test_visual_hooks_follow_the_selected_runtime(self):
         manifest = (bench.ROOT / "cmake/MacVisual.cmake").read_text()
@@ -30,6 +56,11 @@ class BenchTest(unittest.TestCase):
                             for name in re.findall(r"void __wrap_(L_[0-9A-F]{8})\(", (bench.ROOT / src).read_text()))
             self.assertEqual(visual_hooks(bench.ROOT, melee_dodge=enabled), actual)
             self.assertEqual(DODGE in actual, enabled)
+            probe = (bench.ROOT / "runtime/win32/fold8_visual_melee.h").read_text()
+            self.assertCountEqual(re.findall(r"void __wrap_(L_[0-9A-F]{8})\(", probe), DUEL)
+            self.assertTrue(set(DUEL).isdisjoint(actual))
+            self.assertEqual(visual_hooks(bench.ROOT, melee_dodge=enabled, duel=True),
+                             sorted([*actual, *DUEL]))
         android = Path("android/app/src/main/cpp/CMakeLists.txt")
         (self.root / android).parent.mkdir(parents=True)
         raw = (bench.ROOT / android).read_text()

@@ -60,6 +60,9 @@ static void fold_survey_reset(void);
 #ifdef GTA4_MAC_VISUAL
 #include "fold8_visual_camera.h"
 #endif
+#ifdef GTA4_MAC_DUEL_PROBE
+static void fold_visual_melee_reset(void);
+#endif
 static struct pass953_state {
 #ifdef GTA4_MAC_VISUAL
     struct fold_visual_camera visual;
@@ -115,6 +118,9 @@ static void pass953_subject(int subject) {
 static void pass953_subject(int subject) {(void)subject;}
 #endif
 static void fold_pass953_reset(void) {
+#ifdef GTA4_MAC_DUEL_PROBE
+    fold_visual_melee_reset();
+#endif
     pass953_subject(0);
     pass953_docks_reset();
     fold_survey_reset();
@@ -552,6 +558,9 @@ static void pass953_film(struct fold_drive_call *d, uint32_t ms, uint64_t now) {
 
 /* Optional observations after the original three-frame recording. None of
  * these decisions depend on the feature bits. Leave the CSV contract intact. */
+#ifdef GTA4_MAC_DUEL_PROBE
+#include "fold8_visual_melee.h"
+#endif
 static void pass953_after(struct fold_drive_call *d, uint64_t now) {
     struct fold_drive_state *s=&fd_state;
     if (pass953.curve) {pass953_tracking(d,now);return;}
@@ -565,6 +574,9 @@ static void pass953_after(struct fold_drive_call *d, uint64_t now) {
     if (!pass953_view(d)) {fold_drive_fail("trial-view");return;}
     uint32_t ms=pass953.game_ms, ped=s->ped, elapsed=ms-pass953.since;
     s->next=now+50;
+#ifdef GTA4_MAC_DUEL_PROBE
+    if (pass953.actors && getenv("GTA4_MAC_DUEL")) { fold_visual_melee_step(d,now,ms); return; }
+#endif
     if (pass953.compare && pass953.film) { pass953_film(d,ms,now); return; }
     if (pass953.compare) {
         if (!pass953.stages) {
@@ -832,6 +844,9 @@ static void fold_pass953_step(struct fold_drive_call *d, uint64_t now, const flo
 #undef PASS953_LOG
 
 static void fold_pass953_release(struct fold_drive_call *d) {
+#ifdef GTA4_MAC_DUEL_PROBE
+    fold_visual_melee_release(d);
+#endif
     pass953_subject(0);
     __atomic_store_n(&pass953_curve_car,0,__ATOMIC_RELEASE);
     __atomic_store_n(&pass953_tracking_car,0,__ATOMIC_RELEASE);

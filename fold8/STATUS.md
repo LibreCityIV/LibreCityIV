@@ -4,6 +4,63 @@
 
 **Next independent result wanted** · Run [the clean checkout checks](../CONTRIBUTING.md). For Android, start with the empty fixture, then reproduce the mission and both cold loads on one identified build.
 
+## 27 December 2026 UTC · observe the actual IV street fight
+
+[Mac melee notes](../docs/motion-live.ru.md). Rebuilt both Mac ARM64 O1
+hosts with 84c6a08 and the same two Mac-only observation points. With the
+original table the early and distance-triggered attempts both finished.
+12.009/12.023 s of game time, 365/366 pose samples, 11/9 observed presses,
+127/52 contact candidates. All 10/7 first contacts matched health changes
+by guest time. No inference about unobserved strikes or blocked damage.
+The first guard attempt loaded 1,191 rules and answered a player jab with
+a cross. The wanted check stopped the take at 4.258 s. Excluded it.
+
+* One A sample on the first observed frame of a tough jab or cross led to
+  the normal high block on all 4 stock and all 3 modified inputs. No side
+  dodge in either full take. Attack phase opens at 0.2 s, later than the
+  block decision at 32–66 ms. Different opponent choices preclude ranking
+  the builds by damage. Test the same action after a 160 ms delay.
+* Screen recording and observer samples use separate clocks. All four
+  complete takes passed video packet/size checks and contained every host
+  frame of the fight. Never assume a unique pose sample per host frame.
+* Existing public SDKs, the pass953 scene, pad, game actions, camera, media
+  validation and original query fix are reused. Only the missing two-actor
+  stimulus and reads are local. 26 Mac bench/scene/movie tests passed with
+  the prepared Python environment. The system Python had no cv2.
+
+Replaying a 1.47 m situation in controlled x86 calls suggests testing the
+full 1.60 m straight-punch reach for the optional NPC guard. A weight of
+0.3 yielded 37/256 choices there, a weight of 1 yielded 92/256. These are
+selector counts, not observed blocks. Confirm the transition and contact
+in a live fight. No device, Core or stock configuration changes.
+
+## 27 December 2026 UTC · first live Mac melee take and query wait
+
+Isolated Mac Visual O1, CE 1.2.0.59 with the research branch’s precise
+lift, copied slot, stock input and action table. No change to Core, the
+phone, settings, game files or reference 150. Using the existing pass953
+start, the occupancy check rejected a spawn at 1.27 m. Kept the check.
+The next take started at 2.2 m and left the approach to TASK_COMBAT.
+
+* Before the wait, 204 samples in 6.659 s of guest time, 6 player commands,
+  6 observed presses, 72 candidate contacts and five drops in player health
+  (200 to 158). The first player jab started at 1.798 m. The NPC chose
+  its jab 462 ms later. This attempt missed the 400 ms pre-hit window.
+* No frame after 2231 at guest time 220040. Two process samples placed Main
+  in EnterCriticalSection from L_010EB650. That caller uses the IV query
+  section covered by Core 3a15aa3. Stopped the single hung take through
+  the recording supervisor (forced exit). The owner and exit order were
+  not observed, so the exact cause of the wait is unproven.
+* Reused Core 3a15aa3 as 84c6a08. Ran the existing worker shutdown test
+  ten times under UBSan. All passed. Adding ASan to the whole program hit
+  failures inside sanitizer signal-stack setup and no-return handling
+  during process exit. Ran just its original query-batch check through
+  a private entry point. All ten ASan+UBSan and ten TSan runs passed.
+  The two 845455f APKs predate the change. No device claim.
+
+Next check repeats the same opening, then separates timed attack and dodge
+observations. The observation hooks and input schedule are Mac-only.
+
 ## 26 December 2026 UTC · high guard during the opponent's wind-up
 
 The [optional data trial](../docs/motion-high-guard.ru.md) combines IV's

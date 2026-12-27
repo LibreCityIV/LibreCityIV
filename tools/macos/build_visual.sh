@@ -32,6 +32,7 @@ deps.add_argument("--sources", type=Path, help="local DXVK, DirectXMath, zlib-ng
 p.add_argument("--openal", type=Path, help="build OpenAL Soft locally instead of using installed library")
 p.add_argument("--opt", choices=["0", "1"], help="translation optimization level (default 1)")
 p.add_argument("--melee-dodge", action="store_true", help="include the optional CE player dodge hook")
+p.add_argument("--duel", action="store_true", help="enable Mac-only sparring observations")
 p.add_argument("--jobs", type=int, choices=range(1, 5), default=3)
 p.add_argument("--prefix", type=Path, default=os.getenv("GTA4_BREW_PREFIX", "/opt/homebrew"),
                help="prefix containing SDL2 and FFmpeg")
@@ -92,7 +93,7 @@ def check_archive(archive):
     proof = archive.with_name("lifted.json")
     require(archive.parent, [archive.name, proof.name])
     data = json.loads(proof.read_text())
-    hooks = visual_hooks(repo, melee_dodge=a.melee_dodge)
+    hooks = visual_hooks(repo, melee_dodge=a.melee_dodge, duel=a.duel)
     if (set(data.get("hooks", {})) != set(hooks)
             or data.get("archive") != sha(archive) or data.get("opt") not in ("0", "1")):
         p.error("CE archive or hook inventory does not match lifted.json")
@@ -164,7 +165,8 @@ try:
         sys.exit(0)
     if a.lift:
         run(sys.executable, "-B", tools / "lift.py", "--lift", a.lift.resolve(), "--out", out / "lift",
-            "--opt", a.opt or "1", "--jobs", jobs, *(["--melee-dodge"] if a.melee_dodge else []))
+            "--opt", a.opt or "1", "--jobs", jobs, *(["--melee-dodge"] if a.melee_dodge else []),
+            *(["--duel"] if a.duel else []))
         archive = out / "lift/libgta4lifted.a"
         archive_hash = check_archive(archive)
     binary = out / "build"
@@ -175,6 +177,7 @@ try:
         host.unlink()  # Force relinking after an archive replacement preserving old timestamps.
     build(repo, binary, "mac_visual", "-DGTA4_MAC_VISUAL=ON", f"-DGTA4_LIFTED_ARCHIVE={archive}",
           "-DGTA4_IV_DODGE=" + ("ON" if a.melee_dodge else "OFF"),
+          "-DGTA4_MAC_DUEL_PROBE=" + ("ON" if a.duel else "OFF"),
           f"-DGTA4_DEPS_MAC_DIR={deps_dir}", f"-DGTA4_BREW_PREFIX={prefix}")
     if sha(archive) != archive_hash:
         p.error("CE archive changed during link")
