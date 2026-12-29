@@ -4,6 +4,17 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-mix-heat"></a>
+## 29 December 2026 · The integrated build reached the thermal stop after three descents
+
+[USB Lab](#lab-guard) on Fold8, `r3lap01`, `f3511c3`, APK `aa1a9ee529844d93128dccfa43c97ad55a7634a92b9084ecc4422ff8881288e7`. IV High, Clip Capture off, Turnip, 60 Hz, PS12, reserve and absolute sleep. [Ordered arithmetic](#lab-ordered), the new [training run](#lab-chain-training), drained audio and the launcher pause fix together. No Perfetto. The copied slot and `lap21` reached goal 6 three times, returning to goal 2 each time. Recorded 6,663 m through 1,027.33 s, still moving toward goal 4. **Failed the sustained test.** The thermal guard stopped the app before the planned 1,260 s. Last retained SKIN 44.9 °C and status 2. The failing sample itself was not written.
+
+* 601 consecutive windows of 1.7 s, 30,644 display intervals. 29.993 FPS, p99 33.333 ms, 14 over 49.9 ms, eight over 66.5 ms, worst 145.54 ms. Eleven of the 14 fell in windows 122–192 on the first approach, the last in window 265. No more in the remaining 336 windows. Retain the gaps in the result. The end of the run had less clock headroom and no comparable burst of misses.
+* Live SKIN at startup 35.0 °C. Status 1 at 40.0 °C about 77 s after driving started, status 2 at 42.0 °C after 510 s. CPU policy ceilings started at 2,227.2 MHz, reached 1,785.6/1,747.2 MHz at 88 s and 1,555.2/1,497.6 MHz at 527 s. Process CPU 56.71 ms per display through window 600. Device GPU 77.04% active, 8.56 estimated Mcycles per display. These are work counters on USB. Peak sampled RSS 2,087 MiB, last 2,067 MiB. Audio counter stayed at seven.
+* The profiler ended without a footer. No failed or skipped Presents in the available rows. The route checker rejected the incomplete recording. After cooling, the first recovery request was too early for the idle check. The next one verified the four trial profile files, High settings, old Lab, original trial and reference 150. Retrieved both partial CSVs and removed only the test signals and outputs. No clean exit credit.
+
+Use the same route to localize first-visit stalls separately from thermal drift. Keep matched motion and starting temperature for the next comparison. A single stopped run cannot measure the effect of profile use.
+
 <a id="lab-launcher-pause"></a>
 ## 29 December 2026 · Stop rendering behind the launcher's pause menu
 
