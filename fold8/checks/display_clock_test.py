@@ -371,7 +371,7 @@ int main() {
   return m_foldReserveEnabled;
 }
 """)
-            lab = root / "com.gta4recomp.fold8.lab/files"
+            lab = root / "com.gta4recomp.fold8.lab3/files"
             lab.mkdir(parents=True)
             flag = lab / "fold-reserve"
             other = root / "fold-reserve"

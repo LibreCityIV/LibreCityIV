@@ -306,6 +306,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         check(packageName == Fold8Ce.PACKAGE || packageName == Fold8Ce.LAB_PACKAGE)
+        if (packageName == Fold8Ce.LAB_PACKAGE) LabMonitor.arm(applicationContext)
         nativeAttachActivity()
         currentGameDir = detectDefaultByogDir()
         buildHandheldUi()

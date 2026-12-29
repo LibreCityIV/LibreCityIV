@@ -230,7 +230,7 @@ class TurnipPackaging(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "destination"):
                 apk.publish(src, lab, {}, out)
             record = apk.publish(src, lab, {}, out, app_id=apk.LAB_ID)
-            self.assertEqual(json.loads(record.read_text())["package"], "com.gta4recomp.fold8.lab")
+            self.assertEqual(json.loads(record.read_text())["package"], "com.gta4recomp.fold8.lab3")
             self.assertEqual(stock.read_bytes(), b"keep")
 
     def test_training_and_control_destinations(self):

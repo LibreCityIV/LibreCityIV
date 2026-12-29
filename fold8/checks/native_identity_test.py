@@ -46,7 +46,7 @@ def package(mode="OFF", *, lab=False):
     libs[apk.TURNIP_SO] = lib(apk.TURNIP_SHA256)
     libs["libgta4recomp.so"] = lib(digest(["runtime", mode]))
     tag = "fold8-ce" if mode == "OFF" else "fold8-ce-use"
-    return dict(schema=1, package=apk.APP_ID+(".lab" if lab else ""), tag=tag+("-lab" if lab else ""),
+    return dict(schema=1, package=apk.APP_ID+(".lab3" if lab else ""), tag=tag+("-lab" if lab else ""),
                 libraries=libs, inputs=inputs, certificate_sha256=digest("cert"), dex_sha256=digest("dex"),
                 apk_sha256=digest(["apk", mode, lab]))
 

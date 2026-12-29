@@ -22,7 +22,7 @@ import pgo
 
 MAIN = ROOT / "android/app/src/main"
 APP_ID = "com.gta4recomp.fold8"
-LAB_ID = APP_ID + ".lab"
+LAB_ID = APP_ID + ".lab3"
 ACTIVITY = "com.gta4recomp.MainActivity"
 ANDROID = "{http://schemas.android.com/apk/res/android}"
 TURNIP_SHA256 = "bea4a64ad6bfe0ebf1afeb0904ac8eded7b5a146ddf83aad2877330e172eb3f7"
@@ -273,7 +273,7 @@ def frontend(args, tmp, sdk, bt):
             root.remove(perm)
     app = root.find("application")
     app.attrib.pop(ANDROID + "requestLegacyExternalStorage", None)
-    label = "LibreCity IV · Lab" if args.lab else "LibreCity IV"
+    label = "LibreCity IV · USB Test 3" if args.lab else "LibreCity IV"
     app.set(ANDROID + "label", "Fold8 · Link test" if args.fixture else label)
     if args.fixture:
         app.set(ANDROID + "testOnly", "true")

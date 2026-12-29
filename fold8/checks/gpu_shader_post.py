@@ -209,7 +209,7 @@ static constexpr bool fold8ForceOriginal = false;
 extern "C" __attribute__((visibility("default"))) void fold8_post_init_v1(Fold8Match match) {
   const char* root = std::getenv("GTA4_FOLD_FILES");
   const char* turnip = std::getenv("GTA4_FOLD8_TURNIP");
-  constexpr std::string_view lab = "/com.gta4recomp.fold8.lab/files";
+  constexpr std::string_view lab = "/com.gta4recomp.fold8.lab3/files";
   const std::string_view dir = root ? root : "";
   bool use = false;
   if (match && turnip && !std::strcmp(turnip, "1") && dir.size() >= lab.size()
