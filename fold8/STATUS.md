@@ -4,6 +4,15 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-chain-training"></a>
+## 29 December 2026 · Training the integrated IV candidate
+
+Fold8 [USB Lab](#lab-guard), `c04c767`, APK SHA-256 `3a5640d3098d6290c6d2f9ee2e79fe3c9d7eae7e04ace28bfe393f773268a1ef`, ordered transfers and precise-chain. High textures, Clip Capture off, PS12, reserve, absolute sleep, Turnip, 60 Hz. Standard 190 s drive from the copied slot, light collection without Perfetto. The instrumented binary drove 1,147 m, 150 s in motion, through goal 4. Over 5–175 s, 5,100 display intervals, one over 49.9 ms at 58.33 ms. Live SKIN 34.6 → 41.9 °C, max status 1. Audio underruns stayed at six. Clean exit with one 10,084,928 byte LLVM profile. The ELF build ID matched. Copied profile, settings, other packages and reference 150 unchanged. Use this route to exclude trained sections. Do not rank the instrumented build.
+
+**Pair for [sustained trials](../RECOMP-PLAN.md#sustained).** In `f3511c3` keep the same generated ARM64 inputs. Add the refill repair, launcher pause, `lap21` and the optional parked collision. The unprofiled APK `98e6e6689aa8a21882b157b965c6de6746a0499ec7735f8c055ba46239f08707` matches the previous plain lift and the pause build's Android classes. An initial host run caught a fixture in the wrong Lab namespace. Corrected both sides, then verified the CE calls, stationary control, miss and impact on the host. 72 portable checks, 753/756 Mac checks and native checks passed, three private traces unavailable.
+
+Keep [the descent comparison](#lab-lap-use). For the whole combination, prioritize late-session display and thermal margin under the same load. Compare when each CPU policy first loses clock headroom and the last five minutes of SKIN separately. Keep the 45 °C and status 3 stops throughout. On USB, report work counters and observed temperatures. A change in the battery charging current cannot establish joules per display.
+
 <a id="lab-nav-signal"></a>
 ## 29 December 2026 · A wake inside the IV navigation search
 
