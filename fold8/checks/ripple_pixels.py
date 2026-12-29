@@ -269,7 +269,16 @@ def audit(take, stock=None, *, foot=False, gate_only=False):
         draws = frame_diff.draws(records)
         if foot:
             # The CE hook logs a submission synchronously after the probed draw.
-            post = segment.split("event=ripple_pixels", 1)[1]
+            pre, _, post = segment.partition("event=ripple_pixels")
+            if n == selected[0]:
+                # Game time can stay fixed across a draw and the next step.
+                # Drop the probe's unfinished log prefix before parsing.
+                before = iv_trial.parse(pre.splitlines()[:-1])
+                require(any(r.get("player") == "1" and r["ms"] == trigger["ms"]
+                            and int(r["step"]) == trigger["step"] and r["result"] == "created"
+                            and int(r["material"]) == trigger["material"]
+                            for r in before["ripple_contact"]),
+                        "missing player contact before first pixel probe")
             submit, = iv_trial.parse(post.splitlines())["ripple_submit"]
             d = foot_draw(n, draws, submit, trigger)
         else:
