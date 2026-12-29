@@ -29,12 +29,19 @@ class EngineBenchTest(unittest.TestCase):
                 apk.check_iv_hooks(names+[name], False)
         apk.check_iv_hooks(names+diagnostic, True)
         dodge = ["__wrap_L_0172D6A0"]
+        fall = ["__wrap_L_01659FB0"]
         for scene in (False, True):
             control = names + (diagnostic if scene else [])
             apk.check_iv_hooks(control+dodge, scene, True)
             for enabled, linked in ((True, control), (False, control+dodge)):
                 with self.assertRaisesRegex(SystemExit, "inventory"):
                     apk.check_iv_hooks(linked, scene, enabled)
+            for enabled in (False, True):
+                variant = control + (dodge if enabled else [])
+                apk.check_iv_hooks(variant + fall, scene, enabled, paired_fall=True)
+                for linked, requested in ((variant, True), (variant + fall, False)):
+                    with self.assertRaisesRegex(SystemExit, "inventory"):
+                        apk.check_iv_hooks(linked, scene, enabled, paired_fall=requested)
 
     def test_portable_mac_jdk(self):
         jdk = self.root / "private jdk"
