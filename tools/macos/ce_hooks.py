@@ -2,7 +2,7 @@
 import re
 
 DODGE = "L_0172D6A0"
-DUEL = ("L_01664590", "L_01665A30", "L_01732050")
+DUEL = ("L_01664590", "L_01665A30", "L_01732050", "L_01659FB0", "L_0165BE90")
 
 
 def visual_hooks(root, *, melee_dodge=False, duel=False):

@@ -30,6 +30,66 @@ static struct fold_duel_state {
  * exact winning action before that conversion. Do not query a second time:
  * the selector consumes a random number. The archive owns the original. */
 static uint32_t duel_participants[2];
+
+/* Observe the task while the paired damage call still owns the action.
+ * Clear reused addresses and follow the first direct copy from the
+ * observed task. No guest address is written to the log. */
+static uint32_t duel_die;
+void __real_L_01659FB0(CPU *c);
+void __wrap_L_01659FB0(CPU *c) {
+    uint32_t npc=__atomic_load_n(&duel_participants[1],__ATOMIC_ACQUIRE);
+    if (!npc) { __real_L_01659FB0(c); return; }
+    const uint32_t sp=STACK_BASE(c)+c->esp, bp=STACK_BASE(c)+c->ebp, task=c->ecx;
+    uint32_t prior=task;
+    if (task && __atomic_compare_exchange_n(&duel_die,&prior,0,0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE))
+        PASS953_LOG("duel_reuse ms=%u",rd32(GVA(0x01B035B4u)));
+    if (rd32(sp)==0x0165A893u) {
+        const uint32_t src=c->edi;
+        uint32_t expected=src;
+        __real_L_01659FB0(c);
+        if (src && c->eax==task && task && fold_trip_readable(task,0x58) &&
+            __atomic_compare_exchange_n(&duel_die,&expected,task,0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)) {
+            PASS953_LOG("duel_clone ms=%u used=%u group=%u anim=%u actor=%d",
+                rd32(GVA(0x01B035B4u)),rd8(task+0x28),rd32(task+0x18),rd32(task+0x1c),
+                rd32(task+0x2c)==__atomic_load_n(&duel_participants[0],__ATOMIC_ACQUIRE));
+        }
+        return;
+    }
+    if (rd32(sp)!=0x014F16A7u || !fold_trip_readable(bp,20) ||
+        rd32(bp+4)!=0x0166472Au || rd32(bp+12)!=npc) {
+        __real_L_01659FB0(c); return;
+    }
+    const uint32_t action=rd32(sp+0x24), chosen=c->esi;
+    __real_L_01659FB0(c);
+    if (!task || c->eax!=task || !fold_trip_readable(task,0x58) || !fold_trip_readable(action,0x5d)) return;
+    uint32_t result=rd32(action+0x14), clip=rd32(action+0x24);
+    if (!fold_trip_readable(result,4) || !fold_trip_readable(clip,0x78)) return;
+    __atomic_store_n(&duel_die,task,__ATOMIC_RELEASE);
+    PASS953_LOG("duel_die ms=%u result=%08x selected=%d fresh=%d marker=%d damage=%.1f "
+                "used=%u group=%u anim=%u actor=%d pair=%d bound=%d live=%d hp=%.1f",
+        rd32(GVA(0x01B035B4u)),rd32(result),chosen==clip,!(rd8(action+0x5c)&128),
+        !!(rd32(clip+0x74)&0x200),rdf32(action+0x54),rd8(task+0x28),rd32(task+0x18),
+        rd32(task+0x1c),rd32(task+0x2c)==__atomic_load_n(&duel_participants[0],__ATOMIC_ACQUIRE),
+        rd32(action+0x1c)==rd32(task+0x2c),
+        rd32(task+0x18)==rd32(clip+0x10) && rd32(task+0x1c)==rd32(clip+0xc),
+        rd16(clip+0x44)==1 && rd32(clip+0x40)!=0,rdf32(npc+0x1f0));
+}
+
+void __real_L_0165BE90(CPU *c);
+void __wrap_L_0165BE90(CPU *c) {
+    const uint32_t npc=__atomic_load_n(&duel_participants[1],__ATOMIC_ACQUIRE);
+    const uint32_t task=c->ecx;
+    if (npc && rd32(STACK_BASE(c)+c->esp+4)==npc && fold_trip_readable(task,0x58)) {
+        uint32_t child=rd32(task+8);
+        PASS953_LOG("duel_next ms=%u same=%d used=%u group=%u anim=%u child=%d actor=%d "
+                    "caller=%d hp=%.1f",
+            rd32(GVA(0x01B035B4u)),task==__atomic_load_n(&duel_die,__ATOMIC_ACQUIRE),
+            rd8(task+0x28),rd32(task+0x18),rd32(task+0x1c),!!child,
+            rd32(task+0x2c)==__atomic_load_n(&duel_participants[0],__ATOMIC_ACQUIRE),
+            rd32(STACK_BASE(c)+c->esp)==0x0151144Au,rdf32(npc+0x1f0));
+    }
+    __real_L_0165BE90(c);
+}
 void __real_L_01732050(CPU *c);
 void __wrap_L_01732050(CPU *c) {
     uint32_t npc=__atomic_load_n(&duel_participants[1],__ATOMIC_ACQUIRE);
@@ -76,6 +136,7 @@ static void duel_release_input(void) {
 
 static void fold_visual_melee_reset(void) {
     __atomic_store_n(&duel_participants[1],0,__ATOMIC_RELEASE);
+    __atomic_store_n(&duel_die,0,__ATOMIC_RELEASE);
     duel_release_input();
     duel=(struct fold_duel_state){0};
 }
@@ -184,6 +245,18 @@ static void duel_pose(struct fold_drive_call *d, uint32_t ms) {
                 ms,DUEL_POINT(0),DUEL_POINT(1),DUEL_POINT(2),DUEL_POINT(3),DUEL_POINT(4),
                 DUEL_POINT(5),DUEL_POINT(6));
 #undef DUEL_POINT
+    /* A bone centre is not a contact point. Check the road below each
+     * centre independently, only near the two observed KO handovers. */
+    if (duel.fallen && ms-duel.fallen>=2200 && ms-duel.fallen<=4350) {
+        struct fold_survey_site floor[5];
+        for (unsigned i=0;i<5;i++) {
+            const float x=p[i][0], y=p[i][1], z=p[i][2];
+            if (!survey_ray(d,x,y,z+.6f,x,y,z-1.6f,&floor[i])) return;
+        }
+        PASS953_LOG("duel_floor ms=%u z=%.4f,%.4f,%.4f,%.4f,%.4f mat=%u,%u,%u,%u,%u",
+            ms,floor[0].z,floor[1].z,floor[2].z,floor[3].z,floor[4].z,
+            floor[0].material,floor[1].material,floor[2].material,floor[3].material,floor[4].material);
+    }
 }
 
 static void duel_press(uint32_t ms, unsigned key) {

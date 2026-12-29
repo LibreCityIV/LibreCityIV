@@ -89,9 +89,18 @@ def probe(image, vt, result, slot, damage, *, old=None, unrelated=False, marked=
             or early != ([] if unrelated else [(result, old is None, floats(damage))])):
         raise ValueError("unexpected event or receiver")
 
-    # Pass the event's task to the manager. Skip playback and discard the old
-    # action and mixer list before asking the manager for the next child.
-    start = call(START, AI + 0x44, [DIE], {DATA: arena})
+    # Give the manager a real CE clone of the event's task. Its
+    # address changes while the clip, attacker and processing flag survive.
+    cloned = call(0x165A850, DIE, [], {DATA: arena})
+    active = cloned["eax"]
+    before = arena[DIE - DATA:DIE - DATA + 0x58]
+    arena, = cloned["out"]
+    copy = arena[active - DATA:active - DATA + 0x58]
+    if (active != DIE + 0x100 or before[0x14:0x29] != copy[0x14:0x29]
+            or before[0x2C:0x30] != copy[0x2C:0x30]):
+        raise ValueError("unexpected death task clone")
+    # Skip playback and discard the action and mixer list.
+    start = call(START, AI + 0x44, [active], {DATA: arena})
     late = {DATA: start["out"][0], TASK: bytes(128), RESULT: bytes(128), MIXER + 0x1A28: words(0),
             CLIP: bytes(256), OLD: bytes(256), 0x1B035B4: words(4000)}
     snapshots = []
@@ -99,16 +108,16 @@ def probe(image, vt, result, slot, damage, *, old=None, unrelated=False, marked=
         def gate(cpu, pc, size, data):
             if pc != GATE:
                 return
-            child = read(cpu, DIE + 8)
-            if (read(cpu, DIE) != vt["CTaskComplexDie"] or read(cpu, child) != vt["CTaskSimpleDie"]
-                    or cpu.reg_read(x.UC_X86_REG_EBX) != DIE
+            child = read(cpu, active + 8)
+            if (read(cpu, active) != vt["CTaskComplexDie"] or read(cpu, child) != vt["CTaskSimpleDie"]
+                    or cpu.reg_read(x.UC_X86_REG_EBX) != active
                     or read(cpu, cpu.reg_read(x.UC_X86_REG_ESP) + 0x1C) != 0x151144A):
                 raise ValueError("unexpected next-child call")
-            snapshots.append(bytes(cpu.mem_read(DIE, 0x58)) + bytes(cpu.mem_read(child, 0x38)))
+            snapshots.append(bytes(cpu.mem_read(active, 0x58)) + bytes(cpu.mem_read(child, 0x38)))
             if bypass:  # Model the existing option in Unicorn only. Keep the second guard.
                 cpu.reg_write(x.UC_X86_REG_EIP, GATE + 2)
 
-        path = call(NEXT, AI + 0x44, [DIE], late, gate)["path"]
+        path = call(NEXT, AI + 0x44, [active], late, gate)["path"]
         if (path.count(GATE) != 1 or path.count(0x166BE60) != int(bypass and not unrelated)
                 or 0x1383190 in path):
             raise ValueError("unexpected physical eligibility request")
