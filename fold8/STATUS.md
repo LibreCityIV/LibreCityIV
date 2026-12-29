@@ -1379,6 +1379,11 @@ v60.0, checked overlapping histories from 43 files and reproduced the
 [2,149-display summary](evidence/composition-rate1.json) exactly. No
 substitute for missing phase metadata or a new phone trace.
 
+## 29 December 2026 UTC · newspaper stands and continuous Immersion queues
+
+* Immersion research only. On the Mac Visual CE control with Core at `556e0d1`, a temporary local probe found three loaded stands of model `40660491`, matched the 96 native queries and found no first hit on part 6 from outside. Four fresh takes at site two gave 160 samples each. With two impact lines the original address returned with shapes 0–4 and the inside ray hit part 0 in 8 and 97 samples. Parked and offset by two metres kept the seven shapes and part 6 throughout. A neighbouring impact also scattered paper. Exclude every changed address, distinguish an address from generation, and keep the [stock effect](../docs/immersion-breakage-review.ru.md#drive). Earlier starts failed on missing ground or clearance. Sound and repeat hits unresolved. No probe, game data or footage in the build. No phone run.
+* All three worktrees matched `e158def` after independent merges. [Queues](../docs/immersion-plan.ru.md#team) replace the former round barrier. World continued with two contacts while the lead reproduced the false positive on the prior code and retested `1670ab3` (33 checks). Require the observed player contact before the first sampled draw, including equal game times. This checks ordering only. An actual wet player contact and visible output still need a separate scene.
+
 ## 29 December 2026 UTC · immersion round two, Mac Visual
 
 * Three specialist chats integrated from `556e0d1`. Repeated the
