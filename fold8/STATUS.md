@@ -4,6 +4,24 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-usb-aa"></a>
+## 29 December 2026 · Matched build, different kinds of pause
+
+Fold8, [USB Lab control](#lab-guard) `83b0530`, APK `6292a40b6897`, High, Clip Capture off, PS12, reserve and absolute sleep confirmed, Turnip, 60 Hz. After 90 s of idle the aborted first launch still had the copied slot intact. Removed only its signals and preserved the partial trace. Two fresh processes drove the ordinary route. Each reached goal 4. Each display window covers 5–175 s. The CPU column divides process user and system ticks by actual display intervals, over all cores. The largest offset between process and system readings was 75 ms.
+
+| Run | Distance / moving time | Intervals / FPS | >49.9 / >66.5 ms | Worst ms | Replaced | CPU ms per interval | KGSL Mcycles per interval | Peak SKIN / status |
+|---|---|---|---|---|---|---|---|---|
+| r3road02 | 1,146 m / 158.3 s | 5,098 / 29.988 | 4 / 1 | 141.37 | 2 | 65.47 | 8.08 | 41.1 °C / 1 |
+| r3road03 | 1,130 m / 155.1 s | 5,099 / 29.995 | 3 / 3 | 166.30 | 1 | 66.04 | 8.12 | 41.9 °C / 1 |
+
+Both p99s were 33.33 ms. The full-window CPU difference was 0.88%. KGSL includes other system work. No power inference. The first run recorded the higher of cached and live SKIN, initially 37.2 °C. The second started at 36.5 °C live, 37.8 °C cached. No matched thermal comparison.
+
+* In r3road02 all four gaps occurred between 52.15 and 54.36 s of collection. The 141.37 ms gap overlapped 119.71 ms between Present starts #3546–3547, with 96.11 ms of Render CPU. Only 20.86 ms elapsed in the first backend call.
+* In r3road03, intervals #3943–3944 and #4507–4508 instead took 179.89 and 123.18 ms with 14.57 and 13.27 ms of Render CPU. Their first backend calls lasted 20.96 and 21.76 ms. Check scheduler wakeups, graphics memory and allocation stalls on the same timeline before assigning a cause.
+* Clean exits, complete profiler records, no failed or skipped Presents. Audio counts stayed at 6 and 7. IV created its settings, backup and control map in the fresh test profile on the first successful load. All prior entries, copied slot and High settings matched. The next launch kept all four profile files unchanged. Verified old Lab, owner settings, original trial and reference 150 on release.
+
+**Audio on the host.** At `b7f3b76`, discard only buffers queued before refill when the mixer drains during refill. In the 24 OpenAL Soft schedules the old block repeated in 16 before the change and none after. The newly appended block can still repeat in eight schedules when the mixer already consumed it. Do not infer audible improvement in IV from this. Three ASan/UBSan and three TSan loopback runs passed, 72 portable checks, 746/749 Mac and native checks passed, three private traces unavailable. Neither road run included this change.
+
 <a id="lab-guard"></a>
 ## 29 December 2026 · Protect the phone if the host goes away
 
