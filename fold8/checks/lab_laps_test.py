@@ -44,6 +44,31 @@ def profile(folder, count):
 
 
 class Laps(unittest.TestCase):
+    def test_motion_between_matching_midpoints(self):
+        def windows(step, offset=0, **change):
+            out = []
+            for goal in (4, 5, 6):
+                samples = [lab_laps.Sample(200000+t, (offset, t*.01, 1), 10, False, 359, goal, i)
+                           for i, t in enumerate(range(0, 2001, step))]
+                samples[1] = samples[1]._replace(**change)
+                out += lab_laps.section(samples)*17
+            return out
+
+        # All 51 midpoints and endpoints pass. Only the second sampling
+        # grid observes the peak at +300 ms. A turn across north is valid.
+        a = windows(250)
+        self.assertEqual(lab_laps.compare(a, windows(300, heading=1))["matched"], 51)
+        for change in (dict(heading=11), dict(speed=13.1), dict(offset=9.9, pos=(10.1, 3, 1))):
+            b = windows(300, **change)
+            for left, right in ((a, b), (b, a)):
+                with self.subTest(change=change), self.assertRaisesRegex(ValueError, "insufficient"):
+                    lab_laps.compare(left, right)
+
+        # Close headings at both ends can still hide opposite rotations.
+        sample = a[0]["clip"][0]
+        turns = [[sample, sample._replace(ms=300, heading=h)] for h in (178, 180)]
+        self.assertGreater(lab_laps.motion_deltas(*turns)[2], 10)
+
     def test_idle_ignores_speed_and_lights(self):
         samples = [lab_laps.road.Point(t, ((t//250) % 12, 0, 0), 4, t % 25000 < 15000)
                    for t in range(0, 78500, 250)]
