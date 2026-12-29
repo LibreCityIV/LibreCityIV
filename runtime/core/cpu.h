@@ -642,8 +642,15 @@ static inline void   wrss(uint32_t a, float  v) { memcpy(GTA4_PTR(a), &v, 4); }
 static inline void   wrsd(uint32_t a, double v) { memcpy(GTA4_PTR(a), &v, 8); }
 static inline void   wrxm(uint32_t a, XMM    v) { memcpy(GTA4_PTR(a), &v, 16); }
 
+#if defined(GTA4_ORDERED_GUEST_MEMORY) && defined(GTA4_HAVE_SIMD_VEC)
+/* A scalar memory load defines the whole XMM. Partial union writes can
+ * make Clang spill and copy the upper lanes across control-flow joins. */
+static inline void sse_load_ss(XMM *d, float  v) { d->v4f32 = (gta4_v4f32){v, 0, 0, 0}; }
+static inline void sse_load_sd(XMM *d, double v) { d->v2f64 = (gta4_v2f64){v, 0}; }
+#else
 static inline void sse_load_ss(XMM *d, float  v) { d->u64[0] = 0; d->u64[1] = 0; d->f32[0] = v; }
 static inline void sse_load_sd(XMM *d, double v) { d->u64[0] = 0; d->u64[1] = 0; d->f64[0] = v; }
+#endif
 
 static inline void sse_compare(CPU * __restrict c, double a, double b) {
     c->of = 0; c->sf = 0; c->af = 0;
@@ -1286,10 +1293,17 @@ static inline void   _gta4_wri64_trunc(uint8_t * __restrict m, uint32_t a, doubl
 
 static inline float  _gta4_rdss(uint8_t * __restrict m, uint32_t a) { float  f; GTA4_LOCAL_LOAD(f, m, a); return f; }
 static inline double _gta4_rdsd(uint8_t * __restrict m, uint32_t a) { double d; GTA4_LOCAL_LOAD(d, m, a); return d; }
-static inline XMM    _gta4_rdxm(uint8_t * __restrict m, uint32_t a) { XMM x;    GTA4_LOCAL_LOAD(x, m, a); return x; }
 static inline void   _gta4_wrss(uint8_t * __restrict m, uint32_t a, float  v) { GTA4_LOCAL_STORE(m, a, v); }
 static inline void   _gta4_wrsd(uint8_t * __restrict m, uint32_t a, double v) { GTA4_LOCAL_STORE(m, a, v); }
+#if defined(GTA4_ORDERED_GUEST_MEMORY) && defined(GTA4_HAVE_SIMD_VEC)
+/* Keep the packed volatile guest operand. A volatile union copy also
+ * makes the temporary on the host stack volatile in Clang. */
+static inline XMM    _gta4_rdxm(uint8_t * __restrict m, uint32_t a) { XMM x; GTA4_LOCAL_LOAD(x.v4u32, m, a); return x; }
+static inline void   _gta4_wrxm(uint8_t * __restrict m, uint32_t a, XMM    v) { GTA4_LOCAL_STORE(m, a, v.v4u32); }
+#else
+static inline XMM    _gta4_rdxm(uint8_t * __restrict m, uint32_t a) { XMM x;    GTA4_LOCAL_LOAD(x, m, a); return x; }
 static inline void   _gta4_wrxm(uint8_t * __restrict m, uint32_t a, XMM    v) { GTA4_LOCAL_STORE(m, a, v); }
+#endif
 
 static inline uint32_t _gta4_atomic_xadd32(uint8_t * __restrict m, uint32_t a, uint32_t v) {
     return __atomic_fetch_add((uint32_t *)GTA4_PTR_M(m, a), v, __ATOMIC_SEQ_CST);
