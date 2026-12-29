@@ -57,7 +57,7 @@ class BenchTest(unittest.TestCase):
             duel.summarize(events,False)
         events["duel"].extend(dict(ms=i+80,moves=m+",00000000",hp="99,99",block="0")
                               for i,m in enumerate(("c43ca0e8","e015df2b","9c896fef","00000000","e015df2b")))
-        for mode, count in (("full",1195), ("guard",1191)):
+        for mode, count in (("full",1195), ("full-control",1195), ("guard",1191)):
             events["duel_spawn"][0]["rules"]=str(count)
             report=duel.summarize(events,*duel.guard.options(mode))
             self.assertEqual(report["straight_to_guard_ms"], [81])
@@ -95,6 +95,24 @@ class BenchTest(unittest.TestCase):
         for key, rows in (("duel_clone", []), ("duel_die", [hit,hit]), ("duel_clone",[dict(clone,anim="475")]),
                           ("duel_next",[dict(dispatch,same="0")]), ("paired_fall",[dict(gate,host_frame="122")])):
             self.assertIsNone(duel.paired_task({**events, key:rows}, 100))
+
+    def test_reply_and_dodge_trials_have_distinct_controls(self):
+        with patch.object(sys, "path", [str(bench.ROOT / "tools/motion"), *sys.path]):
+            import duel
+        dodge = " T ___wrap_L_0172D6A0\n"
+        initial = dodge + " T _gta4_reply_same_sample\n"
+        reply = initial + " T _gta4_mac_reply_timing\n"
+        self.assertEqual(duel.input_hooks("", "stock", False), (False, False))
+        self.assertEqual(duel.input_hooks(dodge, "full", False), (True, False))
+        for mode in ("reply", "both", "full-control"):
+            for adaptive in (False, True):
+                self.assertEqual(duel.input_hooks(reply, mode, adaptive), (False, True))
+        for mode in ("full", "stock", "guard", "feint"):
+            with self.assertRaisesRegex(ValueError, "200 ms"):
+                duel.input_hooks(reply, mode, False)
+        for symbols in ("", initial, dodge):
+            with self.assertRaisesRegex(ValueError, "adaptive"):
+                duel.input_hooks(symbols, "reply", True)
 
     def test_guard_and_punch_must_change_in_one_observed_pad_sample(self):
         with patch.object(sys, "path", [str(bench.ROOT / "tools/motion"), *sys.path]):

@@ -226,6 +226,28 @@ host with and without `--after-block`. Add `--guard` separately to test
 the opponent. These input schedules are artificial. The drill never
 calls the action selector on behalf of the controller.
 
+For [simultaneous release](../../docs/motion-guard-reply.ru.md), `--input release`
+holds A until a block reaction and switches to B after 125 ms of recoil.
+`--input release-y` requests Y instead. Both stop after one response command.
+Compare `--profile stock`, `--profile full-control` (200 ms) and `--profile full`
+(197 ms) on the ordinary `--duel` host. Check `release_sample` for matching
+CPad timestamps. A null result has no confirmed transfer. Compare `recoil_exits`,
+`duel_clip`, the first fresh contact and the change in the receiver's HP.
+An action linked from a recoil can bypass the idle selector entirely.
+
+To keep both table intervals at 200 ms, use the same `full-control` table
+on the comparison host and the separate reply host below. The latter uses
+the same CE input call as the dodge trial and leaves the first term intact.
+It accepts only `reply`, `both` or `full-control`. First run without `--adaptive`
+for the interval at the press. Repeat with `--adaptive` for the latest intervals.
+`reply_grants` records checks accepted by that hook, separate from moves played.
+
+```sh
+bash tools/macos/build_visual.sh --out "$PRIVATE/release" --deps "$MAC_DEPS" --lift "$PRIVATE_LIFT" --duel --melee-reply
+python3 -B tools/motion/duel.py --config "$PROFILE" --host "$PRIVATE/release/build/mac_visual" --out "$PRIVATE/same-a" --profile full-control --input release
+python3 -B tools/motion/duel.py --config "$PROFILE" --host "$PRIVATE/release/build/mac_visual" --out "$PRIVATE/same-b" --profile full-control --input release --adaptive
+```
+
 For the [manual feint](../../docs/motion-feint.ru.md), repeat `--input feint`
 once with `--profile stock` and once with `--profile feint` on the same host.
 The drill taps A after the observed jab or right straight starts and
@@ -306,8 +328,8 @@ The [optional post-block response](../../docs/motion-reply.ru.md)
 adds 16 short hooks in 900 independent probes, zero forced pairs.
 `both` combines the guard and the post-block response. The extra `feint`
 branch gives six guard transitions in 1,200 point-in-time probes and no
-forced pair. `full` combines all three options. Only `guard`, `both` and
-`full` add a 335th result. Pick just one table for the
+forced pair. `full` and `full-control` combine all three options.
+Only `guard`, `both` and the two combined tables add a 335th result. Pick just one table for the
 live game. Installing a second loose file at the same path replaces the
 first, so use the generated combined file to compare multiple features.
 The check uses an isolated, pinned Delirium build. No Delirium code ships.
