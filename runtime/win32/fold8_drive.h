@@ -118,6 +118,7 @@ static struct fold_drive_state {
     uint32_t released_car;
 #endif
     int dir, csv, hidden, model_requested, forced, tasked, signal, park, park_gap, rainy;
+    struct { int enabled; uint64_t since; float x,y; } lap;
     enum fold_drive_stage stage;
     uint64_t next, deadline, start, assigned, stopped, last_signal, sample, streaming;
     uint32_t ped, id, car, model, thread_id, frame;
@@ -219,8 +220,8 @@ static int fold_drive_open(int dir, uint64_t now) {
     const char *marker = park ? "fold-park" : "fold-drive";
     if (fstatat(dir, marker, &st, AT_SYMLINK_NOFOLLOW) || !S_ISREG(st.st_mode) ||
         st.st_uid != getuid() || st.st_nlink != 1) return 0;
-    /* Each marker accepts one exact alternative to the empty request.
-     * The host stages these atomically, before the next game tick. */
+    /* The host stages the five-byte alternatives atomically. */
+    int lap = 0;
     if (st.st_size) {
         if (st.st_size != 5) return 0;
         int f = openat(dir, marker, O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC);
@@ -229,12 +230,15 @@ static int fold_drive_open(int dir, uint64_t now) {
         char bytes[6];
         int ok = !fstat(f, &opened) && opened.st_dev == st.st_dev &&
                  opened.st_ino == st.st_ino && opened.st_nlink == 1 &&
-                 read(f, bytes, sizeof(bytes)) == 5 && !memcmp(bytes, park ? "rainy" : "21min", 5);
+                 read(f, bytes, sizeof(bytes)) == 5;
         if (close(f) || !ok) return 0;
+        lap = !park && !memcmp(bytes, "lap21", 5);
+        if (!lap && memcmp(bytes, park ? "rainy" : "21min", 5)) return 0;
     }
     if (unlinkat(dir, marker, 0)) return 0;
     fd_state.duration_ms = !park && st.st_size ? 1260000 : 190000;
     fd_state.rainy = park && st.st_size;
+    fd_state.lap.enabled = lap;
     fd_state.park = park;
     fd_state.dir = dir;
     fd_state.deadline = now + 15000;
@@ -473,6 +477,9 @@ static void fold_drive_step(struct fold_drive_call *d, uint64_t now) {
         s->stage=FD_DRIVING; s->start=s->sample=now; s->deadline=now+s->duration_ms+15000;
         memcpy(s->previous,s->pos,sizeof(s->pos));
         if (s->park) {s->next=now;return;}
+        if (s->lap.enabled) {
+            s->lap.since=now; s->lap.x=s->pos[0]; s->lap.y=s->pos[1];
+        }
         fold_drive_assign(d,now);
         fold_drive_note("start",now);
         s->next=now+240; return;
@@ -509,9 +516,17 @@ static void fold_drive_step(struct fold_drive_call *d, uint64_t now) {
     s->sample=now; s->previous_speed=s->speed; s->next=now+240;
     memcpy(s->previous,s->pos,sizeof(s->pos));
     fold_drive_note("drive",now);
+    /* A retry, cycling lights and spinning wheels cannot reset this clock. */
+    if (s->lap.enabled) {
+        if (now-s->lap.since>78000) {fold_drive_fail("no-travel");return;}
+        if (hypotf(s->pos[0]-s->lap.x,s->pos[1]-s->lap.y)>=23.f) {
+            s->lap.since=now; s->lap.x=s->pos[0]; s->lap.y=s->pos[1];
+        }
+    }
     const float *pt=fold_drive_goals[s->goal];
     if (hypotf(s->pos[0]-pt[0],s->pos[1]-pt[1])<23 && now-s->assigned>1800) {
-        s->goal=(s->goal+1)%(sizeof(fold_drive_goals)/sizeof(fold_drive_goals[0]));
+        if (s->lap.enabled && s->goal==6) s->goal=2;
+        else s->goal=(s->goal+1)%(sizeof(fold_drive_goals)/sizeof(fold_drive_goals[0]));
         s->retries=0;
         fold_drive_assign(d,now);
     } else if (s->stopped && now-s->stopped>3*26000) {
