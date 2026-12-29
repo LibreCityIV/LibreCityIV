@@ -819,12 +819,13 @@ static uint32_t convert_guest_pcm_to_s16(const uint8_t *src, uint32_t src_bytes,
 }
 
 /* ---- Buffer Queue Reclamation & Mode Transitions ---- */
-static void reclaim_stream_buffers_locked(ds_buffer_t *b) {
+static void reclaim_stream_prefix_locked(ds_buffer_t *b, uint32_t limit) {
     if (!b->al_source || b->al_q_count == 0u) return;
     ALint processed = 0;
     alGetSourcei(b->al_source, AL_BUFFERS_PROCESSED, &processed);
     record_al_err_locked();
     if (processed <= 0) return; /* NEVER unqueue when AL_BUFFERS_PROCESSED == 0 */
+    if (processed > (ALint)limit) processed = (ALint)limit;
     while (processed > 0 && b->al_q_count > 0u) {
         ALuint unq = 0;
         alSourceUnqueueBuffers(b->al_source, 1, &unq);
@@ -834,6 +835,10 @@ static void reclaim_stream_buffers_locked(ds_buffer_t *b) {
         b->al_q_count--;
         processed--;
     }
+}
+
+static void reclaim_stream_buffers_locked(ds_buffer_t *b) {
+    reclaim_stream_prefix_locked(b, b->al_q_count);
 }
 
 static void switch_to_streaming_locked(ds_buffer_t *b) {
@@ -1049,6 +1054,29 @@ static void dma_dispatch_notification(const dma_fire_cand_t *c) {
     }
 }
 
+static void dma_restart_locked(ds_buffer_t *b, uint32_t previous) {
+    if (!b->al_source || !b->al_q_count) return;
+
+    ALint state = AL_PLAYING;
+    alGetSourcei(b->al_source, AL_SOURCE_STATE, &state);
+    if (state == AL_PLAYING) return;
+
+    if (state == AL_STOPPED) {
+        /* The mixer can drain the queue during refill. OpenAL then reports
+         * even newly appended buffers as processed. Only the prefix from
+         * before the refill is known to have finished. */
+        if (previous) reclaim_stream_prefix_locked(b, previous);
+        if (b->al_q_count < 6u) {
+            g_dma_underruns++;
+            dma_prime_silence_locked(b, 6u - b->al_q_count);
+        }
+    }
+    if (b->al_q_count >= 4u) {
+        alSourcePlay(b->al_source);
+        record_al_err_locked();
+    }
+}
+
 static void *dma_thread_main(void *arg) {
     (void)arg;
 #if defined(__linux__) || defined(__ANDROID__)
@@ -1156,20 +1184,7 @@ static void *dma_thread_main(void *arg) {
                     if (!dma_pull_one_slice_locked(b, 1)) break;
                 }
 
-                if (b->al_source && b->al_q_count > 0u) {
-                    ALint state = AL_STOPPED;
-                    alGetSourcei(b->al_source, AL_SOURCE_STATE, &state);
-                    if (state != AL_PLAYING) {
-                        if (state == AL_STOPPED && b->al_q_count < 6u) {
-                            g_dma_underruns++;
-                            dma_prime_silence_locked(b, 6u - b->al_q_count);
-                        }
-                        if (b->al_q_count >= 4u) {
-                            alSourcePlay(b->al_source);
-                            record_al_err_locked();
-                        }
-                    }
-                }
+                dma_restart_locked(b, q);
                 g_dma_last_q_depth = b->al_q_count;
 
                 if (b->dma_notify_credits > 0u && b->dma_ring_count > 0u && cand_cnt < 8) {

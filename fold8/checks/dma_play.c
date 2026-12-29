@@ -144,6 +144,23 @@ int main(void) {
     ok = ok && b->playing && !b->al_q_count && b->dma_last_pull_bytes == 4 &&
          b->dma_notify_credits == credits && b->dma_last_tick_ns == tick && !g_dma_al_err;
     check_admission(b);
+
+    /* The mixer drains after DMA's first reclamation but before the refill.
+     * OpenAL reports BOTH the old block and the fresh one as processed. */
+    dma_prime_silence_locked(b, 1);
+    alSourcePlay(b->al_source);
+    reclaim_stream_buffers_locked(b);
+    uint32_t previous = b->al_q_count;
+    uint64_t completed = b->stream_completed_bytes;
+    alcRenderSamplesSOFT(g_al_device, samples, 384);
+    b->src_bits = 16;
+    assert(previous == 1 && dma_pull_one_slice_locked(b, 1));
+    alGetSourcei(b->al_source, AL_BUFFERS_PROCESSED, &processed);
+    assert(processed == 2);
+    dma_restart_locked(b, previous);
+    alGetSourcei(b->al_source, AL_SOURCE_STATE, &state);
+    assert(state == AL_PLAYING && b->stream_completed_bytes == completed + 1024 &&
+           b->al_q_count == 6 && !g_dma_al_err);
     alDeleteSources(1, &b->al_source);
     alDeleteBuffers(GTA4_DS_STREAM_QUEUE_BUFS, b->al_queue_bufs);
     assert(alGetError() == AL_NO_ERROR);
