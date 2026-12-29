@@ -248,6 +248,13 @@ class RipplePixelsTest(unittest.TestCase):
         self.assertEqual(self.run_log(log)["frames"][0]["frame"], 10)
         result = px.audit(self.root, foot=True)
         self.assertEqual(result["step"]["material"], 97)
+        self.assertNotIn("center_xyz", result["step"])
+        projected = log.replace("result=created", "result=created x=2 y=1 z=4.070 center_z=4.000")
+        (self.root / "run.log").write_text(projected)
+        self.assertEqual(px.audit(self.root, foot=True)["step"]["center_xyz"], [2, 1, 4])
+        (self.root / "run.log").write_text(projected.replace("center_z=4.000", "center_z=3.500"))
+        with self.assertRaisesRegex(ValueError, "support plane"):
+            px.audit(self.root, foot=True)
         self.assertEqual([r["player"] for r in result["frames"]], [2, 2, 2])
         self.assertEqual([r["step_age_ms"] for r in result["frames"]], [None]*3)
         # A previous wave may have been drawn earlier in the same game tick.
