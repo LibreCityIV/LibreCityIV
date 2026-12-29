@@ -4,6 +4,24 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-split"></a>
+## 29 December 2026 · Does splitting command buffers save frame time?
+
+Isolated [Lab 3](#lab-guard) build `4efefb5`, APK SHA-256 `9481408af61ed90efdbd63ff05451e599b109ad89777f768812d61a2a1c6860f`, DXVK `d88e73cd2bc32f4c`. Same High route and settings as [the USB control](#lab-usb-aa). Turnip, 60 Hz, PS12, reserve, absolute sleep, Clip Capture off. A uses the usual DXVK secondary commands. B starts another secondary at eligible 112-draw boundaries within one MRT rendering. Confirmed the selected path in each process. Perfetto scheduling, GPU memory, direct reclaim and SurfaceFlinger stages cover each 170 s sample. CPU uses scheduled time times the current CPU frequency. KGSL gives device-wide active GPU cycles. Both are estimates per displayed interval. A positive change of GPU memory contributes to turnover. It gives no peak or allocation-site attribution.
+
+| Run | Distance m | Display intervals | >49.9 / max ms | CPU / GPU Mcycles | Steps ≥128 KiB / all positive MiB | dxvk-cs direct reclaim count / total / max ms | Peak SKIN °C / status |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 01 A | 940 | 5,100 | 1 / 50.00 | 108.12 / 8.16 | 190 / 45.62 | 456 / 88.14 / 2.29 | 42.0 / 2 |
+| 02 B | 939 | 5,101 | 1 / 58.31 | 109.07 / 8.16 | 44 / 27.08 | 226 / 125.36 / 17.35 | 42.1 / 2 |
+| 03 B | 1,142 | 5,100 | 2 / 166.30 | 108.22 / 8.11 | 55 / 28.82 | 235 / 130.36 / 16.81 | 42.3 / 2 |
+| 04a A | 927 | 5,100 | 0 / 37.50 | 112.63 / 8.36 | 187 / 43.76 | 236 / 47.84 / 18.55 | 41.7 / 1 |
+
+**Keep splitting out of the default.** Compare A to B in both orders. Of 56 and 53 moving windows on 01/02, 47 matched by goal, position within 10 m, speed within 3 m/s and course within 10°. Across 2,397 and 2,398 intervals both had zero long displays. Large steps fell from 138 to 41 but total direct reclaim across all IV threads rose from 56.84 to 104.32 ms. On 04a/03 only 32 of 59 and 66 windows matched, 91 to 26 large steps and 35.78 to 93.20 ms. Between 100 and 600 m, 26 of 30 and 29 windows matched on motion and within 5% on mean CPU and active GPU clocks in the first pair. CPU 109.16 to 109.09 Mcycles, GPU 8.44 to 8.40, reclaim 31.93 to 100.90 ms. Only 6 of 28 and 32 passed in reverse. No consistent evidence of smoother play or energy savings. Check reuse of finished command pools without splitting.
+
+**Separate stall.** On 03 at +112.73 s, the gap before Present 5,212 was 157.07 ms. Render used 12.34 ms CPU and spent 122.88 ms asleep until Main woke it. Main slept 50.05, 10.55, 39.31 and 32.47 ms. Worker 2017 woke it on the second and fourth occasions and slept ten times for about 10 ms in this episode. No direct reclaim there. Test [the targeted wake](#lab-nav-stalls) with both switch stacks. The other three traces each had less than 1 ms total Main sleep ending in a wake by 2017.
+
+**Validity.** No replacements or trace data loss in the four drives. Starting live SKIN 36.4, 36.2, 36.6 and 35.9 °C. Excluded 04 before motion. IV consumed the start signal before the host verified it. The first loaded row survived. Now verify its bytes before atomic rename. All five guest exits clean, copied slot and protected installs unchanged. Lab host checks passed with the three private trace skips.
+
 <a id="lab-usb-aa"></a>
 ## 29 December 2026 · Matched build, different kinds of pause
 
