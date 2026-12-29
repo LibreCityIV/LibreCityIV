@@ -7,7 +7,7 @@ from unicorn.x86_const import UC_X86_REG_ECX, UC_X86_REG_ESP
 
 import ce_jit
 from motion_ce import C, DATA, clock, floats, reference, words
-from motion_guard_reply import guard, request, roster, rows
+from motion_guard_reply import accepts, guard, request, roster, rows
 
 STAMP = DATA + 0x32000
 
@@ -92,12 +92,43 @@ def controls(image, rule, full):
             raise ValueError("late release, rearm, expiry or ambiguous chronology")
 
 
+def follow_up(image, stock, reply, full, name):
+    """Bound reuse of the same edge. Do not invent a hit to start recoil."""
+    rule = reply[name]
+    hook = stock[rule[39]]
+    recoil_action = stock[hook[34]]
+    recovery = stock[recoil_action[39]]
+    uppercut = stock[recovery[34]]
+    for row in (hook, recoil_action, recovery, uppercut):
+        if row != reply[row[0]] or row != full[row[0]]:
+            raise ValueError("changed stock follow-up")
+    if (recoil_action[8] != "1" or uppercut[16:20] != rule[16:20]
+            or any(r[36:40:2] != ["None", "None"] for r in (hook, recovery))):
+        raise ValueError("expected only contact recoil, then a strike on the same button")
+    for step, early, remaining in ((16, 10, 16), (33, 5, 0), (34, 4, 0)):
+        ages = [step * i for i in range(64)]
+        for at, age, tail in ((132, early, remaining), (300, 0, (200 // step - 1) * step)):
+            first = at + step * age
+            if not recoil(image, first, step) or (age and recoil(image, first - step, step)):
+                raise ValueError("unexpected first overlap")
+            if (not ordered(image, request(rule, ages, age, age))[0]
+                    or not accepts(image, rule, step, age, age + 20)):
+                raise ValueError("missing ordered or previously unguarded response")
+            last = age + tail // step
+            if (not accepts(image, uppercut, step, last, last)
+                    or accepts(image, uppercut, step, last + 1, last + 1)):
+                raise ValueError("unexpected remaining press history")
+            print(name, uppercut[0], "step", step, "press", at, "remaining ms", tail)
+
+
 def check(game):
     image = ce_jit.read_image(game / "GTAIV.exe")
     files = roster.loose(game)
+    stock = rows(files[guard.TABLE])
     reply, full = (rows(guard.generate(files, mode)) for mode in ("reply", "full"))
     for name in ("MotionReplyR", "MotionReplyL"):
         controls(image, reply[name], full[name])
+        follow_up(image, stock, reply, full, name)
     for pattern in ((33,), (33, 33, 34), (34,) * 3 + (33,) * 6, (16, 17, 17), (17,) * 6 + (16,) * 3):
         counts = [0, 0, 0]
         for offset in range(len(pattern)):
