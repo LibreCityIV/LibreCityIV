@@ -1,0 +1,149 @@
+"""CE skinning palette and optional player stop. Artificial rig, no game launch."""
+import argparse
+import ctypes
+import math
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+
+from unicorn.x86_const import UC_X86_REG_ESP
+
+import ce_jit
+from ce_cases import RETURN
+from motion_ce import A, B, C, D, DATA, E, F, G, H, I, J, floats, reference, words
+from motion_support import matrix
+
+ROOT = Path(__file__).resolve().parents[2]
+PED, SKEL, WORLD, BANK, MAT, OUT = A, B, D, E, G, H
+SP = DATA + 0x30000
+
+
+def pose(image, n, bind):
+    # No game assets. A torso, head, two feet and an arm, in world space.
+    tags = {0x4B2: 2, 0x4B5: 4, 0x1A4: 5, 0x1A9: 6}
+    parents = [0, 0, 1, 2, 3, 1, 1, 3] + [1]*(n-8)
+    points = [(0, 0, 0), (0, 0, .9), (0, 0, 1), (0, 0, 1.4),
+              (0, 0, 1.65), (-.2, 0, .1), (.2, .3, .1), (.3, 0, 1.4)]
+    world = b"".join(matrix(x+12, y+5, z+3) for x, y, z in points)
+    mem = {PED+0x100: words(SKEL), PED+0x20: words(MAT), PED+0x219: b"\1", PED+0x1F0: floats(200),
+           SKEL+4: words(C), SKEL+16: words(n, WORLD, BANK), BANK: words(WORLD),
+           C: words(0, I, 0, J), I: words(*parents), J: matrix(0, 0, 0)*n,
+           C+0x14: words(n), C+0x1C: words(14 if bind else 2, F, len(tags)),
+           F: b"".join(struct.pack("<HH", k, v) for k, v in sorted(tags.items())),
+           WORLD: world + matrix(12, 5, 3)*(n-8), OUT: words(n),
+           SP: words(RETURN, SKEL, int(bind), 1)}
+    if bind:
+        mem[SKEL+0x24] = words(BANK+16)
+        mem[BANK+20] = words(BANK+32)
+        mem[BANK+32] = floats(0, 0, .5, 0)*n
+    # The bind-pose path needs room for CE's temporary matrix array.
+    def stack(cpu, pc, size, data):
+        if pc == 0xDE93E0:
+            cpu.reg_write(UC_X86_REG_ESP, SP)
+
+    case = dict(name="stride", ecx=OUT, va=0xDE93E0, args=[], mem=mem, out=[(OUT, 32+48*n)])
+    mem[OUT], = reference(case, image, instruction_hook=stack)["out"]
+    return mem
+
+
+def native(work):
+    # __real has already run in Unicorn. Verify its output alone is changed.
+    lib = work / "stride.so"
+    link = "-dynamiclib" if sys.platform == "darwin" else "-shared"
+    subprocess.run(["clang", "-O2", "-Wall", "-Wextra", "-Werror", "-fPIC", link,
+                    "-I", ROOT / "runtime/core", ROOT / "runtime/motion/ce_stride.c",
+                    "-x", "c", "-", "-o", lib], check=True, input=b"""
+#include "mem.h"
+uint8_t *g_gta4_mem_base;
+int gta4_mem_query(uint32_t p, uint32_t *b, uint32_t *n, int *a) {
+    *b=0x03000000; *n=0x100000; *a=GTA4_PROT_RW; return p-*b < *n;
+}
+void __real_L_00DE93E0(CPU *c) { c->ecx=0; c->esp+=16; }
+void __wrap_L_00DE93E0(CPU *);
+void draw(uint32_t dst, uint32_t sp) {
+    CPU c={0}; c.ecx=dst; c.esp=sp; __wrap_L_00DE93E0(&c);
+}
+""")
+    dll = ctypes.CDLL(str(lib))
+    memory = ctypes.create_string_buffer(DATA+0x100000)
+    ctypes.c_void_p.in_dll(dll, "g_gta4_mem_base").value = ctypes.addressof(memory)
+    return dll, memory
+
+
+def check(image, dll, memory, n, bind):
+    mem = pose(image, n, bind)
+    for address, data in mem.items():
+        memory[address:address+len(data)] = data
+
+    def draw(active):
+        raw = mem[OUT]
+        memory[OUT:OUT+len(raw)] = raw
+        arena = memory[DATA:SP+16]
+        count = dll.gta4_stride_applied()
+        dll.draw(OUT, SP)
+        result = memory[OUT:OUT+len(raw)]
+        if (result != raw) != active or dll.gta4_stride_applied() != count + active:
+            raise ValueError("unexpected palette edit")
+        for i in (2, 3, 4, 7):
+            slot = OUT + 32 + 48*i
+            memory[slot:slot+48] = raw[slot-OUT:slot-OUT+48]
+        if arena != memory[DATA:SP+16]:
+            raise ValueError("changed feet, root, simulation or unrelated palette bytes")
+        return result
+
+    def sample(ms, x, y):
+        memory[MAT:MAT+64] = matrix(x, y, 0)
+        dll.gta4_stride_sample(PED, ms, 1)
+
+    travel = []
+    for step in (16, 33, 50):
+        for dx, dy in ((1, 0), (0, -1), (-.6, .8)):
+            for speed in (1.5, 3.6):
+                dll.gta4_stride_sample(0, 0, 0)
+                for i in range(-12, 1):
+                    sample(1000+i*step, speed*dx*i*step/1000, speed*dy*i*step/1000)
+                draw(False)
+                for i in range(1, round(120/step)+1):
+                    sample(1000+i*step, 0, 0)
+                result = draw(speed > 2)
+                if speed > 2:
+                    def origin(k):
+                        row = struct.unpack_from("<12f", result, 32+48*k)
+                        return [row[i+3]+(.5*row[i+2] if bind else 0) for i in (0, 4, 8)]
+                    head, waist = origin(4), origin(2)
+                    distance = dx*head[0]+dy*head[1]
+                    travel.append(distance)
+                    if not (.096 < distance < .110 and abs(math.dist(head, waist)-.65) < 1e-5):
+                        raise ValueError(f"unexpected head travel {distance}")
+                    memory[SP+4:SP+8] = words(SKEL+512)
+                    draw(False)
+                    memory[SP+4:SP+8] = words(SKEL)
+                    # Restart across the original trajectory. Keep residual
+                    # momentum on the original axis while the player turns.
+                    sample(1000+(i+1)*step, -dy*step*.004, dx*step*.004)
+                    resumed = draw(True)
+                    if abs(struct.unpack_from("<f", resumed, 32+48*4+8)[0]*dy -
+                           struct.unpack_from("<f", resumed, 32+48*4+24)[0]*dx) > .0001:
+                        raise ValueError("residual steered into the next step")
+                    if step == 33:
+                        for k in range(i+2, 24):
+                            sample(1000+k*step, -dy*step*.004, dx*step*.004)
+                    else:
+                        dll.gta4_stride_sample(PED, 1200, 0)
+                    draw(False)
+    print(n, "bones", "bind" if bind else "direct",
+          "head %.1f to %.1f mm" % (1000*min(travel), 1000*max(travel)),
+          "run, walk, restart, other actor and off passed")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--pe", type=Path, required=True)
+    image = ce_jit.read_image(parser.parse_args().pe)
+    with tempfile.TemporaryDirectory() as work:
+        dll, memory = native(Path(work))
+        for n in (80, 90):
+            for bind in (False, True):
+                check(image, dll, memory, n, bind)
