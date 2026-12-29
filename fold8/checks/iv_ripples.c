@@ -15,7 +15,7 @@ enum { RS = 0x02185848, M = 0x01D40EF0, VB = 0x20000, NODE = 0x30000 };
 static unsigned local, ocean, last;
 static unsigned queries;
 static int dry_center, no_hit, reset_during_query;
-static enum { STREET, STRIP, DIAGONAL, LINE_ONLY } narrow;
+static enum WetPatch { STREET, STRIP, DIAGONAL, LINE_ONLY, POCKET } narrow;
 #ifdef GTA4_PASS953
 void gta4_ripple_subject(int);
 #endif
@@ -42,6 +42,7 @@ void L_010C8880(CPU *c) {
         float u = -.6f*(x-2) - .8f*(y-1), v = .8f*(x-2) - .6f*(y-1);
         dry = u < -.20f || u > .25f || v < -.35f || (narrow == LINE_ONLY && y != 1);
     }
+    if (narrow == POCKET) dry = x < 1.92f || x > 2.31f || y < .82f || y > 1.10f;
     wr32(hit + 0x48, 0x1000000 | (dry ? 8 : x < 2 ? 97 : 96));
     ++queries;
     if (reset_during_query) {
@@ -220,14 +221,16 @@ static void check_curb(void) {
     step(12033, 1, 2);
     render(12033, 6);
 
-    /* A 45 cm wet strip ends at the curb. Both soles arrive in one
-     * tick. The dry sole must not cost the wet one its entire width. */
-    for (unsigned n = 0; n < 6; ++n) {
+    /* Two soles in one tick. Vary the dry foot position and order.
+     * On the diagonal +Y misses. In the pocket both Y half-rays miss.
+     * The line control has no wet Y extent on either side. */
+    static const struct { enum WetPatch shape; float x, y; } cases[] = {
+        {STRIP, 2.3f, 1}, {DIAGONAL, 1.82f, .76f}, {LINE_ONLY, 1.82f, .76f}, {POCKET, 2.32f, 1}
+    };
+    for (unsigned n = 0; n < 2 * (sizeof cases / sizeof cases[0]); ++n) {
         unsigned ms = 13000 + n*1000, before = queries, wet_first = n % 2;
-        /* On the diagonal both X half-rays hit but +Y misses.
-         * The line control has no wet Y extent on either side. */
-        narrow = n < 2 ? STRIP : n < 4 ? DIAGONAL : LINE_ONLY;
-        float x = narrow == STRIP ? 2.3f : 1.82f, y = narrow == STRIP ? 1 : .76f;
+        narrow = cases[n/2].shape;
+        float x = cases[n/2].x, y = cases[n/2].y;
         gta4_ripples_start(1);
         cpu.esp = 0x80000;
         if (wet_first) step(ms, 1, 2);
@@ -243,8 +246,14 @@ static void check_curb(void) {
                 float a = rdss(VB+i*36)-2, b = rdss(VB+i*36+4)-1;
                 float u = narrow == STRIP ? a : -.6f*a - .8f*b;
                 float v = narrow == STRIP ? b : .8f*a - .6f*b;
-                assert(u >= -.20f && u <= .25f && v >= -.35f);
+                if (narrow == POCKET) assert(a >= -.08f && a <= .31f && b >= -.18f && b <= .1f);
+                else assert(u >= -.20f && u <= .25f && v >= -.35f);
             }
+        }
+        if (narrow == POCKET) {
+            render(ms+340, 6);
+            assert(rdss(VB) == 2.275f && rdss(VB+3*36) == 2);
+            assert(rdss(VB+4) == 1 && rdss(VB+2*36+4) == .8625f);
         }
     }
     narrow = STREET;
