@@ -45,6 +45,95 @@ static void check_admission(ds_buffer_t *b) {
     assert(g_notify_events_fired == before + 1 && !b->dma_notify_credits && b->dma_next_notify_idx == 1);
 }
 
+/* Block the real DMA worker inside a fake device start, without using a
+ * speaker. A new BACK, HOME or Stop may arrive before the call completes. */
+#include <stdatomic.h>
+static atomic_int entered, ready;
+static void wait_ms(void) { nanosleep(&(struct timespec){0,1000000}, NULL); }
+int gta4_heap_free(uint32_t p) { assert(p == 0x10000); return 1; }
+static void ALC_APIENTRY park_device(ALCdevice *d) { assert(d == g_al_device); }
+static void ALC_APIENTRY resume_device(ALCdevice *d) {
+    assert(pthread_equal(pthread_self(), g_dma_thread) && d == g_al_device);
+    int call = atomic_fetch_add(&entered, 1) + 1;
+    while (atomic_load(&ready) < call) wait_ms();
+}
+static void *close_during_start(void *unused) {
+    (void)unused;
+    gta4_audio_shutdown();
+    return NULL;
+}
+static void check_resume(ds_buffer_t *b) {
+    alarm(12);
+    g_dma_started = 0;
+    assert(b->playing);
+    g_al_inited = 1;
+    p_alcDevicePauseSOFT = park_device;
+    p_alcDeviceResumeSOFT = resume_device;
+    gta4_audio_set_paused(1);
+    assert(!gta4_audio_resume_on_dma());
+    pthread_mutex_lock(&g_al_lock);
+    ensure_dma_thread_locked();
+    g_notify_active_streams = 1;
+    pthread_mutex_unlock(&g_al_lock);
+    assert(!gta4_audio_resume_on_dma());
+    pthread_mutex_lock(&g_al_lock);
+    g_notify_active_streams = 0;
+    pthread_mutex_unlock(&g_al_lock);
+    ALint before = offset(b->al_source);
+    for (int i = 1; i <= 4; ++i) {
+        gta4_audio_set_paused(1);
+        assert(gta4_audio_resume_on_dma());
+        while (atomic_load(&entered) < i) wait_ms();
+        assert(gta4_audio_is_paused()); /* The lock is free during restart. */
+        assert(gta4_audio_resume_on_dma()); /* coalesce */
+        if (i == 4) {
+            pthread_t t;
+            assert(!pthread_create(&t,NULL,close_during_start,NULL));
+            for (;;) {
+                pthread_mutex_lock(&g_al_lock);
+                int closing = g_dma_stop;
+                pthread_mutex_unlock(&g_al_lock);
+                if (closing) break;
+                wait_ms();
+            }
+            atomic_store(&ready,i);
+            assert(!pthread_join(t,NULL) && !g_al_device && !g_dma_started);
+            break;
+        }
+        if (i > 1) gta4_audio_set_paused(1);
+        if (i > 1) {
+            /* The output can call back before its start returns. */
+            float out[192*2] = {0};
+            alcRenderSamplesSOFT(g_al_device,out,192);
+            ALint cursor = offset(b->al_source);
+            if (cursor != before)
+                fprintf(stderr,"muted cursor moved %d -> %d\n",before,cursor);
+            assert(cursor == before);
+        }
+        if (i == 3) assert(gta4_audio_resume_on_dma());
+        atomic_store(&ready,i);
+        for (;;) {
+            pthread_mutex_lock(&g_al_lock);
+            int busy = g_resume_busy || g_resume_wanted;
+            pthread_mutex_unlock(&g_al_lock);
+            if (!busy) break;
+            wait_ms();
+        }
+        ALfloat gain = -1;
+        alGetListenerf(AL_GAIN,&gain);
+        assert(gta4_audio_is_paused() == (i == 2));
+        assert(gain == (i == 2 ? 0.f : 1.f));
+        pthread_mutex_lock(&g_al_lock);
+        ALint st;
+        alGetSourcei(b->al_source,AL_SOURCE_STATE,&st);
+        assert(st == AL_PLAYING);
+        assert(offset(b->al_source) == before && b->al_q_count >= 6);
+        pthread_mutex_unlock(&g_al_lock);
+    }
+    assert(atomic_load(&entered) == 4);
+    alarm(0);
+}
+
 int main(void) {
     const uint32_t obj = GTA4_COM_ARENA_BASE, sp = 0x12000;
     g_gta4_mem_base = mmap(NULL, obj + 16384, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
@@ -161,12 +250,7 @@ int main(void) {
     alGetSourcei(b->al_source, AL_SOURCE_STATE, &state);
     assert(state == AL_PLAYING && b->stream_completed_bytes == completed + 1024 &&
            b->al_q_count == 6 && !g_dma_al_err);
-    alDeleteSources(1, &b->al_source);
-    alDeleteBuffers(GTA4_DS_STREAM_QUEUE_BUFS, b->al_queue_bufs);
-    assert(alGetError() == AL_NO_ERROR);
-    alcMakeContextCurrent(NULL);
-    alcDestroyContext(g_al_ctx);
-    alcCloseDevice(g_al_device);
+    check_resume(b);
     munmap(g_gta4_mem_base, obj + 16384);
     return ok ? 0 : 1;
 }
