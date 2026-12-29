@@ -107,7 +107,7 @@ def main():
     cp, stdlib = apk.kotlin(cache, offline=True)
     java = "java"
     if platform.system() == "Darwin":
-        home = subprocess.check_output(["/usr/libexec/java_home", "-v", "17"], text=True).strip()
+        home = apk.mac_java_home()
         java = Path(home) / "bin/java"
     with tempfile.TemporaryDirectory(dir=work) as folder:
         tmp = Path(folder)
