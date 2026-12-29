@@ -13,7 +13,7 @@ TABLES = {
     "reply": "ea48245bf6ab121063b4b3256ad0437dca2ee7c6a5f03c127458e493dbf5a421",
     "both": "abec8f4404f27dbee39f57f9116e1fedb818deea9b705f5db2470794bb0c2ca2",
     "feint": "c57f6125763e9e724c6b219343065a7c1dbaf43ffe2c6aad5c60139bb31d7016",
-    "full": "59d21dff86a17067dadbdbb0104c8a0674788c98a8e240f8847140d573601e29",
+    "full": "ccb28b9a61d6274deebd68e3c509146189e60058b7fc7bdfed18d5285899e752",
 }
 # These are names of existing decisions. Borrow the opponent move, time
 # window and relative height. The defender never receives the player's inputs.
@@ -63,7 +63,7 @@ def bare_opponent(fields):
     return check
 
 
-def replies(fields, rows, check):
+def replies(fields, rows, check, *, simultaneous=False):
     # Reuse the two follow-ups to an ordinary straight.
     released = fields("Block_High_Outro_p_Act")
     locked = fields("LockOn_Jab_Act")
@@ -73,6 +73,12 @@ def replies(fields, rows, check):
         rule = fields(f"hook_{side}_Act")
         rule[0], rule[4], rule[7], rule[9] = "MotionReply" + side, "player", "1", "1.0 : 500.0"
         rule[20:25] = released[15:20]
+        # A press needs the preceding sample inside 200 ms. HeldUp needs
+        # the last down sample outside its interval. On a shared edge at
+        # 33 ms per tick both point to the same sample, six ticks (198 ms)
+        # back. Only the combined trial admits that edge.
+        if simultaneous:
+            rule[24] = "0.197"
         rule[25:27] = locked[25:27]
         rule[31], rule[35], rule[36] = standing, "-0.30 : 0.30", check[0]
         rules.append(rule)
@@ -135,7 +141,7 @@ def insert(raw, profile="guard"):
         check = bare_opponent(fields)
         early.append(check)
         if reply:
-            early.extend(replies(fields, rows, check))
+            early.extend(replies(fields, rows, check, simultaneous=profile == "full"))
         if cancel:
             early.append(feint(fields, rows, check))
     if guard:

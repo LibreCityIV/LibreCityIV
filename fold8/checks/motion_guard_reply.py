@@ -16,7 +16,7 @@ def rows(raw):
             if len(f := line.split(",")) in (42, 43)}
 
 
-def accepts(image, rule, step, press, release, *, hold=False, rearm=False):
+def accepts(image, rule, step, press, release, *, hold=False, rearm=False, jitter=0):
     """Only the two input terms vary in an otherwise admissible CE action.
 
     press and release count samples back from now. -1 means still guarding.
@@ -41,7 +41,8 @@ def accepts(image, rule, step, press, release, *, hold=False, rearm=False):
             else:
                 down = i == press or (hold and i < press)
             samples.append(255 * int(down))
-            mem[ring + 8 * (-i % 64)] = words(samples[-1], 10000 - step * i)
+            age = step * i + (jitter if i else 0)
+            mem[ring + 8 * (-i % 64)] = words(samples[-1], 10000 - age)
         mem[pad + 0x2698 + binding * 16 + 4] = bytes([0, 0, *samples[:2]]) + words(0, ring)
     out = reference(case, image)
     if 0x13D9C00 not in out["path"]:
@@ -53,6 +54,7 @@ def check(game):
     image = ce_jit.read_image(game / "GTAIV.exe")
     files = roster.loose(game)
     stock, reply = rows(files[guard.TABLE]), rows(guard.generate(files, "reply"))
+    both, full = (rows(guard.generate(files, mode)) for mode in ("both", "full"))
     for side in ("Left", "Right"):
         name = f"DAM_Block_{side}_Res"
         if stock[name][36:40:2] != ["None", "None"] or reply[name][36:40:2] != ["MotionReplyR", "MotionReplyL"]:
@@ -74,7 +76,26 @@ def check(game):
                     or accepts(image, move, step, last, -1)
                     or accepts(image, move, step, last, last + 1, rearm=True)):
                 raise ValueError("expected an earlier release, never a held guard")
-    print("IV hook reads the edge. Equal 200 ms histories reject same-sample replies on B and Y.")
+        changed = full[move[0]]
+        if both[move[0]] != move or changed != move[:24] + ["0.197"] + move[25:]:
+            raise ValueError("unexpected reply change")
+        for delta in range(-1, 4):
+            if accepts(image, changed, 33, 5, 5, jitter=delta) != (0 <= delta <= 2):
+                raise ValueError("expected only 198, 199 and 200 ms, measured from the preceding sample")
+        for step in (4, 7, 8, 11, 16, 17, 25, 30, 32, 33, 34, 40, 50, 59, 66):
+            last = 200 // step - 1
+            same = (last + 1) * step > 197
+            for hold in (False, True):
+                if accepts(image, changed, step, last, last, hold=hold) != same:
+                    raise ValueError(f"{side}/{step}: unexpected same-sample response")
+            if not accepts(image, changed, step, last, last + 1):
+                raise ValueError("lost an existing response")
+            if (accepts(image, changed, step, last, last - 1)
+                    or accepts(image, changed, step, last, -1)
+                    or accepts(image, changed, step, last, last + 1, rearm=True)
+                    or accepts(image, changed, step, last + 1, last + 2)):
+                raise ValueError(f"{side}/{step}: stale strike or held guard")
+    print("B/Y same-sample input: reply rejects both, full admits 198–200 ms preceding samples.")
 
 
 if __name__ == "__main__":
