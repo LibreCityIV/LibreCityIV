@@ -82,7 +82,13 @@ RippleBounds gta4_ce_ripple_edge(CPU *c, uint32_t now, float x, float y, float z
         float wet[4] = {0}, limit[4] = {0.55f, 0.55f, 0.55f, 0.55f};
         unsigned rays = prior == RETRY ? 2 : 1; /* centres already sampled */
         for (unsigned pass = 0; pass < 3; ++pass) {
-            for (unsigned i = 0; i < 4 && rays < 9; ++i) {
+            /* A quad needs both width and depth. Refine the missing axis
+             * first. If both half-rays miss, spend the last ray closer to
+             * the sole instead of extending an otherwise empty strip. */
+            unsigned first = (wet[0] || wet[1]) && !wet[2] && !wet[3] ? 2 : 0;
+            for (unsigned side = 0; side < 4 && rays < 9; ++side) {
+                if (pass == 1 && rays == 8 && side >= 2 && !wet[first] && !wet[first+1]) break;
+                unsigned i = first ^ side;
                 if (wet[i] == limit[i]) continue;
                 float d = pass ? (wet[i] + limit[i]) * 0.5f : limit[i];
                 float a = d * axis[i][0], b = d * axis[i][1];
