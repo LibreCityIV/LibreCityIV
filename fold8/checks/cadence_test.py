@@ -64,6 +64,37 @@ class CadenceTest(unittest.TestCase):
         self.assertEqual(rows[0]["p95_ms"], "30.000000")
         self.assertEqual(rows[-1]["p95_ms"], "30.000001")
 
+    def test_p99_counts_boundary_gap_once(self):
+        boundary = 1_000_000_001
+        self.sample(1, "quiet", [0, boundary])
+        # Rank 99 is 1 ns above rank 98. Recounting the previous window or
+        # doubling the first new gap would push the outlier into the p99.
+        gaps = [900_000_001, 33_333_334] + [33_333_333] * 98
+        self.sample(2, "active", [0, *accumulate(gaps, initial=boundary)])
+        a, b = cadence.analyze(self.root, p99=True)
+        self.assertEqual((a["intervals"], a["p99_ms"]), (1, "1000.000001"))
+        self.assertEqual((b["overlap"], b["intervals"], b["over_49_9_ms"]), (2, 100, 1))
+        self.assertEqual((b["p95_ms"], b["p99_ms"], b["max_ms"]),
+                         ("33.333333", "33.333334", "900.000001"))
+
+    def test_p99_is_opt_in(self):
+        self.sample(1, "quiet", [-10, 0, 50_000_001])
+        self.sample(2, "active", [0, 50_000_001, 83_333_334])
+        cmd = [sys.executable, "-B", cadence.__file__, self.root]
+        self.assertNotIn("p99_ms", cadence.analyze(self.root)[0])
+        self.assertEqual(subprocess.check_output(cmd), (
+            b"run,i,phase,overlap,duplicates,intervals,duration_s,p95_ms,max_ms,"
+            b"over_49_9_ms,over_66_5_ms,quiet_inner,peaks_window_s,peaks_run_s\n"
+            b"probe,1,quiet,2,0,1,0.050000001,50.000001,50.000001,1,0,0,0.050000001,0.050000001\n"
+            b"probe,2,active,2,0,1,0.033333333,33.333333,33.333333,0,0,0,,\n"))
+        for flags in ([], ["--periods"]):
+            with self.subTest(flags=flags):
+                output = subprocess.check_output([*cmd, *flags, "--p99"], text=True)
+                a, b = csv.DictReader(io.StringIO(output))
+                self.assertEqual((a.pop("p99_ms"), b.pop("p99_ms")), ("50.000001", "33.333333"))
+                old = subprocess.check_output([*cmd, *flags], text=True)
+                self.assertEqual([a, b], list(csv.DictReader(io.StringIO(old))))
+
     def test_overlap_required(self):
         for offsets, message in [([1, 2], "overlap"), ([-10, 1], "overlap"),
                                  ([-10, -5, 0, 1], "overlap"), ([0, 0], "no new"),
@@ -92,6 +123,25 @@ class CadenceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "index"):
             cadence.analyze(self.root)
         (self.root / "layer").write_text(LAYER.replace("fold8/", "different/"))
+        with self.assertRaisesRegex(ValueError, "SurfaceView"):
+            cadence.analyze(self.root)
+
+    def test_collector_unwraps_only_one_matching_layer(self):
+        lab = LAYER.replace("fold8/", "fold8.lab/")
+        wrapped = "RequestedLayerState{" + lab + " parentId=17}"
+        for suffix in ("", "\n", "\r\n"):
+            self.assertEqual(cadence.canonical_layer(wrapped+suffix, cadence.LAB_PACKAGE), lab)
+        stock = wrapped.replace("fold8.lab/", "fold8/")
+        self.assertEqual(cadence.canonical_layer(stock, cadence.PACKAGE), LAYER)
+        for invalid in ("", lab, stock, wrapped+"\n"+wrapped, stock+"\n"+wrapped, wrapped+" extra",
+                        wrapped.replace("parentId=17", "parentId=-1"), wrapped.replace(" parentId=17", ""),
+                        wrapped.replace("fold8.lab/", "fold8.lab2/"), wrapped.replace("#42", ""),
+                        wrapped.replace("MainActivity", "OtherActivity"), "RequestedLayerState{X++ window#2 parentId=1}"):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                cadence.canonical_layer(invalid, cadence.LAB_PACKAGE)
+        with self.assertRaises(ValueError):
+            cadence.canonical_layer(wrapped, cadence.PACKAGE)
+        (self.root/"layer").write_text(wrapped)
         with self.assertRaisesRegex(ValueError, "SurfaceView"):
             cadence.analyze(self.root)
 

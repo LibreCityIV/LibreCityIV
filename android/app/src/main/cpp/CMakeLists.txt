@@ -424,6 +424,15 @@ if(GTA4_HAS_ADRENOTOOLS)
     add_dependencies(gta4recomp main_hook hook_impl file_redirect_hook gsl_alloc_hook)
 endif()
 
+set(GTA4_IV_FALL_OBJECT "" CACHE FILEPATH "Optional Motion Lab object from the matching CE lift")
+if(GTA4_IV_FALL_OBJECT)
+    if(NOT (GTA4_FOLD8_CE AND GTA4_LINK_LIFTED_ARCHIVE AND EXISTS "${GTA4_LIFTED_ARCHIVE}"))
+        message(FATAL_ERROR "Counter fall requires the full CE archive")
+    endif()
+    # Resolve this single translation unit before the static library. No
+    # change to the original archive, its dispatch table or native overrides.
+    target_sources(gta4recomp PRIVATE "${GTA4_IV_FALL_OBJECT}")
+endif()
 if(GTA4_LINK_LIFTED_ARCHIVE AND EXISTS "${GTA4_LIFTED_ARCHIVE}")
     message(STATUS "Linking prebuilt lifted ARM64 archive: ${GTA4_LIFTED_ARCHIVE}")
     add_library(gta4_lifted_arm64 STATIC IMPORTED GLOBAL)

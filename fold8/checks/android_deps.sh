@@ -16,11 +16,22 @@ export GTA4_BUILD_ROOT="$dest/work" GTA4_FOLD8_CE=1 GTA4_JOBS="${GTA4_JOBS:-5}"
 export SOURCE_DATE_EPOCH=946684800 TZ=UTC LC_ALL=C
 unset CFLAGS CXXFLAGS ASFLAGS LDFLAGS CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH
 unset CCC_OVERRIDE_OPTIONS DEPENDENCIES_OUTPUT COMPILER_PATH DESTDIR PKG_CONFIG_PATH
+mkdir "$dest/sources" "$GTA4_BUILD_ROOT"
 # NDK release targets still get -g. C++ lambda debug names and SDL's
 # assertions can otherwise retain the original checkout or installation path.
-export GTA4_ANDROID_PATH_FLAGS="-gline-tables-only -fdebug-compilation-dir=. \
-\"-ffile-prefix-map=$GTA4_BUILD_ROOT=./deps\" \"-ffile-prefix-map=$ANDROID_NDK_HOME=./ndk\""
-mkdir "$dest/sources" "$GTA4_BUILD_ROOT"
+GTA4_ANDROID_PATH_FLAGS="-gline-tables-only -fdebug-compilation-dir=."
+map_android_path() {
+    local path="$1" alias_path="${1#/private}"
+    GTA4_ANDROID_PATH_FLAGS+=" \"-ffile-prefix-map=$path=$2\""
+    # CMake on macOS can shorten /private/tmp and /private/var before
+    # passing __FILE__ to Clang. Map both names only for the same directory.
+    if [[ "$path" == /private/* && "$path" -ef "$alias_path" ]]; then
+        GTA4_ANDROID_PATH_FLAGS+=" \"-ffile-prefix-map=$alias_path=$2\""
+    fi
+}
+map_android_path "$GTA4_BUILD_ROOT" ./deps
+map_android_path "$ANDROID_NDK_HOME" ./ndk
+export GTA4_ANDROID_PATH_FLAGS
 python3 -B "$here/native_inputs.py" begin "$dest" game
 while read -r name sha url; do
     echo "Preparing $name"

@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 import sys
 
+import cadence
 import versus
 
 
@@ -101,6 +102,7 @@ def analyze(arm, winlator):
         raise ValueError("expected one Winlator run per ARM64 run, in matching order")
     if len({p.resolve() for p in arm + winlator}) != 2 * len(arm):
         raise ValueError("duplicate run")
+    cadence.same_package(arm)
     runs = [(read_run(a, False), read_run(w, True)) for a, w in zip(arm, winlator)]
     for selection in ("all", "before_walk", "quiet", "paired95", "paired100"):
         pooled = {"ARM64": [], "Winlator": []}

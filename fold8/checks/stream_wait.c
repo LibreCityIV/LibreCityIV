@@ -1,4 +1,4 @@
-// Mac probe for a single CE-style consumer and one simulated read completion.
+// Mac probes for CE loader waits and shutdown of an idle queue.
 // No game code or assets. Times are observations, never assertions.
 #include "../../runtime/win32/kernel32_shim.c"
 #include <assert.h>
@@ -6,9 +6,15 @@
 #error This probe needs assertions enabled.
 #endif
 
-static uint8_t arena[256];
+static uint8_t arena[512];
 uint8_t *g_gta4_mem_base = arena;
 CPU *gta4_tls_get_current_cpu(void) { return NULL; }
+int gta4_mem_query(uint32_t p, uint32_t *base, uint32_t *size, int *prot) {
+    *base = 0;
+    *size = sizeof(arena);
+    *prot = GTA4_PROT_RW;
+    return p < sizeof(arena);
+}
 
 static CPU producer, consumer;
 static uint32_t sem_handle;
@@ -112,6 +118,107 @@ static void check_guards(void) {
     assert(!stats.waits && !stats.skipped_sleeps && !stats.sleep_ns && !stats.wait_ns);
 }
 
+enum { POOL = 128, WORKER = 224, PEER = 256 };
+typedef struct {
+    kobj_t *thread;
+    uint32_t worker, ack;
+} Idle;
+
+static void *idle_queue(void *arg) {
+    Idle *idle = arg;
+    g_tls_thread_obj = idle->thread;
+    /* No timer can masquerade as a successful wake. verify.py bounds the probe. */
+    uint32_t result = wait_handle_impl(sem_handle, UINT32_MAX, NULL, idle->worker);
+    assert(result == (idle->ack ? GTA4_WAIT_TIMEOUT : GTA4_WAIT_OBJECT_0));
+    if (idle->ack) {
+        CPU c = {.esp = 320};
+        wr32(c.esp + 4, idle->ack);
+        wr32(c.esp + 8, 1);
+        wr32(c.esp + 12, 0);
+        k32_ReleaseSemaphore(&c);
+        assert(c.eax == 1);
+    }
+    return NULL;
+}
+
+static void close_test_handle(uint32_t h) {
+    consumer.esp = 16;
+    wr32(20, h);
+    k32_CloseHandle(&consumer);
+    assert(consumer.eax == 1);
+}
+
+static void check_close_wake(void) {
+    kobj_t *thread, *peer, *done;
+    uint32_t th = htbl_alloc(HOBJ_THREAD, &thread), other = htbl_alloc(HOBJ_THREAD, &peer);
+    uint32_t ack = htbl_alloc(HOBJ_SEMAPHORE, &done);
+    assert(th && other && ack);
+    done->u.sem.max_count = 1;
+    wr32(POOL + 0x48, sem_handle);
+    wr32(WORKER, POOL);
+    wr32(WORKER + 4, th);
+    wr32(WORKER + 12, ack);
+    wr8(WORKER + 0x18, 1);
+    jmp_buf jb;
+    gta4_win32_set_main_exit_jmpbuf(&jb, 1);
+    CPU c = {.ebx = POOL, .edi = WORKER, .esp = 96};
+    wr32(96, 0x0120E728u);
+    wr32(100, ack);
+    wr32(104, UINT32_MAX);
+    done->u.sem.count = 1;
+    assert(stream_wait(&c) == GTA4_WAIT_OBJECT_0 && !thread->u.thread.retiring_wait);
+    gta4_win32_enable_close_wake();
+    wr8(WORKER + 0x18, 0);
+    done->u.sem.count = 1;
+    assert(stream_wait(&c) == GTA4_WAIT_OBJECT_0 && !thread->u.thread.retiring_wait);
+    c.edi = sizeof(arena) - 8;
+    ce_notify_retiring_worker(&c, ack);
+    c.edi = WORKER;
+
+    Idle a = {thread, WORKER, ack}, b = {peer, PEER, 0};
+    pthread_t first, second;
+    assert(!pthread_create(&first, NULL, idle_queue, &a));
+    assert(!pthread_create(&second, NULL, idle_queue, &b));
+    kobj_t *queue = htbl_acquire(sem_handle);
+    for (;;) {
+        pthread_mutex_lock(&g_htbl_lock);
+        unsigned refs = queue->ref_cnt;
+        pthread_mutex_unlock(&g_htbl_lock);
+        if (refs == 3) break;
+        sched_yield();
+    }
+    wr8(WORKER + 0x18, 1);
+    assert(stream_wait(&c) == GTA4_WAIT_OBJECT_0);
+    assert(!pthread_join(first, NULL));
+    assert(!peer->u.thread.retiring_wait && thread->u.thread.retiring_wait);
+    assert(!done->u.sem.count && gta4_wait_handle(sem_handle, 0) == GTA4_WAIT_TIMEOUT);
+    unsigned immediate = 0;
+    complete(&immediate);
+    assert(!pthread_join(second, NULL));
+    assert(!queue->u.sem.count && queue->ref_cnt == 1);
+    htbl_release(queue);
+
+    /* A late entrant sees the predicate. A real permit still takes priority. */
+    g_tls_thread_obj = thread;
+    CPU late = {.ebx = WORKER, .esp = 384};
+    wr32(384, 0x0120E977u);
+    wr32(388, sem_handle);
+    wr32(392, 1000);
+    k32_WaitForSingleObject(&late);
+    assert(late.eax == GTA4_WAIT_TIMEOUT);
+    complete(&immediate);
+    assert(wait_handle_impl(sem_handle, UINT32_MAX, NULL, WORKER) == GTA4_WAIT_OBJECT_0);
+    g_tls_thread_obj = NULL;
+    thread->u.thread.cleanup_ready = peer->u.thread.cleanup_ready = 1;
+    close_test_handle(th);
+    close_test_handle(other);
+    close_test_handle(ack);
+    assert(htbl_alloc(HOBJ_THREAD, &thread) == th && !thread->u.thread.retiring_wait);
+    thread->u.thread.cleanup_ready = 1;
+    close_test_handle(th);
+    gta4_win32_set_main_exit_jmpbuf(NULL, 0);
+}
+
 static uint32_t event_handle;
 
 static void *blocked_loader(void *arg) {
@@ -192,6 +299,7 @@ int main(void) {
     assert(sem_handle && gta4_wait_handle(sem_handle, 1) == GTA4_WAIT_TIMEOUT);
     assert(gta4_wait_handle(0, 10) == GTA4_WAIT_FAILED);
     check_guards();
+    check_close_wake();
     puts("pair,mode,delay_ms,timeouts,ready_ns,total_ns,after_ready_ns");
     unsigned delays[] = {0, 1, 4, 8, 12};
     for (int i = 0; i < 12; ++i) {

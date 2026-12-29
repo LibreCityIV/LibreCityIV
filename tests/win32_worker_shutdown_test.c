@@ -348,6 +348,10 @@ static void check_interrupted_save(CPU *cpu) {
     snprintf(stage, sizeof(stage), "%s.bak.tmp", slot);
     for (int fault = 0; fault < 2; ++fault) {
         uint32_t writer = call_k32(cpu, "CreateFileA", writer_args, 7);
+        /* Reach publication rather than failing the empty slot check. */
+        uint32_t write_args[] = {writer, buf, 1, 0, 0};
+        CHECK(writer != UINT32_MAX && call_k32(cpu, "WriteFile", write_args, 5),
+              "Prepared nonempty save for publication failure %d", fault);
         if (fault) {
             if (mkdir(stage, 0700)) abort();
         } else if (unlink(pending)) abort();
@@ -365,6 +369,20 @@ static void check_interrupted_save(CPU *cpu) {
           call_k32(cpu, "CloseHandle", &writer, 1) &&
           contents(slot, "Complete") && contents(backup, "complete") && access(pending, F_OK) != 0,
           "Successful retry changed the first byte and rotated the backup");
+    /* A guest file close alone cannot publish while a writable view lives. */
+    writer_args[1] = 0xc0000000u;
+    writer = call_k32(cpu, "CreateFileA", writer_args, 7);
+    uint32_t map_args[] = {writer, 0, 4, 0, 0, 0};
+    uint32_t mapping = call_k32(cpu, "CreateFileMappingA", map_args, 6);
+    uint32_t view_args[] = {mapping, 2, 0, 0, 1};
+    uint32_t view = call_k32(cpu, "MapViewOfFile", view_args, 5);
+    CHECK(view && call_k32(cpu, "CloseHandle", &writer, 1) &&
+          call_k32(cpu, "CloseHandle", &mapping, 1), "Closed both handles with an active view");
+    if (!view) exit(1);
+    wr8(view, 'X');
+    gta4_win32_shutdown();
+    CHECK(contents(slot, "Complete") && contents(backup, "complete") && access(pending, F_OK) != 0,
+          "Shutdown abandoned the uncommitted view and released the slot");
     CHECK(!unlink(slot) && gta4_atomic_recover_file(slot) == 1 &&
           contents(slot, "complete") && contents(backup, "complete") && access(pending, F_OK) != 0,
           "Recovery restored the missing save from its intact backup");

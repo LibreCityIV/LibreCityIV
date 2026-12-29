@@ -160,6 +160,14 @@ for variant in --motion-lab --melee-dodge; do
 done
 ```
 
+For the [fall comparison](../../docs/motion-knockdown.ru.md#fall), add
+`--counter-fall "$PRIVATE_LIFT"` to either build. Use an ordinary
+diagnostic archive without PGO or ThinLTO. The builder checks the lift
+against the archive, recompiles one original object for byte equality
+and stages the optional object separately. Leave the switch out for IV.
+This tests a condition in the shared death task. Other deaths may also
+change, even though the comparison focuses on melee.
+
 The offline compiler needs the seven verified JARs in `$WORK/motion/kotlin`.
 For an empty private output directory, omit `--offline` on the first build
 to use the project’s pinned downloads. Building never authorizes deploying.
@@ -223,6 +231,30 @@ clip events, button edges and contacts. It records adjacent task changes,
 including any in stock. The idle selector can miss a continuation.
 The tracking take keeps its heading while following the fighters' midpoint.
 Reject off-camera or stale poses.
+
+Build a separate host with `--duel --counter-fall` in place of
+`--duel` to test the same condition on Mac. With `--archive` the
+receipt must match those switches. Keep the same action table for
+both hosts. For the [paired knockout](../../docs/motion-knockdown.ru.md#fall), use
+`--input read`. It allows up to 16 s for the second exchange.
+After the first reply, `--input read-jab` waits for a jab and
+`--input read-right` for a right cross or hook. These two allow
+up to 22 s. These are input deadlines. All three modes can observe an
+already active KO B receiver for another 7 s to catch the damage
+marker. A low positive HP stop still applies. At zero HP or reported death the script
+releases controls, schedules no further attacks and watches for 5.5 s
+of game time unless the player is at risk or the scene is aborted.
+`fall` is null without that transition. It reports the first positive
+native samples relative to the transition, in ms. A null flag means
+there was no positive sample. `head_rise_mm` measures the largest rise
+above a prior low between 1 and 4 s, independent of the get-up task.
+It is null for a short observation or missing pose within the window.
+`wrist_step` reports the largest distance in millimetres between
+consecutive samples of either wrist from 1 to 5.5 s, the side, elapsed
+time and interval in ms. Compare similar intervals. A missed pose
+invalidates this metric even when the head window is complete.
+Match the same receiving move, health change and placement before
+comparing outcomes. An active clip alone does not establish a KO.
 
 Keep `duel.json`, `main.log`, `frames.csv`, `source.mkv` and all staged or
 generated data private. Qualification checks are intentionally limited.

@@ -1,7 +1,27 @@
 # What ran on a Galaxy Z Fold8
 
-**22 December 2026 · GTA IV Complete Edition 1.2.0.59 · Android ARM64.**
-These were separate offline tests on one phone. Each ID below is the start of an APK’s SHA-256 hash. The current checkout has not been through this sequence.
+**GTA IV Complete Edition 1.2.0.59 · Android ARM64.** These were separate offline tests on one phone. Each short APK ID is the start of a SHA-256 hash. The current checkout has not been through the entire sequence.
+
+## 26 December 2026 · isolated Lab runs
+
+[Parked presenter wait](lab-wait.csv) · [conditions and interpretation](../STATUS.md#lab-sleep). A uses DXVK sleep, B waits on the absolute deadline. Same parked protocol as below. Divide the intersection of Lab Running time and the first-to-last display range by `n` displayed intervals. This gives CPU milliseconds per displayed interval by thread and for the process. `frame_ready_ms` uses state R for the presenter. `r` counts overlapping R spans and `r*_us` describes their durations. Spans include preemption. `drift_ns` is the range of the MONOTONIC offset and `loss` sums absolute Perfetto data loss counters.
+
+`shown` includes the first endpoint. Stage quantiles use the same numbered buffer across Queue, Acquire, Latch and display. `queue_as_ready` counts third latency timestamps that match Queue. `queue_before_prev_shown` counts arrivals before display of the previous numbered buffer. Stage intervals do not include input sampling.
+
+[Parked PS12 comparison](lab-park.csv) · [conditions and interpretation](../STATUS.md#lab-post). Each row covers 100 consecutive windows starting five seconds into the parked view, with Clip Capture off. A uses the original shader and B allows the center variant. `ps12_min` is the last logged cumulative count for the process. `trace` indicates a deep system trace. Skin readings in °C and maximum Android thermal status cover the entire process. Vehicle counts use the median of 1,700 observations in the display window.
+
+The [road reader](../checks/road.py) weights GPU frequency by measured busy time. Divide the sum of busy microseconds times MHz by a million and by the displayed interval count for Mcycles per display. `first_mcycles` and `second_mcycles` use the two halves separately. `gpu_active_ms_per_display` divides summed busy time by the same count. These device counters include other GPU users. They do not measure shader duration or power.
+
+Read [lab-drive.csv](lab-drive.csv) with the [build and limitations](../STATUS.md#lab-replay). One row is one fresh process. The probes all include FoldProfiler and SurfaceFlinger polling. `sched` adds Perfetto scheduling. `cpu+sched` also samples the main thread. `ft+wait` uses FrameTracer, scheduling and switch samples. `ft+cpu` in [Drive 12](../STATUS.md#drive12) replaces switch sampling with periodic CPU samples. `ft+sched` in the [repeated drives](../STATUS.md#lab-road-clock) records FrameTracer and scheduling without stack samples. `ft+mem` also records [GPU process memory](../STATUS.md#lab-no-timing). In [secondary recording](../STATUS.md#lab-secondary-grid), `ft+cpu+mem` adds periodic samples and `ft+wait+mem` adds blocking switch samples to the GPU memory trace. Compare the instrumented runs separately. The [fence check](../STATUS.md#lab-fences) shows that the third latency field can reflect Queue, so treat readiness columns as proxies unless independently confirmed.
+
+* Read the [cue01–05 policy table](../STATUS.md#lab-cue) before pooling identical APKs. A startup marker changed frame timing. The [in-process PS12 switches](../STATUS.md#lab-blocks) use separate segments because a single `ps12_center` flag cannot represent both variants.
+* `skin_start_c` and `skin_max_c` use the highest SKIN reading in each Android thermal service dump for the safety check. The service can retain a higher cached temperature after cooling. Use [current sensor readings](../STATUS.md#lab-m1-repeat) for matching starts when available.
+* `drive_m` sums successive 3D distances across the first 190 s. For the shorter display window, [cadence](../checks/cadence.py) deduplicates overlaps and [road](../checks/road.py) compares readiness and requested time with the previous display plus 1/30 s. `excess_long_ms` sums the excess over 1/30 s in gaps longer than 49.9 ms. Short catch-up frames do not cancel it.
+* `meter_skew_max_ms` is the maximum absolute difference between the resource sample and the last display at each boundary, using [same-boot clock snapshots](../checks/drive_motion.py). Empty moving counts mean the clock or motion check did not qualify.
+* The last six columns cover Clip Capture off. `absolute_sleep` and `ps12_center` mark observed activation in the process log. [Clock probe](../checks/clock_probe.py) gives median `request_to_show_ms` from the requested timestamp to actual display, excluding the initial endpoint. Input and queue latency need independent timestamps. The last three columns use the same device counters as the parked runs. They cover the full 170 seconds, including stops in traffic.
+* For consecutive [Present records](../checks/present.py) on one thread, take elapsed time from the end of diagnostics to the next entry and subtract the thread CPU time over the same span. Include only complete spans inside the display window. `off_cpu_gt_refresh` counts residuals above 1/60 s. Sleep and runnable time both contribute. The counts do not map individual Presents to displays.
+
+## 22 December 2026 · earlier builds
 
 ## The first mission and two cold starts
 

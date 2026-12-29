@@ -804,6 +804,10 @@ extern "C" void gta4_native_grc_frustum_cull_sphere(CPU *c) {
 
 /* 0x01213F30: cdecl(src_va, dst_va, count, rows, p1_va, p2_va) */
 extern "C" void gta4_native_rage_wave_accum(CPU *c) {
+#if defined(__clang__)
+    // The CE mixer rounds products before addition and uses ordered operands.
+#pragma clang fp contract(off) exceptions(strict)
+#endif
     uint32_t src_va = rd32(c->esp + 4u);
     uint32_t dst_va = rd32(c->esp + 8u);
     uint32_t count  = rd32(c->esp + 12u);
@@ -816,31 +820,38 @@ extern "C" void gta4_native_rage_wave_accum(CPU *c) {
     float k1    = rdss(0x01978A24u);
     float k2    = rdss(0x01978A94u);
     float k4    = rdss(0x01978AB8u);
-    const float *src = (const float *)GTA4_PTR(src_va);
-    const float *p1  = (const float *)GTA4_PTR(p1_va);
-    const float *p2  = (const float *)GTA4_PTR(p2_va);
-    float *dst_base  = (float *)GTA4_PTR(dst_va);
-
+#if defined(GTA4_HAVE_SIMD_VEC)
+    using Samples = gta4_v4f32;
+#else
+    using Samples = float[4];
+#endif
+    const auto *src = static_cast<const uint8_t *>(GTA4_PTR(src_va));
+    auto *dst_base = static_cast<uint8_t *>(GTA4_PTR(dst_va));
     for (uint32_t row = 0u; row < rows; ++row) {
-        float a = p1[row];
-        float delta = (p2[row] - a) * inv_n;
-        float v0 = a;
-        float v1 = a + delta;
-        float v2 = a + delta * k1;
-        float v3 = a + delta * k2;
-        float dv = delta * k4;
-        float *dst = dst_base + row * count;
-        for (uint32_t j = 0u; j < count; j += 8u) {
-            dst[j + 0u] += src[j + 0u] * v0;
-            dst[j + 1u] += src[j + 1u] * v1;
-            dst[j + 2u] += src[j + 2u] * v2;
-            dst[j + 3u] += src[j + 3u] * v3;
-            v0 += dv; v1 += dv; v2 += dv; v3 += dv;
-            dst[j + 4u] += src[j + 4u] * v0;
-            dst[j + 5u] += src[j + 5u] * v1;
-            dst[j + 6u] += src[j + 6u] * v2;
-            dst[j + 7u] += src[j + 7u] * v3;
-            v0 += dv; v1 += dv; v2 += dv; v3 += dv;
+        float a = rdss(p1_va + 4u * row);
+        // A signaling start gain must not outrank a quiet NaN in the other operand.
+        if (std::isnan(a)) a += a;
+        const float delta = (rdss(p2_va + 4u * row) - a) * inv_n;
+        const float dv = delta * k4;
+        auto *dst = dst_base + size_t(row) * count * 4;
+        Samples gain = {a, delta + a, delta * k1 + a, delta * k2 + a};
+        // CE reads all eight inputs before either half is written. Keep the
+        // original row stride for a padded tail and for overlapping buffers.
+        for (size_t j = 0; j < count; j += 8) {
+            Samples input[2], output[2];
+            std::memcpy(input, src + j * 4, sizeof(input));
+            std::memcpy(output, dst + j * 4, sizeof(output));
+            for (size_t i = 0; i < 2; ++i) {
+#if defined(GTA4_HAVE_SIMD_VEC)
+                output[i] += input[i] * gain;
+                gain += dv;
+#else
+                for (size_t lane = 0; lane < 4; ++lane)
+                    output[i][lane] += input[i][lane] * gain[lane];
+                for (float &v : gain) v += dv;
+#endif
+                std::memcpy(dst + j * 4 + i * sizeof(Samples), output + i, sizeof(Samples));
+            }
         }
     }
     c->esp += 4u;

@@ -92,6 +92,14 @@ def probe(root, tools, thin, android_profile=False):
         if f"Block counts: [{count}]" not in output:
             raise ValueError(output)
     cc = tools / "aarch64-linux-android29-clang"
+    # IR PGO can discard the counters for a changed function, warn and still
+    # emit a usable object. Require the compiler itself to stop in that case.
+    changed = root / "changed.c"
+    changed.write_text(GAME.replace("p->eax++;", "if (p->eax) *(volatile unsigned *)&p->eax = 2;"))
+    result = subprocess.run([cc, *flags, *pgo.flags("USE", profile), "-c", changed,
+                             "-o", root / "changed.o"], capture_output=True, text=True)
+    if not result.returncode or "hash mismatch" not in result.stderr:
+        raise ValueError(f"expected profile mismatch to block compilation: {result.stderr}")
     # Match the APK: the profile owner participates in ThinLTO but is never instrumented.
     run(cc, *flags, "-fPIC", "-ffunction-sections", "-flto=thin", "-DGTA4_FOLD8_CE=1",
         "-c", COMPOSITION / "training.c", "-o", root / "android-training.o")

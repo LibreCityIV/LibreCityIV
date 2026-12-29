@@ -20,6 +20,7 @@ MARKERS = (b"Fold8 missing Vulkan hook", b"Fold8 requires Mesa Turnip",
            b"Fold8 Android refresh", b"Fold8 texture budget", b"Fold8 display clock",
            b"FoldRotate current=", b"Fold8 acquire v3", b"gta4_dxvk_window_api_v1",
            b"gta4_android_acquire_window_v1", b"gta4_android_release_window_v1")
+GAME = (*MARKERS, b"fold8_post_init_v1", b"/fold-ps12")
 
 
 class TurnipPackaging(unittest.TestCase):
@@ -72,17 +73,26 @@ class TurnipPackaging(unittest.TestCase):
                 self.assertNotEqual(before, apk.sources())
 
     def test_require_all_fold8_hooks(self):
-        verify_dxvk(b"\0".join(MARKERS))
-        for missing in MARKERS:
+        verify_dxvk(b"\0".join(GAME))
+        for missing in GAME:
             with self.subTest(missing=missing), self.assertRaises(SystemExit):
-                verify_dxvk(b"\0".join(m for m in MARKERS if m != missing))
+                verify_dxvk(b"\0".join(m for m in GAME if m != missing))
+        for extra in (b"fold8_post_control", b"FOLD8_PASS_STATS", b"Fold8Shader"):
+            with self.subTest(extra=extra), self.assertRaises(SystemExit):
+                verify_dxvk(b"\0".join((*GAME, extra)))
+        for builder in ("android_deps", "vk_draw_build"):
+            files = native_inputs.recipe(builder, "game")
+            self.assertIn("fold8/checks/gpu_shader_post.py", files)
+            self.assertNotIn("fold8/checks/gpu_pass_patch.py", files)
         for variant, extra in (("trace", b"fold8_dxvk_marker"),
                                ("gpu-capture", b"FOLD8_PASS_STATS\0Fold8Shader"),
-                               ("gpu-post", b"FOLD8_PASS_STATS\0fold8_post_control")):
+                               ("gpu-post", b"FOLD8_PASS_STATS\0fold8_post_control\0fold8_post_init_v1")):
             binary = b"\0".join((*MARKERS, extra))
             verify_dxvk(binary, variant)
             with self.assertRaises(SystemExit):
                 verify_dxvk(binary)
+        with self.assertRaises(SystemExit):
+            verify_dxvk(b"\0".join((*MARKERS, b"FOLD8_PASS_STATS", b"fold8_post_control")), "gpu-post")
 
     def test_dependency_set_pins_contents_not_mtime(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -90,7 +100,7 @@ class TurnipPackaging(unittest.TestCase):
             for name in native_inputs.SHARED + native_inputs.STATIC:
                 path = root / name
                 path.parent.mkdir(exist_ok=True, parents=True)
-                path.write_bytes(b"\0".join(MARKERS) if name == native_inputs.DXVK else b"x")
+                path.write_bytes(b"\0".join(GAME) if name == native_inputs.DXVK else b"x")
             for name in apk.PREFIXES.values():
                 path = root / name / ("Inc" if name == "DirectXMath" else "include") / "test.h"
                 path.parent.mkdir(exist_ok=True, parents=True)
@@ -131,6 +141,19 @@ class TurnipPackaging(unittest.TestCase):
             (root / native_inputs.MANIFEST).write_bytes(build_record.encode(dict(data, variant="trace")))
             with self.assertRaisesRegex(ValueError, "record changed"):
                 native_inputs.checked(root, "trace")
+            pc.write_text("prefix=/other\nLibs: -lSDL2\n")
+            (root/native_inputs.DXVK).write_bytes(b"\0".join((*MARKERS, b"FOLD8_PASS_STATS",
+                                                            b"fold8_post_control", b"fold8_post_init_v1")))
+            post = build_record.seal(schema=native_inputs.SCHEMA, tools=tools, base=base,
+                                     builder="vk_draw_build", variant="gpu-post",
+                                     recipe=native_inputs.recipe("vk_draw_build", "gpu-post"),
+                                     inputs=native_inputs.inputs(root), sdl_pkgconfig=native_inputs.sdl_config(root))
+            receipt = root / native_inputs.MANIFEST
+            receipt.write_bytes(build_record.encode(post))
+            self.assertEqual(native_inputs.checked(root, "gpu-post"), post)
+            receipt.write_bytes(build_record.encode(dict(post, post="legacy")))
+            with self.assertRaisesRegex(ValueError, "fields"):
+                native_inputs.checked(root, "gpu-post")
 
     def test_changed_link_output_or_object_cannot_be_reused(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -168,7 +191,7 @@ class TurnipPackaging(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             work = Path(folder)
             name = "libdxvk_d3d9.so"
-            dxvk, code = b"\0".join(MARKERS), b"dex"
+            dxvk, code = b"\0".join(GAME), b"dex"
             libs = {name: {"packaged_sha256": hashlib.sha256(dxvk).hexdigest()}}
             dex = hashlib.sha256(code).hexdigest()
             dest, src = work / "fold8-fixture.apk", work / "signed.apk"

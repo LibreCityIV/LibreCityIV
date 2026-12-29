@@ -1,9 +1,12 @@
 #pragma once
 #include <android/log.h>
 
-// Optional DXVK test interface. Only the diagnostic PS12 build exports it.
+// The game and diagnostic builds share init. Only the diagnostic build
+// exports the override and readback control.
 // Never infer that a specialisation actually ran from the shader's name.
 extern "C" __attribute__((weak)) int fold8_post_control(int command);
+extern "C" __attribute__((weak)) void fold8_post_init_v1(int (*)(const void*, size_t, const uint8_t*));
+extern "C" int gta4_sha256_matches(const void*, size_t, const uint8_t*);
 
 namespace fold_batch {
 inline bool postCompare(IDirect3DDevice9* dev, D3DPRIMITIVETYPE type,
@@ -23,10 +26,13 @@ inline bool postCompare(IDirect3DDevice9* dev, D3DPRIMITIVETYPE type,
         d.Format != D3DFMT_A8R8G8B8 || d.MultiSampleType != D3DMULTISAMPLE_NONE ||
         FAILED(dev->GetViewport(&vp)) || vp.X || vp.Y || vp.Width != d.Width || vp.Height != d.Height ||
         FAILED(dev->GetScissorRect(&sc)) ||
+        (!state(D3DRS_SCISSORTESTENABLE, 0) &&
+         (sc.left != 0 || sc.top != 0 || sc.right != LONG(d.Width) || sc.bottom != LONG(d.Height))) ||
         (SUCCEEDED(dev->GetRenderTarget(1, &extra.p)) && extra.p) ||
         !state(D3DRS_ALPHABLENDENABLE, 0) || !state(D3DRS_ALPHATESTENABLE, 0) ||
         !state(D3DRS_COLORWRITEENABLE, 15) ||
-        (!state(D3DRS_ZENABLE, 0) && !state(D3DRS_ZWRITEENABLE, 0)) ||
+        (!state(D3DRS_ZENABLE, 0) &&
+         (!state(D3DRS_ZWRITEENABLE, 0) || !state(D3DRS_ZFUNC, D3DCMP_ALWAYS))) ||
         !state(D3DRS_STENCILENABLE, 0)) return false;
 
     const auto create = [&](Surface& s) {

@@ -28,6 +28,23 @@ REFERENCE = {
     "01029970": "af3ceee0eb60f3ed5d5d61450730885f99ecf949612e3417bd1a51bc58b0fb3a",
 }
 
+# Post-CRT geometry reaches two more simplex helpers and their callees.
+# Keep these and the three initializers out of the historical microbenchmarks.
+GEOMETRY = {
+    "00D965B0": "f32b02c3d77b2d5ffeba390d8fa45963edf9367b7d878670cdf65dc6debcbae8",
+    "00D965E0": "c334cf63e34a5898d8a5e911e36c2607bf799d91e1599e425c298ebbc85bc918",
+    "00D965F0": "d4786b1b02d62585cfb654faccd6aac6fb3607d13ebb84c775d733269f52ca29",
+    "00DA8140": "61dbf0ae0193021ea2bb8c144dd1efbde87cc751c798770cc017f43eeda9f73d",
+    "00DC04C0": "494a816526f17fb29c7766f88d3faad1d4adc1d35488f24afe6bafc1f1d82f8b",
+    "00DC0590": "6445cccd17329b534e35d8e762fb8014edcf47b7cdcfa4f0c05961e40eee7197",
+    "01003800": "89dd8f6a779d65678f7dd456e64de273a1b4598ac3a3f9e9177e1886bda6ab39",
+    "011A8E40": "306e56372506014d5a3400bedde7e52ef0ca290cb877f4dd33bed75d637d9bde",
+    "011A9650": "3151ce46307d6e651cbcb20f45a4943c74075c10f380e1b962b6dd173fa9141f",
+    "017EBDF0": "fdc6796f65f1d216fef2198bfbea9ec76dbcb3c52f105620fc1a3e2069daecc4",
+    "017EBF20": "c89073daf5ee27c18ae6ffcdd1cec5f300d2c14b4d1f1e3e47c85428ee9ff047",
+    "017F22D0": "b83cdf7dddd6bdbd3902cafdd78b359d04e56b32dee97f2432afd40a6164f831",
+}
+
 
 def frames(objects):
     """Report each entry's own frame, independent of inlining and dynamic accesses."""
@@ -45,10 +62,11 @@ def frames(objects):
     return sizes
 
 
-def build(chunks, work, level, jobs, baseline, *, strict_fp=False):
-    units = port_codegen.locate_leaves(chunks.glob("gta4_chunk_*.c"), REFERENCE)
+def build(chunks, work, level, jobs, baseline, *, strict_fp=False, geometry=False):
+    reviewed = REFERENCE | GEOMETRY if geometry else REFERENCE
+    units = port_codegen.locate_leaves(chunks.glob("gta4_chunk_*.c"), reviewed)
     if baseline:
-        for va, sha in REFERENCE.items():
+        for va, sha in reviewed.items():
             port_codegen.reviewed_leaf(units[va].read_text(), va, sha)
     work.mkdir()
     cc = archive.toolchain() / "aarch64-linux-android29-clang"
@@ -66,13 +84,14 @@ def build(chunks, work, level, jobs, baseline, *, strict_fp=False):
     with ThreadPoolExecutor(jobs) as pool:
         objects = list(pool.map(compile_unit, sorted(set(units.values()))))
     traps = work / "traps.c"
-    traps.write_text(ce_local.TRAPS + "\nuint8_t *g_gta4_mem_base;\n")
+    traps.write_text((ce_local.COMMON_TRAPS if geometry else ce_local.TRAPS) +
+                     "\nuint8_t *g_gta4_mem_base;\n")
     lib = work / "probe.elf"
-    roots = [f"-Wl,-u,L_{va}" for va in REFERENCE]
+    roots = [f"-Wl,-u,L_{va}" for va in reviewed]
     subprocess.run([cc, *flags, "-nostdlib", "-static", "-Wl,--gc-sections",
                     "-Wl,-e,L_01007C90", *roots, *objects, traps, "-o", lib], check=True)
     symbols = ce_aot._read_elf(lib, lib.stat().st_mtime_ns, lib.stat().st_size, True)[1]
-    entries = {symbols["L_" + va][0]: int(va, 16) for va in REFERENCE}
+    entries = {symbols["L_" + va][0]: int(va, 16) for va in reviewed}
     return lib, entries, frames(objects)
 
 

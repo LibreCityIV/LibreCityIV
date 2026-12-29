@@ -1,0 +1,155 @@
+/* Use OpenAL Soft's synchronous loopback. No game inputs or physical audio device. */
+#ifdef NDEBUG
+#error "This check needs assertions"
+#endif
+#define AL_ALEXT_PROTOTYPES
+#include "../../runtime/audio/dsound_openal_shim.c"
+#include <assert.h>
+#include <sys/mman.h>
+
+uint8_t *g_gta4_mem_base;
+int gta4_sched_pin_role(gta4_thread_role_t role) { (void)role; return 0; }
+
+static ALint offset(ALuint src) {
+    ALint x = -1;
+    alGetSourcei(src, AL_SAMPLE_OFFSET, &x);
+    assert(alGetError() == AL_NO_ERROR);
+    return x;
+}
+
+static int pause_on_query(uint32_t event) {
+    assert(event == 7 || event == 8);
+    gta4_audio_set_paused(1);
+    return 0;
+}
+
+static void check_admission(ds_buffer_t *b) {
+    b->dma_ring_count = 2;
+    b->dma_ring_notifies[0].event_handle = 7;
+    b->dma_ring_notifies[1].event_handle = 8;
+    b->dma_next_notify_idx = 0;
+    b->dma_notify_credits = 1;
+    dma_fire_cand_t c = {.buf = b, .gen = b->gen, .ring_count = 2,
+                         .ring_events = {7, 8}, .next_ev = 7};
+    uint64_t before = g_notify_events_fired;
+    gta4_audio_register_event_query_hook(pause_on_query);
+    dma_dispatch_notification(&c);
+    assert(gta4_audio_is_paused() && b->dma_notify_credits == 1 && !b->dma_next_notify_idx);
+    gta4_audio_register_event_query_hook(NULL);
+    gta4_audio_set_paused(0);
+    g_dma_stop = 1;
+    dma_dispatch_notification(&c);
+    assert(g_notify_events_fired == before && b->dma_notify_credits == 1);
+    g_dma_stop = 0;
+    dma_dispatch_notification(&c);
+    assert(g_notify_events_fired == before + 1 && !b->dma_notify_credits && b->dma_next_notify_idx == 1);
+}
+
+int main(void) {
+    const uint32_t obj = GTA4_COM_ARENA_BASE, sp = 0x12000;
+    g_gta4_mem_base = mmap(NULL, obj + 16384, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    assert(g_gta4_mem_base != MAP_FAILED);
+    const ALCint attrs[] = {ALC_FORMAT_CHANNELS_SOFT, ALC_STEREO_SOFT,
+        ALC_FORMAT_TYPE_SOFT, ALC_FLOAT_SOFT, ALC_FREQUENCY, 48000, 0};
+    g_al_device = alcLoopbackOpenDeviceSOFT(NULL);
+    assert(g_al_device);
+    g_al_ctx = alcCreateContext(g_al_device, attrs);
+    assert(g_al_ctx && alcMakeContextCurrent(g_al_ctx));
+
+    ds_buffer_t *b = &g_ds_sec[0];
+    b->used = b->gen = b->is_dma_ring = b->is_streaming = 1;
+    b->channels = b->src_channels = 2;
+    b->src_block_align = 4;
+    b->sample_rate = 48000;
+    b->al_format = AL_FORMAT_STEREO16;
+    b->guest_buf_va = 0x10000;
+    b->dma_slice_count = 7;
+    b->dma_slice_bytes = 1024;
+    b->buf_bytes = 7168;
+    alGenSources(1, &b->al_source);
+    alGenBuffers(GTA4_DS_STREAM_QUEUE_BUFS, b->al_queue_bufs);
+    g_dma_started = 1; /* Step synchronously. */
+    wr32(obj + 8, DS_OBJ_BUF << 16);
+    wr32(obj + 12, b->gen);
+    wr32(sp + 4, obj);
+    wr32(sp + 16, DSBPLAY_LOOPING);
+    CPU c = {.esp = sp};
+    dsbuf_Play(&c);
+    /* A secondary format change would mix incompatible queued OpenAL buffers.
+     * The same PCM request must still reach a primary buffer. */
+    const uint32_t wfx = 0x13000;
+    wr16(wfx, 1); wr16(wfx + 2, 1); wr32(wfx + 4, 44100);
+    wr32(wfx + 8, 88200); wr16(wfx + 12, 2); wr16(wfx + 14, 16);
+    wr32(sp + 8, wfx);
+    c.esp = sp;
+    dsbuf_SetFormat(&c);
+    assert(c.eax == 0x88780032u && b->sample_rate == 48000 &&
+           b->src_channels == 2 && b->al_format == AL_FORMAT_STEREO16);
+    g_ds_primary.used = g_ds_primary.gen = g_ds_primary.is_primary = 1;
+    wr32(obj + 8, (DS_OBJ_BUF << 16) | 0xffffu);
+    c.esp = sp;
+    dsbuf_SetFormat(&c);
+    assert(c.eax == DS_OK && g_ds_primary.sample_rate == 44100 &&
+           g_ds_primary.src_channels == 1 && g_ds_primary.al_format == AL_FORMAT_MONO16);
+    wr32(obj + 8, DS_OBJ_BUF << 16);
+    wr32(sp + 8, 0);
+    float samples[384 * 2];
+    alcRenderSamplesSOFT(g_al_device, samples, 384);
+    ALint before = offset(b->al_source);
+    uint64_t tick = b->dma_last_tick_ns;
+    assert(b->looping);
+    wr32(sp + 16, 0);
+    c.esp = sp;
+    dsbuf_Play(&c);
+    ALint after = offset(b->al_source);
+    int preserved = b->dma_last_tick_ns == tick && !b->looping;
+    c.esp = sp;
+    dsbuf_Stop(&c);
+    c.esp = sp;
+    dsbuf_Play(&c);
+    ALint resumed = offset(b->al_source);
+    c.esp = sp;
+    wr32(sp + 8, b->buf_bytes - 1);
+    dsbuf_SetCurrentPosition(&c);
+    uint32_t pos = b->dma_pull_pos;
+    dma_pull_one_slice_locked(b, 1);
+    printf("Play=%d->%d resume=%d seek=%u pulled=%llu\n", before, after, resumed, pos,
+           (unsigned long long)b->dma_last_pull_bytes);
+    int ok = before == 384 && after == before && resumed == before && preserved && pos == 7164 &&
+             b->dma_last_pull_bytes == 4 && b->dma_pull_pos == 0 && !g_dma_al_err;
+    /* A missing queue slot must stop the tick before consuming fresh audio. */
+    ALuint slot = b->al_queue_bufs[b->al_q_tail];
+    b->al_queue_bufs[b->al_q_tail] = 0;
+    b->dma_slice_fresh[0] = 1;
+    dma_pull_one_slice_locked(b, 1);
+    ok = ok && b->dma_slice_fresh[0] && b->dma_last_pull_bytes == 4;
+    b->al_queue_bufs[b->al_q_tail] = slot;
+    /* Drain before DMA's next tick. A repeated Play must not send already
+     * processed audio back to the mixer. */
+    for (unsigned i = 0; i < 8; ++i) alcRenderSamplesSOFT(g_al_device, samples, 384);
+    ALint processed = 0, state = 0;
+    alGetSourcei(b->al_source, AL_SOURCE_STATE, &state);
+    alGetSourcei(b->al_source, AL_BUFFERS_PROCESSED, &processed);
+    assert(state == AL_STOPPED && processed > 0 && (unsigned)processed == b->al_q_count);
+    tick = b->dma_last_tick_ns;
+    c.esp = sp;
+    dsbuf_Play(&c);
+    reclaim_stream_buffers_locked(b);
+    ok = ok && b->playing && b->al_q_count == 0 && b->dma_last_tick_ns == tick && !g_dma_al_err;
+    /* Play after the completed buffers have been removed must still leave
+     * recovery to DMA. No new priming, credits, clock or pull reset. */
+    uint32_t credits = b->dma_notify_credits;
+    c.esp = sp;
+    dsbuf_Play(&c);
+    ok = ok && b->playing && !b->al_q_count && b->dma_last_pull_bytes == 4 &&
+         b->dma_notify_credits == credits && b->dma_last_tick_ns == tick && !g_dma_al_err;
+    check_admission(b);
+    alDeleteSources(1, &b->al_source);
+    alDeleteBuffers(GTA4_DS_STREAM_QUEUE_BUFS, b->al_queue_bufs);
+    assert(alGetError() == AL_NO_ERROR);
+    alcMakeContextCurrent(NULL);
+    alcDestroyContext(g_al_ctx);
+    alcCloseDevice(g_al_device);
+    munmap(g_gta4_mem_base, obj + 16384);
+    return ok ? 0 : 1;
+}

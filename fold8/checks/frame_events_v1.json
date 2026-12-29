@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "session": 17,
+  "period_ns": 33333333,
+  "events": [
+    {"kind":"window", "seq":1, "window":7, "clock":"mono", "ts_ns":950000000, "foreground":true},
+    {"kind":"begin", "seq":1, "window":7, "clock":"mono", "ts_ns":960000000, "frame":1, "input":101, "tick":51},
+    {"kind":"queue", "seq":1, "window":7, "clock":"mono", "ts_ns":965000000, "frame":1, "submit":11, "present":21,
+     "clock_version":2, "clock_frame":21, "clock_domain":1, "sample_ns":962333333,
+     "target_ns":983333333, "branch":"seed", "limiter":"dxvk"},
+    {"kind":"shown", "seq":1, "window":7, "clock":"mono", "ts_ns":1000000000, "token":201, "present":21,
+     "set_buffers":[41], "latched":41, "requested_ns":983333333, "ready_ns":980000000},
+
+    {"kind":"begin", "seq":2, "window":7, "clock":"mono", "ts_ns":1001000000, "frame":2, "input":102, "tick":52},
+    {"kind":"queue", "seq":2, "window":7, "clock":"mono", "ts_ns":1003000000, "frame":2, "submit":12, "present":22,
+     "clock_version":2, "clock_frame":22, "clock_domain":1, "sample_ns":1002999000,
+     "target_ns":1016666666, "branch":"regular", "limiter":"dxvk"},
+    {"kind":"begin", "seq":3, "window":7, "clock":"mono", "ts_ns":1014000000, "frame":3, "input":103, "tick":53},
+    {"kind":"queue", "seq":3, "window":7, "clock":"mono", "ts_ns":1016000000, "frame":3, "submit":13, "present":23,
+     "clock_version":2, "clock_frame":23, "clock_domain":1, "sample_ns":1015999000,
+     "target_ns":1033333333, "branch":"early", "limiter":"dxvk"},
+    {"kind":"shown", "seq":2, "window":7, "clock":"mono", "ts_ns":1050000000, "token":202, "present":23,
+     "set_buffers":[42,43], "latched":43, "requested_ns":1033333333, "ready_ns":1033333334},
+    {"kind":"shown", "seq":2, "window":7, "clock":"mono", "ts_ns":1050000000, "token":202, "present":23,
+     "set_buffers":[42,43], "latched":43, "requested_ns":1033333333, "ready_ns":1033333334},
+    {"kind":"feedback", "seq":1, "window":7, "clock":"local:9", "ts_ns":42000000, "present":23, "stage":1},
+
+    {"kind":"begin", "seq":4, "window":7, "clock":"mono", "ts_ns":1060000000, "frame":4, "input":104, "tick":54},
+    {"kind":"shown", "seq":3, "window":7, "clock":"mono", "ts_ns":1100000000, "token":203, "present":null,
+     "set_buffers":[44], "latched":44, "requested_ns":null, "ready_ns":1084000000},
+
+    {"kind":"window", "seq":2, "window":8, "clock":"mono", "ts_ns":1150000000, "foreground":true},
+    {"kind":"begin", "seq":5, "window":8, "clock":"mono", "ts_ns":1160000000, "frame":1, "input":105, "tick":55},
+    {"kind":"queue", "seq":5, "window":8, "clock":"mono", "ts_ns":1165100000, "frame":1, "submit":11, "present":21,
+     "clock_version":2, "clock_frame":21, "clock_domain":2, "sample_ns":1165000000,
+     "target_ns":1186000000, "branch":"seed", "limiter":"dxvk"},
+    {"kind":"shown", "seq":4, "window":8, "clock":"mono", "ts_ns":1200000000, "token":204, "present":21,
+     "set_buffers":[41], "latched":41, "requested_ns":1186000000, "ready_ns":1180000000},
+    {"kind":"begin", "seq":6, "window":8, "clock":"mono", "ts_ns":1220000000, "frame":2, "input":106, "tick":56},
+    {"kind":"stop", "seq":1, "window":8, "clock":"mono", "ts_ns":2220000000}
+  ]
+}

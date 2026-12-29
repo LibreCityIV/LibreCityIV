@@ -183,6 +183,10 @@ def main():
         parser.error("duplicate run name")
     if args.prefix is not None and args.winlator:
         parser.error("Winlator control requires a complete recording")
+    try:
+        cadence.same_package(args.runs)
+    except (OSError, ValueError) as error:
+        parser.error(error.strerror if isinstance(error, OSError) else str(error))
     rows = []
     settings = None
     for root in roots:

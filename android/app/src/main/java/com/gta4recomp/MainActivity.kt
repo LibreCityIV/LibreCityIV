@@ -57,8 +57,6 @@ import android.widget.TextView
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import java.io.File
-import java.io.FileInputStream
-import java.io.FileOutputStream
 import kotlin.math.abs
 
 class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDeviceListener, SensorEventListener {
@@ -76,7 +74,6 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
         private const val PREFS_NAME = "gta4_recomp_rp6_prefs"
         private const val REQ_IMPORT_SAVE = 2003
         private const val REQ_EXPORT_SAVE = 2004
-        private const val MAX_SAVE_BYTES = 16L * 1024L * 1024L
         private const val SUSPEND_GUARD_DELAY_MS = 30_000L
 
         private val EPISODE_TITLES = arrayOf("GTA IV", "TLAD", "TBoGT")
@@ -138,12 +135,14 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
     private external fun nativeDetachActivity()
     private external fun nativeSessionId(): Long // -1 for a superseded Activity; 0 for Idle
     private external fun nativeIsStopping(): Boolean
+    private external fun nativeIvSaveUnconfirmed(): Boolean
     private external fun nativeStopGame(destroyingActivity: Boolean)
     private external fun nativeIsGameRunning(): Boolean
     private external fun nativePause(paused: Boolean)
     private external fun nativeResumeSurface(surface: Any?)
     private external fun nativeSurfaceDestroyed()
-    private external fun nativeLowBatteryEmergencySave(reason: String): String
+    private external fun nativeRecordSuspendMarker(session: Long, batteryPct: Int): Boolean
+    private external fun nativeImportSlot(profile: String, data: ByteArray): String
 
     private external fun nativeUpdateUiConfig(
         userSwap: Boolean,
@@ -159,6 +158,10 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
     private external fun nativeSetRumbleEnabled(enabled: Boolean)
 
     private external fun nativeOnPadButton(padIdx: Int, btnIdx: Int, down: Boolean)
+    private external fun nativeOnPadMotion(
+        padIdx: Int, lx: Float, ly: Float, rx: Float, ry: Float, lt: Float, rt: Float,
+        l2Edge: Int, r2Edge: Int, pov: Int
+    )
     private external fun nativeOnPadAxis(padIdx: Int, axisIdx: Int, value: Float)
     private external fun nativeOnPadPov(padIdx: Int, povHundredthsDeg: Int)
     private external fun nativeSetPadConnected(padIdx: Int, connected: Boolean)
@@ -171,7 +174,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
     private lateinit var launcherScroll: ScrollView
     private lateinit var rightPane: LinearLayout
     private lateinit var microHudView: TextView
-    private lateinit var lowBatteryBanner: TextView
+    private lateinit var warningBanner: TextView
+    private var saveUnconfirmed = false
 
     private lateinit var statusText: TextView
     private lateinit var byogHealthText: TextView
@@ -190,11 +194,13 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
 
     private lateinit var importSaveButton: Button
     private lateinit var exportSaveButton: Button
+    private var pendingExport: FoldSlots.Export? = null
     private lateinit var launchButton: Button
     private lateinit var stopButton: Button
     private lateinit var surfaceView: SurfaceView
 
     private var verifyingExe = false
+    private var transferringSlot = false
     private var waitingForSurface = false
     private var resumed = false
     private var selectedEpisode = 0
@@ -203,7 +209,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
     private var stoppingInProgress = false
     private var observedSession = 0L
     private var launcherOverlayVisible = true
-    private var lowBatterySaveTriggered = false
+    private val batteryWarning = FoldBattery()
     private val heldDikKeys = mutableSetOf<Int>()
 
     private var activeSurface: Surface? = null
@@ -216,11 +222,32 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
     private var gyroSensor: Sensor? = null
 
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    private fun updateWarning(failed: Boolean = nativeIvSaveUnconfirmed()) {
+        saveUnconfirmed = failed
+        val battery = batteryWarning.message(observedSession, ::recordSuspendMarker)
+        val warning = playerWarning(battery, failed, gameRunning && !stoppingInProgress)
+        warningBanner.text = warning
+        warningBanner.visibility = if (warning == null) View.GONE else View.VISIBLE
+    }
+
+    private fun recordSuspendMarker(session: Long, batteryPct: Int) {
+        Thread({
+            if (!nativeRecordSuspendMarker(session, batteryPct)) {
+                Log.w(Fold8Ce.TAG, "Suspend diagnostic unavailable")
+            }
+        }, "FoldSuspend").start()
+    }
+
     private val suspendGuardRunnable = Runnable {
-        if (gameRunning) {
-            val res = nativeLowBatteryEmergencySave("background_30s")
-            mainHandler.post { statusText.text = "Suspend Guard: $res" }
-        }
+        if (gameRunning && !resumed) recordSuspendMarker(observedSession, -1)
+    }
+
+    private fun batteryCurrentUa(): Int = try {
+        val manager = getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+        manager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) ?: Int.MIN_VALUE
+    } catch (_: RuntimeException) {
+        Int.MIN_VALUE
     }
 
     private val systemEventReceiver = object : BroadcastReceiver() {
@@ -233,27 +260,12 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
                 }
                 Intent.ACTION_BATTERY_CHANGED -> {
                     val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-                    val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
-                    val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
+                    val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+                    val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1)
                     val voltMv = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0)
-                    val bm = getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
-                    val curUa = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) ?: 0
-                    nativeUpdateBatteryTelemetry(voltMv, curUa, plugged)
-                    val pct = (level * 100) / scale
-                    if (pct in 0..5 && plugged == 0) {
-                        lowBatteryBanner.visibility = View.VISIBLE
-                        lowBatteryBanner.text = "LOW BATTERY ($pct%): Emergency atomic save triggered!"
-                        if (gameRunning && !lowBatterySaveTriggered) {
-                            lowBatterySaveTriggered = true
-                            val res = nativeLowBatteryEmergencySave("low_battery_${pct}pct")
-                            statusText.text = "Battery Guard: $res"
-                        }
-                    } else {
-                        if (pct > 7 || plugged != 0) {
-                            lowBatterySaveTriggered = false
-                            lowBatteryBanner.visibility = View.GONE
-                        }
-                    }
+                    nativeUpdateBatteryTelemetry(voltMv.coerceAtLeast(0), batteryCurrentUa(), plugged)
+                    batteryWarning.update(level, scale, plugged)
+                    updateWarning()
                 }
             }
         }
@@ -414,6 +426,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
 
     override fun onDestroy() {
         mainHandler.removeCallbacksAndMessages(null)
+        pendingExport = null
         try { unregisterReceiver(systemEventReceiver) } catch (_: Exception) {}
         unregisterGyroListener()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -717,29 +730,28 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
         val rx = filterNoiseFloor(pickDominantAxis(event.getAxisValue(MotionEvent.AXIS_Z), event.getAxisValue(MotionEvent.AXIS_RX)))
         val ry = filterNoiseFloor(pickDominantAxis(event.getAxisValue(MotionEvent.AXIS_RZ), event.getAxisValue(MotionEvent.AXIS_RY)))
 
-        nativeOnPadAxis(slot, 0, lx)
-        nativeOnPadAxis(slot, 1, ly)
-        nativeOnPadAxis(slot, 2, rx)
-        nativeOnPadAxis(slot, 3, ry)
-
         val lTrig = maxOf(event.getAxisValue(MotionEvent.AXIS_LTRIGGER), event.getAxisValue(MotionEvent.AXIS_BRAKE)).coerceIn(0f, 1f)
         val rTrig = maxOf(event.getAxisValue(MotionEvent.AXIS_RTRIGGER), event.getAxisValue(MotionEvent.AXIS_GAS)).coerceIn(0f, 1f)
 
-        if (!st.digitalL2Down) nativeOnPadAxis(slot, 4, if (lTrig < 0.03f) 0f else lTrig)
-        if (!st.digitalR2Down) nativeOnPadAxis(slot, 5, if (rTrig < 0.03f) 0f else rTrig)
-
         val l2Now = if (st.analogL2Down) (lTrig > 0.15f) else (lTrig > 0.25f)
         val r2Now = if (st.analogR2Down) (rTrig > 0.15f) else (rTrig > 0.25f)
-        if (l2Now != st.analogL2Down) { st.analogL2Down = l2Now; nativeOnPadButton(slot, 10, l2Now) }
-        if (r2Now != st.analogR2Down) { st.analogR2Down = r2Now; nativeOnPadButton(slot, 11, r2Now) }
-
         val hx = event.getAxisValue(MotionEvent.AXIS_HAT_X)
         val hy = event.getAxisValue(MotionEvent.AXIS_HAT_Y)
         st.hatLeft = hx < -0.5f; st.hatRight = hx > 0.5f
         st.hatUp = hy < -0.5f; st.hatDown = hy > 0.5f
-        updateGamepadPov(slot)
+        // Publish this sample once. A held digital trigger owns its axis.
+        st.lastPov = gamepadPov(st)
+        nativeOnPadMotion(slot, lx, ly, rx, ry,
+            if (st.digitalL2Down) -1f else filterNoiseFloor(lTrig),
+            if (st.digitalR2Down) -1f else filterNoiseFloor(rTrig),
+            triggerEdge(st.analogL2Down, l2Now), triggerEdge(st.analogR2Down, r2Now), st.lastPov)
+        st.analogL2Down = l2Now
+        st.analogR2Down = r2Now
         return true
     }
+
+    private fun triggerEdge(was: Boolean, now: Boolean) =
+        if (was == now) -1 else if (now) 1 else 0
 
     private fun mapGamepadButton(keyCode: Int): Int {
         return when (keyCode) {
@@ -791,16 +803,20 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
     private fun filterNoiseFloor(raw: Float) =
         if (abs(raw) < 0.03f) 0.0f else raw.coerceIn(-1.0f, 1.0f)
 
-    private fun updateGamepadPov(slot: Int) {
-        val st = padStates[slot]
+    private fun gamepadPov(st: PadSlotState): Int {
         val up = st.dpadUp || st.hatUp
         val right = st.dpadRight || st.hatRight
         val down = st.dpadDown || st.hatDown
         val left = st.dpadLeft || st.hatLeft
-        val pov = when {
+        return when {
             up && right -> 4500; down && right -> 13500; down && left -> 22500; up && left -> 31500
             up -> 0; right -> 9000; down -> 18000; left -> 27000; else -> -1
         }
+    }
+
+    private fun updateGamepadPov(slot: Int) {
+        val st = padStates[slot]
+        val pov = gamepadPov(st)
         if (pov != st.lastPov) {
             st.lastPov = pov
             nativeOnPadPov(slot, pov)
@@ -838,25 +854,28 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
     private fun startMicroHudLoop() {
         val tick = object : Runnable {
             override fun run() {
-                if (gameRunning) {
-                    val bm = getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
-                    val curUa = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) ?: 0
-                    nativeUpdateBatteryTelemetry(0, curUa, -1)
+                if (gameRunning && resumed && !stoppingInProgress) {
+                    // -1/-1 updates only the current. Voltage and charge state
+                    // come from the last ACTION_BATTERY_CHANGED broadcast.
+                    nativeUpdateBatteryTelemetry(-1, batteryCurrentUa(), -1)
                     sampleFoldHost()
                 }
                 if (::microHudView.isInitialized && microHudView.visibility == View.VISIBLE) {
                     val cols = nativeGetMicroHudStats().split('\t')
                     val fps = cols.getOrNull(0) ?: "0.0"
                     val p99 = cols.getOrNull(1) ?: "0.0"
-                    val watt = cols.getOrNull(2) ?: "0.0"
+                    val power = cols.getOrNull(2)?.takeUnless { it == "NA" }?.let { "${it}W" } ?: "—"
                     val cpu7 = cols.getOrNull(3) ?: "0"
                     val mem = cols.getOrNull(4) ?: "0"
                     val prime = cols.getOrNull(5) ?: "0.0"
+                    val pending = cols.getOrNull(7)?.toLongOrNull() ?: 0L
+                    val timing = if (pending >= 500) "Present gap ${pending}ms"
+                                 else "$fps Present/s | ${p99}ms P99"
                     val mode = microHudSpinner.selectedItemPosition
                     microHudView.text = if (mode >= 2) {
-                        "$fps FPS | ${p99}ms P99 | ${watt}W | CPU7 ${cpu7}MHz (${prime}%) | ${mem} MiB"
+                        "$timing | $power | CPU7 ${cpu7}MHz (${prime}%) | ${mem} MiB"
                     } else {
-                        "$fps FPS | ${p99}ms P99 | ${watt}W"
+                        "$timing | $power"
                     }
                 }
                 mainHandler.postDelayed(this, 500L)
@@ -1159,7 +1178,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(6), 0, dp(8))
         }
-        importSaveButton = makeButton("Import PC Save") { launchImportSavePicker() }
+        importSaveButton = makeButton("Import IV to SGTA400") { launchImportSavePicker() }
         exportSaveButton = makeButton("Export Save") { launchExportSavePicker() }
         saveRow.addView(importSaveButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
         saveRow.addView(exportSaveButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -1223,16 +1242,17 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
             Gravity.TOP or Gravity.CENTER_HORIZONTAL
         ).apply { topMargin = dp(4) })
 
-        // Low-battery <= 5% non-blocking warning banner
-        lowBatteryBanner = TextView(this).apply {
+        // The player can still use the save menu while the banner is visible.
+        warningBanner = TextView(this).apply {
             visibility = View.GONE
             setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(12), dp(4), dp(12), dp(4))
             setBackgroundColor(Color.argb(220, 183, 28, 28))
         }
-        rootFrame.addView(lowBatteryBanner, FrameLayout.LayoutParams(
+        rootFrame.addView(warningBanner, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
             Gravity.TOP or Gravity.CENTER_HORIZONTAL
         ).apply { topMargin = dp(28) })
@@ -1370,7 +1390,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
     }
 
     private fun onLaunchClicked() {
-        if (verifyingExe || isFinishing || isDestroyed || nativeSessionId() < 0L) return
+        if (verifyingExe || transferringSlot || isFinishing || isDestroyed || nativeSessionId() < 0L) return
         if (stoppingInProgress || (!gameRunning && nativeIsGameRunning())) {
             statusText.text = "Please wait: previous session is stopping..."
             return
@@ -1429,7 +1449,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
         releaseHeldControls()
         setGameFullscreenMode(true)
         surfaceView.post {
-            if (!resumed || isFinishing || isDestroyed || nativeSessionId() != 0L ||
+            if (!resumed || transferringSlot || isFinishing || isDestroyed || nativeSessionId() != 0L ||
                 activeSurface?.isValid != true) {
                 launcherOverlayVisible = true
                 setGameFullscreenMode(false)
@@ -1446,6 +1466,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
                 frameRate.reset(0)
                 observedSession = nativeSessionId()
                 gameRunning = true
+                updateWarning()
                 updateActionButtonsEnabled()
                 refreshConnectedPads()
                 registerGyroListenerIfNeeded()
@@ -1466,6 +1487,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
         observedSession = id
         gameRunning = id != 0L
         stoppingInProgress = gameRunning && nativeIsStopping()
+        updateWarning()
         launcherOverlayVisible = !gameRunning || stoppingInProgress
         updateActionButtonsEnabled()
         if (gameRunning) {
@@ -1486,6 +1508,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
             gameRunning = false
             stoppingInProgress = false
             observedSession = 0L
+            updateWarning()
             launcherOverlayVisible = true
             unregisterGyroListener()
             releaseHeldControls()
@@ -1494,6 +1517,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
             return
         }
         if (current != id) return
+        val failed = nativeIvSaveUnconfirmed()
+        if (failed != saveUnconfirmed) updateWarning(failed)
         if (nativeIsStopping()) {
             stoppingInProgress = true
             updateActionButtonsEnabled()
@@ -1513,11 +1538,11 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
     }
 
     private fun updateActionButtonsEnabled() {
-        val idle = !verifyingExe && !gameRunning && !stoppingInProgress
+        val idle = !verifyingExe && !transferringSlot && !gameRunning && !stoppingInProgress
         refreshEngineChecks()
         importSaveButton.isEnabled = idle
         exportSaveButton.isEnabled = idle
-        launchButton.isEnabled = !verifyingExe && !stoppingInProgress
+        launchButton.isEnabled = !verifyingExe && !transferringSlot && !stoppingInProgress
         stopButton.isEnabled = !stoppingInProgress
     }
 
@@ -1533,80 +1558,78 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
         }, REQ_IMPORT_SAVE)
     }
 
-    @Suppress("DEPRECATION")
-    private fun launchExportSavePicker() {
-        val saveDir = getInternalSaveDir()
-        val latest = saveDir.listFiles { f -> f.isFile && f.name.startsWith("SGTA4") && !f.name.endsWith(".bak") }
-            ?.maxByOrNull { it.lastModified() }
-        if (latest == null) {
-            statusText.text = "No SGTA4* save found yet to export"
+    private fun <T> slotTask(message: String, work: () -> T, done: (T) -> Unit) {
+        if (gameRunning || stoppingInProgress || verifyingExe || transferringSlot || nativeSessionId() != 0L) {
+            statusText.text = "Slot transfer cancelled. Stop the game and retry."
             return
         }
-        startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = "application/octet-stream"
-            putExtra(Intent.EXTRA_TITLE, latest.name)
-        }, REQ_EXPORT_SAVE)
+        transferringSlot = true
+        updateActionButtonsEnabled()
+        statusText.text = message
+        Thread({
+            val result = runCatching(work)
+            mainHandler.post {
+                transferringSlot = false
+                if (!isFinishing && !isDestroyed && nativeSessionId() == 0L) {
+                    updateActionButtonsEnabled()
+                    result.onSuccess(done).onFailure { statusText.text = "Slot transfer failed. Try again." }
+                }
+            }
+        }, "FoldSlot").start()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun launchExportSavePicker() {
+        slotTask("Reading latest slot…", { FoldSlots.latest(getInternalSaveDir()) }) { latest ->
+            pendingExport = latest
+            if (latest == null) {
+                statusText.text = "No readable SGTA4NN slot found to export"
+                return@slotTask
+            }
+            startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "application/octet-stream"
+                putExtra(Intent.EXTRA_TITLE, latest.name)
+            }, REQ_EXPORT_SAVE)
+        }
     }
 
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        val selected = if (requestCode == REQ_EXPORT_SAVE) pendingExport.also { pendingExport = null } else null
         if (resultCode != RESULT_OK || data == null) return
         val uri = data.data ?: return
-        if (gameRunning || stoppingInProgress || verifyingExe) return
-        when (requestCode) {
-            REQ_IMPORT_SAVE -> statusText.text = importSaveFromUri(uri)
-            REQ_EXPORT_SAVE -> statusText.text = exportSaveToUri(uri)
+        if (requestCode != REQ_IMPORT_SAVE && requestCode != REQ_EXPORT_SAVE) return
+        if (requestCode == REQ_EXPORT_SAVE && selected == null) {
+            statusText.text = "Select the slot again."
+            return
         }
+        val message = if (selected == null) "Checking IV slot…" else "Exporting ${selected.name}…"
+        slotTask(message, {
+            if (selected == null) importSaveFromUri(uri) else exportSaveToUri(uri, selected)
+        }) { statusText.text = it }
     }
 
     private fun getInternalSaveDir(): File =
-        File(filesDir, Fold8Ce.PROFILE)
+        File(filesDir.canonicalFile, Fold8Ce.PROFILE)
 
     private fun importSaveFromUri(uri: Uri): String {
         return try {
-            val saveDir = getInternalSaveDir().apply { mkdirs() }
-            val dst = File(saveDir, "SGTA400")
-            val tmp = File(saveDir, "SGTA400.import.tmp")
-            var total = 0L
-            contentResolver.openInputStream(uri)?.use { input ->
-                FileOutputStream(tmp).use { output ->
-                    val buf = ByteArray(16384)
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n <= 0) break
-                        total += n
-                        if (total > MAX_SAVE_BYTES) throw IllegalStateException("File exceeds 16 MiB limit")
-                        output.write(buf, 0, n)
-                    }
-                    output.fd.sync()
-                }
-            } ?: return "ERROR: Cannot open selected save"
-            if (dst.exists() && dst.length() > 0L) {
-                dst.copyTo(File(saveDir, "SGTA400.bak"), overwrite = true)
-            }
-            if (!tmp.renameTo(dst)) {
-                tmp.copyTo(dst, overwrite = true)
-                tmp.delete()
-            }
-            "Imported SGTA400 ($total bytes; 4-step atomic commit + .bak)"
+            val bytes = contentResolver.openInputStream(uri)?.use(FoldSlots::readCandidate)
+                ?: return "ERROR: Cannot open selected save"
+            val dir = getInternalSaveDir()
+            check(dir.canonicalFile == dir.absoluteFile) { "Redirected profile" }
+            nativeImportSlot(dir.absolutePath, bytes)
         } catch (e: Exception) {
             "ERROR importing save: ${e.message}"
         }
     }
 
-    private fun exportSaveToUri(uri: Uri): String {
+    private fun exportSaveToUri(uri: Uri, selected: FoldSlots.Export): String {
         return try {
-            val saveDir = getInternalSaveDir()
-            val src = saveDir.listFiles { f -> f.isFile && f.name.startsWith("SGTA4") && !f.name.endsWith(".bak") }
-                ?.maxByOrNull { it.lastModified() }
-                ?: return "No SGTA4* save found in ${saveDir.absolutePath}"
-            contentResolver.openOutputStream(uri)?.use { output ->
-                FileInputStream(src).use { it.copyTo(output) }
-                output.flush()
-            } ?: return "ERROR: Cannot open destination URI"
-            "Exported ${src.name} (${src.length()} bytes)"
+            FoldSlots.export(getInternalSaveDir(), selected) { contentResolver.openOutputStream(uri) }
+            "Exported ${selected.name} (${selected.size} bytes)"
         } catch (e: Exception) {
             "ERROR exporting save: ${e.message}"
         }
