@@ -23,9 +23,9 @@ SP = DATA + 0x30000
 
 def pose(image, n, bind):
     # No game assets. A torso, head, two feet and an arm, in world space.
-    tags = {0x4B2: 2, 0x4B5: 4, 0x1A4: 5, 0x1A9: 6}
-    parents = [0, 0, 1, 2, 3, 1, 1, 3] + [1]*(n-8)
-    points = [(0, 0, 0), (0, 0, .9), (0, 0, 1), (0, 0, 1.4),
+    tags = {0x4B2: 2, 0x4B4: 3, 0x4B5: 4, 0x1A4: 5, 0x1A9: 6}
+    parents = [0, 0, 1, 2, 3, 1, 1, 2] + [1]*(n-8)
+    points = [(0, 0, 0), (0, 0, .9), (0, 0, 1), (0, 0, 1.48),
               (0, 0, 1.65), (-.2, 0, .1), (.2, .3, .1), (.3, 0, 1.4)]
     world = b"".join(matrix(x+12, y+5, z+3) for x, y, z in points)
     mem = {PED+0x100: words(SKEL), PED+0x20: words(MAT), PED+0x219: b"\1", PED+0x1F0: floats(200),
@@ -78,7 +78,7 @@ def check(image, dll, memory, n, bind):
     for address, data in mem.items():
         memory[address:address+len(data)] = data
 
-    def draw(active):
+    def draw(active, driver=False):
         raw = mem[OUT]
         memory[OUT:OUT+len(raw)] = raw
         arena = memory[DATA:SP+16]
@@ -87,7 +87,7 @@ def check(image, dll, memory, n, bind):
         result = memory[OUT:OUT+len(raw)]
         if (result != raw) != active or dll.gta4_stride_applied() != count + active:
             raise ValueError("unexpected palette edit")
-        for i in (2, 3, 4, 7):
+        for i in ((3, 4) if driver else (2, 3, 4, 7)):
             slot = OUT + 32 + 48*i
             memory[slot:slot+48] = raw[slot-OUT:slot-OUT+48]
         if arena != memory[DATA:SP+16]:
@@ -162,6 +162,40 @@ def check(image, dll, memory, n, bind):
         dll.gta4_stride_sample(PED, 5198, 1)
         draw(False)
         print("support", levels, "extra lateral head travel %.1f mm" % (dx*1000))
+
+    car = DATA+0x20000
+    memory[PED+0xB30:PED+0xB34] = words(car)
+    memory[car+32:car+36] = words(MAT)
+    for driver in (False, True):
+        memory[car+0xF50:car+0xF54] = words(PED if driver else PED+1024)
+        for step in (16, 33, 50):
+            def seated(ms, speed, yaw=0.):
+                c, s = math.cos(yaw), math.sin(yaw)
+                memory[MAT:MAT+64] = matrix(0, 0, 0, ((c, -s, 0), (s, c, 0), (0, 0, 1)))
+                dll.gta4_stride_seated(PED, ms, ctypes.c_float(speed), 1)
+
+            memory[PED+0x26C] = 4
+            seated(0, 10)
+            seated(step, 10)
+            draw(False)
+            for i in range(1, round(400/step)+1):
+                seated((i+1)*step, 10-.006*i*step)
+            brake = draw(True, driver)
+            travel = struct.unpack_from("<f", brake, 32+48*4+28)[0]
+            expected = (.028, .031) if driver else (.060, .065)
+            if not expected[0] < travel < expected[1]:
+                raise ValueError(f"unexpected braking travel {travel}")
+            seated((i+2)*step, 0)  # Impulse outside the ordinary driving range.
+            draw(False)
+            for j in range(1, round(400/step)+2):
+                seated(2000+j*step, 10, .0005*j*step)
+            turn = draw(True, driver)
+            if struct.unpack_from("<f", turn, 32+48*4+12)[0] >= -.02:
+                raise ValueError("leaned into the turn")
+            memory[PED+0x26C] = 0
+            seated(2000+(j+1)*step, 10)
+            draw(False)
+            print("driver" if driver else "passenger", step, "ms brake %.1f mm" % (travel*1000))
 
 
 if __name__ == "__main__":
