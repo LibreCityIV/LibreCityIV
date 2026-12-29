@@ -33,6 +33,7 @@ p.add_argument("--openal", type=Path, help="build OpenAL Soft locally instead of
 p.add_argument("--opt", choices=["0", "1"], help="translation optimization level (default 1)")
 p.add_argument("--melee-dodge", action="store_true", help="include the optional CE player dodge hook")
 p.add_argument("--duel", action="store_true", help="enable Mac-only sparring observations")
+p.add_argument("--counter-fall", action="store_true", help="test the episode-2 transition in IV's shared death task")
 p.add_argument("--jobs", type=int, choices=range(1, 5), default=3)
 p.add_argument("--prefix", type=Path, default=os.getenv("GTA4_BREW_PREFIX", "/opt/homebrew"),
                help="prefix containing SDL2 and FFmpeg")
@@ -93,6 +94,8 @@ def check_archive(archive):
     proof = archive.with_name("lifted.json")
     require(archive.parent, [archive.name, proof.name])
     data = json.loads(proof.read_text())
+    if bool(data.get("counter_fall")) != a.counter_fall:
+        p.error("counter fall selection does not match the CE archive")
     hooks = visual_hooks(repo, melee_dodge=a.melee_dodge, duel=a.duel)
     if (set(data.get("hooks", {})) != set(hooks)
             or data.get("archive") != sha(archive) or data.get("opt") not in ("0", "1")):
@@ -166,7 +169,7 @@ try:
     if a.lift:
         run(sys.executable, "-B", tools / "lift.py", "--lift", a.lift.resolve(), "--out", out / "lift",
             "--opt", a.opt or "1", "--jobs", jobs, *(["--melee-dodge"] if a.melee_dodge else []),
-            *(["--duel"] if a.duel else []))
+            *(["--duel"] if a.duel else []), *(["--counter-fall"] if a.counter_fall else []))
         archive = out / "lift/libgta4lifted.a"
         archive_hash = check_archive(archive)
     binary = out / "build"
