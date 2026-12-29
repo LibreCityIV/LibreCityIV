@@ -1,4 +1,4 @@
-"""Run one private Mac Visual melee take. No phone, manual input or shared save."""
+"""One private Mac Visual melee take or a player-controlled preview on a copied save."""
 import argparse
 from collections import Counter
 import json
@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import time
 
 import guard
 import roster
@@ -213,6 +214,36 @@ def check_view(events, street, opponent):
         bench.require(not views, "unexpected gameplay camera")
 
 
+def player_preview(paths, out, size, street, opponent):
+    """Keep normal SDL input. No video or mix recording and no scheduled fighting inputs."""
+    env = dict(os.environ, GTA4_MAC_WATCH="1")
+    for k in ("GTA4_MAC_FD", "DXVK_CONFIG", "DXVK_CONFIG_FILE", "DXVK_HUD", "DXVK_FILTER_DEVICE_NAME"):
+        env.pop(k, None)
+    command = [paths["host"], paths["game"], out, paths["vk"], *map(str, size)]
+    with (out/"main.log").open("xb") as log, subprocess.Popen(
+            command, env=env, stdout=log, stderr=log) as child:
+        end = time.monotonic()+325
+        try:
+            while child.poll() is None and not (out/"fold-pass953.result").exists():
+                if (out.parent/"stop").exists() or (out/"stop").exists():
+                    break
+                bench.require(time.monotonic() < end, "guest timeout")
+                time.sleep(.25)
+        finally:
+            bench.stop(child,out)
+    bench.require(child.returncode == 0, f"guest exit {child.returncode}")
+    result = out/"fold-pass953.result"
+    if not result.is_file():
+        return dict(status="closed")
+    status = result.read_text().strip()
+    bench.require(status.startswith("OK "), status)
+    events = iv_trial.parse((out/"main.log").read_text(errors="replace").splitlines())
+    check_view(events, street, opponent)
+    bench.require(len(events["duel_play"]) == 1 and not events["duel_key"],
+                  "expected the player to control the fight")
+    return dict(status="played", sampled_presses=len(events["duel_press"]))
+
+
 def run(config, host, out, trial, drill, after_block=False, profile=None, *, adaptive=False,
         street=None, opponent="factory", wave=False, left_only=False):
     bench.require("GTA4_MAC_MANUAL" not in os.environ, "unset GTA4_MAC_MANUAL")
@@ -231,6 +262,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     dodge, same_sample = input_hooks(symbols, mode, adaptive)
     bench.require(street in (None, "along", "across") and opponent in OPPONENTS,
                   "unknown street take")
+    bench.require(drill != "play" or (street and not wave), "use --input play with --street and no --wave")
     bench.require(not any(k in os.environ for k in ("GTA4_MAC_STREET", "GTA4_MAC_WAVE",
                                                    "GTA4_MAC_LEFT_ONLY", "GTA4_MAC_DUEL_OPPONENT")),
                   "choose street options on the command line")
@@ -260,6 +292,10 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     before = {key: os.environ.get(key) for key in environment}
     try:
         os.environ.update(environment)
+        if drill == "play":
+            result = player_preview(paths,out,size,street,opponent)
+            meta.update(result)
+            return result
         bench.record(paths,out,size,325,False)
         frames = bench.recorded_frames(out, inputs["size"])
         events = iv_trial.parse((out/"main.log").read_text(errors="replace").splitlines())
@@ -303,7 +339,8 @@ if __name__ == "__main__":
     p.add_argument("--after-block", action="store_true", help="enable player replies in the action table")
     p.add_argument("--profile", choices=["stock", *guard.TABLES], help="one table, replaces --guard/--after-block")
     p.add_argument("--input", choices=("early", "close", "counter", "read", "read-jab",
-                                       "read-right", "reply", "release", "release-y", "feint", "exchange"), default="close")
+                                       "read-right", "reply", "release", "release-y", "feint", "exchange",
+                                       "play"), default="close", help="play gives control to the player in a visible window")
     p.add_argument("--street", choices=("along", "across"), help="IV camera and normal targeting at 960 x 540")
     p.add_argument("--opponent", choices=OPPONENTS, default="factory")
     p.add_argument("--wave", action="store_true", help="save the game's OpenAL mix in the private take")

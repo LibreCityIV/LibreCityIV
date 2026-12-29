@@ -118,7 +118,14 @@ int main(int argc, char **argv) try {
 #endif
     fs::current_path(files);
     setenv("GTA4_FOLD_FILES", files.c_str(), 1);
-    setenv("ALSOFT_DRIVERS", "null", 1);
+    const char *watch = getenv("GTA4_MAC_WATCH");
+    bool interactive = false;
+#ifdef GTA4_MAC_DUEL_PROBE
+    const char *input = getenv("GTA4_MAC_DUEL_INPUT");
+    interactive = trial && input && !strcmp(input,"play") && watch && *watch == '1';
+#endif
+    // Only the visible user-controlled duel uses the normal output device.
+    if (!interactive) setenv("ALSOFT_DRIVERS", "null", 1);
 #ifdef GTA4_MAC_DUEL_PROBE
     // Record this process's existing mix, never the microphone or system output.
     if (trial && getenv("GTA4_MAC_WAVE")) {
@@ -141,8 +148,7 @@ int main(int argc, char **argv) try {
     gta4_mac_init_main_thread_sdl(0);
     if (SDL_Vulkan_LoadLibrary((vk / "libvulkan.dylib").c_str()))
         throw std::runtime_error(SDL_GetError());
-    const char *watch = getenv("GTA4_MAC_WATCH");
-    if (watch && *watch == '1') visual_open_controls();
+    if (watch && *watch == '1' && !interactive) visual_open_controls();
     gta4_d3d9_set_frame_pacer(0);
     volatile int done = 0;
     int result = 1;

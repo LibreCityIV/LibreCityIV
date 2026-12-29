@@ -4,6 +4,9 @@
 #include "../core/cpu.h"
 #include "../core/mem.h"
 #include "../host/fold8_trial.h"
+#ifdef GTA4_MAC_DUEL_PROBE
+#include <stdlib.h>
+#endif
 
 void __real_L_01659FB0(CPU *c);
 

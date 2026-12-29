@@ -37,6 +37,29 @@ class BenchTest(unittest.TestCase):
                 duel.check_view({**events, "street": [{**events["street"][0], **wrong}]},
                                 "along", "factory")
 
+    def test_play_preview_has_no_fight_script_or_capture(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        paths = {k:self.root/k for k in ("host", "game", "vk")}
+        def finish(*args, **kw):
+            self.assertEqual(kw["env"]["GTA4_MAC_WATCH"], "1")
+            self.assertNotIn("GTA4_MAC_FD", kw["env"])
+            kw["stdout"].write(b"IvTrial: street ms=1 camera=game across=0\n"
+                               b"IvTrial: duel_spawn ms=2 model=2fb107c1 street=1 across=0\n"
+                               b"IvTrial: duel_play ms=3\n"+extra)
+            (out/"fold-pass953.result").write_text("OK play")
+            from contextlib import nullcontext
+            return nullcontext(SimpleNamespace(poll=lambda:0, returncode=0))
+        with patch.object(duel.subprocess, "Popen", side_effect=finish), \
+                patch.dict(duel.os.environ, GTA4_MAC_FD="4"):
+            out, extra = self.root, b""
+            self.assertEqual(duel.player_preview(paths,out,(960,540),"along","factory"),
+                             dict(status="played",sampled_presses=0))
+            out, extra = self.root/"scripted", b"IvTrial: duel_key ms=4 key=1\n"
+            out.mkdir()
+            with self.assertRaisesRegex(ValueError, "control the fight"):
+                duel.player_preview(paths,out,(960,540),"along","factory")
+
     def test_sparring_observations_do_not_imply_damage(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
             import duel

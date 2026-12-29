@@ -24,7 +24,7 @@ static struct fold_duel_state {
     uint32_t last, answer, react;
     unsigned presses;
     int pad, button, counter, early, delayed, jab, right, reply, feint, transfer;
-    int street, across, exchange;
+    int street, across, exchange, play;
 } duel;
 
 /* Only the result (e.g. Block_High) survives into the task. Record the
@@ -301,6 +301,8 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
         FD(REQUEST_MODEL,model);
         duel.model=model;
         const char *input=getenv("GTA4_MAC_DUEL_INPUT");
+        duel.play=input && !strcmp(input,"play");
+        if (duel.play && !duel.street) {fold_drive_fail("play-camera");return;}
         duel.jab=input && !strcmp(input,"read-jab");
         duel.right=input && !strcmp(input,"read-right");
         duel.delayed=duel.jab || duel.right || (input && !strcmp(input,"read"));
@@ -362,9 +364,13 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
         __atomic_store_n(&duel_participants[1],duel.object,__ATOMIC_RELEASE);
         FD(TASK_COMBAT,npc,ped);
         duel.start=ms;
-        duel.pad=1;
-        duel.next=ms+550;
-        gta4_input_inject_pad_axis(0,4,1.f);
+        if (duel.play) {
+            PASS953_LOG("duel_play ms=%u",ms);
+        } else {
+            duel.pad=1;
+            duel.next=ms+550;
+            gta4_input_inject_pad_axis(0,4,1.f);
+        }
     }
     if (duel.release && ms>=duel.release) {
         gta4_input_inject_pad_button(0,duel.button,0);
@@ -376,6 +382,7 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
     FD(GET_CHAR_COORDINATES,npc,out,out+4,out+8);
     float pos[3]={rdf32(out),rdf32(out+4),rdf32(out+8)};
     float distance=fold_drive_distance(pos,s->pos);
+    if (duel.play && distance>=6.f) {s->complete=1;return;}
     if (!(distance<6.f)) {fold_drive_fail("duel-distance");return;}
     /* Track both fighters up to the hit. Leave the scripted camera at
      * that point while IV changes the reference position of the body. */
@@ -405,6 +412,12 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
         PASS953_LOG("duel_fall ms=%u t=%u dead=%d ragdoll=%d rising=%d z=%.4f",
                     ms,ms-duel.fallen,dead,down,rising,pos[2]);
         if (ms-duel.fallen>=5500 || h<=55) s->complete=1;
+        return;
+    }
+    /* A real player chooses when to lock on, attack and disengage. No
+     * correction to their input is allowed in this path. */
+    if (duel.play) {
+        if (h<=55 || ms-duel.start>=45000) s->complete=1;
         return;
     }
     /* Stop sending inputs at the deadline. The receiver can still be
