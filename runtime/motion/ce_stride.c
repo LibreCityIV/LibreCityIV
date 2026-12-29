@@ -26,11 +26,12 @@ static int range_ok(uint32_t p, uint32_t n, int access) {
 static uint64_t published;
 static unsigned applied;
 
-/* The low bit of the aligned skeleton address marks neck-only motion. */
-static uint64_t pack(uint32_t skel, int neck, float x, float y) {
-    if ((skel & 1) || !(fabsf(x) <= .3f && fabsf(y) <= .3f)
+/* The low two bits of the aligned skeleton address select pose limits. */
+enum { NORMAL, NECK, TURN };
+static uint64_t pack(uint32_t skel, int mode, float x, float y) {
+    if ((skel & 3) || !(fabsf(x) <= .3f && fabsf(y) <= .3f)
             || x*x+y*y < .002f*.002f) return 0;
-    return ((uint64_t)(skel | (uint32_t)neck) << 32)
+    return ((uint64_t)(skel | (uint32_t)mode) << 32)
          | ((uint32_t)(uint16_t)(int16_t)(x*1e5f) << 16)
          | (uint16_t)(int16_t)(y*1e5f);
 }
@@ -39,12 +40,25 @@ unsigned gta4_stride_applied(void) {
     return __atomic_load_n(&applied, __ATOMIC_RELAXED);
 }
 
+typedef struct { float angle, rate; } Spring;
+
+/* Exact solution for a critically damped angle during one interval of
+ * constant acceleration. Return to upright when the force is gone. */
+static float settle(Spring *s, float target, float dt, float decay) {
+    float offset = s->angle-target, slope = s->rate + 16.f*offset;
+    s->angle = target + (offset + dt*slope)*decay;
+    s->rate = (s->rate - 16.f*dt*slope)*decay;
+    return s->angle;
+}
+
 typedef struct {
     uint32_t ped, skel, ms, run_ms, stop_ms;
     Vec pos;
     float dx, dy, speed, lean_x, lean_y;
     int flags;
     uint32_t level_ms;
+    float fx, fy;
+    Spring bank;
 } Stride;
 
 /* 0137B5B8 -> 016277C0 -> 0162B4E0 updates the two foot offsets
@@ -80,7 +94,7 @@ static void down_step(Stride *s, Vec delta, float length, float speed) {
 
 /* Preserve the direction at the start of braking. A new stick direction
  * must not rotate the remaining motion into the next stride. */
-static uint64_t advance(Stride *s, Vec delta, uint32_t dt, float length) {
+static uint64_t advance(Stride *s, Vec delta, uint32_t dt, float length, uint32_t mat) {
     const float speed = 1000.f*length/dt;
     if ((s->flags & GTA4_STRIDE_STOP) && speed >= 2.6f) {
         if (s->run_ms < 150) s->run_ms += dt;
@@ -98,10 +112,32 @@ static uint64_t advance(Stride *s, Vec delta, uint32_t dt, float length) {
         s->speed = 0;
     }
     if (s->flags & GTA4_STRIDE_CURB) down_step(s, delta, length, speed);
+    float roll = 0;
+    if (s->flags & GTA4_STRIDE_TURN) {
+        /* Use change of heading, not changes of foot position. A gait
+         * oscillation or an external push on a straight path is not a turn. */
+        Vec f = point(mat+16);
+        float norm = hypotf(f.x, f.y);
+        if (norm > .96f && norm < 1.01f) {
+            float x = f.x/norm, y = f.y/norm;
+            float seconds = dt*.001f;
+            float lateral = speed*(s->fy*x-s->fx*y)/seconds;
+            if (speed < 1.f || s->fx*x+s->fy*y < .85f) lateral = 0;
+            float magnitude = fminf(.16f, .022f*fmaxf(0, fabsf(lateral)-.8f));
+            float target = copysignf(magnitude, lateral);
+            roll = settle(&s->bank, target, seconds, expf(-16.f*seconds));
+            s->fx = x;
+            s->fy = y;
+        } else {
+            s->fx = s->fy = 0;
+            s->bank = (Spring){0};
+        }
+    }
     /* Critically damped response to braking. Peak at 120 ms.
      * Re-acceleration fades the residual without steering IV. */
     const uint32_t age = s->ms + dt - s->stop_ms;
-    if (age >= 720 || (!s->lean_x && !s->lean_y)) return 0;
+    if (age >= 720 || (!s->lean_x && !s->lean_y))
+        return roll ? pack(s->skel, TURN, s->fy*roll, -s->fx*roll) : 0;
     if (speed >= 2.f) {
         const float fade = expf(-.018f*dt);
         s->lean_x *= fade;
@@ -109,10 +145,13 @@ static uint64_t advance(Stride *s, Vec delta, uint32_t dt, float length) {
     }
     float t = age/120.f;
     float scale = t*expf(1.f-t);
-    return pack(s->skel, 0, s->lean_x*scale, s->lean_y*scale);
+    float x = s->lean_x*scale, y = s->lean_y*scale;
+    /* Share the range with the existing stop or step response. */
+    float remaining = fmaxf(0, 1.f-hypotf(x,y)/.17f);
+    return pack(s->skel, (s->flags & GTA4_STRIDE_TURN) ? TURN : NORMAL,
+                x+remaining*s->fy*roll, y-remaining*s->fx*roll);
 }
 
-typedef struct { float angle, rate; } Spring;
 typedef struct {
     uint32_t ped, car, skel, ms;
     float dx, dy, speed;
@@ -127,7 +166,7 @@ void gta4_stride_sample(uint32_t ped, uint32_t ms, int flags) {
     seated = (Seat){0};
     uint64_t value = 0;
     uint32_t skel = 0, mat = 0;
-    if (flags && !(flags & ~(GTA4_STRIDE_STOP|GTA4_STRIDE_CURB))
+    if (flags && !(flags & ~(GTA4_STRIDE_STOP|GTA4_STRIDE_CURB|GTA4_STRIDE_TURN))
             && range_ok(ped, flags & GTA4_STRIDE_CURB ? 0xd20 : 0x26d, GTA4_PROT_READ)
             && rd8(ped+0x219) && rdf32(ped+0x1f0) > 0) {
         mat = rd32(ped+0x20);
@@ -145,21 +184,12 @@ void gta4_stride_sample(uint32_t ped, uint32_t ms, int flags) {
                 || !(fabsf(delta.z) < .08f))
             s = (Stride){.ped=ped, .skel=skel, .flags=flags};
         else
-            value = advance(&s, delta, dt, length);
+            value = advance(&s, delta, dt, length, mat);
         s.ms = ms;
         s.pos = pos;
     }
     walking = s;
     __atomic_store_n(&published, value, __ATOMIC_RELEASE);
-}
-
-/* Exact solution for a critically damped angle during one interval of
- * constant acceleration. Upright again after the car reaches steady speed. */
-static float settle(Spring *s, float target, float dt, float decay) {
-    float offset = s->angle-target, slope = s->rate + 16.f*offset;
-    s->angle = target + (offset + dt*slope)*decay;
-    s->rate = (s->rate - 16.f*dt*slope)*decay;
-    return s->angle;
 }
 
 static uint64_t ride(uint32_t ped, uint32_t car, uint32_t skel, uint32_t ms, float speed) {
@@ -200,7 +230,7 @@ static uint64_t ride(uint32_t ped, uint32_t car, uint32_t skel, uint32_t ms, flo
     seated.dx = dx;
     seated.dy = dy;
     seated.speed = speed;
-    return pack(skel, driver, dx*pitch+dy*roll, dy*pitch-dx*roll);
+    return pack(skel, driver ? NECK : NORMAL, dx*pitch+dy*roll, dy*pitch-dx*roll);
 }
 
 void gta4_stride_seated(uint32_t ped, uint32_t ms, float speed, int enabled) {
@@ -240,7 +270,8 @@ static void tilt(float m[12], Tilt t) {
     }
 }
 
-static int palette(uint32_t skel, uint32_t dst, int driver, float x, float y) {
+static int palette(uint32_t skel, uint32_t dst, int mode, float x, float y) {
+    const int driver = mode == NECK;
     if (!range_ok(skel, 0x24, GTA4_PROT_READ)) return 0;
     const uint32_t data = rd32(skel+4), slots = rd32(skel+0x18);
     const unsigned slot = rd16(skel+0x22);
@@ -285,7 +316,8 @@ static int palette(uint32_t skel, uint32_t dst, int driver, float x, float y) {
             && back.z > .30f && back.z < .95f && hypotf(back.x, back.y) < .65f)) return 0;
     float angle = hypotf(x,y), dx = x/angle, dy = y/angle;
     /* Leave the authored lean alone if IV is already well forward. */
-    angle = fminf(angle, .50f-atan2f(dx*back.x+dy*back.y, back.z));
+    float limit = mode == TURN ? .28f : .50f;
+    angle = fminf(angle, limit-atan2f(dx*back.x+dy*back.y, back.z));
     if (angle < .002f) return 0;
     if (driver) {
         waist = sub(point(bones+64*neck+48), root);
@@ -314,7 +346,7 @@ void __wrap_L_00DE93E0(CPU *c) {
     const uint32_t skel = value && rd8(sp+12) ? rd32(sp+4) : 0;
     __real_L_00DE93E0(c);
     uint32_t key = (uint32_t)(value >> 32);
-    if (value && skel == (key & ~1u) && palette(skel, dst, key&1,
+    if (value && skel == (key & ~3u) && palette(skel, dst, key&3,
             (int16_t)(value >> 16)*1e-5f, (int16_t)value*1e-5f))
         __atomic_add_fetch(&applied, 1, __ATOMIC_RELAXED);
 }
