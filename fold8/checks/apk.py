@@ -107,7 +107,7 @@ def build_inputs(args, ndk, sdk, tools, bt):
             "diagnostic": args.diagnostic, "fixture": args.fixture, "runtime_thinlto": args.thinlto,
             **({"pass953": True} if args.pass953 else {}),
             **({"melee_dodge": True} if args.melee_dodge else {}),
-            **({"counter_fall": True} if args.counter_fall else {}),
+            **({"counter_fall": True, "paired_fall": True} if args.counter_fall else {}),
             "turnip_sha256": TURNIP_SHA256 if args.archive else None,
             "android": {"abi": "arm64-v8a", "min_sdk": 29, "target_sdk": 34},
             "dependencies": deps, "toolchain": tool_versions}
@@ -143,7 +143,7 @@ def check_linked_game(symbols, linked, imports):
             "ADPF must remain optional on API 29")
 
 
-def check_iv_hooks(linked, pass953, melee_dodge=False):
+def check_iv_hooks(linked, pass953, melee_dodge=False, *, paired_fall=False):
     # The ordinary Android game must leave the particle, motion and wet
     # lighting callbacks alone. Only the diagnostic build may observe them.
     expected = {"0144F670", "015B5D20", "015DDBC0"}
@@ -152,6 +152,9 @@ def check_iv_hooks(linked, pass953, melee_dodge=False):
                          "01206EB0", "01206D30", "016013E0"))
     if melee_dodge:
         expected.add("0172D6A0")
+    if paired_fall:
+        import counter_fall
+        expected.add(counter_fall.CONSTRUCTOR)
     actual = {s[9:] for s in linked if re.fullmatch("__wrap_L_[0-9A-F]{8}", s)}
     require(actual == expected, f"Unexpected CE hook inventory: {sorted(actual ^ expected)}")
 
@@ -245,7 +248,7 @@ def native(args, ndk, tools, build):
                                            text=True).splitlines()
         linked = nm("--defined-only")
         check_linked_game(symbols, linked, nm("-D", "--undefined-only"))
-        check_iv_hooks(linked, args.pass953, args.melee_dodge)
+        check_iv_hooks(linked, args.pass953, args.melee_dodge, paired_fall=bool(args.counter_fall))
     hooks = build / "libadrenotools/src/hook"
     libs = [build / "libgta4recomp.so"]
     # Package the dependencies actually given to CMake. Check its staging
@@ -480,7 +483,7 @@ def parse_args(argv=None):
     parser.add_argument("--melee-dodge", action="store_true",
                         help="Measure the unarmed dodge window from button down (implies --motion-lab)")
     parser.add_argument("--counter-fall", type=Path, metavar="LIFT",
-                        help="Test the episode-2 transition in IV's shared death task (implies --motion-lab)")
+                        help="Test the episode-2 transition only for player KO B counters (implies --motion-lab)")
     parser.add_argument("--dxvk-variant", choices=native_inputs.VARIANTS, default="game",
                         help="Require this exact DXVK build; non-game variants imply --diagnostic")
     parser.add_argument("--turnip", type=Path, default=os.getenv("FOLD8_TURNIP_SO"),

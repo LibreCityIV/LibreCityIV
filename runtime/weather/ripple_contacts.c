@@ -90,7 +90,8 @@ static void observed(uint32_t source, int wheel, uint32_t point, CPU *cpu, unsig
                                     project_contact(source,mode,point,cpu,1));
     RIPPLE_LOG("event=ripple_contact ms=%u wheel=%d source=%u fx=%08x material=%u "
                "x=%.3f y=%.3f z=%.3f active=%d result=%s player=%d step=%u eligible=%d", ms, wheel, source, fx,
-               material, x, y, z, active, gta4_ripple_trial.result, player, player ? player_step.serial : 0u,
+               material, x, y, z, active, active ? gta4_ripple_trial.result : "off",
+               player, player ? player_step.serial : 0u,
                eligible);
 #ifdef GTA4_TRIAL_LOG
     /* A support material alone does not put the foot inside the puddle.

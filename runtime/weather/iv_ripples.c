@@ -76,11 +76,9 @@ void gta4_ripple_contact(uint32_t now, uint32_t source, unsigned mode,
     /* Only the main thread can pass the edge check. Keep live rings
      * available to the renderer until we have a wet replacement. */
     float sx = -nx/nz, sy = -ny/nz;
+    RIPPLE_RESULT("edge");
     RippleBounds bounds = gta4_ce_ripple_edge(puddle_cpu, now, x, y, z, sx, sy);
-    if (!(bounds.xp + bounds.xm > 0 && bounds.yp + bounds.ym > 0)) {
-        RIPPLE_RESULT("edge");
-        return;
-    }
+    if (!(bounds.xp + bounds.xm > 0 && bounds.yp + bounds.ym > 0)) return;
     RIPPLE_RESULT("discarded");
     pthread_mutex_lock(&lock);
     /* A scene reset during collision also cancels this contact. */

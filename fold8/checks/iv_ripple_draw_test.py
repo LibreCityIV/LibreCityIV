@@ -9,7 +9,7 @@ from frame_diff_test import pack
 import iv_ripple_draw as check
 
 
-def trace(n, *, vs=check.VS, ps=check.PS, reference=0):
+def trace(n, *, vs=check.VS, ps=check.PS, reference=0, primitives=10):
     states = {
         "state.rt01": [1, 2040, 1540, 113],
         "state.shader": [1, *vs, 2, *ps],
@@ -18,7 +18,7 @@ def trace(n, *, vs=check.VS, ps=check.PS, reference=0):
         "state.viewport": [0]*11 + [1, 5, 6, 1],
     }
     parts = [pack(1, "frame.begin", [1], frame=n),
-             pack(2, "dev_draw_primitive", [1, 5, 0, 10], frame=n)]
+             pack(2, "dev_draw_primitive", [1, 5, 0, primitives], frame=n)]
     for key in frame_diff.GROUPS[:8]:
         fields = states.get(key, [])
         parts.append(pack(len(parts)+1, key, fields + [0]*(len(frame_diff.STATES[key])-len(fields)), frame=n))

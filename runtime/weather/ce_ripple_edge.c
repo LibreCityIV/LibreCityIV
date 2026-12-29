@@ -1,6 +1,7 @@
 /* IV CE 1.2.0.59. Sample the collision material only for an accepted
  * puddle footstep. No collision or material access from the draw loop. */
 #include "ce_ripple_edge.h"
+#include "ripple_trial.h"
 #include "../core/mem.h"
 #include "../core/tls_seh.h"
 
@@ -58,7 +59,13 @@ RippleBounds gta4_ce_ripple_edge(CPU *c, uint32_t now, float x, float y, float z
     /* An unavailable query cannot establish that the moving foot is
      * still over water. Never fall back to a full quad on the curb. */
     const RippleBounds none = {0};
-    if (!c || busy || prior == DONE || c != gta4_tls_get_current_cpu() ||
+    if (!c || busy) return none;
+    if (prior == DONE) {
+        /* No ray reached this sole. A previous contact consumed the tick. */
+        RIPPLE_RESULT("tick_limit");
+        return none;
+    }
+    if (c != gta4_tls_get_current_cpu() ||
             c->fs_base < GTA4_TIB_BASE || c->fs_base >= GTA4_TIB_END ||
             FS_RD32(c, GTA4_TIB_OFF_TID) != 1) return none;
     uint32_t low = FS_RD32(c, GTA4_TIB_OFF_STACK_LIMIT);
@@ -82,7 +89,13 @@ RippleBounds gta4_ce_ripple_edge(CPU *c, uint32_t now, float x, float y, float z
         float wet[4] = {0}, limit[4] = {0.55f, 0.55f, 0.55f, 0.55f};
         unsigned rays = prior == RETRY ? 2 : 1; /* centres already sampled */
         for (unsigned pass = 0; pass < 3; ++pass) {
-            for (unsigned i = 0; i < 4 && rays < 9; ++i) {
+            /* A quad needs both width and depth. Refine the missing axis
+             * first. If both half-rays miss, spend the last ray closer to
+             * the sole instead of extending an otherwise empty strip. */
+            unsigned first = (wet[0] || wet[1]) && !wet[2] && !wet[3] ? 2 : 0;
+            for (unsigned side = 0; side < 4 && rays < 9; ++side) {
+                if (pass == 1 && rays == 8 && side >= 2 && !wet[first] && !wet[first+1]) break;
+                unsigned i = first ^ side;
                 if (wet[i] == limit[i]) continue;
                 float d = pass ? (wet[i] + limit[i]) * 0.5f : limit[i];
                 float a = d * axis[i][0], b = d * axis[i][1];
