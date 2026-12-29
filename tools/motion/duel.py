@@ -163,6 +163,25 @@ def summarize(events, trial, after_block=False, feint=False):
                 health=[rows[0]["hp"],rows[-1]["hp"]])
 
 
+def release_sample(events, drill):
+    """Keep a missed response as a failed take. A key request is not a pad edge."""
+    key, control = ("1", "59") if drill == "release" else ("3", "60")
+    commands = [r for r in events["duel_key"] if r["key"] != "0"]
+    if len(commands) != 1 or commands[0]["key"] != key:
+        return None
+    requested = commands[0]["ms"]
+    presses = {(int(r["before"]), int(r["press"])) for r in events["duel_press"]
+               if r["control"] == control and r["ms"] >= requested}
+    releases = {(int(r["before"]), int(r["up"])) for r in events["duel_up"]
+                if r["control"] == "63" and r["ms"] >= requested}
+    if len(presses) != 1 or not presses.issubset(releases):
+        return None
+    before, sample = next(iter(presses))
+    if not 0 < before <= requested < sample:
+        return None
+    return dict(control=int(control), requested=requested, before=before, sample=sample)
+
+
 def run(config, host, out, trial, drill, after_block=False, profile=None):
     bench.require("GTA4_MAC_MANUAL" not in os.environ, "unset GTA4_MAC_MANUAL")
     bench.require(not out.is_symlink(), "use a new directory")
@@ -195,6 +214,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None):
         frames = bench.recorded_frames(out, inputs["size"])
         events = iv_trial.parse((out/"main.log").read_text(errors="replace").splitlines())
         summary = summarize(events, *guard.options(mode))
+        if drill in ("release", "release-y"):
+            summary["release_sample"] = release_sample(events, drill)
         first, last = (int(events["duel"][i]["host_frame"]) for i in (0,-1))
         captured = [r[0] for r in frames if first <= r[0] <= last]
         bench.require(first <= last and captured == list(range(first,last+1)), "incomplete fight recording")
@@ -224,7 +245,7 @@ if __name__ == "__main__":
     p.add_argument("--after-block", action="store_true", help="enable player replies in the action table")
     p.add_argument("--profile", choices=["stock", *guard.TABLES], help="one table, replaces --guard/--after-block")
     p.add_argument("--input", choices=("early", "close", "counter", "read", "read-jab",
-                                       "read-right", "reply", "feint"), default="close")
+                                       "read-right", "reply", "release", "release-y", "feint"), default="close")
     args = p.parse_args()
     try:
         observed = run(json.loads(args.config.read_text()), args.host, args.out,
