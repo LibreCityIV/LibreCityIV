@@ -24,6 +24,7 @@ from playground_framing import HEIGHT, WIDTH, HEADER
 ROAD = (552, 728, 800, 400)  # left, top, width, height
 MASK_BYTES = WIDTH * HEIGHT // 8
 MARKER = re.compile(r"\[FoldTrace\] frame=(\d+) events=(\d+) dropped=0 capture=ok\b")
+LIFE_MS = 680  # iv_ripples.c, including the tail that can round down to zero alpha
 
 
 def describe(data):
@@ -208,13 +209,19 @@ def player_trigger(events, frames):
                 foot=int(step["foot"]), ms=step["ms"], mode=int(step["mode"]), site=int(walk["site"]))
 
 
+def player_waves(events, trigger):
+    """Include the previous walk. Count creations even if absent from the strip."""
+    return sum(r.get("player") == "1" and r["result"] == "created"
+               and r["ms"] > trigger["ms"] - LIFE_MS for r in events["ripple_contact"])
+
+
 def foot_draw(n, draws, submit, trigger):
     strip, = iv_ripple_draw.strips(draws)
     total, vertices = int(submit["total"]), int(submit["vertices"])
     require(submit["subject"] == "3" and submit["wheels"] == "0" and
             1 <= int(submit["player"]) == int(submit["feet"]) == total <= 12,
             "expected the player's waves only")
-    require(0 <= submit["ms"] - trigger["ms"] < 680 and
+    require(0 <= submit["ms"] - trigger["ms"] < LIFE_MS and
             vertices == total * 6 == strip.call.args[3] + 2, "wrong time or strip size")
     return dict(frame=n, game_ms=submit["ms"], draws=1, draw=strip.number, wheels=0,
                 feet=total, total=total, player=total, vertices=vertices, primitives=vertices-2)
@@ -255,11 +262,15 @@ def audit(take, stock=None, *, foot=False, gate_only=False):
             "missing or stale raw FP16 samples")
     frames = []
     previous = 0
+    created = 0
+    isolated = True
     for marker in markers:
         n = int(marker[1])
         segment = log[previous:marker.start()]
         previous = marker.end()
         if n not in selected:
+            if foot:
+                created += player_waves(iv_trial.parse(segment.splitlines()), trigger)
             continue
         window = iv_trial.parse(segment.splitlines())
         probe, = window["ripple_pixels"]
@@ -270,17 +281,22 @@ def audit(take, stock=None, *, foot=False, gate_only=False):
         if foot:
             # The CE hook logs a submission synchronously after the probed draw.
             pre, _, post = segment.partition("event=ripple_pixels")
+            # Drop the probe's unfinished log prefix before parsing.
+            before = iv_trial.parse(pre.splitlines()[:-1])
+            after = iv_trial.parse(post.splitlines())
             if n == selected[0]:
                 # Game time can stay fixed across a draw and the next step.
-                # Drop the probe's unfinished log prefix before parsing.
-                before = iv_trial.parse(pre.splitlines()[:-1])
                 require(any(r.get("player") == "1" and r["ms"] == trigger["ms"]
                             and int(r["step"]) == trigger["step"] and r["result"] == "created"
                             and int(r["material"]) == trigger["material"]
                             for r in before["ripple_contact"]),
                         "missing player contact before first pixel probe")
-            submit, = iv_trial.parse(post.splitlines())["ripple_submit"]
+            submit, = after["ripple_submit"]
             d = foot_draw(n, draws, submit, trigger)
+            created += player_waves(before, trigger)
+            isolated = isolated and created == d["player"] == 1
+            d["step_age_ms"] = d["game_ms"] - trigger["ms"] if isolated else None
+            created += player_waves(after, trigger)
         else:
             submissions = [r for r in events["ripple_submit"] if r["ms"] == times[n]]
             require(submissions == [r for r in window["ripple_submit"] if r["ms"] == times[n]],
@@ -445,8 +461,8 @@ el("trail").hidden=trail===stats.road_xywh||trail===full;
 el("road").hidden=!!foot;
 el("rt").hidden=el("final").hidden=!paired;
 if(foot){
- document.title="GTA IV · Рябь от шага";
- txt("title","Рябь от шага игрока");
+ document.title="GTA IV · Рябь от шагов";
+ txt("title","Рябь от шагов игрока");
  txt("trail","Стопа и след");
  buttons.forEach((b,j)=>b.textContent="Кадр "+(j+1)+" · "+fmt(stats.frames[j].rgb)+" пкс");
  txt("scene","GTA IV  /  FOLD8  /  "+([21,22].includes(foot.site)?"БОХАН  /  ":"")+"ТОЧКА "+foot.site);
@@ -517,7 +533,7 @@ async function show(){
   !local?"Выберите «Весь кадр», чтобы найти изменения за пределами фрагмента.":
   blink?"Справа чередуются две копии одного кадра до и после команды ряби. Слева остаётся исходная копия.":
   on?"Жёлтым отмечены точки, где рябь изменила цвет RT0. "+(f.strongest&&f.rgb8?"Выберите «Пик изменения», затем «Чередовать», чтобы сравнить исходные цвета.":"Отключите подсветку, чтобы увидеть исходные цвета."):
-  rt&&foot?"Слева и справа один кадр до и после отрисовки волны. Смотрите на асфальт у пятки. «Подсветка RT0» покажет все изменённые точки.":
+  rt&&foot?"Слева и справа один кадр до и после отрисовки ряби. «Подсветка RT0» покажет все изменённые точки.":
   rt?"Слева и справа один игровой кадр с разницей в один вызов отрисовки. Нажмите «Подсветка RT0», чтобы найти все изменения.":
   "Подсветка отключена. Нажмите «Подсветка RT0», чтобы увидеть расположение изменений.");
  txt("drift",stock?"Два отдельных проезда. Разница по записи "+pair.play_delta_ms+" мс, по положению машины "+fmt(pair.car_delta_m*100)+" см. "+
@@ -525,7 +541,9 @@ async function show(){
   " Различия между снимками нельзя целиком приписать ряби.":"");
  txt("coords",region[2]+" × "+region[3]+" пкс · x "+region[0]+" · y "+region[1]);
  txt("total",fmt(f.rgb));txt("local",fmt(local));txt("peak",fmt(f.max_rgb));txt("alpha",fmt(f.alpha));
- txt("sources",foot?"Игрок наступил в лужу (материал "+foot.material+"). С момента шага № "+foot.step+" прошло "+(f.game_ms-foot.ms)+" мс. В отрисовке только волны от ног игрока, всего "+f.total+".":
+ txt("sources",foot?"Захват запущен шагом № "+foot.step+" (материал "+foot.material+"). "+
+  (f.step_age_ms==null?"Привязать рябь к одному шагу нельзя.":"До этой пробы прошло "+f.step_age_ms+" мс.")+
+  " В отрисовке только волны от ног игрока, всего "+f.total+".":
   "В заранее выбранной области под машиной изменилось "+fmt(f.road_rgb)+" пикселей RT0. "+
   (f.wheels===f.total?"Все волны в этой отрисовке принадлежат красной машине.":
    "На колёса красной машины приходится "+f.wheels+" из "+f.total+" волн. Маска включает все волны в вызове. По ней нельзя разделить источники."));
