@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 import bench
-from ce_hooks import DODGE, DUEL, visual_hooks
+from ce_hooks import DIE, DODGE, DUEL, visual_hooks
 import scenes
 
 
@@ -71,7 +71,7 @@ class BenchTest(unittest.TestCase):
                 dict(ms=170,t="70",dead="1",ragdoll="0",rising="0")]
         events = dict(duel=rows,duel_fall=fall,duel_key=[dict(ms=90)],duel_pose=[])
         self.assertEqual(duel.fall_summary(events),dict(start=100,elapsed=70,dead=70,
-                                                       ragdoll=34,rising=None,fixed_camera=None,
+                                                       ragdoll=34,rising=None,fixed_camera=None,paired=None,
                                                        head_rise_mm=None,wrist_step=None))
         with patch.dict(events,duel_fall=[]):
             self.assertIsNone(duel.fall_summary(events))
@@ -79,6 +79,22 @@ class BenchTest(unittest.TestCase):
             duel.fall_summary(events)
         with patch.dict(events,duel_key=[dict(ms=100)]), self.assertRaisesRegex(ValueError,"input during"):
             duel.fall_summary(events)
+
+    def test_task_copy_and_matching_dispatch_only(self):
+        with patch.object(sys, "path", [str(bench.ROOT / "tools/motion"), *sys.path]):
+            import duel
+        hit = dict(ms=100, group="609", anim="476", result="62223371")
+        clone = {**hit, "ms":133}
+        dispatch = dict(clone, ms=4060, host_frame="121", same="1", actor="1", child="1", caller="1", used="0")
+        events = dict(duel_die=[hit], duel_clone=[clone], duel_next=[dispatch])
+        self.assertIsNone(duel.paired_task(events, 100)["admitted"])
+        gate = dict(ms=4060, host_frame="121", allow="1")
+        events["paired_fall"] = [gate]
+        self.assertEqual(duel.paired_task(events, 100), dict(result="62223371", copy_ms=33,
+                                                             dispatch_ms=3960, admitted=True))
+        for key, rows in (("duel_clone", []), ("duel_die", [hit,hit]), ("duel_clone",[dict(clone,anim="475")]),
+                          ("duel_next",[dict(dispatch,same="0")]), ("paired_fall",[dict(gate,host_frame="122")])):
+            self.assertIsNone(duel.paired_task({**events, key:rows}, 100))
 
     def test_duel_camera_only_during_the_wrist_window(self):
         with patch.object(sys, "path", [str(bench.ROOT / "tools/motion"), *sys.path]):
@@ -128,20 +144,26 @@ class BenchTest(unittest.TestCase):
         manifest = (bench.ROOT / "cmake/MacVisual.cmake").read_text()
         sources = re.findall(r"runtime/(?:weather|motion)/\w+\.c", manifest)
         for enabled in (False, True):
-            actual = sorted(name for src in sources
+            actual = sorted(name for src in sources if src != "runtime/motion/ce_fall.c"
                             if enabled or src != "runtime/motion/ce_dodge.c"
                             for name in re.findall(r"void __wrap_(L_[0-9A-F]{8})\(", (bench.ROOT / src).read_text()))
             self.assertEqual(visual_hooks(bench.ROOT, melee_dodge=enabled), actual)
             self.assertEqual(DODGE in actual, enabled)
             probe = (bench.ROOT / "runtime/win32/fold8_visual_melee.h").read_text()
-            self.assertCountEqual(re.findall(r"void __wrap_(L_[0-9A-F]{8})\(", probe), DUEL)
+            fall = (bench.ROOT / "runtime/motion/ce_fall.c").read_text()
+            self.assertEqual(re.findall(r"void __wrap_(L_[0-9A-F]{8})\(", fall), [DIE])
+            self.assertCountEqual(re.findall(r"void __wrap_(L_[0-9A-F]{8})\(", probe + fall), DUEL)
             self.assertTrue(set(DUEL).isdisjoint(actual))
+            self.assertEqual(visual_hooks(bench.ROOT, melee_dodge=enabled, counter_fall=True),
+                             sorted([*actual, DIE]))
+            self.assertEqual(visual_hooks(bench.ROOT, melee_dodge=enabled, counter_fall=True, duel=True),
+                             sorted([*actual, *DUEL]))
             self.assertEqual(visual_hooks(bench.ROOT, melee_dodge=enabled, duel=True),
                              sorted([*actual, *DUEL]))
         android = Path("android/app/src/main/cpp/CMakeLists.txt")
         (self.root / android).parent.mkdir(parents=True)
         raw = (bench.ROOT / android).read_text()
-        for bad in (raw.replace(DODGE, "absent"), raw + " --wrap=L_00123456"):
+        for bad in (raw.replace(DODGE, "absent"), raw.replace(DIE, "missing"), raw + " --wrap=L_00123456"):
             (self.root / android).write_text(bad)
             with self.assertRaises(ValueError):
                 visual_hooks(self.root)
