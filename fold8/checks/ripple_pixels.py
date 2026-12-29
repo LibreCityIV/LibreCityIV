@@ -238,8 +238,15 @@ def audit(take, stock=None, *, foot=False, gate_only=False):
     markers = list(MARKER.finditer(log))
     require([int(m[1]) for m in markers] == ids + foot_ids, "capture markers do not match trace")
     probes = events["ripple_pixels"]
-    require([int(r["frame"]) for r in probes if int(r["frame"]) in selected] == selected,
-            "expected one pixel probe per selected frame")
+    sampled = [int(r["frame"]) for r in probes if int(r["frame"]) in selected]
+    for n in selected:
+        if n not in sampled:
+            # The native probe only logs the audited program pair. Check the
+            # trace for another waterFx variant before reporting a missing probe.
+            records = frame_diff.read(take / "trace" / f"{n}.bin")
+            strips = list(iv_ripple_draw.strips(frame_diff.draws(records)))
+            raise ValueError(f"frame {n}: missing pixel probe, {len(strips)} matching strips")
+    require(sampled == selected, "expected one pixel probe per selected frame")
     require(all(int(r["frame"]) in ids + foot_ids for r in probes) and
             mask_names(take) == {f"{r['frame']}-{r['draw']}.mask" for r in probes if r.get("mask") == "1"},
             "missing or stale RGB mask")

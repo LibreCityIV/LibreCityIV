@@ -236,6 +236,17 @@ class RipplePixelsTest(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 px.audit(self.root, foot=True)
 
+        # A different waterFx program produces neither a probe event nor a mask.
+        missing = "".join(line for line in log.splitlines(True) if "ripple_pixels frame=20 " not in line)
+        (self.root / "run.log").write_text(missing)
+        (self.trace / "20-1.mask").unlink()
+        with self.assertRaisesRegex(ValueError, "frame 20: missing pixel probe, 1 matching"):
+            px.audit(self.root, foot=True)
+        (self.trace / "20.bin").write_bytes(trace(
+            20, vs=(4848, 870222943, 2904463661), ps=(588, 3588255875, 2476710363)))
+        with self.assertRaisesRegex(px.iv_ripple_draw.UnexpectedWaterProgram, "frame 20 draw 1.*waterFx"):
+            px.audit(self.root, foot=True)
+
     @patch.object(px.pass953_pair, "compare")
     @patch.object(px.iv_ripple_draw, "audit", return_value={"ripples": False})
     def test_control_uses_car_position_for_each_frame(self, _audit, compare):
