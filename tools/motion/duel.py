@@ -182,7 +182,18 @@ def release_sample(events, drill):
     return dict(control=int(control), requested=requested, before=before, sample=sample)
 
 
-def run(config, host, out, trial, drill, after_block=False, profile=None):
+def input_hooks(symbols, mode, adaptive):
+    """The dodge and reply hosts share one CE call but change different conditions."""
+    hooked = " T ___wrap_"+DODGE+"\n" in symbols
+    same_sample = " T _gta4_reply_same_sample\n" in symbols
+    bench.require(not adaptive or (same_sample and " T _gta4_mac_reply_timing\n" in symbols),
+                  "build Mac Visual with --duel --melee-reply for adaptive timing")
+    bench.require(not same_sample or (hooked and mode in ("reply", "both", "full-control")),
+                  "use a dedicated 200 ms reply table with --melee-reply")
+    return hooked and not same_sample, same_sample
+
+
+def run(config, host, out, trial, drill, after_block=False, profile=None, *, adaptive=False):
     bench.require("GTA4_MAC_MANUAL" not in os.environ, "unset GTA4_MAC_MANUAL")
     bench.require(not out.is_symlink(), "use a new directory")
     out = out.resolve()
@@ -192,21 +203,25 @@ def run(config, host, out, trial, drill, after_block=False, profile=None):
     bench.require(not any(out.is_relative_to(paths[k]) for k in ("vk","support")), "output inside inputs")
     symbols = subprocess.check_output(["xcrun","nm","-g",paths["host"]], text=True)
     bench.require(all(" T ___wrap_"+h+"\n" in symbols for h in DUEL), "build Mac Visual with --duel")
-    dodge = " T ___wrap_"+DODGE+"\n" in symbols
     bench.require(not (out.parent/"stop").exists(), "takes paused")
     bench.require(not profile or not (trial or after_block), "use a profile or the individual flags")
     mode = profile or {(False, False): "stock", (True, False): "guard",
                        (False, True): "reply", (True, True): "both"}[trial, after_block]
+    dodge, same_sample = input_hooks(symbols, mode, adaptive)
     table = guard.generate(roster.loose(paths["game"]), mode) if mode != "stock" else None
     recipe = bench.stage(paths,out,"getup","A")
     if table is not None:
         with (out/"motion-guard.csv").open("xb") as f:
             f.write(table)
     inputs = bench.signature(paths,recipe,None,(640,360))
-    inputs.update(mode=mode,dodge=dodge,drill=drill)
+    inputs.update(mode=mode,dodge=dodge,same_sample=same_sample,drill=drill)
+    if same_sample:
+        inputs["reply_timing"] = "adaptive" if adaptive else "initial"
     meta = dict(status="started", inputs=inputs)
     bench.write(out/"duel.json", meta)
     environment = {"GTA4_MAC_DUEL": mode, "GTA4_MAC_DUEL_INPUT": drill}
+    if same_sample:
+        environment["GTA4_MAC_REPLY_TIMING"] = inputs["reply_timing"]
     before = {key: os.environ.get(key) for key in environment}
     try:
         os.environ.update(environment)
@@ -216,6 +231,10 @@ def run(config, host, out, trial, drill, after_block=False, profile=None):
         summary = summarize(events, *guard.options(mode))
         if drill in ("release", "release-y"):
             summary["release_sample"] = release_sample(events, drill)
+        if same_sample:
+            summary["reply_grants"] = events["duel_reply"]
+            bench.require(all(r.get("adaptive", "0") == str(int(adaptive)) for r in events["duel_reply"]),
+                          "wrong live reply timing")
         first, last = (int(events["duel"][i]["host_frame"]) for i in (0,-1))
         captured = [r[0] for r in frames if first <= r[0] <= last]
         bench.require(first <= last and captured == list(range(first,last+1)), "incomplete fight recording")
@@ -246,10 +265,11 @@ if __name__ == "__main__":
     p.add_argument("--profile", choices=["stock", *guard.TABLES], help="one table, replaces --guard/--after-block")
     p.add_argument("--input", choices=("early", "close", "counter", "read", "read-jab",
                                        "read-right", "reply", "release", "release-y", "feint"), default="close")
+    p.add_argument("--adaptive", action="store_true", help="use recent intervals in the Mac reply trial")
     args = p.parse_args()
     try:
         observed = run(json.loads(args.config.read_text()), args.host, args.out,
-                       args.guard, args.input, args.after_block, args.profile)
+                       args.guard, args.input, args.after_block, args.profile, adaptive=args.adaptive)
         print(json.dumps(observed, indent=2))
     except (OSError, ValueError, RuntimeError, KeyError, TypeError, IndexError, subprocess.SubprocessError) as error:
         p.error(str(error))

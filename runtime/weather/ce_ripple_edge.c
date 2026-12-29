@@ -93,11 +93,20 @@ RippleBounds gta4_ce_ripple_edge(CPU *c, uint32_t now, float x, float y, float z
              * first. If both half-rays miss, spend the last ray closer to
              * the sole instead of extending an otherwise empty strip. */
             unsigned first = (wet[0] || wet[1]) && !wet[2] && !wet[3] ? 2 : 0;
+            /* With no far hit and +X wet, establish Y before extending X.
+             * Keep the last ray for short -Y if the half-rays missed.
+             * A retry has one fewer ray, so skip the -Y half-ray. */
+            int no_far_hit = pass == 1 && !wet[0] && !wet[1] && !wet[2] && !wet[3];
             for (unsigned side = 0; side < 4 && rays < 9; ++side) {
                 if (pass == 1 && rays == 8 && side >= 2 && !wet[first] && !wet[first+1]) break;
                 unsigned i = first ^ side;
+                if (no_far_hit && wet[0]) {
+                    if (side == 1) i = 2;  /* +Y */
+                    else i = rays == 8 && (wet[2] || wet[3]) ? 1 : 3;  /* -X or -Y */
+                }
                 if (wet[i] == limit[i]) continue;
                 float d = pass ? (wet[i] + limit[i]) * 0.5f : limit[i];
+                if (no_far_hit && prior == RETRY && i == 3) d *= 0.5f;
                 float a = d * axis[i][0], b = d * axis[i][1];
                 int hit = probe(c, tmp, x + a, y + b, z + slope_x*a + slope_y*b);
                 if (hit == ERROR) goto restore;
