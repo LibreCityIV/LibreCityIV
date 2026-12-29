@@ -140,6 +140,53 @@ def check(image, dll, memory, n, bind):
 
     if n != 80 or bind:
         return
+    for step in (16, 33, 50):
+        for flags in (0, 4, 5):
+            dll.gta4_stride_sample(0, 0, 0)
+            x = y = yaw = 0.
+            ms = 1000
+
+            def stride(rate, duration, speed=3.6):
+                nonlocal x, y, yaw, ms
+                for _ in range(round(duration/step)):
+                    yaw += rate*step*.001
+                    c, s = math.cos(yaw), math.sin(yaw)
+                    x += speed*step*.001*s
+                    y += speed*step*.001*c
+                    memory[MAT:MAT+64] = matrix(x, y, 0, ((c, -s, 0), (s, c, 0), (0, 0, 1)))
+                    ms += step
+                    dll.gta4_stride_sample(PED, ms, flags)
+
+            def shoulder_turn():
+                head = struct.unpack_from("<12f", draw(bool(flags)), 32+48*4)
+                return head[3]*math.cos(yaw) - head[7]*math.sin(yaw)
+
+            stride(0, 300)
+            draw(False)
+            stride(3, 500)
+            right = shoulder_turn()
+            # A pose with an existing lean must not receive the full bank again.
+            p = WORLD+64*4+48
+            saved = memory[p:p+12]
+            memory[p:p+12] = floats(12+.21*math.cos(yaw), 5-.21*math.sin(yaw), 4.65)
+            draw(False)
+            memory[p:p+12] = saved
+            stride(-3, 150)
+            if flags and not shoulder_turn() < 0:
+                raise ValueError("lean remained on the wrong side after reversing direction")
+            stride(-3, 350)
+            left = shoulder_turn()
+            if flags and not (.102 < right < .105 and -.105 < left < -.102):
+                raise ValueError(f"unexpected turn {right} {left}")
+            stride(0, 120, 0)
+            head = struct.unpack_from("<12f", draw(bool(flags)), 32+48*4)
+            if (math.hypot(head[3], head[7]) > .09) != bool(flags & 1):
+                raise ValueError("unexpected stop after turn")
+            stride(0, 800, 0)
+            draw(False)
+            if flags == 4:
+                print("turn", step, "ms head %.1f and %.1f mm" % (1000*right, 1000*left))
+
     # Carry the actual two-leg CE history, never infer contact from
     # the synthetic skin. Use its neutral torso to measure just the tilt.
     template = legs.scene(image)
