@@ -42,11 +42,12 @@ class EngineBenchTest(unittest.TestCase):
         with patch.dict(apk.os.environ, JAVA_HOME=str(jdk)), \
                 patch.object(apk.subprocess, "check_output", return_value="/system/jdk17\n") as lookup:
             (jdk/"release").write_text('JAVA_VERSION="17.0.15"\n')
-            self.assertEqual(apk.mac_jdk(), "/system/jdk17")
             (jdk/"bin/java").touch()
-            self.assertEqual(apk.mac_jdk(), str(jdk))
+            self.assertEqual(apk.mac_java_home(), "/system/jdk17")
+            (jdk/"bin/javac").touch()
+            self.assertEqual(apk.mac_java_home(), str(jdk.resolve()))
             (jdk/"release").write_text('JAVA_VERSION="21.0.4"\n')
-            self.assertEqual(apk.mac_jdk(), "/system/jdk17")
+            self.assertEqual(apk.mac_java_home(), "/system/jdk17")
             self.assertEqual(lookup.call_count, 2)
 
     def test_dodge_has_separate_lab_build(self):

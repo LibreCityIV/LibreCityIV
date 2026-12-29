@@ -30,6 +30,16 @@ TURNIP_SHA256 = "bea4a64ad6bfe0ebf1afeb0904ac8eded7b5a146ddf83aad2877330e172eb3f
 TURNIP_SO = "libvulkan_freedreno.so"
 
 
+def mac_java_home():
+    # A portable JDK need not be registered with macOS.
+    if home := os.getenv("JAVA_HOME"):
+        jdk = Path(home)
+        if ((jdk / "bin/javac").is_file() and (jdk / "release").is_file()
+                and re.search(r'^JAVA_VERSION="17(?:[.+"-])', (jdk / "release").read_text(), re.M)):
+            return str(jdk.resolve())
+    return subprocess.check_output(["/usr/libexec/java_home", "-v", "17"], text=True).strip()
+
+
 def run(*cmd):
     result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     if result.stdout:
@@ -482,17 +492,6 @@ def parse_args(argv=None):
     return args
 
 
-def mac_jdk():
-    """A portable JDK need not appear in the system-wide Java registry."""
-    home = os.environ.get("JAVA_HOME")
-    if home:
-        release = Path(home) / "release"
-        if (release.is_file() and (Path(home) / "bin/java").is_file()
-                and re.search(r'^JAVA_VERSION="17[."]', release.read_text(), re.M)):
-            return home
-    return subprocess.check_output(["/usr/libexec/java_home", "-v", "17"], text=True).strip()
-
-
 def main():
     args = parse_args()
     args.out, args.deps = args.out.resolve(), args.deps.resolve()
@@ -511,7 +510,7 @@ def main():
     tools = ndk / "toolchains/llvm/prebuilt" / (platform.system().lower() + "-x86_64") / "bin"
     bt = sdk / "build-tools/35.0.0"
     if platform.system() == "Darwin":
-        os.environ["JAVA_HOME"] = mac_jdk()
+        os.environ["JAVA_HOME"] = mac_java_home()
     os.environ["PATH"] = f"{os.environ['JAVA_HOME']}/bin:{sdk}/cmake/3.22.1/bin:{os.environ['PATH']}"
     for name in ("CFLAGS", "CXXFLAGS", "LDFLAGS", "CPATH", "C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH",
                  "CCC_OVERRIDE_OPTIONS", "DEPENDENCIES_OUTPUT", "COMPILER_PATH"):
