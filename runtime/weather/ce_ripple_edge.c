@@ -49,14 +49,16 @@ static int probe(CPU *c, uint32_t tmp, float x, float y, float z) {
 
 RippleBounds gta4_ce_ripple_edge(CPU *c, uint32_t now, float x, float y, float z,
                                  float slope_x, float slope_y) {
-    /* One main-thread contact per game tick. A nested call cannot enter
-     * the collision manager again. Preserve guest registers and last error. */
+    /* One wet centre per tick. If the first sole missed the puddle,
+     * let the other try with the remaining eight rays. */
+    enum { FRESH, RETRY, DONE };
     static _Thread_local uint32_t last;
-    static _Thread_local int used, busy;
+    static _Thread_local int state, busy;
+    int prior = last == now ? state : FRESH;
     /* An unavailable query cannot establish that the moving foot is
      * still over water. Never fall back to a full quad on the curb. */
     const RippleBounds none = {0};
-    if (!c || busy || (used && last == now) || c != gta4_tls_get_current_cpu() ||
+    if (!c || busy || prior == DONE || c != gta4_tls_get_current_cpu() ||
             c->fs_base < GTA4_TIB_BASE || c->fs_base >= GTA4_TIB_END ||
             FS_RD32(c, GTA4_TIB_OFF_TID) != 1) return none;
     uint32_t low = FS_RD32(c, GTA4_TIB_OFF_STACK_LIMIT);
@@ -64,7 +66,7 @@ RippleBounds gta4_ce_ripple_edge(CPU *c, uint32_t now, float x, float y, float z
             c->esp > FS_RD32(c, GTA4_TIB_OFF_STACK_BASE) ||
             !rd32(GVA(0x01C49C78u)) || !puddle_table()) return none;
 
-    busy = used = 1;
+    busy = 1;
     last = now;
     unsigned char saved[offsetof(CPU, ic)];
     memcpy(saved, c, sizeof saved);
@@ -72,15 +74,15 @@ RippleBounds gta4_ce_ripple_edge(CPU *c, uint32_t now, float x, float y, float z
     uint32_t tmp = (c->esp - 0x70) & ~15u;
     RippleBounds result = none;
     int center = probe(c, tmp, x, y, z);
+    state = center == OUTSIDE && prior == FRESH ? RETRY : DONE;
     if (center == INSIDE) {
-        /* Four outer samples cover the maximum foot wave. Spend up to
-         * four more rays bisecting only failed sides, nearest wet side
-         * retained. With one or two edges the resolution is 13.75 cm. */
+        /* Four outer samples, then bisect failed sides only. A second
+         * centre costs one bisection. Keep the nearest known wet side. */
         static const int axis[4][2] = {{1,0}, {-1,0}, {0,1}, {0,-1}};
         float wet[4] = {0}, limit[4] = {0.55f, 0.55f, 0.55f, 0.55f};
-        unsigned rays = 0;
+        unsigned rays = prior == RETRY ? 2 : 1; /* centres already sampled */
         for (unsigned pass = 0; pass < 3; ++pass) {
-            for (unsigned i = 0; i < 4 && rays < 8; ++i) {
+            for (unsigned i = 0; i < 4 && rays < 9; ++i) {
                 if (wet[i] == limit[i]) continue;
                 float d = pass ? (wet[i] + limit[i]) * 0.5f : limit[i];
                 float a = d * axis[i][0], b = d * axis[i][1];
