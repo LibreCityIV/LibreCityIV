@@ -119,6 +119,19 @@ int main(int argc, char **argv) try {
     fs::current_path(files);
     setenv("GTA4_FOLD_FILES", files.c_str(), 1);
     setenv("ALSOFT_DRIVERS", "null", 1);
+#ifdef GTA4_MAC_DUEL_PROBE
+    // Record this process's existing mix, never the microphone or system output.
+    if (trial && getenv("GTA4_MAC_WAVE")) {
+        if (fs::exists(fs::symlink_status("scene.wav"))) throw std::runtime_error("expected a fresh mix");
+        FILE *config = fopen("scene-al.conf", "wx");
+        if (!config) throw std::runtime_error("cannot open scene audio configuration");
+        int rc = fputs("[general]\nchannels=stereo\nsample-type=int16\nfrequency=48000\n"
+                       "[wave]\nfile=scene.wav\n",config);
+        if (fclose(config) || rc<0) throw std::runtime_error("cannot configure scene audio");
+        setenv("ALSOFT_CONF", (files/"scene-al.conf").c_str(), 1);
+        setenv("ALSOFT_DRIVERS", "wave", 1);
+    }
+#endif
     setenv("VK_ICD_FILENAMES", (vk / "MoltenVK_icd.json").c_str(), 1);
     setenv("VK_DRIVER_FILES", (vk / "MoltenVK_icd.json").c_str(), 1);
     setenv("DXVK_STATE_CACHE_PATH", files.c_str(), 1);

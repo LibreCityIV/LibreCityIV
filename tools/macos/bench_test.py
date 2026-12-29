@@ -22,6 +22,21 @@ class BenchTest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
 
+    def test_street_take_matches_its_actor_and_game_camera(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        lines = ["street ms=11 camera=game across=0",
+                 "duel_spawn ms=20 model=2fb107c1 street=1 across=0"]
+        events = scenes.iv_trial.parse("IvTrial: "+s for s in lines)
+        duel.check_view(events, "along", "factory")
+        for view, actor in (("across", "factory"), ("along", "builder"), (None, "factory")):
+            with self.assertRaises(ValueError):
+                duel.check_view(events, view, actor)
+        for wrong in (dict(camera="fixed"), dict(across="1"), dict(ms=21)):
+            with self.assertRaises(ValueError):
+                duel.check_view({**events, "street": [{**events["street"][0], **wrong}]},
+                                "along", "factory")
+
     def test_sparring_observations_do_not_imply_damage(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
             import duel

@@ -24,6 +24,7 @@ static struct fold_duel_state {
     uint32_t last, answer, react;
     unsigned presses;
     int pad, button, counter, early, delayed, jab, right, reply, feint, transfer;
+    int street, across, exchange;
 } duel;
 
 /* Only the result (e.g. Block_High) survives into the task. Record the
@@ -284,9 +285,19 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
         if (!FD(IS_PLAYER_CONTROL_ON,s->id) || !FD(IS_CHAR_ON_FOOT,ped)) {
             fold_drive_fail("duel-control");return;
         }
-        memcpy(GTA4_PTR(out),"M_M_FACTORY_01",sizeof "M_M_FACTORY_01");
+        const char *opponent=getenv("GTA4_MAC_DUEL_OPPONENT");
+        const char *name="M_M_FACTORY_01";
+        uint32_t expected=0x2FB107C1u;
+        if (opponent && !strcmp(opponent,"bouncer")) {
+            name="M_Y_BOUNCER_01"; expected=0x95DCB0F5u;
+        } else if (opponent && !strcmp(opponent,"builder")) {
+            name="M_Y_CONSTRUCT_01"; expected=0xD4F6DA2Au;
+        } else if (opponent && strcmp(opponent,"factory")) {
+            fold_drive_fail("duel-opponent");return;
+        }
+        memcpy(GTA4_PTR(out),name,strlen(name)+1);
         uint32_t model=FD(GET_HASH_KEY,out);
-        if (model!=0x2FB107C1u) {fold_drive_fail("duel-model");return;}
+        if (model!=expected) {fold_drive_fail("duel-model");return;}
         FD(REQUEST_MODEL,model);
         duel.model=model;
         const char *input=getenv("GTA4_MAC_DUEL_INPUT");
@@ -296,15 +307,18 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
         duel.transfer=input && !strcmp(input,"release") ? 1 :
                       input && !strcmp(input,"release-y") ? 3 : 0;
         duel.reply=duel.transfer || (input && !strcmp(input,"reply"));
-        duel.feint=input && !strcmp(input,"feint");
+        duel.exchange=input && !strcmp(input,"exchange");
+        duel.feint=duel.exchange || (input && !strcmp(input,"feint"));
         duel.counter=duel.delayed || duel.reply || (input && !strcmp(input,"counter"));
         duel.early=input && !strcmp(input,"early");
         /* Turn the existing camera away from the car gate. Allow the
          * root camera to settle before tracking the two actors. */
         fold_drive_position(d,0);
         if (s->error) return;
-        const float eye[]={s->pos[0]-2.85f,s->pos[1]-2.75f,s->pos[2]+.85f};
-        pass953_aim(d,pass953.cam,eye,s->pos[0],s->pos[1]+.65f,s->pos[2]+.1f);
+        if (!duel.street) {
+            const float eye[]={s->pos[0]-2.85f,s->pos[1]-2.75f,s->pos[2]+.85f};
+            pass953_aim(d,pass953.cam,eye,s->pos[0],s->pos[1]+.65f,s->pos[2]+.1f);
+        }
         s->next=now+400;
         s->deadline=now+60000;
         return;
@@ -315,7 +329,8 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
         if (!FD(HAS_MODEL_LOADED,duel.model)) return;
         /* Stay outside the player's own occupancy envelope. Let IV set
          * the fighting distance on approach instead of forcing a pose. */
-        float x=s->pos[0],y=s->pos[1]+2.2f,z=s->pos[2];
+        float x=s->pos[0]-(duel.across ? 2.2f : 0.f);
+        float y=s->pos[1]+(duel.across ? 0.f : 2.2f), z=s->pos[2];
         if (!fold_drive_vacant(d,x,y,z-.5f,.32f,.32f)) {
             if (ms-pass953.since>4000) fold_drive_fail("duel-occupied");
             return;
@@ -328,10 +343,11 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
         FD(REMOVE_ALL_CHAR_WEAPONS,duel.npc);
         duel.weapon=fold_drive_out(d,FD_GET_CURRENT_CHAR_WEAPON,ped);
         if (duel.weapon) FD(SET_CURRENT_CHAR_WEAPON,ped,0,1);
-        FD(SET_CHAR_HEADING,ped,FD_F(0.f));
-        FD(SET_CHAR_HEADING,duel.npc,FD_F(180.f));
+        FD(SET_CHAR_HEADING,ped,FD_F(duel.across ? 90.f : 0.f));
+        FD(SET_CHAR_HEADING,duel.npc,FD_F(duel.across ? 270.f : 180.f));
         duel.born=ms;
-        PASS953_LOG("duel_spawn ms=%u rules=%u",ms,(unsigned)rd16(GVA(0x020AC9C4u)));
+        PASS953_LOG("duel_spawn ms=%u rules=%u model=%08x street=%d across=%d",
+                    ms,(unsigned)rd16(GVA(0x020AC9C4u)),duel.model,duel.street,duel.across);
         return;
     }
     uint32_t npc=duel.npc;
@@ -363,7 +379,7 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
     if (!(distance<6.f)) {fold_drive_fail("duel-distance");return;}
     /* Track both fighters up to the hit. Leave the scripted camera at
      * that point while IV changes the reference position of the body. */
-    if (!duel.fallen) {
+    if (!duel.fallen && !duel.street) {
         const float x=(pos[0]+s->pos[0])*.5f, y=(pos[1]+s->pos[1])*.5f, z=(pos[2]+s->pos[2])*.5f;
         const float eye[]={x-2.85f,y-3.40f,z+.85f};
         pass953_aim(d,pass953.cam,eye,x,y,z+.10f);
@@ -393,15 +409,32 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
     }
     /* Stop sending inputs at the deadline. The receiver can still be
      * in KO B before its damage marker (left clip lasts about 6.6 s). */
-    const unsigned limit=(duel.jab || duel.right) ? 22000u : duel.delayed ? 16000u : 12000u;
+    const unsigned limit=duel.exchange ? 28000u : (duel.jab || duel.right) ? 22000u :
+                         duel.delayed ? 16000u : 12000u;
     if (h<=55 || k<=45 || ms-duel.start>=limit) {
-        int pending=duel.delayed && (other==0x62223371u || other==0x0EF75F3Du);
+        int pending=(duel.delayed || duel.exchange) && (other==0x62223371u || other==0x0EF75F3Du);
         if (h<=55 || k<=45 || !pending || ms-duel.start>=limit+7000u) s->complete=1;
         return;
     }
     if (duel.counter) {
         duel_counter(ms,own,other,lock && FD(IS_PLAYER_CONTROL_ON,s->id));
     } else {
+        /* Let the actual block reaction open a manual punch, then return
+         * to active fighting. No artificial hits or scripted opponent. */
+        if (duel.exchange && ms-duel.start>5200) {
+            int ready=lock && FD(IS_PLAYER_CONTROL_ON,s->id);
+            if (duel.feint) {
+                duel.feint=0; duel.last=duel.react=duel.answer=0;
+                duel.delayed=1; duel.next=ms+1600;
+            }
+            duel.reply=own==0x2A8B556Eu || own==0x167CD08Fu;
+            duel_counter(ms,own,other,ready);
+            if (ready && !own && !other && !duel.release && distance<=1.55f && ms>=duel.next) {
+                duel_press(ms,(duel.presses++ & 1) ? 3 : 1);
+                duel.next=ms+1150;
+            }
+            return;
+        }
         /* One tap while starting a jab/cross. Only input changes here.
          * The action table and the game decide whether to take the branch. */
         if (duel.feint && own!=duel.last) {
