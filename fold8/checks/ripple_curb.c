@@ -34,14 +34,25 @@ void L_013E4510(CPU *c) {
     ++queries;
 }
 
-static RippleBounds sample(unsigned degrees) {
+static RippleBounds sample(unsigned degrees, unsigned high_first) {
     double angle = degrees * acos(-1.) / 180;
     nx = cos(angle);
     ny = sin(angle);
     queries = 0;
     unsigned char before[offsetof(CPU, ic)];
     memcpy(before, &cpu, sizeof before);
-    RippleBounds b = gta4_ce_ripple_edge(&cpu, 1 + degrees, 0, 0, 4, sx, sy);
+    uint32_t tick = 1 + 2*degrees + high_first;
+    if (high_first) {
+        /* Both surfaces report 97. The higher one misses the predicted
+         * plane by 8 cm and must not take the lower sole's wave. */
+        float x = .32f*nx, y = .32f*ny;
+        RippleBounds high = gta4_ce_ripple_edge(&cpu, tick, x, y, 4 + sx*x + sy*y, sx, sy);
+        assert(!high.xp && !high.xm && !high.yp && !high.ym && queries == 1);
+    }
+    RippleBounds b = gta4_ce_ripple_edge(&cpu, tick, 0, 0, 4, sx, sy);
+    unsigned used = queries;
+    RippleBounds repeat = gta4_ce_ripple_edge(&cpu, tick, 0, 0, 4, sx, sy);
+    assert(!repeat.xp && !repeat.xm && !repeat.yp && !repeat.ym && queries == used);
     assert(!memcmp(before, &cpu, sizeof before));
     assert(FS_RD32(&cpu, GTA4_TIB_OFF_LAST_ERROR) == 7);
     assert(queries >= 5 && queries <= 9);
@@ -71,7 +82,7 @@ int main(void) {
      * convex wet region. Real puddles may have holes or multiple edges. */
     unsigned over = 0, wet = 0, quad_over = 0, hull_over = 0, quad_lost = 0, hull_lost = 0;
     for (unsigned angle = 0; angle < 90; ++angle) {
-        RippleBounds b = sample(angle);
+        RippleBounds b = sample(angle, 0);
         assert(b.xp > 0 && b.xm > 0 && b.yp > 0 && b.ym > 0);
         if (!angle) {
             assert(b.xp == .275f && b.xm == .55f && b.yp == .55f && b.ym == .55f);
@@ -79,6 +90,13 @@ int main(void) {
         if (angle == 0 || angle == 45)
             printf("%u deg E/W/N/S %.4f %.4f %.4f %.4f rays=%u\n",
                    angle, b.xp, b.xm, b.yp, b.ym, queries);
+        RippleBounds retry = sample(angle, 1);
+        assert(retry.xp > 0 && retry.xm > 0 && retry.yp > 0 && retry.ym > 0);
+        assert(retry.xp <= b.xp && retry.xm <= b.xm && retry.yp <= b.yp && retry.ym <= b.ym);
+        if (!angle) {
+            assert(retry.xp == .275f && retry.xm == .55f && retry.yp == .55f && retry.ym == .55f);
+            assert(queries == 8);
+        }
         for (unsigned i = 0; i < 360; ++i) {
             double a = i * acos(-1.) / 180;
             double x = .384*cos(a), y = .384*sin(a);
@@ -100,6 +118,7 @@ int main(void) {
     printf("on water rejected / %u: quad=%u hull=%u\n", wet, quad_lost, hull_lost);
     assert(over && wet && over + wet == 90*360);
     assert(!hull_over && hull_lost >= quad_lost);
+
     free(g_gta4_mem_base);
     return 0;
 }

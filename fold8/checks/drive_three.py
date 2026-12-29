@@ -14,6 +14,7 @@ import subprocess
 import sys
 from zoneinfo import ZoneInfo
 
+import cadence
 import drive_pairs as pairs
 import drive_path
 
@@ -67,6 +68,7 @@ def segment(paths):
 def analyze(roots, offsets, zone, limits=None, pad_ms=100):
     if len(roots) != 3 or len({p.resolve() for p in roots}) != 3 or pad_ms < 0:
         raise ValueError("expected three separate drives and nonnegative time margin")
+    cadence.same_package(roots[:2])
     paths = [drive_path.read(root/("events.json" if i == 2 else "fold-drive.csv"), i == 2)[0]
              for i, root in enumerate(roots)]
     shared = segment(paths)

@@ -758,7 +758,12 @@ static void rgsc_telem_create_2(CPU *c)       { GTA4_RET_STDCALL(c, 2, g_rgsc_ob
 static uint64_t rgsc_get_active_profile_id64(char out_id8[16]) {
     char host_dir[1024];
     out_id8[0] = '\0';
-    (void)gta4_win32_get_profile_save_dir(host_dir, sizeof(host_dir), out_id8, 16u, 1);
+    int create = 1;
+#if defined(__ANDROID__) && defined(GTA4_FOLD8_CE)
+    /* JNI already prepares the private directory. Keep setup for env and desktop profiles. */
+    create = !gta4_win32_has_explicit_save_override();
+#endif
+    (void)gta4_win32_get_profile_save_dir(host_dir, sizeof(host_dir), out_id8, 16u, create);
     if (!out_id8[0]) snprintf(out_id8, 16u, "F0000001");
     unsigned long long parsed = strtoull(out_id8, NULL, 16);
     if (parsed == 0ull || parsed == ~0ull) parsed = 0xF0000001ull;

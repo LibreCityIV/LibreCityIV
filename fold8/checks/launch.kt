@@ -47,8 +47,41 @@ private fun checkFrameRate() {
     println("PASS: delayed 60 Hz request, bounded retry, resume, replacement and relaunch")
 }
 
+private fun checkBattery() {
+    val battery = FoldBattery()
+    val markers = mutableListOf<Pair<Long, Int>>()
+    fun warning(id: Long) = battery.message(id) { session, pct -> markers.add(session to pct) }
+    for ((level, scale, plug) in listOf(Triple(-1, 200, 0), Triple(0, 0, 0), Triple(1, 100, -1),
+                                      Triple(4, 100, 2), Triple(6, 100, 0))) {
+        battery.update(level, scale, plug)
+        check(warning(1) == null)
+    }
+    battery.update(1, 20, 0)
+    check(warning(0) == "Low battery (5%)." && markers.isEmpty())
+    check(warning(1) == "Low battery (5%). Save in-game now.")
+    battery.update(4, 100, 0)
+    check(warning(1) == "Low battery (4%). Save in-game now.")
+    warning(2)
+    battery.update(7, 100, 0)
+    check(warning(2) == "Low battery (7%). Save in-game now.")
+    battery.update(8, 100, 0)
+    check(warning(2) == null)
+    battery.update(0, 100, 0)
+    warning(2)
+    battery.update(0, 100, 1)
+    check(warning(2) == null)
+    check(markers == listOf(1L to 5, 2L to 4, 2L to 0))
+    check(playerWarning(null, false, true) == null)
+    check(playerWarning("Low battery", false, true) == "Low battery")
+    val alert = checkNotNull(playerWarning("Low battery", true, true))
+    check("another slot" in alert && "Low battery" in alert)
+    check("when you load" in checkNotNull(playerWarning(null, true, false)))
+    println("PASS: low battery warning, unavailable readings, charging and session changes")
+}
+
 fun main(args: Array<String>) {
     checkFrameRate()
+    checkBattery()
     val root = File(args[0]).canonicalFile
     val game = Fold8Ce.gameDir(root)
     val exe = File(game, "GTAIV.exe")

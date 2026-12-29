@@ -33,9 +33,15 @@ WHERE (p.name='/system/bin/surfaceflinger' AND t.tid=p.pid AND (
     OR s.name='TransactionHandler:flushTransactions'
     OR s.name GLOB 'not current desiredPresentTime:*'))
    OR (p.name='com.gta4recomp.fold8' AND (s.name='QueuePresentKHR'
-    OR s.name GLOB 'acquireNextBufferLocked - *SurfaceView*com.gta4recomp*frame=[0-9]*'))
+    OR s.name GLOB 'acquireNextBufferLocked - *SurfaceView*com.gta4recomp.fold8/*frame=[0-9]*'))
 ORDER BY s.ts;
 """
+
+
+def query_sql(layer, extra=""):
+    """Use one validated, exact package for the app, queue and scheduler."""
+    package = cadence.native_package(layer)
+    return (SQL+extra).replace(cadence.PACKAGE, package).replace("LAYER", layer)
 
 
 def insert(table, key, value):
@@ -195,10 +201,8 @@ def summarize(frames, raw, drift):
 def analyze(root, tool):
     times, requests = histories(root)
     layer = (root/"layer").read_text().strip()
-    if not cadence.LAYER.fullmatch(layer):
-        raise ValueError("expected game SurfaceView")
     text = subprocess.run([tool, "query", "--no-agent", "--quiet", "--format", "csv",
-                           root/"trace.pftrace", SQL.replace("LAYER", layer)],
+                           root/"trace.pftrace", query_sql(layer)],
                           check=True, capture_output=True, text=True).stdout
     clock, displays, events = [list(csv.DictReader(io.StringIO(s))) for s in text.strip().split("\n\n")]
     return summarize(*match(times, requests, clock, displays, events))

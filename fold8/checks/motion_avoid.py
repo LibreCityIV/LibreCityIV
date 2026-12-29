@@ -32,7 +32,8 @@ def fixture(angle, side, dive, seed):
                 mem=mem, out=[(E, 768), (G + 20, 4)])
 
 
-def run_x86(case, image, wrap):
+def execute(case, image, wrap=False):
+    """Keep the same test thread and sector experiment for calls from the task manager."""
     from unicorn import x86_const as x
 
     observed = []
@@ -51,7 +52,11 @@ def run_x86(case, image, wrap):
             if wrap and index == 4 and not cpu.mem_read(A + 0x45, 1)[0]:
                 cpu.reg_write(x.UC_X86_REG_EAX, 0)
 
-    result = reference(case, image, instruction_hook=watch)
+    return reference(case, image, instruction_hook=watch), observed
+
+
+def run_x86(case, image, wrap):
+    result, observed = execute(case, image, wrap)
     if result["eax"] != E or len(observed) != 1 or result["path"].count(THREAD) != 1:
         raise ValueError(f"{case['name']} expected one choice, draw and new task")
     return result, observed[0]

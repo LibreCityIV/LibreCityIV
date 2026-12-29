@@ -1,4 +1,5 @@
 """Portable controls for the isolated motion lab. No game, renderer or device."""
+import hashlib
 import importlib.util
 from pathlib import Path
 import shutil
@@ -7,6 +8,8 @@ import sys
 import tempfile
 import unittest
 from unittest import mock
+
+import counter_fall
 
 LAB = Path(__file__).resolve().parents[2] / "tools/motion"
 spec = importlib.util.spec_from_file_location("pose_measure", LAB / "measure.py")
@@ -22,6 +25,36 @@ with mock.patch.dict(sys.modules, roster=roster):
 
 
 @unittest.skipUnless(shutil.which("cc"), "requires a C11 compiler")
+class CounterFallTest(unittest.TestCase):
+    def test_change_only_the_pinned_gate_on_a_staged_unit(self):
+        body = (f"void L_{counter_fall.TASK}(CPU * __restrict c)\n{{\n"
+                f"    if (skip) goto end; /* {counter_fall.SITE}: sample */\n"
+                "    if (spent) goto end;\n    eligible();\nend: return;\n}")
+        source = ("/* prefix */\n"+body+"\n/* next */\n").encode()
+        with tempfile.TemporaryDirectory() as work:
+            chunks = Path(work)
+            unit = chunks / "gta4_chunk_017.c"
+            unit.write_bytes(source)
+            manifest = {"outputs":{"chunks/"+unit.name:hashlib.sha256(source).hexdigest()}}
+            with self.assertRaisesRegex(ValueError, "function changed"):
+                counter_fall.stage(chunks, manifest)
+            with mock.patch.object(counter_fall, "REVIEWED", hashlib.sha256(body.encode()).hexdigest()):
+                path, updated = counter_fall.stage(chunks, manifest)
+                self.assertEqual((path, path.read_bytes()), (unit,source))
+                self.assertEqual([i for i,(a,b) in enumerate(zip(source.splitlines(),updated.splitlines()))
+                                  if a != b],[3])
+                self.assertIn(b"if (spent)",updated)
+                self.assertNotIn(b"if (skip)",updated)
+                with self.assertRaises(ValueError):
+                    counter_fall.with_fall(updated.decode())
+                unit.write_bytes(source+b" ")
+                with self.assertRaisesRegex(ValueError, "input changed"):
+                    counter_fall.stage(chunks, manifest)
+                (chunks/"gta4_chunk_002.c").write_bytes(source)
+                with self.assertRaisesRegex(ValueError, "duplicate"):
+                    counter_fall.stage(chunks, manifest)
+
+
 class DodgeTest(unittest.TestCase):
     def test_expired_edge_and_mod_scope(self):
         root = LAB.parents[1]

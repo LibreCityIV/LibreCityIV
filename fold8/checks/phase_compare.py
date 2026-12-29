@@ -4,6 +4,7 @@ import csv
 from pathlib import Path
 import sys
 
+import cadence
 import road
 from deadline_audit import EARLY_LIMIT, histories, P
 
@@ -53,6 +54,7 @@ def main():
     if len({root.name for root in args.runs}) != len(args.runs):
         parser.error("specify unique run names")
     try:
+        cadence.same_package(args.runs)
         rows = [analyze(root) for root in args.runs]
     except (ValueError, OSError, IndexError, OverflowError) as error:
         parser.error(error.strerror if isinstance(error, OSError) else str(error))

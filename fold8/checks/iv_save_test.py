@@ -1,4 +1,5 @@
 """Synthetic, offline GTA IV CE slot checks."""
+import errno
 import hashlib
 import json
 from pathlib import Path
@@ -11,12 +12,15 @@ import unittest
 import iv_save
 
 
-def fixture(title="Тест №1", missions=1, stats_size=0x1741):
+def fixture(title="Тест №1", missions=1, stats_size=0x1741, *, size=None):
     data = bytearray(0x110)
     name = title.encode("utf-16le")
     data[16:16+len(name)] = name
     for index in range(32):
         length = stats_size if index == 13 else 9 + index
+        if index == 31 and size is not None:
+            # Grow the last block so the trailer and both lengths stay valid.
+            length = size - len(data) - 8
         data.extend(struct.pack("<5sI", b"BLOCK", length))
         payload = bytearray(length - 9)
         if index == 13:
@@ -50,20 +54,75 @@ class SaveTests(unittest.TestCase):
             with self.subTest(offset=offset), self.assertRaises(ValueError):
                 iv_save.inspect(data)
 
+
+class SaveCliTests(unittest.TestCase):
+    command = [sys.executable, "-B", iv_save.__file__]
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.slot = Path(tmp.name) / "SGTA400"
+
+    def assert_rejected(self, path, reason, data=None):
+        proc = subprocess.run([*self.command, path], input=data, capture_output=True)
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        self.assertEqual(proc.stdout, b"")
+        self.assertTrue(proc.stderr.startswith(b"Invalid IV slot: "), proc.stderr)
+        self.assertIn(reason, proc.stderr)
+
+    def assert_accepted(self, data):
+        self.slot.write_bytes(data)
+        result = subprocess.check_output([*self.command, self.slot])
+        self.assertEqual(json.loads(result), iv_save.inspect(data))
+        self.assertEqual(subprocess.check_output([*self.command, "-"], input=data), result)
+        self.assertEqual(self.slot.read_bytes(), data)
+
     def test_cli_preserves_slot_and_rejects_backup(self):
-        command = [sys.executable, "-B", iv_save.__file__]
         data = fixture()
-        with tempfile.TemporaryDirectory() as tmp:
-            slot = Path(tmp) / "SGTA400"
-            slot.write_bytes(data)
-            result = subprocess.check_output([*command, slot])
-            self.assertEqual(json.loads(result), iv_save.inspect(data))
-            self.assertEqual(subprocess.check_output([*command, "-"], input=data), result)
-            self.assertEqual(slot.read_bytes(), data)
-            backup = slot.rename(slot.with_suffix(".bak"))
-            proc = subprocess.run([*command, backup], capture_output=True)
-            self.assertEqual(proc.returncode, 1)
-            self.assertIn(b"SGTA4NN", proc.stderr)
+        self.assert_accepted(data)
+        backup = self.slot.rename(self.slot.with_suffix(".bak"))
+        self.assert_rejected(backup, b"SGTA4NN")
+        self.assertEqual(backup.read_bytes(), data)
+
+    def test_unpaired_title_surrogate(self):
+        for unit in (0xD800, 0xDC00):
+            with self.subTest(unit=hex(unit)):
+                data = fixture()
+                struct.pack_into("<H", data, 16, unit)
+                with self.assertRaises(ValueError):
+                    iv_save.inspect(data)
+                self.slot.write_bytes(data)
+                self.assert_rejected(self.slot, b"utf-16")
+                self.assert_rejected("-", b"utf-16", data)
+                self.assertEqual(self.slot.read_bytes(), data)
+
+    def test_size_limit(self):
+        limit = 16 << 20
+        data = fixture(title="Тест \U0001f697", size=limit)
+        self.assertEqual(len(data), limit)
+        self.assert_accepted(data)
+        data = fixture(size=limit + 1)
+        self.assertEqual(iv_save.inspect(data)["bytes"], limit + 1)
+        self.slot.write_bytes(data)
+        self.assert_rejected(self.slot, b"oversized")
+        self.assert_rejected("-", b"Oversized slot", data)
+        self.assertEqual(self.slot.read_bytes(), data)
+
+    def test_symlink_to_valid_slot(self):
+        data = fixture()
+        self.slot.write_bytes(data)
+        link = self.slot.with_name("SGTA401")
+        try:
+            link.symlink_to(self.slot.name)
+        except (NotImplementedError, PermissionError) as error:
+            self.skipTest(f"Symlinks unavailable: {error}")
+        except OSError as error:
+            if getattr(error, "winerror", None) == 1314 or error.errno in (errno.ENOSYS, errno.ENOTSUP):
+                self.skipTest(f"Symlinks unavailable: {error}")
+            raise
+        self.assert_rejected(link, b"linked")
+        self.assertEqual(link.readlink(), Path(self.slot.name))
+        self.assertEqual(self.slot.read_bytes(), data)
 
 
 if __name__ == "__main__":

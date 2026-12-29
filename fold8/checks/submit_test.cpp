@@ -162,6 +162,38 @@ static void off() {
     assert(!unlink("fold-gpu"));
 }
 
+static void post_only() {
+    Submitter s;
+    marker("fold-gpu", "post");
+    s.start(".");
+    marker("fold-measure");
+    s.present(8, 0, 0, false);
+    assert(!s.postCheckFrame && s.active);
+    for (UINT n : {16u, 24u}) {
+        s.present(n, 0, 0);
+        assert(!s.inside && s.postCheckFrame == n + 1);
+        {
+            Submitter::Dispatch draw(s, "dev_draw_primitive");
+            auto blocked = [&] { assert(!s.comparePost(n + 1, [] { assert(false); return true; })); };
+            s.query(42, D3DISSUE_BEGIN);
+            blocked();
+            s.query(42, D3DISSUE_END);
+            s.stateBlock(true);
+            blocked();
+            s.stateBlock(false);
+            { Submitter::Dispatch other(s, "query_issue"); blocked(); }
+            assert(!s.comparePost(n + 1, [] { return false; }));
+            assert(s.comparePost(n + 1, [] { return true; }));
+        }
+        s.present(n + 1, 0, 0);
+        assert(!s.postCheckFrame);
+        if (n == 16) marker("fold-measure");
+    }
+    s.close();
+    assert(unlink("fold-measure") && errno == ENOENT);
+    assert(!unlink("fold-gpu"));
+}
+
 static void barriers() {
     Pass p;
     p.begin();
@@ -629,6 +661,7 @@ int main(int argc, char **argv) {
         return 0;
     }
     off();
+    post_only();
     validation();
     barriers();
     partial_bindings();

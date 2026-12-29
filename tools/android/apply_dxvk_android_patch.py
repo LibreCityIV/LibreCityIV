@@ -22,11 +22,28 @@ libdxvk_d3d9.so:
   8. Routes DXVK buffer/staging allocations away from HOST_CACHED BOs into
      uncached Write-Combined HOST_VISIBLE|HOST_COHERENT memory on Android KGSL.
 
-Zero effect on non-Android (Linux x86_64 / Windows) builds.
+The Android source tree also gets the upstream pipeline handle fix from 1970773e
+and aligns command headers after variable-length inline data.
 """
 
+import hashlib
 from pathlib import Path
 import sys
+
+
+def patch_pipeline_handle(src: Path) -> None:
+    """Backport doitsujin/dxvk 1970773e61a605666504394a4c6205d1c801bf33."""
+    path = src / "dxvk/dxvk_graphics.h"
+    raw = path.read_bytes()
+    # A worker may publish fastHandle after getHandle took its snapshot.
+    old, new = b"likely(fastHandle)", b"likely(result.handle)"
+    # Accept only the pinned 19ed75f header or that same header with this fix.
+    original = raw.replace(new, old, 1).replace(b"\r\n", b"\n")
+    if hashlib.sha256(original).hexdigest() != "0937da51f307a04c402fc5016a5d5a30fc3a1b6e6c9ea6ff717457dd82904cb0":
+        raise RuntimeError(f"Expected DXVK 19ed75f getHandle context in {path}")
+    if old in raw:
+        path.write_bytes(raw.replace(old, new, 1))
+        print(f"[OK] Patched: {path.name}")
 
 
 def patch_file(path: Path, marker: str, replacements: list[tuple[str, str]]) -> None:
@@ -45,6 +62,29 @@ def patch_file(path: Path, marker: str, replacements: list[tuple[str, str]]) -> 
 
     path.write_bytes(text.replace("\n", eol).encode("utf-8"))
     print(f"[OK] Patched: {path.name}")
+
+
+def patch_cs_alignment(src: Path) -> None:
+    """Keep 20-byte indexed draws contiguous. Align only the next command (jdrly/d9mt#235)."""
+    marker = "const size_t offset = dxvk::align(m_commandOffset, alignof(T));"
+    patch_file(src / "dxvk/dxvk_cs.h", marker, [
+        ("""      if (alignof(T) > alignof(DxvkCsCmd))
+        m_commandOffset = dxvk::align(m_commandOffset, alignof(T));
+
+      if (unlikely(m_commandOffset + sizeof(T) + extra > DxvkCsChunkSize))
+        return nullptr;
+
+      void* result = &m_data[m_commandOffset];
+      m_commandOffset += sizeof(T) + extra;
+      return result;""", """      static_assert(alignof(T) <= 64); // m_data alignment
+      const size_t offset = dxvk::align(m_commandOffset, alignof(T));
+      const size_t end = offset + sizeof(T) + extra;
+      if (unlikely(end > DxvkCsChunkSize))
+        return nullptr;
+
+      m_commandOffset = end;
+      return &m_data[offset];"""),
+    ])
 
 
 def patch_fold8(src: Path) -> None:
@@ -140,7 +180,8 @@ def patch_fold8(src: Path) -> None:
 def patch_fold8_clock(src: Path) -> None:
     presenter = src / "dxvk/dxvk_presenter.cpp"
     previous = presenter.read_text()
-    if "Fold8 display clock" in previous and "Fold8 display clock v2" not in previous:
+    if "m_foldGridEnabled" in previous or (
+            "Fold8 display clock" in previous and "Fold8 display clock v2" not in previous):
         raise RuntimeError("Rebuild from clean DXVK sources to replace an older Fold8 clock")
     target = src / "dxvk/fold8_clock.h"
     data = Path(__file__).with_name(target.name).read_bytes()
@@ -244,10 +285,149 @@ def patch_fold8_clock(src: Path) -> None:
 
           if (timingInfo.targetTime && m_timingDisplayInfo && !m_timingDisplayInfo->isVariableRefresh)"""),
     ])
+    patch_file(presenter, "A failed Turnip retry", [
+        ("""      if (status && !i)
+        return status;
+
+      if (status || maxDeviation <= MaxDeviation)""", """#if defined(__ANDROID__)
+      // A failed Turnip retry can partially overwrite the previous timestamp pair.
+      if (status && (!i || std::getenv("GTA4_FOLD8_TURNIP")))
+#else
+      if (status && !i)
+#endif
+        return status;
+
+      if (status || maxDeviation <= MaxDeviation)"""),
+    ])
+
+
+def patch_android_frame_sleep(src: Path) -> None:
+    # Keep DXVK's limiter, deadline, present-wait path and the other users of
+    # Sleep intact. Only the presenter frame thread accesses these flags.
+    clock = "    FoldPresentClock                        m_foldClock;"
+    patch_file(src / "dxvk/dxvk_presenter.h", "m_foldFrameSleep", [
+        ('#include "fold8_clock.h"', '#include "fold8_clock.h"\n#include <cstdlib>'),
+        (clock, clock + """
+    bool m_foldFrameSleep = std::getenv("GTA4_FOLD8_FRAME_SLEEP") != nullptr;
+    bool m_foldFrameSleepSeen = false;"""),
+    ])
+    original = "    Sleep::sleepUntil(now, dxvkTargetTime);"
+    patch_file(src / "dxvk/dxvk_presenter.cpp", "m_foldFrameSleep", [
+        ("#include <algorithm>", """#include <algorithm>
+#if defined(__ANDROID__)
+#include <cerrno>
+#include <time.h>
+#endif"""),
+        (original, """#if defined(__ANDROID__)
+    if (m_foldFrameSleep) {
+      // util_time.h uses CLOCK_MONOTONIC nanoseconds on Android.
+      const auto ns = frame.targetTimeHost;
+      const timespec target = { time_t(ns / 1000000000), long(ns % 1000000000) };
+      int err;
+      do {
+        err = ::clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &target, nullptr);
+      } while (err == EINTR);
+      if (!err) {
+        if (!m_foldFrameSleepSeen) {
+          m_foldFrameSleepSeen = true;
+          Logger::info("Fold8 presenter absolute sleep active");
+        }
+        return true;
+      }
+      m_foldFrameSleep = false;
+      Logger::warn(str::format("Fold8 presenter sleep failed ", err, ", reverting to DXVK"));
+      // Only wait for the remaining time on error, including after EINTR.
+      now = dxvk::high_resolution_clock::now();
+    }
+#endif
+""" + original),
+    ])
+
+
+def patch_android_reserve(src: Path) -> None:
+    """Lab IV only. Align the existing sleep and request to the same refresh."""
+    clock = "    FoldPresentClock                        m_foldClock;"
+    patch_file(src / "dxvk/dxvk_presenter.h", "m_foldReserveEnabled", [
+        (clock, clock + """
+    bool m_foldReserveEnabled = false, m_foldGridReady = false, m_foldGridLogged = false;"""),
+    ])
+
+    def before(anchor: str, code: str) -> tuple[str, str]:
+        return anchor, f"#if defined(__ANDROID__)\n{code}\n#endif\n{anchor}"
+
+    def reset_if(condition: str, statement: str) -> tuple[str, str]:
+        branch = f"      if ({condition})"
+        line = f"        {statement};"
+        _, body = before(line, "        if (m_foldGridReady) m_foldClock.grid = {};")
+        return branch + "\n" + line, branch + " {\n" + body + "\n      }"
+
+    end = """            timingInfo.flags |= VK_PRESENT_TIMING_INFO_PRESENT_AT_NEAREST_REFRESH_CYCLE_BIT_EXT;
+        }
+      }"""
+    reset = "if (m_foldGridReady) m_foldClock.grid = {};"
+    patch_file(src / "dxvk/dxvk_presenter.cpp", "FoldReserve active", [
+        ("#include <time.h>", """#include <time.h>
+#include <string_view>
+#include <sys/stat.h>
+#include <unistd.h>"""),
+        before("    // Only enable FSE", """    // JNI sets this private directory only for the base game.
+    const auto dir = env::getEnvVar("GTA4_FOLD_FILES");
+    constexpr std::string_view lab = "/com.gta4recomp.fold8.lab/files";
+    struct stat st = {};
+    m_foldReserveEnabled = dir.size() >= lab.size() && dir.compare(dir.size() - lab.size(), lab.size(), lab) == 0
+      && env::getEnvVar("GTA4_FOLD8_TURNIP") == "1"
+      && env::getEnvVar("GTA4_FOLD8_FRAME_SLEEP") == "1"
+      && !::lstat((dir + "/fold-reserve").c_str(), &st) && S_ISREG(st.st_mode)
+      && st.st_uid == ::getuid() && st.st_nlink == 1 && st.st_size == 0;"""),
+        before("    if (m_frameRateLimit != frameRate) {", """    if (m_foldReserveEnabled) {
+      m_foldGridReady = maxLatency == 3;
+      if (!m_foldGridReady) m_foldClock.grid = {};
+    }"""),
+        before("    auto frameTargetTime = PresenterTimingFeedback();", "    bool gridApplied = false;"),
+        before("      if (isFifoMode && m_timingMode.presentStage) {", "      const auto previous = m_foldClock.target;"),
+        (end, end + """
+#if defined(__ANDROID__)
+      if (m_foldGridReady) {
+        // DXVK sets NEAREST only on a nonzero, absolute fixed-refresh
+        // request. Only the v2 fallback advances m_foldClock.id.
+        if (frameId && m_foldClock.id == frameId && m_hasPresentId && m_presentMode == VK_PRESENT_MODE_FIFO_KHR
+         && timingInfo.flags == VK_PRESENT_TIMING_INFO_PRESENT_AT_NEAREST_REFRESH_CYCLE_BIT_EXT
+         && timingInfo.presentStageQueries == VK_PRESENT_STAGE_IMAGE_FIRST_PIXEL_VISIBLE_BIT_EXT
+         && m_timingDisplayInfo && m_timingDisplayInfo->refreshIntervalNs >= 16666664
+         && m_timingDisplayInfo->refreshIntervalNs <= 16666667) {
+          gridApplied = m_foldClock.applyGrid(frameTargetTime.presentTimeHost, previous, m_timingMode.lastReport.frameId);
+          if (gridApplied) timingInfo.targetTime = m_foldClock.target;
+        } else {
+          m_foldClock.grid = {};
+        }
+      }
+#endif"""),
+        ("    pushFrame(frame);", """    pushFrame(frame);
+#if defined(__ANDROID__)
+    if (gridApplied && status == VK_SUCCESS && !m_foldGridLogged) {
+      m_foldGridLogged = true;
+      Logger::info(str::format("FoldReserve active frame=", frameId));
+    }
+#endif"""),
+        reset_if("!time.time || time.stage != m_timingMode.presentStage", "continue"),
+        before('        Logger::warn(str::format("Presenter: Skipping report for frame ", report.presentId));', "        " + reset),
+        before('      Logger::warn(str::format("Presenter: Failed to query past present timings: ", status));', "      " + reset),
+        before("      if (reportTimeLocal) {", """      if (m_foldGridReady) {
+        if (report.presentStageCount == 1 && time.stage == VK_PRESENT_STAGE_IMAGE_FIRST_PIXEL_VISIBLE_BIT_EXT
+         && report.timeDomain == VK_TIME_DOMAIN_PRESENT_STAGE_LOCAL_EXT
+         && report.timeDomainId == frameEntry->timingDomainId && !reportTimeHost
+         && frameEntry->mode == VK_PRESENT_MODE_FIFO_KHR && frameEntry->result == VK_SUCCESS
+         && frameEntry->stageQueries == time.stage && reportTimeLocal == time.time)
+          m_foldClock.grid.observe(report.presentId, time.time);
+        else
+          m_foldClock.grid = {};
+      }"""),
+        reset_if("!m_timingMode.reference.frameId || updateReference", "m_timingMode.reference = feedback"),
+    ])
 
 
 def patch_android_skipped_present(src: Path) -> None:
-    """A synthetic SURFACE_LOST is not a failed call to vkQueuePresentKHR."""
+    """Drain graphics at teardown when no presentation was enqueued."""
     patch_file(src / "dxvk/dxvk_presenter.h", "m_androidDrainGraphics", [
         ("    uint32_t                    m_androidSurfaceGen = 0u;", """    uint32_t                    m_androidSurfaceGen = 0u;
     bool                        m_androidDrainGraphics = false;"""),
@@ -279,6 +459,17 @@ def patch_android_skipped_present(src: Path) -> None:
     if (drainGraphics)
       m_device->waitForIdle();"""),
     ])
+    # Upgrade existing Android trees too. If allocation fails, the blit can
+    # still own its semaphore without a present fence to wait on. Never wait
+    # here while the submission worker holds the device queue lock.
+    present = """      status = m_vkd->vkQueuePresentKHR(
+        m_device->queues().graphics.queueHandle, &info);
+      if (status == VK_SUBOPTIMAL_KHR)
+        status = VK_SUCCESS;"""
+    failed = """
+      else if (status == VK_ERROR_OUT_OF_HOST_MEMORY || status == VK_ERROR_OUT_OF_DEVICE_MEMORY)
+        m_androidDrainGraphics = true;"""
+    patch_file(src / "dxvk/dxvk_presenter.cpp", failed, [(present, present + failed)])
 
 
 def patch_android_acquire(src: Path) -> None:
@@ -418,6 +609,8 @@ def main() -> int:
         return 2
 
     dxvk_root = Path(sys.argv[1])
+    patch_pipeline_handle(dxvk_root / "src")
+    patch_cs_alignment(dxvk_root / "src")
 
     # 1. src/vulkan/vulkan_loader.cpp
     vl_path = dxvk_root / "src/vulkan/vulkan_loader.cpp"
@@ -1309,6 +1502,8 @@ def main() -> int:
     )
     patch_fold8(dxvk_root / "src")
     patch_fold8_clock(dxvk_root / "src")
+    patch_android_frame_sleep(dxvk_root / "src")
+    patch_android_reserve(dxvk_root / "src")
     patch_android_skipped_present(dxvk_root / "src")
     patch_android_acquire(dxvk_root / "src")
     patch_android_window(dxvk_root / "src")

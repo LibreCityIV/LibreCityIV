@@ -9,10 +9,11 @@ import json
 from pathlib import Path
 import re
 
+import cadence
 import present
 
 
-def sample_window(stream):
+def sample_window(stream, *, lab=False):
     header = {}
     row = None
     caller_file = None
@@ -51,7 +52,8 @@ def sample_window(stream):
                 header[key] = value
             else:
                 row[key] = value
-    if (header.get("app_package_name") != "com.gta4recomp.fold8" or
+    expected = cadence.LAB_PACKAGE if lab else cadence.PACKAGE
+    if (header.get("app_package_name") != expected or
             header.get("event_type") != "cpu-clock:u" or header.get("trace_offcpu") != "false" or
             header.get("lost_count") != "0" or int(header.get("sample_count", -1)) != len(stamps)
             or row is not None or len(tids) != 1 or not resolved):
@@ -59,13 +61,13 @@ def sample_window(stream):
     return min(stamps), max(stamps), main, resolved, sorted(markers)
 
 
-def report(profile, samples):
+def report(profile, samples, *, lab=False):
     info = present.summarize(profile)
     if (not info["complete"] or info["pauses"] or info["failed"] or info["skipped"] or
             info["thread_changes"] or len(info["paths"]) != 1 or
             any(o["paused"] for o in info["outliers"])):
         raise ValueError("require a complete unpaused single-path session")
-    first, last, main, resolved, markers = sample_window(samples)
+    first, last, main, resolved, markers = sample_window(samples, lab=lab)
     profile.seek(0)
     frames = [(int(r["start_ns"]), int(r["frame"])) for r in csv.DictReader(present.rows(profile, {}, []))
               if first <= int(r["start_ns"]) <= last]
@@ -98,9 +100,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("profile", type=Path)
     parser.add_argument("samples", type=Path)
+    parser.add_argument("--lab", action="store_true", help="require the isolated Lab package")
     args = parser.parse_args()
     try:
         with args.profile.open() as profile, args.samples.open() as samples:
-            print(json.dumps(report(profile, samples), indent=2))
+            print(json.dumps(report(profile, samples, lab=args.lab), indent=2))
     except (OSError, KeyError, ValueError, csv.Error) as exc:
         parser.error(str(exc))

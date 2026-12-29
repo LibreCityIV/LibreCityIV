@@ -2,6 +2,8 @@
 
 A useful contribution can be a failed command, a regression test, a better explanation or a change in your own fork. English and Russian are both welcome. You can start without waiting for assignment.
 
+The [project plan](RECOMP-PLAN.md#first) lists the current priorities and what closes each task. The examples below also include experiments for later milestones.
+
 ## Try one thing
 
 Run from the root of a Git clone with Python 3.10+ on macOS or Linux. The first command works without a phone, compiler, extra packages or game files.
@@ -35,4 +37,4 @@ You should see passing tests and two rows of [display timing results](fold8/evid
 
 Only submit work you can share under the [project terms](notices/README.md). Keep game files, lifted code, keys, APKs, save files, mod archives, full logs, personal paths and device identifiers private. Review generated changes yourself and describe what you actually tested.
 
-Device tests are optional. Use a separate offline installation with copied slots. Read the [device rules](fold8/STATUS.md) first. Do not disturb an existing installation or someone else's measurements.
+Device tests are optional. Use a separate offline installation with copied slots. Read the [device rules](fold8/STATUS.md#device-rules) first. Do not disturb an existing installation or someone else's measurements.

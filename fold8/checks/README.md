@@ -4,8 +4,14 @@ All commands run from the repository root. Start with `python3 -B tools/check.py
 
 | What do you want to check? | Command |
 | --- | --- |
+| [Team worktrees](../../RECOMP-PLAN.md#team) and handoffs in temporary Git repositories | `python3 -B tools/team_test.py` |
 | Display gaps from overlapping SurfaceFlinger samples | `python3 -B fold8/checks/cadence_test.py` |
+| SurfaceFlinger Queue, acquire and display fence checks | `python3 -B fold8/checks/sf_frames_test.py` |
+| Scheduler split for a gap and recorded clock decisions | `python3 -B fold8/checks/deadline_runqueue_test.py` and `python3 -B fold8/checks/deadline_audit_test.py` |
+| Clock decisions from synthetic events | `python3 -B fold8/checks/deadline_audit.py --decisions fold8/checks/frame_events_v1.json` |
 | Save structure, titles and statistics | `python3 -B fold8/checks/iv_save_test.py` |
+| Interrupted slot publication, recovery and CE classification | `python3 -B fold8/checks/save_commit_test.py` and `python3 -B fold8/checks/iv_slot_test.py` |
+| Android import and export with synthetic streams, the JNI method and native writer | `python3 -B fold8/checks/audit/slots.py --cache "$WORK/app/kotlin"` after the [fixture build](../../docs/build.md) |
 | Draw counts and CPU time per block | `python3 -B fold8/checks/batch_perf_test.py` |
 | Totals in the published comparison | `python3 -B fold8/evidence/report.py` |
 | Rain rendering and footstep ripples | `python3 -B fold8/checks/rain_paths_test.py` and `python3 -B fold8/checks/iv_ripple_draw_test.py` |
@@ -31,5 +37,28 @@ All commands run from the repository root. Start with `python3 -B tools/check.py
 | Extra native probes and sanitizers on macOS | `python3 -B fold8/checks/verify.py --host` |
 
 The larger suite discovers `*_test.py` in this directory. Some checks need optional tools or libraries and may skip. Keep the final test and skip counts with the host version. A simulated failure in the test log is expected for recovery cases. Use the exit code and final summary to judge the suite.
+
+To check [DirectSound playback](dma_play.c) on macOS, point `OPENAL` to an installed OpenAL Soft 1.24.3 prefix with a shared library. The loopback check runs without a sound device or game inputs.
+
+```sh
+clang -std=c17 -O2 -DGTA4_FOLD8_CE -fsanitize=address,undefined -fno-sanitize-recover=all \
+  -fvisibility=hidden -Wl,-dead_strip -I"$OPENAL/include" -L"$OPENAL/lib" \
+  -Wl,-rpath,"$OPENAL/lib" fold8/checks/dma_play.c -lopenal -o "$TMPDIR/dma_play"
+ALSOFT_DRIVERS=null "$TMPDIR/dma_play"
+```
+
+For an archived run, pass `--p99` to `cadence.py` for nearest-rank display p99 and `--deadlines` to `deadline_runqueue.py` to separate late requests from late buffers. The latter requires a scheduler trace and trace_processor_shell. These are opt-in columns. The preceding display plus one game period is a proxy for the deadline.
+
+The third column of SurfaceFlinger `--latency` can equal Queue while the GPU is still working. To verify it, collect `android.surfaceflinger.frame` with Perfetto. Run the two [queries](sf_frames.sql) in Trace Processor for the exact BLAST layer, exporting CSV with headers as `sf-quality` and `sf-frames.csv` beside the profile and layer histories. Run `python3 -B fold8/checks/sf_frames.py RUN --history`. Only complete, exactly matched display and acquire observations produce `acquire_split`. Other reports keep the historical field as a proxy. The history check compares the two SurfaceFlinger streams independently. `without_present_match` lists exact displays whose Queue is missing or outside the matching CPU Present. Do not assign their latency to a CPU frame using the nearest timestamp.
+
+Build the private DXVK variant with `bash fold8/checks/vk_draw_build.sh --gpu-post "$STAGE1" "$OUT"` after preparing [native dependencies](../../docs/build.md). No game files are needed to build DXVK. The [PS12 audit](gpu_shader_post.py) can independently check the word ranges, registers and result digest using `--fxc "$FXC" --tools "$DXBC" --bin "$SPIRV"` on private inputs.
+
+On a private `gpu-post` Lab build, `fold-gpu-trace` containing `use` enables the PS12 candidate. For image checks only, set `fold-gpu` to `post` and request each sample with an empty `fold-measure`. This leaves shadow batching off. Check the forced original, the active candidate and [all pixels](gpu_post_check.py) on the requested frames. The original `check` mode still requires four matching shadow passes per frame. Omit both measurement markers during timing.
+
+In the [isolated IV profile](../STATUS.md#device-rules), an empty `fold-drive` requests 190 seconds. For a sustained drive, stage exactly `21min` without a newline in a temporary file and rename it into place atomically. Use a fresh process, a long enough reservation and a live safety monitor. The car follows the same route through every waypoint and wraps at the end. Check for a fresh `OK` and use `drive_path.read(path, False, sustained=True)` before summarizing. A short drive or interrupted session cannot qualify. More than 78 seconds continuously below 0.65 m/s within 2 m of the stop invalidates the run even at cycling lights. Check older logs for such stops before using them. Keep the 190-second comparison and parked controls separate.
+
+An empty `fold-park` requests the daytime control. Stage exactly `rainy` instead for the same 190 s view at 22:49 with rain. Use the same atomic rename. Require marker consumption, a fresh `OK`, verified camera, time and weather in the observations. Compare only within one scene. Both requests release the forced time and weather on exit.
+
+The Android importer targets `SGTA400` and accepts the known main IV CE structure up to 16 MiB. It leaves unsupported imports, including recognized episode titles, outside the profile. A successful transfer does not verify the game's checksum or a cold load. Export can copy other numbered slots without interpreting the campaign. The JVM test simulates Activity ownership and session state.
 
 Other scripts in this directory include device automation and experimental research tools. They are outside the quick checks. Review inputs and the [device rules](../STATUS.md) before running them. Never point them at your only copy of a profile.

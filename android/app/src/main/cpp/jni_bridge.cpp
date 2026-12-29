@@ -20,7 +20,9 @@
 #include <fcntl.h>
 #include <fstream>
 #include <jni.h>
+#include <memory>
 #include <mutex>
+#include <new>
 #include <optional>
 #include <pthread.h>
 #include <sched.h>
@@ -37,6 +39,7 @@
 
 #ifdef GTA4_LINK_RUNTIME
 #include "guest_runtime.h"
+#include "iv_slot.h"
 #include "audio_backend.h"
 #include "fold8_host.h"
 #include "binkw32_shim.h"
@@ -72,6 +75,8 @@
 #define GTA4_JNI_LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "GTA4JNI", __VA_ARGS__)
 
 #include "frame_times.h"
+#include "battery_meter.h"
+#include "suspend_marker.h"
 #include "fold8_window.h"
 #ifdef GTA4_IV_WEATHER
 #include "iv_weather.h"
@@ -97,6 +102,9 @@ extern "C" void gta4_fold_action(const char *op, uint32_t first, uint32_t second
 namespace {
 
 std::mutex g_state_mutex;
+// A recreated Activity can request a launch while its predecessor is still
+// finishing an import. Keep disk I/O off the UI thread and never wait here.
+std::mutex g_slot_launch_mutex;
 FoldWindow g_window;
 std::atomic<bool> g_app_paused{false};
 std::atomic<uint32_t> g_refresh_millihz{0};
@@ -124,31 +132,49 @@ std::mutex g_jni_cb_mutex;
 jobject g_activity_ref = nullptr;
 jmethodID g_mid_on_rumble = nullptr;
 
-std::atomic<int64_t> g_last_frame_end_ns{0};
 std::atomic<int64_t> g_last_hot_recreate_us{0};
 std::atomic<int32_t> g_main_thread_tid{0};
 std::atomic<bool> g_main_thread_promoted{false};
 std::atomic<bool> g_render_thread_pinned{false};
 std::atomic<bool> g_affinity_needs_refresh{false};
 std::atomic<uint32_t> g_present_tick_counter{0};
-std::atomic<uint64_t> g_telem_watts_sum_mw{0};
-std::atomic<uint64_t> g_telem_watts_samples{0};
+std::atomic<int> g_telem_cpu7_mhz{0};
 std::atomic<bool> g_bench_extracted{false};
-std::atomic<int32_t> g_bm_voltage_mv{0};
-std::atomic<int32_t> g_bm_current_ua{0};
-std::atomic<int32_t> g_bm_plugged{0};
-
+BatteryMeter g_battery;
 FrameTimes g_frame_times;
+thread_local uint64_t g_present_segment = 0;
 gta4::Session g_session;
+#ifdef GTA4_FOLD8_CE
+std::atomic<bool> g_wake_on_stop{false};
+#endif
+
+int64_t MonotonicNowNs() {
+    struct timespec ts{};
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return static_cast<int64_t>(ts.tv_sec) * 1000000000LL + static_cast<int64_t>(ts.tv_nsec);
+}
+
+void SetTelemetryActive(bool active) {
+    const auto phase = g_session.phase();
+    active = active && (phase == gta4::Session::Phase::Running || phase == gta4::Session::Phase::Loading);
+    const int64_t now = MonotonicNowNs();
+    g_frame_times.setActive(active, now);
+    g_battery.setActive(active, now);
+    if (!active) g_telem_cpu7_mhz.store(0, std::memory_order_relaxed);
+}
 
 void StopSurfaceWaits() {
+    SetTelemetryActive(false);
     g_window.stop(true);
 }
 
 void RevokeWindow() {
+    SetTelemetryActive(false);
+    const uint32_t generation = g_window.generation();
+    const int64_t start = MonotonicNowNs();
     auto *old = static_cast<ANativeWindow *>(g_window.revoke(
-        std::chrono::milliseconds(1500), [](uint32_t pending) {
-            GTA4_JNI_LOGE("Surface retirement timed out: %u active users", pending);
+        std::chrono::milliseconds(1500), [generation](uint32_t pending) {
+            GTA4_JNI_LOGE("Surface retirement timed out: gen=%u users=%u", generation, pending);
             g_session.surfaceTimeout([] {
                 StopSurfaceWaits();
 #ifdef GTA4_LINK_RUNTIME
@@ -158,16 +184,23 @@ void RevokeWindow() {
         }));
     if (!old) return;
 #if defined(GTA4_LINK_RUNTIME) && defined(GTA4_ENABLE_DXVK_NATIVE)
-    gta4_dxvk_wait_idle_for_surface_loss();
+    GTA4_JNI_LOGI("Surface gen=%u users=0 retire_ms=%.3f", generation, (MonotonicNowNs() - start) / 1e6);
+    // A native event only covers work preceding it. A timeout does not
+    // authorize dropping a borrow, and a signal does not confirm display.
+    const int64_t query = MonotonicNowNs();
+    const auto event = gta4_dxvk_wait_for_surface_event();
+    const double wait_ms = (MonotonicNowNs() - query) / 1e6;
+    if (event == GTA4_DXVK_WAIT_EVENT_SIGNALED || event == GTA4_DXVK_WAIT_NO_DEVICE) {
+        GTA4_JNI_LOGI("Surface gen=%u event=%s wait_ms=%.3f", generation,
+                      event == GTA4_DXVK_WAIT_EVENT_SIGNALED ? "signaled" : "no_device", wait_ms);
+    } else {
+        GTA4_JNI_LOGW("Surface gen=%u event=unconfirmed code=%d wait_ms=%.3f",
+                      generation, static_cast<int>(event), wait_ms);
+    }
     gta4_dxvk_notify_surface_changed(g_window.generation());
 #endif
     ANativeWindow_release(old);
-}
-
-int64_t MonotonicNowNs() {
-    struct timespec ts{};
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return static_cast<int64_t>(ts.tv_sec) * 1000000000LL + static_cast<int64_t>(ts.tv_nsec);
+    GTA4_JNI_LOGI("Surface gen=%u released total_ms=%.3f", generation, (MonotonicNowNs() - start) / 1e6);
 }
 
 void ApplyNativeWindowFrameRate(ANativeWindow *win) {
@@ -462,7 +495,7 @@ struct CachedSysfsNode {
 
 std::mutex g_sysfs_mtx;
 
-bool ReadCachedSysfsLong(CachedSysfsNode *node, long *out_val) {
+bool ReadCachedSysfsLong(CachedSysfsNode *node, long *out_val, bool entire = false) {
     if (!node || !node->path) return false;
     std::lock_guard<std::mutex> lk(g_sysfs_mtx);
     if (node->permanently_blocked) return false;
@@ -508,68 +541,38 @@ bool ReadCachedSysfsLong(CachedSysfsNode *node, long *out_val) {
     }
     buf[n] = '\0';
     char *endp = nullptr;
+    errno = 0;
     const long v = std::strtol(buf, &endp, 10);
-    if (endp == buf) return false;
+    if (endp == buf || errno == ERANGE) return false;
+    if (entire && (n == sizeof(buf) - 1 || endp + std::strspn(endp, " \t\n\r") != buf + n)) return false;
     if (out_val) *out_val = v;
     return true;
 }
 
-struct BoardPowerReading {
-    float board_w = 0.0f;
-    float usb_w = 0.0f;
-    float batt_w = 0.0f;
-};
-
 CachedSysfsNode g_node_usb_online  {"/sys/class/power_supply/usb/online"};
 CachedSysfsNode g_node_usb_curr    {"/sys/class/power_supply/usb/current_now"};
 CachedSysfsNode g_node_usb_volt    {"/sys/class/power_supply/usb/voltage_now"};
-CachedSysfsNode g_node_batt_curr   {"/sys/class/power_supply/battery/current_now"};
-CachedSysfsNode g_node_batt_volt   {"/sys/class/power_supply/battery/voltage_now"};
 CachedSysfsNode g_node_kgsl_mhz    {"/sys/class/kgsl/kgsl-3d0/clock_mhz"};
 CachedSysfsNode g_node_kgsl_hz     {"/sys/class/kgsl/kgsl-3d0/gpuclk"};
 CachedSysfsNode g_node_kgsl_busy   {"/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage"};
 CachedSysfsNode g_node_cpu7_freq   {"/sys/devices/system/cpu/cpu7/cpufreq/scaling_cur_freq", -1, false, false, true, 0};
 
-BoardPowerReading ReadBoardPowerDetailed() {
-    BoardPowerReading r{};
-    long usb_online = 0, usb_i_ua = 0, usb_v_uv = 0;
-    long batt_i_ua = 0, batt_v_uv = 0;
-    (void)ReadCachedSysfsLong(&g_node_usb_online, &usb_online);
-    (void)ReadCachedSysfsLong(&g_node_usb_curr, &usb_i_ua);
-    (void)ReadCachedSysfsLong(&g_node_usb_volt, &usb_v_uv);
-    const bool has_batt_i = ReadCachedSysfsLong(&g_node_batt_curr, &batt_i_ua);
-    const bool has_batt_v = ReadCachedSysfsLong(&g_node_batt_volt, &batt_v_uv);
-
-    if (usb_online == 1 && usb_v_uv > 0) {
-        const double usb_vsys_w = (static_cast<double>(usb_v_uv) * static_cast<double>(std::max(0L, usb_i_ua)) / 1e12) * 0.92;
-        const double batt_signed_w = (has_batt_i && has_batt_v)
-            ? (static_cast<double>(batt_v_uv) * static_cast<double>(batt_i_ua)) / 1e12
-            : 0.0;
-        const double board_w = std::max(0.1, usb_vsys_w - batt_signed_w);
-        r.usb_w = static_cast<float>(usb_vsys_w);
-        r.batt_w = static_cast<float>(batt_signed_w);
-        r.board_w = static_cast<float>(board_w);
-    } else if (has_batt_i && has_batt_v) {
-        const double batt_abs_w = std::abs(static_cast<double>(batt_v_uv) * static_cast<double>(batt_i_ua)) / 1e12;
-        r.usb_w = 0.0f;
-        r.batt_w = -static_cast<float>(batt_abs_w);
-        r.board_w = static_cast<float>(batt_abs_w);
-    } else {
-        /* Fallback to Android BatteryManager telemetry pushed from Java (zero SELinux denial) */
-        const int32_t bm_mv = g_bm_voltage_mv.load(std::memory_order_relaxed);
-        const int32_t bm_ua = g_bm_current_ua.load(std::memory_order_relaxed);
-        const int32_t bm_plug = g_bm_plugged.load(std::memory_order_relaxed);
-        if (bm_mv > 0 && bm_ua != 0) {
-            const double w = std::abs(static_cast<double>(bm_mv) * 1e-3 * static_cast<double>(bm_ua) * 1e-6);
-            r.batt_w = (bm_plug != 0) ? static_cast<float>(w) : -static_cast<float>(w);
-            r.board_w = static_cast<float>(w);
-        }
-    }
-    return r;
+// Keep the signed USB sensor product separate. Charger efficiency and the
+// power used by other sources are unknown. Never infer board demand here.
+BatteryMeter::Watts ReadUsbPower() {
+    long online = 0, ua = 0, uv = 0;
+    if (!ReadCachedSysfsLong(&g_node_usb_online, &online, true) || online != 1 ||
+        !ReadCachedSysfsLong(&g_node_usb_curr, &ua, true) || ua <= INT32_MIN || ua > INT32_MAX ||
+        !ReadCachedSysfsLong(&g_node_usb_volt, &uv, true) || uv <= 0 || uv > INT32_MAX)
+        return {};
+    return static_cast<double>(ua) * uv / 1e12;
 }
 
-float ReadBoardPowerWatts() {
-    return ReadBoardPowerDetailed().board_w;
+std::string PowerValue(std::optional<double> value, int digits = 3) {
+    if (!value) return "NA";
+    char text[48];
+    std::snprintf(text, sizeof(text), "%.*f", digits, *value);
+    return text;
 }
 
 void ReadKgslStats(int *out_mhz, int *out_busy) {
@@ -632,27 +635,32 @@ void StartTelemetryThread() {
                 continue;
             }
             const uint32_t frame_num = g_present_tick_counter.load(std::memory_order_relaxed);
-            float fps = 0.0f;
-            float p99_ms = 0.0f;
-            g_frame_times.read(&fps, &p99_ms);
-            const BoardPowerReading pwr = ReadBoardPowerDetailed();
+            const int64_t now = MonotonicNowNs();
+            const auto stats = g_frame_times.read(now);
+            const auto pwr = g_battery.read(now);
+            const auto usb = ReadUsbPower();
             const int cpu7_mhz = ReadCpu7FreqMhz();
+            g_telem_cpu7_mhz.store(cpu7_mhz, std::memory_order_relaxed);
             int kgsl_mhz = 0;
             int kgsl_busy = 0;
             ReadKgslStats(&kgsl_mhz, &kgsl_busy);
 
-            if (pwr.board_w > 0.0f) {
-                g_telem_watts_sum_mw.fetch_add(static_cast<uint64_t>(pwr.board_w * 1000.0f),
-                                               std::memory_order_relaxed);
-                g_telem_watts_samples.fetch_add(1u, std::memory_order_relaxed);
-            }
-
             GTA4_JNI_LOGI(
-                "[FOLD8_TELEM] frame=%u fps=%.2f p99_ms=%.2f watts=%.3f usb_w=%.3f batt_w=%.3f "
-                "cpu7_mhz=%d kgsl_mhz=%d kgsl_busy=%d",
-                frame_num, fps, p99_ms, pwr.board_w, pwr.usb_w, pwr.batt_w,
-                cpu7_mhz, kgsl_mhz, kgsl_busy);
-
+                "[FOLD8_TELEM] frame=%u fps=%.2f p99_ms=%.2f watts=%s usb_w=%s batt_w=%s "
+                "cpu7_mhz=%d kgsl_mhz=%d kgsl_busy=%d "
+                "timing=cpu_present intervals=%zu pending_ns=%lld max_ns=%lld stalls=%llu partial_stalls=%llu "
+                "mono_ns=%lld power_source=android_battery plugged=%d current_ns=%lld status_ns=%lld "
+                "active_ns=%lld covered_ns=%lld energy_j=%s",
+                frame_num, stats.fps, stats.p99_ms, PowerValue(pwr.drain_w).c_str(),
+                PowerValue(usb).c_str(), PowerValue(pwr.battery_w).c_str(),
+                cpu7_mhz, kgsl_mhz, kgsl_busy, stats.count,
+                static_cast<long long>(stats.pending_ns), static_cast<long long>(stats.max_ns),
+                static_cast<unsigned long long>(stats.stalls),
+                static_cast<unsigned long long>(stats.partial_stalls),
+                static_cast<long long>(now), pwr.plugged, static_cast<long long>(pwr.sample_ns),
+                static_cast<long long>(pwr.status_ns), static_cast<long long>(pwr.active_ns),
+                static_cast<long long>(pwr.covered_ns),
+                pwr.covered_ns ? PowerValue(pwr.joules, 6).c_str() : "NA");
         }
     });
 }
@@ -680,6 +688,7 @@ Java_com_gta4recomp_MainActivity_nativeAttachActivity(JNIEnv *env, jobject thiz)
     if (!ref) return;
     RevokeWindow();
     std::lock_guard<std::mutex> lock(g_jni_cb_mutex);
+    g_battery.detach();
     if (g_activity_ref) env->DeleteGlobalRef(g_activity_ref);
     g_activity_ref = ref;
     g_mid_on_rumble = mid;
@@ -690,6 +699,7 @@ Java_com_gta4recomp_MainActivity_nativeDetachActivity(JNIEnv *env, jobject thiz)
     if (!OwnsActivity(env, thiz)) return;
     RevokeWindow();
     std::lock_guard<std::mutex> lock(g_jni_cb_mutex);
+    g_battery.detach();
     env->DeleteGlobalRef(g_activity_ref);
     g_activity_ref = nullptr;
     g_mid_on_rumble = nullptr;
@@ -698,6 +708,11 @@ Java_com_gta4recomp_MainActivity_nativeDetachActivity(JNIEnv *env, jobject thiz)
 JNIEXPORT jlong JNICALL
 Java_com_gta4recomp_MainActivity_nativeSessionId(JNIEnv *env, jobject thiz) {
     return OwnsActivity(env, thiz) ? static_cast<jlong>(g_session.current()) : -1;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_gta4recomp_MainActivity_nativeIvSaveUnconfirmed(JNIEnv *, jobject) {
+    return gta4_win32_iv_save_unconfirmed() ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL
@@ -787,6 +802,7 @@ int gta4_android_begin_present(void) {
 #endif
             return g_session.active();
         })) return 0;
+    g_present_segment = g_frame_times.begin(MonotonicNowNs());
 
 #ifdef GTA4_LINK_RUNTIME
     const int32_t cur_tid = static_cast<int32_t>(syscall(SYS_gettid));
@@ -809,13 +825,9 @@ int gta4_android_begin_present(void) {
 
 __attribute__((visibility("default")))
 void gta4_android_end_present(void) {
-    g_window.release();
-    const int64_t now = MonotonicNowNs();
-    const int64_t prev_end = g_last_frame_end_ns.exchange(now, std::memory_order_acq_rel);
-    if (prev_end > 0 && now > prev_end) {
-        g_frame_times.record(now - prev_end);
-    }
+    g_frame_times.end(g_present_segment, MonotonicNowNs());
     g_present_tick_counter.fetch_add(1u, std::memory_order_relaxed);
+    g_window.release();
 }
 
 // 1. Initialize Mesa Turnip (via libadrenotools) before DXVK initialization.
@@ -910,6 +922,7 @@ Java_com_gta4recomp_MainActivity_nativeResumeSurface(
         return;
     }
     ApplyNativeWindowFrameRate(new_win);
+    SetTelemetryActive(!g_app_paused.load(std::memory_order_acquire));
     const uint32_t notify_gen = g_window.publish(new_win);
     GTA4_JNI_LOGI("nativeResumeSurface: attached ANativeWindow %dx%d (gen=%u)",
                   ANativeWindow_getWidth(new_win), ANativeWindow_getHeight(new_win), notify_gen);
@@ -983,65 +996,34 @@ Java_com_gta4recomp_MainActivity_nativePause(
         StopSurfaceWaits();
         return;
     }
+    SetTelemetryActive(!paused && g_window.view());
     g_window.pause(paused);
     GTA4_JNI_LOGI("nativePause(%d)", paused ? 1 : 0);
     g_session.withGuest([&] { ApplyPause(paused); });
 
     if (!paused) {
-        g_last_frame_end_ns.store(0, std::memory_order_release);
         g_affinity_needs_refresh.store(true, std::memory_order_release);
     }
 }
 
-// 5. Suspend Guard (<= 5% low-battery or 30s background timeout): 4-step atomic save commit.
-JNIEXPORT jstring JNICALL
-Java_com_gta4recomp_MainActivity_nativeLowBatteryEmergencySave(
-    JNIEnv *env,
-    jobject /*thiz*/,
-    jstring jReason) {
-
-    const std::string reason = JStringToStd(env, jReason);
+// 5. Record a diagnostic on a background thread. Never touch a game slot.
+JNIEXPORT jboolean JNICALL
+Java_com_gta4recomp_MainActivity_nativeRecordSuspendMarker(
+    JNIEnv *env, jobject thiz, jlong session, jint batteryPct) {
 #ifdef GTA4_LINK_RUNTIME
-    char save_dir[1024] = "";
-    gta4_win32_get_save_dir(save_dir, sizeof(save_dir));
-    if (!save_dir[0]) {
-        std::string fallback_dir;
-        {
-            std::lock_guard<std::mutex> lk(g_state_mutex);
-            fallback_dir = g_internal_data_dir;
-        }
-        if (!fallback_dir.empty()) {
-            std::snprintf(save_dir, sizeof(save_dir), "%s/gta4_docs/Rockstar Games/GTA IV/savegames",
-                          fallback_dir.c_str());
-        }
+    if (session <= 0 || !OwnsActivity(env, thiz)) return JNI_FALSE;
+    std::string files;
+    {
+        std::lock_guard<std::mutex> lk(g_state_mutex);
+        files = g_internal_data_dir;
     }
-    if (!save_dir[0]) {
-        return env->NewStringUTF("ERR: save directory unavailable");
-    }
-    EnsureDir(save_dir);
-
-    char snapshot[512];
-    const uint64_t ts_ms = gta4_monotonic_ms();
-    const uint32_t frames = gta4_d3d9_get_frame_count();
-    const int ep = static_cast<int>(gta4_trilogy_get_episode());
-    const int n = std::snprintf(
-        snapshot, sizeof(snapshot),
-        "GTA4RP6_SUSPEND_GUARD_V1\nreason=%s\ntimestamp_ms=%llu\nepisode=%d\nframes=%u\nrunning=%d\n",
-        reason.empty() ? "suspend_guard" : reason.c_str(),
-        static_cast<unsigned long long>(ts_ms),
-        ep,
-        frames,
-        g_session.active() ? 1 : 0);
-
-    const std::string guard_path = JoinPath(save_dir, "SGTA4_EMERGENCY_GUARD.sav");
-    if (n > 0 && gta4_atomic_write_file(guard_path.c_str(), snapshot, static_cast<size_t>(n)) == 0) {
-        GTA4_JNI_LOGI("Suspend Guard atomic save committed (%s) -> %s", reason.c_str(), guard_path.c_str());
-        return env->NewStringUTF(("OK: Atomic emergency save committed (" + reason + ")").c_str());
-    }
-    GTA4_JNI_LOGE("Suspend Guard atomic save FAILED (%s)", guard_path.c_str());
-    return env->NewStringUTF("ERR: atomic write failed");
+    const auto presents = g_present_tick_counter.load(std::memory_order_relaxed);
+    if (g_session.current() != static_cast<uint64_t>(session) ||
+        (batteryPct < 0 && !g_app_paused.load())) return JNI_FALSE;
+    return WriteSuspendMarker(files, session, batteryPct, gta4_monotonic_ms(),
+                              presents, gta4_atomic_write_file) ? JNI_TRUE : JNI_FALSE;
 #else
-    return env->NewStringUTF(("OK: dry-run emergency save (" + reason + ")").c_str());
+    return JNI_FALSE;
 #endif
 }
 
@@ -1051,11 +1033,10 @@ Java_com_gta4recomp_MainActivity_nativeGetMicroHudStats(
     JNIEnv *env,
     jobject /*thiz*/) {
 
-    float fps = 0.0f;
-    float p99_ms = 0.0f;
-    g_frame_times.read(&fps, &p99_ms);
-    const float watts = ReadBoardPowerWatts();
-    const int cpu7_mhz = ReadCpu7FreqMhz();
+    const int64_t now = MonotonicNowNs();
+    const auto stats = g_frame_times.read(now);
+    const auto watts = PowerValue(g_battery.read(now).drain_w, 1);
+    const int cpu7_mhz = g_telem_cpu7_mhz.load(std::memory_order_relaxed);
 
     double mem_mb = 0.0;
     double prime_pct = 0.0;
@@ -1085,9 +1066,10 @@ Java_com_gta4recomp_MainActivity_nativeGetMicroHudStats(
 
     char out[256];
     std::snprintf(out, sizeof(out),
-                  "%.1f\t%.1f\t%.1f\t%d\t%.0f\t%.1f\t%llu",
-                  fps, p99_ms, watts, cpu7_mhz, mem_mb, prime_pct,
-                  static_cast<unsigned long long>(little_violators));
+                  "%.1f\t%.1f\t%s\t%d\t%.0f\t%.1f\t%llu\t%lld",
+                  stats.fps, stats.p99_ms, watts.c_str(), cpu7_mhz, mem_mb, prime_pct,
+                  static_cast<unsigned long long>(little_violators),
+                  static_cast<long long>(stats.pending_ns / 1000000));
     return env->NewStringUTF(out);
 }
 
@@ -1095,20 +1077,27 @@ Java_com_gta4recomp_MainActivity_nativeGetMicroHudStats(
 void ExtractAndLogBenchmarkResults(const std::string &docs_dir, const std::string &game_dir) {
     if (g_bench_extracted.exchange(true, std::memory_order_acq_rel)) return;
 
+    const auto stats = g_frame_times.read(MonotonicNowNs());
+    GTA4_JNI_LOGI("[FOLD8_PRESENT] timing=cpu_present max_ns=%lld stalls=%llu partial_stalls=%llu",
+                  static_cast<long long>(stats.max_ns), static_cast<unsigned long long>(stats.stalls),
+                  static_cast<unsigned long long>(stats.partial_stalls));
     gta4_d3d9_telemetry_t tel{};
     gta4_d3d9_get_telemetry(&tel);
-    const uint64_t w_samples = g_telem_watts_samples.load(std::memory_order_relaxed);
-    const double avg_watts = (w_samples > 0u)
-        ? (static_cast<double>(g_telem_watts_sum_mw.load(std::memory_order_relaxed)) / (1000.0 * static_cast<double>(w_samples)))
-        : static_cast<double>(ReadBoardPowerWatts());
+    const auto pwr = g_battery.read(MonotonicNowNs());
+    const auto avg_watts = pwr.average();
     const double avg_fps = (tel.bench_avg_fps > 0.0) ? tel.bench_avg_fps : tel.avg_fps;
     const double min_1s = (tel.rolling_1s_min_fps > 0.0) ? tel.rolling_1s_min_fps : avg_fps;
     const double avg_cpu = (tel.bench_avg_cpu_frame_ms > 0.0) ? tel.bench_avg_cpu_frame_ms : tel.avg_cpu_frame_ms;
     const double p99_cpu = (tel.bench_p99_cpu_frame_ms > 0.0) ? tel.bench_p99_cpu_frame_ms : tel.p99_cpu_frame_ms;
 
     GTA4_JNI_LOGI(
-        "[RP6_TEL_SUMMARY] avg_fps=%.2f min_1s_fps=%.2f avg_cpu_ms=%.3f p99_cpu_ms=%.3f watts=%.3f",
-        avg_fps, min_1s, avg_cpu, p99_cpu, avg_watts);
+        "[RP6_TEL_SUMMARY] avg_fps=%.2f min_1s_fps=%.2f avg_cpu_ms=%.3f p99_cpu_ms=%.3f watts=%s "
+        "power_source=android_battery samples=%llu valid=%llu active_ns=%lld covered_ns=%lld energy_j=%s j_per_min=%s",
+        avg_fps, min_1s, avg_cpu, p99_cpu, PowerValue(avg_watts).c_str(),
+        static_cast<unsigned long long>(pwr.samples), static_cast<unsigned long long>(pwr.valid),
+        static_cast<long long>(pwr.active_ns), static_cast<long long>(pwr.covered_ns),
+        pwr.covered_ns ? PowerValue(pwr.joules, 6).c_str() : "NA",
+        avg_watts ? PowerValue(*avg_watts * 60).c_str() : "NA");
 
     const std::string src_bench_dir = JoinPath(docs_dir, "Rockstar Games/GTA IV/Benchmarks");
     DIR *d = opendir(src_bench_dir.c_str());
@@ -1193,6 +1182,36 @@ static void PublishSession(const gta4::SessionResult &result) {
     GTA4_JNI_LOGI("Game thread teardown complete");
 }
 
+// The provider supplies bytes only. The profile belongs to this Activity.
+JNIEXPORT jstring JNICALL
+Java_com_gta4recomp_MainActivity_nativeImportSlot(
+    JNIEnv *env, jobject thiz, jstring jProfile, jbyteArray jBytes) {
+#if defined(GTA4_LINK_RUNTIME) && defined(GTA4_FOLD8_CE)
+    const jsize size = jBytes ? env->GetArrayLength(jBytes) : 0;
+    if (size <= 0 || size > 16 * 1024 * 1024)
+        return env->NewStringUTF("ERROR: Invalid slot size");
+    std::unique_ptr<jbyte[]> data(new (std::nothrow) jbyte[size]);
+    if (!data) return env->NewStringUTF("ERROR: Insufficient memory to import");
+    env->GetByteArrayRegion(jBytes, 0, size, data.get());
+    if (env->ExceptionCheck()) return nullptr;
+    if (gta4_classify_slot(data.get(), size) != GTA4_SLOT_IV_STRUCTURED)
+        return env->NewStringUTF("ERROR: Expected a complete main IV CE slot. Profile unchanged.");
+    const auto profile = JStringToStd(env, jProfile);
+    if (env->ExceptionCheck()) return nullptr;
+    const auto path = JoinPath(profile, "SGTA400");
+    if (profile.empty() || path.size() >= 1024)
+        return env->NewStringUTF("ERROR: Invalid profile directory");
+    std::unique_lock<std::mutex> guard(g_slot_launch_mutex, std::try_to_lock);
+    if (!guard.owns_lock() || !OwnsActivity(env, thiz) || g_session.active())
+        return env->NewStringUTF("ERROR: Import cancelled. Stop the game and retry.");
+    if (gta4_import_iv_slot(path.c_str(), data.get(), size))
+        return env->NewStringUTF("ERROR: Import unconfirmed. Check SGTA400 and its backup before retrying.");
+    return env->NewStringUTF("Imported SGTA400. Load it in-game to verify progress.");
+#else
+    return env->NewStringUTF("ERROR: Import requires the CE runtime");
+#endif
+}
+
 // 7. Launch native ARM64 recompiled GTA IV / TLAD / TBoGT game thread.
 JNIEXPORT jboolean JNICALL
 Java_com_gta4recomp_MainActivity_nativeStartGame(
@@ -1203,6 +1222,11 @@ Java_com_gta4recomp_MainActivity_nativeStartGame(
     jint jEpisode,
     jbyteArray jVerifiedExe) {
 
+    std::unique_lock<std::mutex> guard(g_slot_launch_mutex, std::try_to_lock);
+    if (!guard.owns_lock()) {
+        SetStatus("A save import is in progress. Try launching again.");
+        return JNI_FALSE;
+    }
     if (!OwnsActivity(env, thiz) || g_session.active()) return JNI_FALSE;
 
     std::vector<uint8_t> verified;
@@ -1258,15 +1282,15 @@ Java_com_gta4recomp_MainActivity_nativeStartGame(
 #ifdef GTA4_FOLD8_CE
     gta4_sched_adpf_pause(0);
 #endif
-    g_last_frame_end_ns.store(0, std::memory_order_release);
     g_main_thread_tid.store(0, std::memory_order_release);
     g_main_thread_promoted.store(false, std::memory_order_release);
     g_render_thread_pinned.store(false, std::memory_order_release);
     g_affinity_needs_refresh.store(false, std::memory_order_release);
     g_present_tick_counter.store(0u, std::memory_order_release);
-    g_frame_times.reset();
-    g_telem_watts_sum_mw.store(0u, std::memory_order_release);
-    g_telem_watts_samples.store(0u, std::memory_order_release);
+    const bool foreground = g_window.view() != nullptr;
+    g_frame_times.reset(foreground);
+    g_battery.reset(foreground, MonotonicNowNs());
+    g_telem_cpu7_mhz.store(0, std::memory_order_relaxed);
     g_bench_extracted.store(false, std::memory_order_release);
 
     setenv("SDL_AUDIODRIVER", "aaudio", 1);
@@ -1275,6 +1299,9 @@ Java_com_gta4recomp_MainActivity_nativeStartGame(
     setenv("GTA4_ALLOW_HOST_CACHED_VK_MEM", "1", 1);
     if (episode == 0) setenv("GTA4_FOLD_FILES", internal_dir.c_str(), 1);
     else unsetenv("GTA4_FOLD_FILES");
+    if (episode == 0 && FileExists(JoinPath(internal_dir, "fold-frame-sleep")))
+        setenv("GTA4_FOLD8_FRAME_SLEEP", "1", 1);
+    else unsetenv("GTA4_FOLD8_FRAME_SLEEP");
     if (FileExists(JoinPath(internal_dir, "trace-files"))) {
         setenv("GTA4_TRACE_FILES", "1", 1);
     } else {
@@ -1342,6 +1369,8 @@ Java_com_gta4recomp_MainActivity_nativeStartGame(
         hooks.configure = [&] {
 #ifdef GTA4_FOLD8_CE
             gta4_stream_wait_configure(wait_enabled, wait_trace);
+            // Only nativeStopGame enables the targeted wake after the guest starts.
+            g_wake_on_stop.store(!episode && !internal_dir.empty() && !marker("fold-stop-off"));
             fold8_adpf::configure(adpf_requested ? fold8_adpf::load() : fold8_adpf::Api{});
             GTA4_JNI_LOGI("FoldStream enabled=%d trace=%d FoldADPF requested=%d available=%d",
                           wait_enabled, wait_trace, adpf_requested, fold8_adpf::api.complete());
@@ -1491,6 +1520,7 @@ Java_com_gta4recomp_MainActivity_nativeStopGame(
     if (!OwnsActivity(env, thiz)) return;
     const auto id = g_session.current();
     if (!id) return;
+    SetTelemetryActive(false);
     // Foreground stop keeps the display available for WM_CLOSE. Destruction
     // revokes display waits immediately; the supervisor joins off the UI.
     if (destroyingActivity == JNI_TRUE) StopSurfaceWaits();
@@ -1506,6 +1536,10 @@ Java_com_gta4recomp_MainActivity_nativeStopGame(
         gta4_audio_set_paused(0);
 #ifdef GTA4_FOLD8_CE
         gta4_bink_set_paused(0);
+        if (g_wake_on_stop.load()) {
+            gta4_win32_enable_close_wake();
+            GTA4_JNI_LOGI("FoldStop wake enabled");
+        }
         GTA4_JNI_LOGI("WM_CLOSE requested");
         gta4_user32_request_close();
 #else
@@ -1550,23 +1584,42 @@ Java_com_gta4recomp_MainActivity_nativeOnPadButton(
 #endif
 }
 
+#if defined(GTA4_FOLD8_CE) && defined(GTA4_ENABLE_DXVK_NATIVE)
+static void TracePadAxis(jint padIdx, jint axisIdx, jfloat value) {
+    uint32_t raw;
+    std::memcpy(&raw, &value, sizeof(raw));
+    gta4_fold_action("input.axis", (uint32_t(padIdx) << 16) | (axisIdx & 0xffff), raw);
+}
+#endif
+
+JNIEXPORT void JNICALL
+Java_com_gta4recomp_MainActivity_nativeOnPadMotion(
+    JNIEnv *env, jobject thiz, jint padIdx, jfloat lx, jfloat ly, jfloat rx, jfloat ry,
+    jfloat lt, jfloat rt, jint l2Edge, jint r2Edge, jint pov) {
+    if (!OwnsActivity(env, thiz)) return;
+    const float axes[] = {lx, ly, rx, ry, lt, rt};
+#if defined(GTA4_FOLD8_CE) && defined(GTA4_ENABLE_DXVK_NATIVE)
+    for (int i = 0; i < 6; ++i)
+        if (i < 4 || axes[i] >= 0) TracePadAxis(padIdx, i, axes[i]);
+    if (l2Edge >= 0) gta4_fold_action("input.button", (uint32_t(padIdx) << 16) | 10u, l2Edge);
+    if (r2Edge >= 0) gta4_fold_action("input.button", (uint32_t(padIdx) << 16) | 11u, r2Edge);
+#endif
+#if defined(GTA4_LINK_RUNTIME) && defined(GTA4_ENABLE_SDL2)
+    gta4_input_inject_pad_motion(padIdx, axes, l2Edge, r2Edge, pov);
+#else
+    (void)padIdx; (void)axes; (void)l2Edge; (void)r2Edge; (void)pov;
+#endif
+}
+
 JNIEXPORT void JNICALL
 Java_com_gta4recomp_MainActivity_nativeOnPadAxis(
     JNIEnv *env, jobject thiz, jint padIdx, jint axisIdx, jfloat value) {
     if (!OwnsActivity(env, thiz)) return;
 #if defined(GTA4_FOLD8_CE) && defined(GTA4_ENABLE_DXVK_NATIVE)
-    uint32_t raw;
-    std::memcpy(&raw, &value, sizeof(raw));
-    gta4_fold_action("input.axis", (uint32_t(padIdx) << 16) | (axisIdx & 0xffff), raw);
+    TracePadAxis(padIdx, axisIdx, value);
 #endif
 #if defined(GTA4_LINK_RUNTIME) && defined(GTA4_ENABLE_SDL2)
-    float clamped = static_cast<float>(value);
-    if (axisIdx == 4 || axisIdx == 5) {
-        clamped = std::clamp(clamped, 0.0f, 1.0f);
-    } else {
-        clamped = std::clamp(clamped, -1.0f, 1.0f);
-    }
-    gta4_input_inject_pad_axis(static_cast<int>(padIdx), static_cast<int>(axisIdx), clamped);
+    gta4_input_inject_pad_axis(padIdx, axisIdx, value);
 #else
     (void)padIdx; (void)axisIdx; (void)value;
 #endif
@@ -1612,9 +1665,9 @@ JNIEXPORT void JNICALL
 Java_com_gta4recomp_MainActivity_nativeUpdateBatteryTelemetry(
     JNIEnv *env, jobject thiz, jint voltageMv, jint currentUa, jint plugged) {
     if (!OwnsActivity(env, thiz)) return;
-    if (voltageMv > 0) g_bm_voltage_mv.store(static_cast<int32_t>(voltageMv), std::memory_order_relaxed);
-    g_bm_current_ua.store(static_cast<int32_t>(currentUa), std::memory_order_relaxed);
-    if (plugged >= 0) g_bm_plugged.store(static_cast<int32_t>(plugged), std::memory_order_relaxed);
+    const int64_t now = MonotonicNowNs();
+    if (voltageMv == -1 && plugged == -1) g_battery.current(currentUa, now);
+    else g_battery.status(voltageMv, currentUa, plugged, now);
 }
 
 JNIEXPORT void JNICALL

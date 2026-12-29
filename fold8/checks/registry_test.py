@@ -46,10 +46,17 @@ class RegistryTest(unittest.TestCase):
 
     def test_core_dependencies(self):
         defined, used = set(), set()
+        # Apple Clang 21 emits the selected SDK's settings even for an
+        # empty translation unit under -MMD. Still check every header.
+        settings = None
+        if sys.platform == "darwin" and shutil.which("xcrun"):
+            sdk = subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip()
+            settings = (Path(sdk) / "SDKSettings.json").resolve()
         for obj in self.core:
             rule = obj.with_suffix(".d").read_text().replace("\\\n", " ")
             for dep in shlex.split(rule.split(":", 1)[1]):
-                self.assertTrue(Path(dep).resolve().is_relative_to(CORE), dep)
+                path = Path(dep).resolve()
+                self.assertTrue(path == settings or path.is_relative_to(CORE), dep)
             for line in subprocess.check_output(["nm", "-g", obj], text=True).splitlines():
                 kind, symbol = line.split()[-2:]
                 if sys.platform == "darwin":

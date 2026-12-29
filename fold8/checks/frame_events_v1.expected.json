@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "session": 17,
+  "missing": [{"kind":"queue", "seq":4}],
+  "duplicates": [{"kind":"shown", "seq":2}],
+  "rejected_feedback": [{"seq":1, "reason":"clock_mismatch"}],
+  "replaced": [{"window":7, "token":202, "buffer":42}],
+  "displays": [
+    {"window":7, "token":201, "frame":1, "queue_seq":1},
+    {"window":7, "token":202, "frame":3, "queue_seq":3},
+    {"window":7, "token":203, "frame":null, "queue_seq":null},
+    {"window":8, "token":204, "frame":1, "queue_seq":5}
+  ],
+  "gaps": [
+    {"window":7, "from":201, "to":202, "ns":50000000, "case":"ready_only"},
+    {"window":7, "from":202, "to":203, "ns":50000000, "case":"unknown", "reason":"missing_request"}
+  ],
+  "unfinished": {"window":8, "frame":2, "last":"begin", "observed_ns":1000000000}
+}

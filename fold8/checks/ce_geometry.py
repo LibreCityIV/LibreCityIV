@@ -16,6 +16,7 @@ import ce_promoted
 
 SUPPORT = 0x01153270
 UNPACK = 0x010BFF30
+PRE_CRT_COUNT = 80
 AXES = {"px": (1, 0, 0), "nx": (-1, 0, 0), "py": (0, 1, 0), "ny": (0, -1, 0),
         "pz": (0, 0, 1), "nz": (0, 0, -1), "zero": (0, 0, 0)}
 
@@ -137,7 +138,8 @@ def _observe(tc, ref, calls):
 def check_observations(rows):
     """Fail if the synthetic tests stop exercising the intended CE paths."""
     by_name = {r["case"]: r for r in rows}
-    if len(rows) != 80 or len(by_name) != len(rows) or by_name.keys() != {tc["name"] for tc in cases()}:
+    names = {tc["name"] for tc in cases()}
+    if len(rows) != PRE_CRT_COUNT or len(by_name) != len(rows) or by_name.keys() != names:
         raise ValueError("incomplete or duplicated geometry cases")
     for name, row in by_name.items():
         if name.startswith(("ascending_", "descending_")):
@@ -159,10 +161,46 @@ def check_observations(rows):
             raise ValueError(f"{prefix}: missing boundary path")
 
 
+def geometry_globals(image, *probes):
+    """Replay the relevant CE initializers in CRT table order in fresh guests."""
+    mem = {}
+    # Scalar mask (and adjacent FP constants), XYZ mask, simplex tolerance.
+    for va, addr, size in ((0x017EBF20, 0x0213D148, 16), (0x017EBDF0, 0x02262190, 12),
+                           (0x017F22D0, 0x024DA9A0, 12)):
+        tc = dict(name=f"init_{va:08X}", va=va, args=[], ecx=0, mem=mem, out=[(addr, size)])
+        ref = ce.reference(tc, image)
+        for probe in probes:
+            if probe is not None:
+                ce_compare.validate(tc["name"], ref, ce_aot.run(tc, image, probe[0], probe=True))
+        mem[addr] = ref["out"][0]
+    if mem[0x0213D148][:4] != b"\xff" * 4 or mem[0x02262190] != b"\xff" * 12:
+        raise ValueError("CE geometry masks were not initialized")
+    return mem
+
+
+def initialized_cases(mem):
+    # Keep zero-filled runs as separate controls. For example, the original
+    # below/exact/above cases need not take distinct paths after startup.
+    for tc in ce.cases() + cases():
+        if tc["name"].startswith(("gjk", "extra_", "records_", "support_extra")):
+            yield dict(tc, name="init_" + tc["name"], mem={**tc["mem"], **mem})
+
+
+def check_initialized(rows):
+    by_name = {r["case"]: r for r in rows}
+    names = {c["name"] for c in initialized_cases({})}
+    if len(rows) != 47 or len(by_name) != len(rows) or by_name.keys() != names:
+        raise ValueError("incomplete or duplicated initialized cases")
+    if (by_name["init_extra_px"]["xyz"] != ce._floats(2, 0, 0).hex()
+            or by_name["init_gjk_search_triangle_py"]["support"] != 4):
+        raise ValueError("missing initialized support or simplex path")
+
+
 def compare(image, baseline, candidate=None):
-    """Arguments are the triples returned by ce_promoted.build."""
+    """Arguments are the triples returned by ce_promoted.build with geometry=True."""
+    mem = geometry_globals(image, baseline, candidate)
     rows = []
-    for tc in cases():
+    for tc in cases() + list(initialized_cases(mem)):
         ref = ce.reference(tc, image)
         calls = ce_compare.x86_calls(image, ref["path"])
         row = _observe(tc, ref, calls)
@@ -182,7 +220,8 @@ def compare(image, baseline, candidate=None):
                 row["changed"] = " ".join(k for k in ("state", "scratch", "memory")
                                          if control[k] != answer[k])
         rows.append(row)
-    check_observations(rows)
+    check_observations(rows[:PRE_CRT_COUNT])
+    check_initialized(rows[PRE_CRT_COUNT:])
     return rows
 
 
@@ -195,10 +234,11 @@ def main():
     opts = parser.parse_args()
     image = ce_jit.read_image(opts.exe)
     with tempfile.TemporaryDirectory() as work:
-        base = ce_promoted.build(opts.baseline, Path(work) / "base", "2", opts.jobs, True)
+        base = ce_promoted.build(opts.baseline, Path(work) / "base", "2", opts.jobs, True, geometry=True)
         other = None
         if opts.candidate:
-            other = ce_promoted.build(opts.candidate, Path(work) / "candidate", "2", opts.jobs, False)
+            other = ce_promoted.build(opts.candidate, Path(work) / "candidate", "2", opts.jobs, False,
+                                      geometry=True)
         rows = compare(image, base, other)
     ce_compare.write_csv(opts.out, rows)
     failed = False
