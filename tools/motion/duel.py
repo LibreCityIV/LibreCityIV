@@ -83,6 +83,28 @@ def fixed_camera(fall, trajectory):
     return len(views) == 1
 
 
+def paired_task(events, start):
+    """Only join the measured receiver, its one copy and the same dispatch."""
+    groups = [events.get(k, []) for k in ("duel_die", "duel_clone", "duel_next")]
+    if any(len(group) != 1 for group in groups):
+        return None
+    (hit,), (copy,), (dispatch,) = groups
+    expected = {"62223371": "476", "0ef75f3d": "475"}.get(hit["result"])
+    if (expected is None or any(row["group"] != "609" or row["anim"] != expected
+                                for row in (hit, copy, dispatch))
+            or any(dispatch.get(key) != "1" for key in ("same", "child", "actor", "caller"))
+            or dispatch.get("used") != "0"
+            or hit["ms"] != start or not start <= copy["ms"] < dispatch["ms"]):
+        return None
+    verdicts = events.get("paired_fall", [])
+    if len(verdicts) > 1 or any((r["ms"], r["host_frame"]) != (dispatch["ms"], dispatch["host_frame"])
+                                or r["allow"] not in ("0", "1") for r in verdicts):
+        return None
+    return dict(result=hit["result"], copy_ms=copy["ms"]-start,
+                dispatch_ms=dispatch["ms"]-start,
+                admitted=verdicts[0]["allow"] == "1" if verdicts else None)
+
+
 def fall_summary(events):
     fall = events["duel_fall"]
     if not fall:
@@ -95,7 +117,7 @@ def fall_summary(events):
     bench.require(all(r["ms"] < ms for r in events["duel_key"]), "input during recovery")
     def first(key):
         return next((r["ms"]-ms for r in fall if r[key] == "1"), None)
-    return dict(start=ms, elapsed=times[-1]-ms, dead=first("dead"),
+    return dict(start=ms, elapsed=times[-1]-ms, dead=first("dead"), paired=paired_task(events, ms),
                 ragdoll=first("ragdoll"), rising=first("rising"),
                 fixed_camera=fixed_camera(fall, events.get("trajectory", [])),
                 head_rise_mm=late_rise(fall, events["duel_pose"]),

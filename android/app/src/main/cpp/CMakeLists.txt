@@ -431,7 +431,8 @@ if(GTA4_IV_FALL_OBJECT)
     endif()
     # Resolve this single translation unit before the static library. No
     # change to the original archive, its dispatch table or native overrides.
-    target_sources(gta4recomp PRIVATE "${GTA4_IV_FALL_OBJECT}")
+    target_sources(gta4recomp PRIVATE "${GTA4_IV_FALL_OBJECT}" "${GTA4_RUNTIME_DIR}/motion/ce_fall.c")
+    target_link_options(gta4recomp PRIVATE "-Wl,--wrap=L_01659FB0")
 endif()
 if(GTA4_LINK_LIFTED_ARCHIVE AND EXISTS "${GTA4_LIFTED_ARCHIVE}")
     message(STATUS "Linking prebuilt lifted ARM64 archive: ${GTA4_LIFTED_ARCHIVE}")

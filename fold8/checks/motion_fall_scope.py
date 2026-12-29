@@ -114,7 +114,7 @@ def probe(image, vt, result, slot, damage, *, old=None, unrelated=False, marked=
                     or read(cpu, cpu.reg_read(x.UC_X86_REG_ESP) + 0x1C) != 0x151144A):
                 raise ValueError("unexpected next-child call")
             snapshots.append(bytes(cpu.mem_read(active, 0x58)) + bytes(cpu.mem_read(child, 0x38)))
-            if bypass:  # Model the existing option in Unicorn only. Keep the second guard.
+            if bypass:  # Historical unconditional lab variant, before the KO-specific guard.
                 cpu.reg_write(x.UC_X86_REG_EIP, GATE + 2)
 
         path = call(NEXT, AI + 0x44, [active], late, gate)["path"]

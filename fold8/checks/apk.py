@@ -107,7 +107,7 @@ def build_inputs(args, ndk, sdk, tools, bt):
             "diagnostic": args.diagnostic, "fixture": args.fixture, "runtime_thinlto": args.thinlto,
             **({"pass953": True} if args.pass953 else {}),
             **({"melee_dodge": True} if args.melee_dodge else {}),
-            **({"counter_fall": True} if args.counter_fall else {}),
+            **({"counter_fall": True, "paired_fall": True} if args.counter_fall else {}),
             "turnip_sha256": TURNIP_SHA256 if args.archive else None,
             "android": {"abi": "arm64-v8a", "min_sdk": 29, "target_sdk": 34},
             "dependencies": deps, "toolchain": tool_versions}
@@ -480,7 +480,7 @@ def parse_args(argv=None):
     parser.add_argument("--melee-dodge", action="store_true",
                         help="Measure the unarmed dodge window from button down (implies --motion-lab)")
     parser.add_argument("--counter-fall", type=Path, metavar="LIFT",
-                        help="Test the episode-2 transition in IV's shared death task (implies --motion-lab)")
+                        help="Test the episode-2 transition only for player KO B counters (implies --motion-lab)")
     parser.add_argument("--dxvk-variant", choices=native_inputs.VARIANTS, default="game",
                         help="Require this exact DXVK build; non-game variants imply --diagnostic")
     parser.add_argument("--turnip", type=Path, default=os.getenv("FOLD8_TURNIP_SO"),
