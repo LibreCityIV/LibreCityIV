@@ -1,6 +1,6 @@
 # LibreCity IV project plan
 
-**29 December 2026 · Current milestone M2 · [Project log](fold8/STATUS.md) · [Source map](ARCHITECTURE.md) · [Tests](fold8/checks/README.md) · [По-русски](docs/ru.md)**
+**29 December 2026 · M2 comparisons and M4 trials · [Project log](fold8/STATUS.md) · [Source map](ARCHITECTURE.md) · [Tests](fold8/checks/README.md) · [По-русски](docs/ru.md)**
 
 This is the single active plan. It supersedes earlier roadmaps, engine plans and proposed work orders in research notes. [Issues](https://github.com/LibreCityIV/LibreCityIV/issues) describe individual tasks. The log records results and device rules. Update the milestone and next decision here when evidence changes them.
 
@@ -24,10 +24,10 @@ Core can change the order, assignments, experiments and technical approach withi
 <a id="first"></a>
 ## Choose what improves sustained play
 
-**M2 is active.** The [first complete 21-minute drive](fold8/STATUS.md#lab-21) met the pacing target with only 0.2 °C to spare. Use [High textures](fold8/STATUS.md#lab-visual) for comparisons. The next decision is which combination holds up in motion, in a mission and after a pause.
+**Test the combination now.** The [first complete 21-minute drive](fold8/STATUS.md#lab-21) met the pacing target with only 0.2 °C to spare. Run one integrated build through a long drive, pause and return, collision and mission with [High textures](fold8/STATUS.md#lab-visual). At steady 30 FPS prioritize thermal headroom and energy per new display. Record the margin to the safety stop separately from the onset of clock limits. Use light collection for the session, escalate only to localize a problem. Keep the parent builds for attribution and rollback. Continue M2 and targeted M3 work alongside these M4 trials.
 
 * **CPU and heat.** [Ordered accesses](fold8/STATUS.md#lab-ordered) reduced work in both orders. [Compiler profiling](fold8/STATUS.md#lab-profile-use) saved another 4.7–6.6% on the training road. Both CPU groups hit [lower limits](fold8/STATUS.md#lab-freq). Check [the combined arithmetic and profile](fold8/STATUS.md#lab-xm-use) after those limits settle, including the downhill approach to goal 6 outside training. Retain the complete session in the result.
-* **Pauses.** Follow the thread that held up the frame. For the [166 ms gap](fold8/STATUS.md#lab-split), test waking just the navigation search whose lock blocks Main. For high Render CPU, sample the code before Present. Keep Turnip after the [system driver stalls](fold8/STATUS.md#lab-vkroad). Splitting secondary command buffers reduced large allocations but increased [direct reclaim](fold8/STATUS.md#lab-split) in both orders. Try reusing finished pools without changing the rendering sequence.
+* **Stalls.** The [targeted navigation wake](fold8/STATUS.md#lab-nav-signal) shortened a real wait. Keep it experimental until a long lock stall recurs with stacks. For high Render CPU, sample the code before Present. Keep Turnip after the [system driver stalls](fold8/STATUS.md#lab-vkroad). Splitting secondary command buffers increased [direct reclaim](fold8/STATUS.md#lab-split) in both orders. Test reuse of finished pools, and look for ways to remove whole passes or redundant transfers.
 * **Sound.** The [mixer clock](fold8/STATUS.md#lab-mixer) cut write-to-completion time from 163–175 to 80 ms. Test starvation, restart, pause and sustained playback with [drained buffers](fold8/STATUS.md#lab-play-end). Keep event wakeups separate.
 * **Workload.** After [two early exits](fold8/STATUS.md#lab-blocked) and [one long standstill](fold8/STATUS.md#lab-cycling), keep the 23 m criterion and try a real return through an earlier district. Retain the full route. Test traffic, distances and the reference profile separately. [A single explosion repeated](fold8/STATUS.md#lab-action). [A shot ended early](fold8/STATUS.md#lab-shot-end). Check its path and a separate impact before mixing events. Continue the [second mission](fold8/STATUS.md#lab-later) and test the next save.
 
@@ -84,7 +84,7 @@ At a milestone or when stuck, ask a fresh reviewer how they would solve the play
 | [M1 · control established](fold8/STATUS.md#lab-control) | Known playable baseline | One identified native build completes the opening IV mission, both cold loads, lifecycle checks and independent control runs (A/A). Record variation, missing coverage and a breakdown of delays. |
 | **M2 · active** | Decide which change improves play | A candidate beats A/A variation in both orders, passes [promotion](#promotion) and survives a sustained session. If the control already meets the goals, test it directly at M4. A failed trial earns no performance claim. |
 | **M3** | Decide whether to replace a subsystem | If the measured cost justifies it, qualify a [native module](#native) against a simpler alternative. Require safe unload/reuse, differential tests and a whole-session gain. Otherwise retain the simpler path and record what would reopen the question. |
-| **M4** | Sustained play in IV | Run the [sustained test](#sustained) on the chosen build, including an unchanged control if selected. Combine accepted changes one pair at a time, comparing with stock and each parent. |
+| **M4 · trials** | Sustained play in IV | Run the [sustained test](#sustained) on the integrated candidate. Compare with stock and each parent before promotion. Isolate regressions by disabling or reverting one change at a time. |
 | **M5** | Reproducible campaign and distribution decision | Record [coverage](#release), remaining defects, recovery procedure and what may be shared. Qualify each device independently. |
 
 Host analysis and synthetic tests of the base game can proceed at any milestone. M1 precedes claims of device improvement. M3 prototypes can start from M1 traces without waiting for unrelated M2 work. M4 and M5 do not require every research idea to ship.
@@ -302,15 +302,17 @@ Resolve [permissions](notices/README.md) per component before redistribution. Ke
 
 Specialties define who edits shared files. Anyone can challenge Core, change the proposed task or recommend retiring their own work. Core checks boundaries for duplicate caches, conversions and copies, guest crossings and competing schedulers. Test combined changes for latency, heat and memory against each parent. Use one writer per short-lived branch, this plan for priorities, Git for code and the [log](fold8/STATUS.md) for decisions.
 
-### Who starts where
+### Who owns each result
 
-| Role | First independent result | Next result and shared files |
+| Role | Ongoing decisions | Work and shared files |
 | --- | --- | --- |
-| **core** | Combine proven changes and check the whole build in sustained play and a later mission. | Own integration, JNI, MainActivity, shared drive and CMake files, builds, device access, plan and log. |
-| **performance** | Locate what holds up Main, Render or presentation during the remaining pauses. | Own frame timing including the DXVK limiter. Check response, late frames and measurement overhead. |
-| **runtime** | Remove repeated work in hot game paths and the translation layer. | Own Win32, allocation, streaming, native modules and the lifter. Verify behavior and measure total CPU cost. |
-| **graphics** | Avoid costly command allocation during play. Look for redundant GPU work. | Own the rest of the DXVK patches, the D3D9 bridge and graphics probes. Check fidelity and actual GPU work. |
-| **benchmarks** | Reproduce one ordinary IV collision or action event and detect an intentional miss. | Own isolated scene logic and evidence that comparable action occurred. Hand timing and stall attribution to Performance. |
+| **core** | Choose priorities, integrate, check interactions and decide what ships. | Own the phone, signed APKs, JNI, MainActivity, shared drive and CMake files, plan and log. |
+| **performance** | Explain frame delays, heat, clock limits, energy and observer cost from traces. | Analyze Perfetto and system counters. Own frame timing including the DXVK limiter. |
+| **runtime** | Use CPU profiles to remove costly work across game and translation boundaries. | Build and validate ARM64 and PGO variants. Own Win32, allocation, streaming, native modules and the lifter. |
+| **graphics** | Find avoidable work across the whole pipeline and check fidelity. | Analyze authorized frames, GPU traces and resources. Build DXVK variants. Own other DXVK patches, the D3D9 bridge and graphics probes. |
+| **benchmarks** | Determine whether the intended workload occurred and comparisons are valid. | Own reproducible drives, action, mission and holdout scenes. Check actual runs, including misses, against controls. |
+
+Read authorized, finished measurements directly. Keep private inputs read-only, scope traces to IV and use a separate private folder for each build and analysis. Share the conclusion and the decisive evidence in the same chat. Core spot-checks results. Continue with the next useful experiment without waiting for a new assignment. Drop a line of work when its best plausible outcome would not change the build. While blocked, look for a larger independent opportunity.
 
 **Core and four specialist chats** use separate worktrees. Core alone runs the phone. Start with two repeats of the same build. Check the event in game state, its timing, the camera and the amount of work. Keep misses and failures visible. Simplify a noisy scene before adding explosions, gunfire or combined action. Hold out a different scene from profiling and tuning. Keep ordinary driving and campaign checks independent.
 
