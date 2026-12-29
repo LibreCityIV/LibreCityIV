@@ -14,7 +14,8 @@ void L_01433460(CPU *);
 enum { RS = 0x02185848, M = 0x01D40EF0, VB = 0x20000, NODE = 0x30000 };
 static unsigned local, ocean, last;
 static unsigned queries;
-static int dry_center, no_hit, reset_during_query, narrow;
+static int dry_center, no_hit, reset_during_query;
+static enum { STREET, STRIP, DIAGONAL, LINE_ONLY } narrow;
 #ifdef GTA4_PASS953
 void gta4_ripple_subject(int);
 #endif
@@ -36,7 +37,11 @@ void L_010C8880(CPU *c) {
     assert(fabsf(rdss(line + 8) - z - 0.12f) < 0.00001f);
     assert(fabsf(rdss(line + 24) - z + 0.12f) < 0.00001f);
     wrf32(hit + 0x18, z + (y < 0.65f ? 0.08f : 0));
-    int dry = dry_center || x > 2.25f || (narrow && x < 1.8f);
+    int dry = dry_center || x > 2.25f || (narrow == STRIP && x < 1.8f);
+    if (narrow == DIAGONAL || narrow == LINE_ONLY) {
+        float u = -.6f*(x-2) - .8f*(y-1), v = .8f*(x-2) - .6f*(y-1);
+        dry = u < -.20f || u > .25f || v < -.35f || (narrow == LINE_ONLY && y != 1);
+    }
     wr32(hit + 0x48, 0x1000000 | (dry ? 8 : x < 2 ? 97 : 96));
     ++queries;
     if (reset_during_query) {
@@ -217,26 +222,32 @@ static void check_curb(void) {
 
     /* A 45 cm wet strip ends at the curb. Both soles arrive in one
      * tick. The dry sole must not cost the wet one its entire width. */
-    narrow = 1;
-    for (unsigned wet_first = 0; wet_first < 2; ++wet_first) {
-        unsigned ms = 13000 + wet_first*1000, before = queries;
+    for (unsigned n = 0; n < 6; ++n) {
+        unsigned ms = 13000 + n*1000, before = queries, wet_first = n % 2;
+        /* On the diagonal both X half-rays hit but +Y misses.
+         * The line control has no wet Y extent on either side. */
+        narrow = n < 2 ? STRIP : n < 4 ? DIAGONAL : LINE_ONLY;
+        float x = narrow == STRIP ? 2.3f : 1.82f, y = narrow == STRIP ? 1 : .76f;
         gta4_ripples_start(1);
         cpu.esp = 0x80000;
         if (wet_first) step(ms, 1, 2);
-        gta4_ripple_contact(ms, 1, 2, 2.3f, 1, 4 - .3f*.28f/.96f, .28f, 0, .96f, &cpu);
+        gta4_ripple_contact(ms, 1, 2, x, y, 4 - (x-2)*.28f/.96f, .28f, 0, .96f, &cpu);
         if (!wet_first) step(ms, 1, 2);
         assert(queries-before == 9);
         for (unsigned dt = 0; dt <= 34; dt += 17) {
-            render(ms+dt, 6);
+            render(ms+dt, narrow == LINE_ONLY ? 0 : 6);
+            if (!last) continue;
             assert(rdss(VB+12) == 2 && rdss(VB+16) == 1);
             assert(rdss(VB) > rdss(VB+3*36) && rdss(VB+4) > rdss(VB+2*36+4));
             for (unsigned i = 0; i < 6; ++i) {
-                float x = rdss(VB+i*36), y = rdss(VB+i*36+4);
-                assert(x >= 1.8f && x <= 2.25f && y >= .65f);
+                float a = rdss(VB+i*36)-2, b = rdss(VB+i*36+4)-1;
+                float u = narrow == STRIP ? a : -.6f*a - .8f*b;
+                float v = narrow == STRIP ? b : .8f*a - .6f*b;
+                assert(u >= -.20f && u <= .25f && v >= -.35f);
             }
         }
     }
-    narrow = 0;
+    narrow = STREET;
 }
 
 /* Read CE's actual vertex output as one bounded, six-vertex wave ages.
