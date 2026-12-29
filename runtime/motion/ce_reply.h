@@ -10,6 +10,9 @@ extern "C" {
  * this may promote AL to 1. Repeated queries do not consume the input. */
 int gta4_reply_same_sample(uint32_t return_pc, uint32_t term, uint32_t pad);
 
+/* Alternative for changing sample intervals. Pick exactly one trial. */
+int gta4_reply_adaptive(uint32_t return_pc, uint32_t term, uint32_t pad);
+
 #ifdef __cplusplus
 }
 #endif

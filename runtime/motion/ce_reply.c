@@ -20,7 +20,7 @@ static unsigned reply_binding(uint32_t action) {
     return 58 + command;
 }
 
-int gta4_reply_same_sample(uint32_t return_pc, uint32_t term, uint32_t pad) {
+static int same_sample(uint32_t return_pc, uint32_t term, uint32_t pad, int adaptive) {
     /* Second term of AND/OR. The AND above requires a successful first term.
      * Exclude the separate 197 ms experiment and the ordinary dodge path. */
     if (return_pc != GVA(0x0172FC06u) || term < 0x60 ||
@@ -35,21 +35,34 @@ int gta4_reply_same_sample(uint32_t return_pc, uint32_t term, uint32_t pad) {
 
     const uint32_t now = rd32(sr + 8 * s + 4);
     uint32_t newer = 0, prior = 0;
+    unsigned gate = 201, previous_gate = 201;
     int down = 0;
     for (unsigned i = 0; i < 64; ++i) {
         const uint32_t t = rd32(sr + 8 * s + 4);
         if (!t || t != rd32(gr + 8 * g + 4) || (i && t >= newer) || now - t > 200)
             return 0;
         if (i == 1) prior = t;
+        if (adaptive && i) {
+            /* Predict one more interval from this pair, allowing 1 ms for
+             * integer clocks. Never anticipate by more than one 30 Hz tick.
+             * Express every threshold as an age at the current sample. */
+            const unsigned gap = newer - t;
+            const unsigned threshold = now - newer + 200 - (gap < 33 ? gap + 1 : 33);
+            if (i == 1) gate = threshold;
+            else if (threshold < previous_gate) previous_gate = threshold;
+        }
         const int punch = (rd8(sr + 8 * s) ^ rd8(strike + 4)) >= 128;
         const int cover = (rd8(gr + 8 * g) ^ rd8(guard + 4)) >= 128;
         if (down && !punch) {
-            /* Only the newest rising edge. Guard must fall in that sample.
-             * Admit just the crossing of a fixed point for THIS edge, one
-             * initial sample (at most one 30 Hz tick) before CE expiry. */
-            const unsigned gap = newer - t;
-            const unsigned gate = 200 - (gap < 33 ? gap : 33);
-            return cover && prior - t < gate && now - t >= gate;
+            if (!adaptive) {
+                /* Original trial. Keep the interval from the press itself. */
+                const unsigned gap = newer - t;
+                gate = 200 - (gap < 33 ? gap : 33);
+                return cover && prior - t < gate && now - t >= gate;
+            }
+            /* A previous long tick can already have crossed its threshold
+             * even if the adjacent short tick did not. Never grant twice. */
+            return cover && now - t >= gate && now - t < previous_gate;
         }
         if (cover) return 0;
         down = punch;
@@ -58,4 +71,12 @@ int gta4_reply_same_sample(uint32_t return_pc, uint32_t term, uint32_t pad) {
         g = (g + 63) & 63;
     }
     return 0;
+}
+
+int gta4_reply_same_sample(uint32_t return_pc, uint32_t term, uint32_t pad) {
+    return same_sample(return_pc, term, pad, 0);
+}
+
+int gta4_reply_adaptive(uint32_t return_pc, uint32_t term, uint32_t pad) {
+    return same_sample(return_pc, term, pad, 1);
 }
