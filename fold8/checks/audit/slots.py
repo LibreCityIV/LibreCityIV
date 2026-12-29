@@ -77,7 +77,7 @@ def main():
     if args.cache and not args.cache.is_dir():
         parser.error("Missing Kotlin cache")
     if sys.platform == "darwin":
-        home = Path(subprocess.check_output(["/usr/libexec/java_home", "-v", "17"], text=True).strip())
+        home = Path(apk.mac_java_home())
     else:
         home = Path(shutil.which("javac") or parser.error("JDK 17 required")).resolve().parents[1]
     java = home / "bin/java"
