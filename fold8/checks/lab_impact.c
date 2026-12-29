@@ -218,7 +218,7 @@ static void reject_marker(const char *marker) {
 int main(void) {
     drive_tests();
     reject_marker("crash");
-    assert(!mkdir("com.gta4recomp.fold8.lab",0700) && !chdir("com.gta4recomp.fold8.lab"));
+    assert(!mkdir("com.gta4recomp.fold8.lab3",0700) && !chdir("com.gta4recomp.fold8.lab3"));
     assert(!mkdir("files",0700) && !chdir("files"));
     char cwd[4096];
     assert(getcwd(cwd,sizeof(cwd)) && !setenv("GTA4_FOLD_FILES",cwd,1));

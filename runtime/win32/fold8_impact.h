@@ -18,7 +18,7 @@ static int fold_impact_marker(const char *bytes) {
     /* Same internal files directory check as the IV Lab shader probe.
      * The launcher supplies it only for the base campaign. */
     const char *path=getenv("GTA4_FOLD_FILES");
-    static const char suffix[]="/com.gta4recomp.fold8.lab/files";
+    static const char suffix[]="/com.gta4recomp.fold8.lab3/files";
     size_t n=path ? strlen(path) : 0;
     if (n<sizeof(suffix)-1 || strcmp(path+n-(sizeof(suffix)-1),suffix)) return 0;
     if (!memcmp(bytes,"still",5)) return IMPACT_STILL;
