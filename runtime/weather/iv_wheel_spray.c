@@ -1,11 +1,11 @@
-/* CE 1.2.0.59. Turn the stock wet-road displacement spray away from
- * the car. IV still owns contact, allocation, intensity and lifetime. */
+/* CE 1.2.0.59. Local changes to existing wheel and ambient particles.
+ * IV still owns contact, allocation and lifetime. */
 #include "iv_wheel_spray.h"
 #include "rain_gusts.h"
 #include "../core/cpu.h"
 
 void __real_L_00F97490(CPU *);
-static int enabled, street_gusts;
+static int enabled, street_gusts, wake;
 
 void gta4_wheel_spray_start(int on) {
     enabled = on;
@@ -15,18 +15,79 @@ void gta4_street_gust_start(int on) {
     street_gusts = on;
 }
 
+/* Only remember stationary vents already emitting on this guest thread.
+ * No references to guest objects survive a call. If the two updates are
+ * on different threads, IV keeps its ordinary local wind. */
+typedef struct {
+    float x, y, z, peak;
+    uint32_t seen, hit;
+} Vent;
+enum { VENTS = 8 };
+static _Thread_local Vent vents[VENTS];
+
+void gta4_street_wake_start(int on) {
+    wake = on;
+    for (unsigned i = 0; i < VENTS; i++) vents[i] = (Vent){0};
+}
+
+static float impulse(const Vent *v, uint32_t now) {
+    uint32_t age = now - v->hit;
+    if (age >= 640) return 0;
+    float t = 1 - age * (1.f / 640);
+    return v->peak * t*t*(3 - 2*t);
+}
+
+static float at_vent(uint32_t position, uint32_t now) {
+    float x = rdf32(position), y = rdf32(position+4), z = rdf32(position+8);
+    Vent *empty = NULL;
+    for (unsigned i = 0; i < VENTS; i++) {
+        Vent *v = vents+i;
+        if (now - v->seen > 250 || !v->seen) {
+            empty = v;
+        } else if (v->x == x && v->y == y && v->z == z) {
+            v->seen = now;
+            return impulse(v, now);
+        }
+    }
+    if (empty) *empty = (Vent){x, y, z, 0, now, 0};
+    return 0;
+}
+
+static void pass_vent(uint32_t wheel, float speed, float wet) {
+    if (!(speed > .25f && speed <= 1 && wet > 0 && wet <= 1)) return;
+    uint32_t now = rd32(GVA(0x01B035B4u));
+    float x = rdf32(wheel+0x90), y = rdf32(wheel+0x94), z = rdf32(wheel+0x98);
+    for (unsigned i = 0; i < VENTS; i++) {
+        Vent *v = vents+i;
+        if (!v->seen || now - v->seen > 250) continue;
+        float dx = x - v->x, dy = y - v->y, dz = z - v->z;
+        /* Ellipsoid with 2 m reach on the road and 0.5 m vertically.
+         * Take the strongest tyre instead of stacking repeated calls. */
+        float near = 1 - .25f*(dx*dx + dy*dy) - 4*dz*dz;
+        float kick = near * wet * fminf(1, (speed-.25f)*2);
+        if (kick > 0 && kick > impulse(v, now)) {
+            v->peak = kick;
+            v->hit = now;
+        }
+    }
+}
+
 /* 015B7310 supplies rain mist and wind-blown debris near the camera.
  * 016B3C10 has already applied the placement's entityFx.dat gates.
  * Let the rain lead, followed by steam, then heavier street litter.
  * Share the rain envelope, leaving direction and shelter to IV. */
 static void street_wind(CPU *c) {
     unsigned lag;
+    int manhole = 0;
     switch (rd32(c->esp)) {
         case 0x016EDB7Du: lag = 0; break;   /* rain_mist: wind */
         case 0x016EDD64u: lag = 260; break; /* wind_debris: wind */
         case 0x016B410Cu:
             switch (rd32(c->esi + 4)) {
                 case 0x3FBF47D4u: /* ambient_steam_manhole */
+                    manhole = 1;
+                    lag = 140;
+                    break;
                 case 0x4EE615E9u: /* ambient_steam_exhaust */
                 case 0xD8FB9298u: /* ambient_hotdogstand */
                     lag = 140;
@@ -40,14 +101,23 @@ static void street_wind(CPU *c) {
             break;
         default: return;
     }
+    if (!street_gusts && !manhole) return;
 
     /* Each caller pushes a by-value copy. Keep zero exposure, abnormal
      * mod ranges and mission weather intact. Fade in with the rain. */
     float wind = rdf32(c->esp + 8), rain = rdf32(GVA(0x01C6DEACu));
     if (!(wind > 0 && wind <= 1 && rain > 0 && rain <= 1) || rd8(GVA(0x01B6923Cu))) return;
-    float crest = gta4_gust_gain(rd32(GVA(0x01B035B4u)) - lag);
-    float strength = 1 + (crest - .5f) * fminf(1, 2*rain);
-    wrf32(c->esp + 8, fminf(1, wind * strength));
+    uint32_t now = rd32(GVA(0x01B035B4u));
+    if (street_gusts) {
+        float crest = gta4_gust_gain(now - lag);
+        float strength = 1 + (crest - .5f) * fminf(1, 2*rain);
+        wind = fminf(1, wind * strength);
+    }
+    /* World position supplied to IV's wind grid at 016B3F49. The
+     * setter's return address and two arguments add 12 bytes. */
+    if (wake && manhole)
+        wind += (1 - wind) * at_vent(c->esp + 0x4c, now);
+    wrf32(c->esp + 8, wind);
 }
 
 static void deflect(uint32_t matrix, float speed, float wet) {
@@ -79,12 +149,14 @@ static void deflect(uint32_t matrix, float speed, float wet) {
  * already been set. Leave the separate friction and open-water paths,
  * dry wheel rules and events with other names alone. */
 void __wrap_L_00F97490(CPU *c) {
-    if (street_gusts) street_wind(c);
-    if (enabled && rd32(c->esp) == 0x015E463Au &&
+    if (street_gusts || wake) street_wind(c);
+    if ((enabled || wake) && rd32(c->esp) == 0x015E463Au &&
         rd32(c->ebp + 4) == 0x0145FE44u && rd8(c->ebp + 0x20) &&
         rd32(rd32(c->ebp + 0x14) + 0x3c) == 0xE82A4583u && /* wheel_disp_hard_w */
         !rd8(GVA(0x01B6923Cu))) {
-        deflect(c->ecx + 0x120, rdf32(c->esp + 8), rdf32(c->ebp + 0x1c));
+        float speed = rdf32(c->esp + 8), wet = rdf32(c->ebp + 0x1c);
+        if (wake) pass_vent(c->edi, speed, wet);
+        if (enabled) deflect(c->ecx + 0x120, speed, wet);
     }
     __real_L_00F97490(c);
 }

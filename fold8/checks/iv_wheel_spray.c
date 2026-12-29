@@ -8,6 +8,7 @@
 #include <string.h>
 
 void L_0145FEE0(CPU *);
+void __wrap_L_00F97490(CPU *);
 uint8_t *g_gta4_mem_base;
 uint32_t g_image_delta;
 static CPU cpu;
@@ -42,6 +43,7 @@ void L_01430380(CPU *c) {
 }
 void L_00FE96B0(CPU *c) {
     uint32_t name = rd32(c->esp + 4);
+    if (name == 0x1870F64) { c->eax = 0; c->esp += 8; return; }
     assert(name == 0x185A83C || name == 0x185A844 || name == 0x185A848);
     c->eax = name == 0x185A83C ? 0 : name == 0x185A844 ? 1 : 2;
     c->esp += 8;
@@ -85,6 +87,45 @@ static Matrix run(int on, float x, float speed, float wet, uint32_t hash) {
     Matrix result;
     memcpy(&result, GTA4_PTR(FX + 0x120), sizeof(result));
     return result;
+}
+
+/* Model the ambient caller's stack at the wind setter. The moving
+ * wheel still runs the original CE wet rule and displacement code. */
+static float steam(float y, float z) {
+    cpu.esi = 0x37000;
+    wr32(cpu.esi + 4, 0x3FBF47D4);
+    cpu.ecx = 0x38000;
+    wr32(cpu.ecx + 0x78, 0x35000);
+    push32(&cpu, 0x3f000000);
+    push32(&cpu, 0x1870F64);
+    push32(&cpu, 0x016B410C);
+    wrf32(cpu.esp+0x4c, 32.75f);
+    wrf32(cpu.esp+0x50, y);
+    wrf32(cpu.esp+0x54, z);
+    __wrap_L_00F97490(&cpu);
+    assert(cpu.esp == 0x10000);
+    return rdf32(0x381a4);
+}
+
+static void two_vents(void) {
+    gta4_street_wake_start(1);
+    wrf32(0x1C6DEAC, 1);
+    for (unsigned ms = 0; ms <= 1600; ms += 20) {
+        wr32(0x1B035B4, 1000 + ms);
+        wrf32(WHEEL+0x94, .01f*ms - 2);
+        run(0, .75f, 10, 1, hard_wet);
+        float a = steam(0, -.25f), b = steam(5.8f, -.25f);
+        assert(steam(0, .5f) == .5f); /* above the car */
+        if (ms == 200) assert(a == 1 && b == .5f);
+        if (ms == 780) assert(a < .55f && b > .999f);
+        if (ms == 1600) assert(a == .5f && b == .5f);
+    }
+    wrf32(WHEEL+0x94, 0);
+    run(0, .75f, 2, 1, hard_wet);
+    assert(steam(0, -.25f) == .5f);
+    gta4_street_wake_start(0);
+    run(0, .75f, 10, 1, hard_wet);
+    assert(steam(0, -.25f) == .5f);
 }
 
 int main(void) {
@@ -132,6 +173,7 @@ int main(void) {
     }
     run(1, .8f, 10, .5f, hard_wet);
     run(1, .8f, 0, 1, hard_wet);
+    two_vents();
     free(g_gta4_mem_base);
     puts("IV wheel spray: mirrored spray, unchanged contacts and IV controls");
 }
