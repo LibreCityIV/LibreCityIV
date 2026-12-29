@@ -10,7 +10,7 @@ import tempfile
 from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_ECX, UC_X86_REG_ESP
 
 import ce_jit
-from motion_ce import C, DATA, reference, words
+from motion_ce import A, C, DATA, floats, reference, words
 from motion_guard_order import guard, recoil, request, roster, rows
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -47,6 +47,12 @@ def fixture(rule, ids, pad, ages, press, release, **options):
             mem[pad + addr - old] = mem.pop(addr)
     mem[C] = words(ids[rule[0]])
     mem[C + 4] = words(int(rule[1]))
+    # Construct the actor checks as in CE's row loader. Blocking is an
+    # input to the action test and distinct from holding A right now.
+    case["args"][7] = 1
+    mem[A + 0x1F0] = floats(200)
+    mem[C + 0x13] = bytes([int(rule[7])])
+    mem[C + 0x18] = floats(*(float(v) for bounds in rule[9:13] for v in bounds.split(":")))
     mem[C + 0xC8] = words(ids[rule[39]]) + mem[C + 0xC8][4:]
     return case
 
@@ -106,6 +112,13 @@ def controls(image, host, ids, pad, rule, hook, full):
             raise ValueError(f"{rule[0]} changed a control")
     if trial(image, host, make(hold=True)) != (True, 1):
         raise ValueError("lost fresh held strike")
+    unblocked, dead, unlocked = make(), make(), make()
+    unblocked["args"][7] = 0
+    dead["mem"][A + 0x1F0] = floats(0)
+    unlocked["args"][10] = 0
+    if (trial(image, host, unblocked) != (False, 0) or trial(image, host, dead) != (False, 0)
+            or trial(image, host, unlocked) != (False, 1)):
+        raise ValueError("an input grant must not override actor or lock checks")
     # Invert both physical controls without changing the logical edges.
     case = make()
     for binding, offset in ((59 if rule[16] == "attack" else 60, 0x30000), (63, 0x31000)):
