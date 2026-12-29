@@ -10,7 +10,7 @@ import tempfile
 from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_ECX, UC_X86_REG_ESP
 
 import ce_jit
-from motion_ce import C, DATA, reference, words
+from motion_ce import A, C, DATA, floats, reference, words
 from motion_guard_order import guard, recoil, request, roster, rows
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -18,7 +18,7 @@ PADS = (0x1B0E700, 0x1B15C08)
 RETURN = 0x172FC06
 
 
-def native(work):
+def native(work, adaptive=False):
     lib = work / "reply.so"
     link = "-dynamiclib" if sys.platform == "darwin" else "-shared"
     subprocess.run(["clang", "-O2", "-Wall", "-Wextra", "-Werror", "-fPIC", link,
@@ -27,8 +27,9 @@ def native(work):
     dll = ctypes.CDLL(str(lib))
     memory = ctypes.create_string_buffer(DATA + 0x100000)
     ctypes.c_void_p.in_dll(dll, "g_gta4_mem_base").value = ctypes.addressof(memory)
-    dll.gta4_reply_same_sample.argtypes = [ctypes.c_uint32] * 3
-    return dll.gta4_reply_same_sample, memory
+    fn = dll.gta4_reply_adaptive if adaptive else dll.gta4_reply_same_sample
+    fn.argtypes = [ctypes.c_uint32] * 3
+    return fn, memory
 
 
 def tag(image, key):
@@ -47,6 +48,12 @@ def fixture(rule, ids, pad, ages, press, release, **options):
             mem[pad + addr - old] = mem.pop(addr)
     mem[C] = words(ids[rule[0]])
     mem[C + 4] = words(int(rule[1]))
+    # Construct the actor checks as in CE's row loader. Blocking is an
+    # input to the action test and distinct from holding A right now.
+    case["args"][7] = 1
+    mem[A + 0x1F0] = floats(200)
+    mem[C + 0x13] = bytes([int(rule[7])])
+    mem[C + 0x18] = floats(*(float(v) for bounds in rule[9:13] for v in bounds.split(":")))
     mem[C + 0xC8] = words(ids[rule[39]]) + mem[C + 0xC8][4:]
     return case
 
@@ -106,6 +113,13 @@ def controls(image, host, ids, pad, rule, hook, full):
             raise ValueError(f"{rule[0]} changed a control")
     if trial(image, host, make(hold=True)) != (True, 1):
         raise ValueError("lost fresh held strike")
+    unblocked, dead, unlocked = make(), make(), make()
+    unblocked["args"][7] = 0
+    dead["mem"][A + 0x1F0] = floats(0)
+    unlocked["args"][10] = 0
+    if (trial(image, host, unblocked) != (False, 0) or trial(image, host, dead) != (False, 0)
+            or trial(image, host, unlocked) != (False, 1)):
+        raise ValueError("an input grant must not override actor or lock checks")
     # Invert both physical controls without changing the logical edges.
     case = make()
     for binding, offset in ((59 if rule[16] == "attack" else 60, 0x30000), (63, 0x31000)):
@@ -120,7 +134,21 @@ def controls(image, host, ids, pad, rule, hook, full):
         raise ValueError("lost inverted bindings")
 
 
-def check(game, host):
+def histories(adaptive):
+    for pattern in ((16,), (33,), (34,), (33, 33, 34), (34,) * 3 + (33,) * 6,
+                    (16, 17, 17), (17,) * 6 + (16,) * 3):
+        for start in range(len(pattern)):
+            steps = pattern[start:] + pattern[:start]
+            yield list(accumulate(islice(cycle(steps), 16))), None
+    # Expected pairs of grant time and overlap with recovery. The fourth
+    # series crosses, falls back under, then crosses again on the same edge.
+    yield [16, 50, 83, 116, 150, 183, 216], [(183, True)] if adaptive else []
+    yield [16, 33, 50, 66, 83, 100, 116, 133, 150, 166, 183, 216], [(183, True)] if adaptive else []
+    yield [33, 50, 67, 83, 100, 117, 133, 150, 167, 183, 200, 217], [(183, True)] if adaptive else [(167, False)]
+    yield [16, 49, 82, 115, 148, 181, 185, 195, 211], [(181 if adaptive else 185, True)]
+
+
+def check(game, host, adaptive=False):
     image = ce_jit.read_image(game / "GTAIV.exe")
     files = roster.loose(game)
     stock = rows(files[guard.TABLE])
@@ -136,32 +164,31 @@ def check(game, host):
     for pad, name in zip(PADS, names):
         rule = reply[name]
         controls(image, host, ids, pad, rule, stock["hook_" + name[-1] + "_Act"], full[name])
-        for pattern in ((16,), (33,), (34,), (33, 33, 34), (34,) * 3 + (33,) * 6,
-                        (16, 17, 17), (17,) * 6 + (16,) * 3):
-            for start in range(len(pattern)):
-                steps = pattern[start:] + pattern[:start]
-                history = list(accumulate(islice(cycle(steps), 16)))
-                grants = []
-                for i, t in enumerate(history):
-                    ages = [t - k for k in reversed(history[:i + 1])]
-                    ages.extend(t + steps[-1] * j for j in range(64 - len(ages)))
-                    query = fixture(rule, ids, pad, ages, i, i)
-                    allowed, extra = trial(image, host, query)
-                    if allowed != bool(extra):
-                        raise ValueError("unexpected unmodified response")
-                    if extra:
-                        if not recoil(image, 132 + t - steps[0], ages[1]):
-                            raise ValueError("grant outside recovery")
-                        grants.append(t)
-                    if t > 200:
-                        break
-                if len(grants) != 1:
-                    raise ValueError(f"{name}/{steps}: expected one crossing, got {grants}")
-        print(name, "one grant per history through expiry")
+        for history, expected in histories(adaptive):
+            grants = []
+            for i, t in enumerate(history):
+                ages = [t - k for k in reversed(history[:i + 1])]
+                ages.extend(t + 33 * j for j in range(64 - len(ages)))
+                query = fixture(rule, ids, pad, ages, i, i)
+                allowed, extra = trial(image, host, query)
+                if allowed != bool(extra):
+                    raise ValueError("unexpected unmodified response")
+                if extra:
+                    grants.append((t, recoil(image, 132 + t - history[0], ages[1])))
+                if t > 200:
+                    break
+            if expected is not None:
+                if grants != expected:
+                    raise ValueError(f"{name}/{history}: expected {expected}, got {grants}")
+            elif len(grants) != 1 or not grants[0][1]:
+                raise ValueError(f"{name}/{history}: expected one crossing in recovery, got {grants}")
+        print(name, "adaptive" if adaptive else "initial", "validated through expiry")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--game", type=Path, required=True)
+    parser.add_argument("--adaptive", action="store_true")
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory() as work:
-        check(parser.parse_args().game, native(Path(work)))
+        check(args.game, native(Path(work), args.adaptive), args.adaptive)

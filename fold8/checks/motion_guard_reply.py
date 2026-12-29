@@ -1,6 +1,7 @@
 """Private CE input probe for an attack sampled as the player lets go of guard."""
 import argparse
 from pathlib import Path
+import re
 import sys
 
 import ce_jit
@@ -55,9 +56,34 @@ def accepts(image, rule, step, press, release, *, hold=False, rearm=False, jitte
     return bool(out["eax"] & 255)
 
 
+def check_mac_tables(files):
+    """Keep the Mac host's exact resolver checks in step with the private generator."""
+    host = Path(__file__).resolve().parents[2] / "host_pc/visual/main.cpp"
+    pins = re.findall(r'\{"([\w-]+)",\s*(\d+), (0x[0-9a-f]+)ull\}', host.read_text())
+    profiles = {"stock": files[guard.TABLE], **{k: guard.generate(files, k) for k in guard.TABLES}}
+    if sorted(p[0] for p in pins) != sorted(profiles):
+        raise ValueError("unexpected set of Mac melee tables")
+    for name, length, expected in pins:
+        raw = profiles[name]
+        h = 14695981039346656037
+        for byte in raw:
+            h = ((h ^ byte) * 1099511628211) & 0xFFFFFFFFFFFFFFFF
+        if (len(raw), h) != (int(length), int(expected, 16)):
+            raise ValueError(f"{name} would not load on Mac Visual")
+    old, new = (rows(profiles[k]) for k in ("full-control", "full"))
+    if old.keys() != new.keys() or {k for k in old if old[k] != new[k]} != {"MotionReplyR", "MotionReplyL"}:
+        raise ValueError("unrelated change in full table")
+    for side in ("MotionReplyR", "MotionReplyL"):
+        expected = old[side].copy()
+        expected[24] = "0.197"
+        if float(old[side][24]) != .200 or expected != new[side]:
+            raise ValueError("expected only the guard release threshold to change")
+
+
 def check(game):
     image = ce_jit.read_image(game / "GTAIV.exe")
     files = roster.loose(game)
+    check_mac_tables(files)
     stock, reply = rows(files[guard.TABLE]), rows(guard.generate(files, "reply"))
     both, full = (rows(guard.generate(files, mode)) for mode in ("both", "full"))
     for side in ("Left", "Right"):

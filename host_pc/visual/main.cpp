@@ -22,6 +22,9 @@
 namespace fs = std::filesystem;
 extern "C" void visual_open_controls(void);
 extern "C" void gta4_fold_start(const char *);
+#ifdef GTA4_MAC_REPLY
+extern "C" void gta4_mac_reply_timing(int);
+#endif
 
 static bool visual_asset(const char *asset, size_t length, uint64_t expected) {
     char path[1024]{};
@@ -78,6 +81,14 @@ int main(int argc, char **argv) try {
     if (data.empty()) throw std::runtime_error("CE 1.2.0.59 image missing or different");
 #ifdef GTA4_MAC_DUEL_PROBE
     const char *trial = getenv("GTA4_MAC_DUEL");
+#ifdef GTA4_MAC_REPLY
+    if (!trial || (strcmp(trial, "reply") && strcmp(trial, "both") && strcmp(trial, "full-control")))
+        throw std::runtime_error("expected a dedicated 200 ms reply table");
+    const char *timing = getenv("GTA4_MAC_REPLY_TIMING");
+    if (!timing || (strcmp(timing, "initial") && strcmp(timing, "adaptive")))
+        throw std::runtime_error("expected an explicit reply timing");
+    gta4_mac_reply_timing(!strcmp(timing, "adaptive"));
+#endif
     // Pin both the staged file and the override actually resolved at load.
     // The host never accepts arbitrary loose tables from another profile.
     static constexpr struct { const char *name; size_t length; uint64_t hash; } rules[] = {
@@ -86,7 +97,8 @@ int main(int argc, char **argv) try {
         {"reply", 470762, 0xdc2c4d77f0360b24ull},
         {"both",  472460, 0x01259024020109c1ull},
         {"feint", 470455, 0x52b128ef5e7d3317ull},
-        {"full",  472776, 0x9529dfd3768594c2ull},
+        {"full-control", 472776, 0x9529dfd3768594c2ull},
+        {"full",  472780, 0x1f5b791d24ee1556ull},
     };
     auto *selected = &rules[0];
     if (trial) {
