@@ -71,13 +71,32 @@ class BenchTest(unittest.TestCase):
                 dict(ms=170,t="70",dead="1",ragdoll="0",rising="0")]
         events = dict(duel=rows,duel_fall=fall,duel_key=[dict(ms=90)],duel_pose=[])
         self.assertEqual(duel.fall_summary(events),dict(start=100,elapsed=70,dead=70,
-                                                       ragdoll=34,rising=None,head_rise_mm=None,wrist_step=None))
+                                                       ragdoll=34,rising=None,fixed_camera=None,
+                                                       head_rise_mm=None,wrist_step=None))
         with patch.dict(events,duel_fall=[]):
             self.assertIsNone(duel.fall_summary(events))
         with patch.dict(events,duel_fall=fall[::2]), self.assertRaisesRegex(ValueError,"post-hit"):
             duel.fall_summary(events)
         with patch.dict(events,duel_key=[dict(ms=100)]), self.assertRaisesRegex(ValueError,"input during"):
             duel.fall_summary(events)
+
+    def test_duel_camera_only_during_the_wrist_window(self):
+        with patch.object(sys, "path", [str(bench.ROOT / "tools/motion"), *sys.path]):
+            import duel
+        times = (0, 1000, 1033, 1033, 5500)
+        fall = [dict(t=str(t), ms=t+10, host_frame=str(i)) for i,t in enumerate(times)]
+        views = [dict(row, eye_x="0", eye_y="1", eye_z="3",
+                      target_x="0", target_y="2", target_z="0", fov="50") for row in fall]
+        views[0]["eye_x"] = "1"
+        self.assertIs(duel.fixed_camera(fall, views), True)
+        for field in ("eye_y", "target_z", "fov"):
+            with patch.dict(views[2], {field: "2.5"}):
+                self.assertIs(duel.fixed_camera(fall, views), False)
+        self.assertIsNone(duel.fixed_camera(fall, views[:2]+views[3:]))
+        self.assertIsNone(duel.fixed_camera(fall, views+views[-1:]))
+        self.assertIsNone(duel.fixed_camera(fall[:-1], views))
+        with patch.dict(views[1], fov="nan"), self.assertRaisesRegex(ValueError, "invalid duel camera"):
+            duel.fixed_camera(fall, views)
 
     def test_head_rise_needs_same_frames_and_a_prior_low(self):
         with patch.object(sys, "path", [str(bench.ROOT / "tools/motion"), *sys.path]):

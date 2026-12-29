@@ -1354,6 +1354,54 @@ On `d9cbc6d` (macOS 15.7.9 ARM64, Apple Clang 17, CE, `-O2` and `-O1` with UBSan
 
 With synthetic inputs the [HUD](../android/app/src/main/cpp/frame_times.h) reported 30 FPS after 128 regular 30 Hz intervals and a one-second stall. With sysfs unavailable, 4,000 mV and an unsupported current reading (`INT32_MIN`), the [power fallback](../android/app/src/main/cpp/jni_bridge.cpp) reported 8,590 W. Count foreground stalls separately and reject missing power samples before comparing energy. A host test of the pinned DXVK wait also showed that replacing polling with sleep can delay wakeups. Measure both CPU time and missed display deadlines on Android. No device or APK run in this series.
 
+## 29 December 2026 UTC · isolate and retest Motion Lab saves
+
+In the research worktree at `8ec4c26`, the offline slot audit accepted empty
+and truncated synthetic saves, left an interrupted staging file and selected
+temporary files for export. Six failures. Do not install that Motion build
+or the earlier `21f92fc` and `845455f`. No device or owner save was used.
+
+Brought Core `e39f20a` into the research branch at `556e0d1` without
+changing the Core worktree. The same audit rejected bad slots, kept the
+previous bytes and exported the live file. 105 focused tests passed.
+A clean translation produced 47,333 functions and 257 Android objects.
+Rebuilt all four [Motion variants](../docs/motion-input.ru.md#lab)
+offline. Rechecked signatures, records, packaged load segments and
+checksums. All 280 dodge decisions and 72 intercepted
+[fall path](../docs/motion-knockdown.ru.md#fall) probes matched their
+respective controls under ARM64 emulation. No APK execution.
+
+The prepared Mac passed 781 of 784 tests plus native checks. Missing A5
+and incomplete rate1 archives skipped three tests. An explicit rate1 run
+failed on the missing layer file. As a separate check, selected the only
+matching game layer from DrawLayer slices with [Perfetto](https://perfetto.dev/docs/analysis/trace-processor)
+v60.0, checked overlapping histories from 43 files and reproduced the
+[2,149-display summary](evidence/composition-rate1.json) exactly. No
+substitute for missing phase metadata or a new phone trace.
+
+## 29 December 2026 UTC · immersion round two, Mac Visual
+
+* Three specialist chats integrated from `556e0d1`. Repeated the
+  [motion test](../docs/motion-fall-scope.ru.md) from `3466335`.
+  Eight ambiguous pairs rule out filtering on just the late clip.
+  Repeated 16 draw and mask tests after `14a5320`. Historical FF
+  profiles can select [another water program](../docs/immersion-water.ru.md).
+  The diagnostic now distinguishes this from a missing probe. No VFS
+  change in the current game.
+* Independently replayed the projections from `b6621a3`. The moving
+  camera followed the root by up to 416 mm per sample in a previous
+  right KO. One subsequent control fled at 102 HP and failed the 6 m
+  scene limit. [Both sides](../docs/motion-knockdown.ru.md#fall)
+  repeated after updating Core. Only the Mac diagnostic now holds
+  the scripted view after zero HP. 12 supervisor tests passed.
+* Four more right KOs with a [fixed view](../docs/motion-fall-review.ru.md)
+  in A B B A order. Each control showed a 462 mm wrist displacement
+  in 33 ms. The two alternatives peaked at 89 and 83 mm. Reviewed
+  the full frames when the second pair exceeded the crop margin.
+  Positions and earlier attacks differ. Identify the actual receiver
+  at task creation and check reuse before considering a narrower trial.
+  No phone, APK run or changes to the game camera.
+
 ## 29 December 2026 UTC · immersion round one, host checks
 
 * [Parallel work](../docs/immersion-plan.ru.md#team) starts from `76af1c9`.
