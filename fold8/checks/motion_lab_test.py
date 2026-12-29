@@ -26,12 +26,36 @@ with mock.patch.dict(sys.modules, roster=roster):
 
 @unittest.skipUnless(shutil.which("cc"), "requires a C11 compiler")
 class CounterFallTest(unittest.TestCase):
+    def test_require_the_reviewed_constructor_and_external_calls(self):
+        ctor = counter_fall.CONSTRUCTOR
+        leaf = f"void L_{ctor}(CPU * __restrict c)\n{{\n    return;\n}}"
+        gate = f"void L_{counter_fall.TASK}(CPU * __restrict c)\n{{\n    return;\n}}"
+        review = {ctor: hashlib.sha256(leaf.encode()).hexdigest()}
+        with tempfile.TemporaryDirectory() as work, mock.patch.object(counter_fall, "PROVENANCE", review):
+            root = Path(work)
+            unit = root / "gta4_chunk_000.c"
+            for body, error in ((gate, "missing reviewed"), (leaf.replace("return;", "return ;") + "\n" + gate,
+                                                          "function changed"),
+                                (leaf + f"\nvoid f(CPU *c) {{ L_{ctor}(c); }}\n" + gate, "local death")):
+                unit.write_bytes(body.encode())
+                manifest = {"outputs":{"chunks/"+unit.name: hashlib.sha256(unit.read_bytes()).hexdigest()}}
+                with self.assertRaisesRegex(ValueError, error):
+                    counter_fall.stage(root, manifest)
+
+    def test_only_a_fresh_copy_of_a_player_ko_is_eligible_once(self):
+        with tempfile.TemporaryDirectory() as work:
+            exe = Path(work) / "fall"
+            subprocess.run(["cc", "-std=c11", "-O2", "-DGTA4_FOLD8_CE=1", "-Iruntime/core",
+                            "fold8/checks/ce_fall.c", "runtime/motion/ce_fall.c", "-o", exe],
+                           cwd=LAB.parents[1], check=True, timeout=60)
+            subprocess.run([exe], check=True, timeout=10)
+
     def test_change_only_the_pinned_gate_on_a_staged_unit(self):
         body = (f"void L_{counter_fall.TASK}(CPU * __restrict c)\n{{\n"
-                f"    if (skip) goto end; /* {counter_fall.SITE}: sample */\n"
+                f"    if (!c->zf) goto L_0165BED2; /* {counter_fall.SITE}: sample */\n"
                 "    if (spent) goto end;\n    eligible();\nend: return;\n}")
         source = ("/* prefix */\n"+body+"\n/* next */\n").encode()
-        with tempfile.TemporaryDirectory() as work:
+        with tempfile.TemporaryDirectory() as work, mock.patch.dict(counter_fall.PROVENANCE, clear=True):
             chunks = Path(work)
             unit = chunks / "gta4_chunk_017.c"
             unit.write_bytes(source)
@@ -44,7 +68,7 @@ class CounterFallTest(unittest.TestCase):
                 self.assertEqual([i for i,(a,b) in enumerate(zip(source.splitlines(),updated.splitlines()))
                                   if a != b],[3])
                 self.assertIn(b"if (spent)",updated)
-                self.assertNotIn(b"if (skip)",updated)
+                self.assertIn(b"if (!c->zf && !gta4_paired_fall(c)) goto L_0165BED2;", updated)
                 with self.assertRaises(ValueError):
                     counter_fall.with_fall(updated.decode())
                 unit.write_bytes(source+b" ")

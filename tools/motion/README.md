@@ -165,8 +165,11 @@ For the [fall comparison](../../docs/motion-knockdown.ru.md#fall), add
 diagnostic archive without PGO or ThinLTO. The builder checks the lift
 against the archive, recompiles one original object for byte equality
 and stages the optional object separately. Leave the switch out for IV.
-This tests a condition in the shared death task. Other deaths may also
-change, even though the comparison focuses on melee.
+Current builds also verify the constructor and both callers. The optional
+transition requires the [player's KO B receiver](../../docs/motion-fall-scope.ru.md)
+and one matching copy of the task in free roam. Older builds through
+`556e0d1` tested the broader episode condition and could change unrelated
+deaths. Do not mix their receipts with the new `paired_fall` builds.
 
 The offline compiler needs the seven verified JARs in `$WORK/motion/kotlin`.
 For an empty private output directory, omit `--offline` on the first build
@@ -257,6 +260,13 @@ It is null for a short observation or missing pose within the window.
 consecutive samples of either wrist from 1 to 5.5 s, the side, elapsed
 time and interval in ms. Compare similar intervals. A missed pose
 invalidates this metric even when the head window is complete.
+`fall.paired` requires the same result and clip at creation, copy and dispatch.
+A null `admitted` means no matching decision was recorded, as expected
+on the control. Admission alone does not establish a ragdoll transition.
+Join `duel_floor` with `duel_pose` and `duel_fall` by both `ms` and
+`host_frame`. The five Z values and materials are ordered as head, left
+forearm, left hand, right forearm and right hand. They measure road height
+under bone origins from 2.2 to 4.35 seconds. Missing rays have no substitute.
 Match the same receiving move, health change and placement before
 comparing outcomes. An active clip alone does not establish a KO.
 

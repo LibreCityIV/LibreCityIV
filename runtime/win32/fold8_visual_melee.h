@@ -30,6 +30,23 @@ static struct fold_duel_state {
  * exact winning action before that conversion. Do not query a second time:
  * the selector consumes a random number. The archive owns the original. */
 static uint32_t duel_participants[2];
+
+int gta4_fall_tracked(uint32_t task, uint32_t ped);
+void __real_L_0165BE90(CPU *c);
+void __wrap_L_0165BE90(CPU *c) {
+    const uint32_t npc=__atomic_load_n(&duel_participants[1],__ATOMIC_ACQUIRE);
+    const uint32_t task=c->ecx;
+    if (npc && rd32(STACK_BASE(c)+c->esp+4)==npc && fold_trip_readable(task,0x58)) {
+        uint32_t child=rd32(task+8);
+        PASS953_LOG("duel_next ms=%u same=%d used=%u group=%u anim=%u child=%d actor=%d "
+                    "caller=%d hp=%.1f",
+            rd32(GVA(0x01B035B4u)),gta4_fall_tracked(task,npc),
+            rd8(task+0x28),rd32(task+0x18),rd32(task+0x1c),!!child,
+            rd32(task+0x2c)==__atomic_load_n(&duel_participants[0],__ATOMIC_ACQUIRE),
+            rd32(STACK_BASE(c)+c->esp)==0x0151144Au,rdf32(npc+0x1f0));
+    }
+    __real_L_0165BE90(c);
+}
 void __real_L_01732050(CPU *c);
 void __wrap_L_01732050(CPU *c) {
     uint32_t npc=__atomic_load_n(&duel_participants[1],__ATOMIC_ACQUIRE);
@@ -184,6 +201,18 @@ static void duel_pose(struct fold_drive_call *d, uint32_t ms) {
                 ms,DUEL_POINT(0),DUEL_POINT(1),DUEL_POINT(2),DUEL_POINT(3),DUEL_POINT(4),
                 DUEL_POINT(5),DUEL_POINT(6));
 #undef DUEL_POINT
+    /* A bone centre is not a contact point. Check the road below each
+     * centre independently, only near the two observed KO handovers. */
+    if (duel.fallen && ms-duel.fallen>=2200 && ms-duel.fallen<=4350) {
+        struct fold_survey_site floor[5];
+        for (unsigned i=0;i<5;i++) {
+            const float x=p[i][0], y=p[i][1], z=p[i][2];
+            if (!survey_ray(d,x,y,z+.6f,x,y,z-1.6f,&floor[i])) return;
+        }
+        PASS953_LOG("duel_floor ms=%u z=%.4f,%.4f,%.4f,%.4f,%.4f mat=%u,%u,%u,%u,%u",
+            ms,floor[0].z,floor[1].z,floor[2].z,floor[3].z,floor[4].z,
+            floor[0].material,floor[1].material,floor[2].material,floor[3].material,floor[4].material);
+    }
 }
 
 static void duel_press(uint32_t ms, unsigned key) {
