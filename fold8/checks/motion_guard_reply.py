@@ -16,7 +16,7 @@ def rows(raw):
             if len(f := line.split(",")) in (42, 43)}
 
 
-def accepts(image, rule, step, press, release, *, hold=False, rearm=False, jitter=0):
+def request(rule, ages, press, release, *, hold=False, rearm=False):
     """Only the two input terms vary in an otherwise admissible CE action.
 
     press and release count samples back from now. -1 means still guarding.
@@ -35,15 +35,20 @@ def accepts(image, rule, step, press, release, *, hold=False, rearm=False, jitte
                      + words(int(rule[20]), 6, 2) + floats(0, 0, float(rule[24])))
     for binding, ring in ((58 + command, DATA + 0x30000), (63, DATA + 0x31000)):
         samples = []
-        for i in range(64):
+        for i, age in enumerate(ages):
             if binding == 63:
                 down = i > release or (rearm and i == 0)
             else:
                 down = i == press or (hold and i < press)
             samples.append(255 * int(down))
-            age = step * i + (jitter if i else 0)
             mem[ring + 8 * (-i % 64)] = words(samples[-1], 10000 - age)
         mem[pad + 0x2698 + binding * 16 + 4] = bytes([0, 0, *samples[:2]]) + words(0, ring)
+    return case
+
+
+def accepts(image, rule, step, press, release, *, hold=False, rearm=False, jitter=0):
+    ages = [step * i + (jitter if i else 0) for i in range(64)]
+    case = request(rule, ages, press, release, hold=hold, rearm=rearm)
     out = reference(case, image)
     if 0x13D9C00 not in out["path"]:
         raise ValueError("press history not consulted")
