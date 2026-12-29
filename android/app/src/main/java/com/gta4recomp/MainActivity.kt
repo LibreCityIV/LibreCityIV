@@ -254,10 +254,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent == null) return
             when (intent.action) {
-                Intent.ACTION_SCREEN_OFF -> {
-                    releaseHeldControls()
-                    nativePause(true)
-                }
+                Intent.ACTION_SCREEN_OFF -> pauseGuest()
                 Intent.ACTION_BATTERY_CHANGED -> {
                     val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
                     val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
@@ -328,8 +325,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
         nativeSetRumbleEnabled(rumbleCheck.isChecked)
         registerBackCallbackIfSupported()
         runAssetVerification()
-        startMicroHudLoop()
-        observeExistingSession()
+        observeExistingSession(savedInstanceState?.getLong("launcherPausedSession") ?: 0L)
 
         launchButton.requestFocus()
         if (autoLaunch) {
@@ -379,12 +375,23 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (gameRunning && launcherOverlayVisible && !stoppingInProgress)
+            outState.putLong("launcherPausedSession", observedSession)
+    }
+
+    private fun pauseGuest() {
+        // nativePause clears input only after the guest has entered Running.
+        if (gameRunning && !launcherOverlayVisible) releaseHeldControls()
+        unregisterGyroListener()
+        nativePause(true)
+    }
+
     override fun onPause() {
         resumed = false
         waitingForSurface = false
-        releaseHeldControls()
-        nativePause(true)
-        unregisterGyroListener()
+        pauseGuest()
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (gameRunning) {
             mainHandler.removeCallbacks(suspendGuardRunnable)
@@ -406,20 +413,24 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
         resumePendingLaunch()
         mainHandler.removeCallbacks(suspendGuardRunnable)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        nativePause(false)
+        val manualPause = gameRunning && launcherOverlayVisible && !stoppingInProgress
+        nativePause(manualPause)
         refreshConnectedPads()
-        registerGyroListenerIfNeeded()
         if (gameRunning && !launcherOverlayVisible) {
+            registerGyroListenerIfNeeded()
             setGameFullscreenMode(true)
         }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (!hasFocus) {
-            releaseHeldControls()
-        } else if (gameRunning && !launcherOverlayVisible) {
+        if (!gameRunning || launcherOverlayVisible || !resumed || stoppingInProgress) return
+        if (hasFocus) {
             setGameFullscreenMode(true)
+            registerGyroListenerIfNeeded()
+        } else {
+            unregisterGyroListener()
+            releaseHeldControls()
         }
     }
 
@@ -449,7 +460,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
 
     // 200Hz IMU Gyroscope -> L2-gated nativeOnImuGyro
     private fun registerGyroListenerIfNeeded() {
-        if (gyroSensor != null && ::gyroCheck.isInitialized && gyroCheck.isChecked && gameRunning) {
+        if (gyroSensor != null && ::gyroCheck.isInitialized && gyroCheck.isChecked && acceptsInput()) {
             sensorManager?.registerListener(this, gyroSensor, 5000) // 200 Hz = 5000 us
         }
     }
@@ -460,7 +471,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
 
     override fun onSensorChanged(event: SensorEvent?) {
         if (event == null || event.sensor.type != Sensor.TYPE_GYROSCOPE) return
-        if (!gameRunning || launcherOverlayVisible) return
+        if (!gameRunning || launcherOverlayVisible || !acceptsInput()) return
         // Axis remapping for landscape handheld: pitch=X, yaw=Y, roll=Z (rad/s)
         nativeOnImuGyro(event.values[0], event.values[1], event.values[2], event.timestamp)
     }
@@ -527,7 +538,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
     fun onNativeRumble(session: Long, padIdx: Int, lowFreq: Int, highFreq: Int, durationMs: Int) {
         mainHandler.post {
             if (session > 0 && session == observedSession && session == nativeSessionId() &&
-                resumed && !isDestroyed && !stoppingInProgress && !nativeIsStopping()) {
+                !launcherOverlayVisible && acceptsInput() && !isDestroyed && !nativeIsStopping()) {
                 deliverRumble(padIdx, lowFreq, highFreq, durationMs)
             }
         }
@@ -576,22 +587,16 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
         }
     }
 
+    private fun acceptsInput() = resumed && !stoppingInProgress && hasWindowFocus()
+
     private fun handleBackNavigationAction() {
-        if (gameRunning && launcherOverlayVisible) {
-            launcherOverlayVisible = false
-            setGameFullscreenMode(true)
-            return
-        }
-        if (gameRunning && !launcherOverlayVisible) {
-            showLauncherOverlay()
-            return
-        }
-        finish()
+        if (gameRunning) setLauncherPaused(!launcherOverlayVisible) else finish()
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if ((!gameRunning || launcherOverlayVisible) && keyCode == KeyEvent.KEYCODE_BUTTON_START) {
-            onLaunchClicked()
+            // A held SELECT+START can outlive both the overlay and Stop.
+            if (event?.repeatCount == 0 && acceptsInput()) onLaunchClicked()
             return true
         }
         return super.onKeyDown(keyCode, event)
@@ -613,6 +618,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
             keyCode == KeyEvent.KEYCODE_VOLUME_MUTE) {
             return super.dispatchKeyEvent(event)
         }
+        if (gameRunning && !acceptsInput()) return true
 
         if (!gameRunning || launcherOverlayVisible) {
             if (action == KeyEvent.ACTION_DOWN || action == KeyEvent.ACTION_UP) {
@@ -673,7 +679,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
             if (keyCode == KeyEvent.KEYCODE_BUTTON_L1) st.l1Held = isDown
 
             if (slot == 0 && isDown && st.selectHeld && st.startHeld) {
-                showLauncherOverlay()
+                setLauncherPaused(true)
                 return true
             }
             if (slot == 0 && isDown && st.selectHeld && keyCode == KeyEvent.KEYCODE_BUTTON_L1) {
@@ -714,6 +720,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
         if (!gameRunning || launcherOverlayVisible) return super.dispatchGenericMotionEvent(event)
+        if (!acceptsInput()) return true
         val src = event.source
         val isGamepadAxis = ((src and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK) ||
             ((src and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD)
@@ -823,9 +830,13 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
     }
 
     private fun clearPadSlotInputs(slot: Int) {
-        for (b in 0..11) nativeOnPadButton(slot, b, false)
-        for (a in 0..5) nativeOnPadAxis(slot, a, 0.0f)
-        nativeOnPadPov(slot, -1)
+        // Even a zero button or axis sample marks a pad as connected.
+        if (padStates[slot].deviceId == -1) {
+            nativeSetPadConnected(slot, false)
+        } else {
+            for (b in 0..9) nativeOnPadButton(slot, b, false)
+            nativeOnPadMotion(slot, 0f, 0f, 0f, 0f, 0f, 0f, 0, 0, -1)
+        }
         padStates[slot].resetState()
     }
 
@@ -850,44 +861,43 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
         microHudView.visibility = if (gameRunning && !launcherOverlayVisible && mode > 0) View.VISIBLE else View.GONE
     }
 
-    private fun startMicroHudLoop() {
-        val tick = object : Runnable {
-            override fun run() {
-                if (gameRunning && resumed && !stoppingInProgress) {
-                    // -1/-1 updates only the current. Voltage and charge state
-                    // come from the last ACTION_BATTERY_CHANGED broadcast.
-                    nativeUpdateBatteryTelemetry(-1, batteryCurrentUa(), -1)
-                    sampleFoldHost()
-                }
-                if (::microHudView.isInitialized && microHudView.visibility == View.VISIBLE) {
-                    val cols = nativeGetMicroHudStats().split('\t')
-                    val fps = cols.getOrNull(0) ?: "0.0"
-                    val p99 = cols.getOrNull(1) ?: "0.0"
-                    val power = cols.getOrNull(2)?.takeUnless { it == "NA" }?.let { "${it}W" } ?: "—"
-                    val cpu7 = cols.getOrNull(3) ?: "0"
-                    val mem = cols.getOrNull(4) ?: "0"
-                    val prime = cols.getOrNull(5) ?: "0.0"
-                    val pending = cols.getOrNull(7)?.toLongOrNull() ?: 0L
-                    val timing = if (pending >= 500) "Present gap ${pending}ms"
-                                 else "$fps Present/s | ${p99}ms P99"
-                    val mode = microHudSpinner.selectedItemPosition
-                    microHudView.text = if (mode >= 2) {
-                        "$timing | $power | CPU7 ${cpu7}MHz (${prime}%) | ${mem} MiB"
-                    } else {
-                        "$timing | $power"
-                    }
-                }
-                mainHandler.postDelayed(this, 500L)
+    private fun sampleMicroHud() {
+        // -1/-1 updates only the current. Voltage and charge state
+        // come from the last ACTION_BATTERY_CHANGED broadcast.
+        nativeUpdateBatteryTelemetry(-1, batteryCurrentUa(), -1)
+        sampleFoldHost()
+        if (::microHudView.isInitialized && microHudView.visibility == View.VISIBLE) {
+            val cols = nativeGetMicroHudStats().split('\t')
+            val fps = cols.getOrNull(0) ?: "0.0"
+            val p99 = cols.getOrNull(1) ?: "0.0"
+            val power = cols.getOrNull(2)?.takeUnless { it == "NA" }?.let { "${it}W" } ?: "—"
+            val cpu7 = cols.getOrNull(3) ?: "0"
+            val mem = cols.getOrNull(4) ?: "0"
+            val prime = cols.getOrNull(5) ?: "0.0"
+            val pending = cols.getOrNull(7)?.toLongOrNull() ?: 0L
+            val timing = if (pending >= 500) "Present gap ${pending}ms"
+                         else "$fps Present/s | ${p99}ms P99"
+            val mode = microHudSpinner.selectedItemPosition
+            microHudView.text = if (mode >= 2) {
+                "$timing | $power | CPU7 ${cpu7}MHz (${prime}%) | ${mem} MiB"
+            } else {
+                "$timing | $power"
             }
         }
-        mainHandler.postDelayed(tick, 500L)
     }
 
-    private fun showLauncherOverlay() {
-        launcherOverlayVisible = true
-        releaseHeldControls()
-        statusText.text = "Paused UI (B / BACK to resume) — ${nativeGetRuntimeStatus()}"
-        setGameFullscreenMode(false)
+    private fun setLauncherPaused(paused: Boolean) {
+        if (paused == launcherOverlayVisible || !acceptsInput() ||
+            nativeSessionId() != observedSession || nativeIsStopping()) return
+        if (paused) pauseGuest()
+        launcherOverlayVisible = paused
+        setGameFullscreenMode(!paused)
+        if (paused) {
+            statusText.text = "Paused (B / BACK to resume) — ${nativeGetRuntimeStatus()}"
+        } else {
+            nativePause(false)
+            registerGyroListenerIfNeeded()
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -1397,8 +1407,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
         if (gameRunning) {
             persistPrefs()
             pushLiveUiConfig()
-            launcherOverlayVisible = false
-            setGameFullscreenMode(true)
+            setLauncherPaused(false)
             return
         }
         if (!resumed || activeSurface?.isValid != true) {
@@ -1480,18 +1489,18 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
         }
     }
 
-    private fun observeExistingSession() {
+    private fun observeExistingSession(pausedSession: Long = if (launcherOverlayVisible) observedSession else 0L) {
         val id = nativeSessionId()
         if (id < 0L) return
         observedSession = id
         gameRunning = id != 0L
         stoppingInProgress = gameRunning && nativeIsStopping()
         updateWarning()
-        launcherOverlayVisible = !gameRunning || stoppingInProgress
+        launcherOverlayVisible = !gameRunning || stoppingInProgress || id == pausedSession
         updateActionButtonsEnabled()
         if (gameRunning) {
             statusText.text = nativeGetRuntimeStatus()
-            setGameFullscreenMode(!stoppingInProgress)
+            setGameFullscreenMode(!launcherOverlayVisible)
             pollGameLifecycle(id)
         }
     }
@@ -1523,6 +1532,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
             updateActionButtonsEnabled()
             statusText.text = nativeGetRuntimeStatus()
         }
+        if (resumed && !launcherOverlayVisible && !stoppingInProgress) sampleMicroHud()
         mainHandler.postDelayed({ pollGameLifecycle(id) }, if (stoppingInProgress) 100L else 500L)
     }
 
