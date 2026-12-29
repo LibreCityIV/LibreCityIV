@@ -40,6 +40,7 @@ uint32_t gta4_wmvcore_create_reader(int sync_mode);
 /* ---- OpenAL Soft lifecycle & pause/resume (Android pocket lifecycle) ---- */
 int  gta4_al_ensure_initialized(void);
 void gta4_audio_set_paused(int paused);
+int  gta4_audio_resume_on_dma(void);
 int  gta4_audio_is_paused(void);
 void gta4_audio_shutdown(void);
 
