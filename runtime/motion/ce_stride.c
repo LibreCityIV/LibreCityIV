@@ -26,6 +26,15 @@ static int range_ok(uint32_t p, uint32_t n, int access) {
 static uint64_t published;
 static unsigned applied;
 
+/* The low bit of the aligned skeleton address marks neck-only motion. */
+static uint64_t pack(uint32_t skel, int neck, float x, float y) {
+    if ((skel & 1) || !(fabsf(x) <= .3f && fabsf(y) <= .3f)
+            || x*x+y*y < .002f*.002f) return 0;
+    return ((uint64_t)(skel | (uint32_t)neck) << 32)
+         | ((uint32_t)(uint16_t)(int16_t)(x*1e5f) << 16)
+         | (uint16_t)(int16_t)(y*1e5f);
+}
+
 unsigned gta4_stride_applied(void) {
     return __atomic_load_n(&applied, __ATOMIC_RELAXED);
 }
@@ -99,23 +108,32 @@ static uint64_t advance(Stride *s, Vec delta, uint32_t dt, float length) {
         s->lean_y *= fade;
     }
     float t = age/120.f;
-    float scale = 1e5f*t*expf(1.f-t);
-    int16_t x = (int16_t)(s->lean_x*scale), y = (int16_t)(s->lean_y*scale);
-    if (!x && !y) return 0;
-    return ((uint64_t)s->skel << 32) | ((uint32_t)(uint16_t)x << 16) | (uint16_t)y;
+    float scale = t*expf(1.f-t);
+    return pack(s->skel, 0, s->lean_x*scale, s->lean_y*scale);
 }
 
+typedef struct { float angle, rate; } Spring;
+typedef struct {
+    uint32_t ped, car, skel, ms;
+    float dx, dy, speed;
+    int driver;
+    Spring pitch, roll;
+} Seat;
+static Stride walking;
+static Seat seated;
+
 void gta4_stride_sample(uint32_t ped, uint32_t ms, int flags) {
-    static Stride s;
+    Stride s = walking;
+    seated = (Seat){0};
     uint64_t value = 0;
     uint32_t skel = 0, mat = 0;
     if (flags && !(flags & ~(GTA4_STRIDE_STOP|GTA4_STRIDE_CURB))
-            && range_ok(ped, flags & GTA4_STRIDE_CURB ? 0xd20 : 0x21a, GTA4_PROT_READ)
+            && range_ok(ped, flags & GTA4_STRIDE_CURB ? 0xd20 : 0x26d, GTA4_PROT_READ)
             && rd8(ped+0x219) && rdf32(ped+0x1f0) > 0) {
         mat = rd32(ped+0x20);
         skel = rd32(ped+0x100);
     }
-    if (!skel || !range_ok(mat, 64, GTA4_PROT_READ)) {
+    if (!skel || (rd8(ped+0x26c)&4) || !range_ok(mat, 64, GTA4_PROT_READ)) {
         s = (Stride){0};
     } else {
         const Vec pos = point(mat+48);
@@ -131,6 +149,75 @@ void gta4_stride_sample(uint32_t ped, uint32_t ms, int flags) {
         s.ms = ms;
         s.pos = pos;
     }
+    walking = s;
+    __atomic_store_n(&published, value, __ATOMIC_RELEASE);
+}
+
+/* Exact solution for a critically damped angle during one interval of
+ * constant acceleration. Upright again after the car reaches steady speed. */
+static float settle(Spring *s, float target, float dt, float decay) {
+    float offset = s->angle-target, slope = s->rate + 16.f*offset;
+    s->angle = target + (offset + dt*slope)*decay;
+    s->rate = (s->rate - 16.f*dt*slope)*decay;
+    return s->angle;
+}
+
+static uint64_t ride(uint32_t ped, uint32_t car, uint32_t skel, uint32_t ms, float speed) {
+    const uint32_t mat = rd32(car+0x20);
+    if (!range_ok(mat, 64, GTA4_PROT_READ) || !(rdf32(mat+0x28) > .94f)) {
+        seated = (Seat){0};
+        return 0;
+    }
+    Vec f = point(mat+16);
+    float norm = hypotf(f.x, f.y);
+    if (!(norm > .94f && norm < 1.01f)) {
+        seated = (Seat){0};
+        return 0;
+    }
+    const float dx = f.x/norm, dy = f.y/norm;
+    const int driver = rd32(car+0xf50) == ped;
+    const uint32_t elapsed = ms-seated.ms;
+    if (seated.ped != ped || seated.skel != skel || seated.car != car
+            || seated.driver != driver || elapsed > 100) {
+        seated = (Seat){.ped=ped, .car=car, .skel=skel, .ms=ms, .speed=speed,
+                        .dx=dx, .dy=dy, .driver=driver};
+        return 0;
+    }
+    if (!elapsed) return __atomic_load_n(&published, __ATOMIC_RELAXED);
+
+    const float dt = elapsed*.001f;
+    const float brake = (seated.speed-speed)/dt;
+    const float outer = (seated.dx*dy-seated.dy*dx)*(.5f*(seated.speed+speed))/dt;
+    if (hypotf(brake, outer) > 20.f || dx*seated.dx + dy*seated.dy < .98f) {
+        seated = (Seat){0};
+        return 0;
+    }
+    float decay = expf(-16.f*dt);
+    float gain = driver ? .032f : .018f;
+    float pitch = settle(&seated.pitch, gain*fminf(7.f, fmaxf(0, brake-.5f)), dt, decay);
+    float roll = settle(&seated.roll, gain*fminf(5.f, fmaxf(-5.f, outer)), dt, decay);
+    seated.ms = ms;
+    seated.dx = dx;
+    seated.dy = dy;
+    seated.speed = speed;
+    return pack(skel, driver, dx*pitch+dy*roll, dy*pitch-dx*roll);
+}
+
+void gta4_stride_seated(uint32_t ped, uint32_t ms, float speed, int enabled) {
+    /* Seat association from IS_CHAR_SITTING_IN_CAR. The caller also
+     * checks the actual task. GET_DRIVER_OF_CAR reads car+0xf50. */
+    walking = (Stride){0};
+    uint32_t car = 0, skel = 0;
+    if (enabled && speed >= 0 && speed < 65 && range_ok(ped, 0xb34, GTA4_PROT_READ)
+            && (rd8(ped+0x26c)&4) && rdf32(ped+0x1f0) > 0) {
+        car = rd32(ped+0xb30);
+        skel = rd32(ped+0x100);
+    }
+    uint64_t value = 0;
+    if (skel && range_ok(car, 0xf54, GTA4_PROT_READ))
+        value = ride(ped, car, skel, ms, speed);
+    else
+        seated = (Seat){0};
     __atomic_store_n(&published, value, __ATOMIC_RELEASE);
 }
 
@@ -153,7 +240,7 @@ static void tilt(float m[12], Tilt t) {
     }
 }
 
-static int palette(uint32_t skel, uint32_t dst, float x, float y) {
+static int palette(uint32_t skel, uint32_t dst, int driver, float x, float y) {
     if (!range_ok(skel, 0x24, GTA4_PROT_READ)) return 0;
     const uint32_t data = rd32(skel+4), slots = rd32(skel+0x18);
     const unsigned slot = rd16(skel+0x22);
@@ -167,23 +254,24 @@ static int palette(uint32_t skel, uint32_t dst, float x, float y) {
             || !range_ok(bones, count*64, GTA4_PROT_READ)
             || !range_ok(dst, 32+count*48, GTA4_PROT_RW) || rd32(dst) != count) return 0;
 
-    unsigned spine = 0, head = 0, left = 0, right = 0;
+    unsigned spine = 0, neck = 0, head = 0, left = 0, right = 0;
     for (unsigned i = 0; i < entries; ++i) {
         unsigned index = rd16(tags+4*i+2);
         if (index >= count) return 0;
         switch (rd16(tags+4*i)) {
             case 0x4b2: spine = index; break;
+            case 0x4b4: neck = index; break;
             case 0x4b5: head = index; break;
             case 0x1a4: left = index; break;
             case 0x1a9: right = index; break;
         }
     }
-    if (!spine || !head || !left || !right) return 0;
+    if (!spine || !head || !left || !right || (driver && !neck)) return 0;
     uint8_t group[90] = {0};
     for (unsigned i = 1; i < count; ++i) {
         unsigned p = rd32(parent+4*i);
         if (p >= i) return 0;
-        group[i] = i == spine ? 1 : group[p];
+        group[i] = i == (driver ? neck : spine) ? 1 : group[p];
         if (i == head && group[i]) group[i] = 2;
     }
     if (group[head] != 2 || group[left] || group[right]) return 0;
@@ -199,8 +287,14 @@ static int palette(uint32_t skel, uint32_t dst, float x, float y) {
     /* Leave the authored lean alone if IV is already well forward. */
     angle = fminf(angle, .50f-atan2f(dx*back.x+dy*back.y, back.z));
     if (angle < .002f) return 0;
+    if (driver) {
+        waist = sub(point(bones+64*neck+48), root);
+        Vec span = sub(skull, waist);
+        if (!(span.z > .02f && span.z < .3f && hypotf(span.x, span.y) < .25f)) return 0;
+    }
+    float counter = (driver ? -.2f : -.65f)*angle;
     Tilt chest = {dx,dy,sinf(angle),cosf(angle),waist};
-    Tilt gaze = {dx,dy,sinf(-.65f*angle),cosf(-.65f*angle),skull};
+    Tilt gaze = {dx,dy,sinf(counter),cosf(counter),skull};
     for (unsigned i = 1; i < count; ++i) {
         if (!group[i]) continue;
         float m[12];
@@ -219,7 +313,8 @@ void __wrap_L_00DE93E0(CPU *c) {
     const uint32_t sp = STACK_BASE(c)+c->esp;
     const uint32_t skel = value && rd8(sp+12) ? rd32(sp+4) : 0;
     __real_L_00DE93E0(c);
-    if (value && skel == value >> 32 && palette(skel, dst,
+    uint32_t key = (uint32_t)(value >> 32);
+    if (value && skel == (key & ~1u) && palette(skel, dst, key&1,
             (int16_t)(value >> 16)*1e-5f, (int16_t)value*1e-5f))
         __atomic_add_fetch(&applied, 1, __ATOMIC_RELAXED);
 }

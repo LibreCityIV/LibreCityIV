@@ -12,6 +12,11 @@ extern "C" {
 enum { GTA4_STRIDE_STOP = 1, GTA4_STRIDE_CURB = 2 };
 void gta4_stride_sample(uint32_t ped, uint32_t ms, int flags);
 
+/* Instead of the walking sample, for one seated occupant of a forward
+ * moving car. Pass the current GET_CAR_SPEED (m/s). Disable at exit,
+ * crash, aiming, ragdoll or any loss of IS_CHAR_SITTING_IN_CAR. */
+void gta4_stride_seated(uint32_t ped, uint32_t ms, float speed, int enabled);
+
 /* Count changed render palettes, not stops or simulation ticks. */
 unsigned gta4_stride_applied(void);
 
