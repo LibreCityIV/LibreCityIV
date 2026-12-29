@@ -1,0 +1,179 @@
+#pragma once
+/* Mac Visual, offline CE 1.2.0.59. Include inside pass953 after FoldDrive's
+ * actor and native checks. Only the two objects created here are writable.
+ * The caller owns the camera, input, world guard, take and unconditional exit.
+ * Handler addresses verified against the IV SDK hashes with motion_handoff. */
+enum fold_sign_native {
+    FD_SIGN_CREATE = 0x01390730,       /* 75C51A26 CREATE_OBJECT_NO_OFFSET */
+    FD_SIGN_DELETE = 0x01390910,       /* 62FE6290 */
+    FD_SIGN_MODEL = 0x01390DF0,        /* 5CC55619 */
+    FD_SIGN_BODY = 0x013909A0,         /* 39587D51 */
+    FD_SIGN_FREEZE = 0x01390B20,       /* 7CA8382B */
+    FD_SIGN_INVINCIBLE = 0x01391DC0,   /* 1D2F46AE */
+    FD_SIGN_COLLISION = 0x01391C60,    /* 24A40229 */
+    FD_SIGN_TOUCH = 0x0152FE70,        /* 3AB06137 IS_CHAR_TOUCHING_OBJECT */
+    FD_SIGN_MOVE = 0x01391C80,         /* 52FD30EB */
+    FD_SIGN_QUATERNION = 0x01391EA0,   /* 71270D73 */
+    FD_SIGN_WAKE = 0x013919C0,         /* 378531F8 */
+    FD_SIGN_DYNAMIC = 0x01391CE0,      /* 2C591CCD */
+    FD_SIGN_VELOCITY = 0x01391D80,     /* 41ED206B */
+    FD_SIGN_SPIN = 0x01391D40          /* 1C7C4B89 */
+};
+
+struct fold_sign_part { uint32_t model, handle, object; };
+static struct fold_sign_state {
+    struct fold_sign_part crate, board;
+    uint32_t began, last, impact;
+    float x, y, top;
+    unsigned mode;
+    int phase, touched, rearmed, settled;
+} fold_sign;
+
+static uint32_t fold_sign_object(uint32_t handle) {
+    return pass953_object(rd32(GVA(0x01FC2C60u)),handle);
+}
+
+static int fold_sign_owned(struct fold_drive_call *d, const struct fold_sign_part *p) {
+    return p->object && fold_sign_object(p->handle)==p->object &&
+           fold_drive_out(d,FD_SIGN_MODEL,p->handle)==p->model && !d->failed;
+}
+
+static void fold_visual_sign_finish(struct fold_drive_call *d) {
+    struct fold_sign_part *pieces[]={ &fold_sign.board, &fold_sign.crate };
+    for (unsigned i=0;i<2;++i) {
+        struct fold_sign_part *p=pieces[i];
+        if (fold_sign_owned(d,p)) {
+            wr32(d->ctx+96,p->handle);
+            FD(SIGN_DELETE,d->ctx+96);
+        }
+        if (p->model) FD(MARK_MODEL_AS_NO_LONGER_NEEDED,p->model);
+    }
+    fold_sign=(struct fold_sign_state){0};
+}
+
+static int fold_sign_spawn(struct fold_drive_call *d, struct fold_sign_part *p,
+                           float x, float y, float z) {
+    uint32_t out=d->ctx+96;
+    wr32(out,UINT32_MAX);
+    FD(SIGN_CREATE,p->model,FD_F(x),FD_F(y),FD_F(z),out,0);
+    if (d->failed || !rd32(out) || rd32(out)==UINT32_MAX) return 0;
+    p->handle=rd32(out);
+    p->object=fold_sign_object(p->handle);
+    if (!fold_sign_owned(d,p) || !FD(SIGN_BODY,p->handle)) return 0;
+    FD(SIGN_FREEZE,p->handle,1);
+    FD(SIGN_INVINCIBLE,p->handle,1);
+    FD(SIGN_COLLISION,p->handle,1);
+    return !d->failed;
+}
+
+/* The loose lower rear edge remains on the crate. Rotate towards +Y about
+ * that edge. One damped swing leaves the board visibly leaning at rest.
+ * Absolute time avoids integrating a missed frame as an extra impulse. */
+static void fold_sign_swing(struct fold_drive_call *d, uint32_t elapsed) {
+    struct fold_sign_state *s=&fold_sign;
+    if (s->settled) return;
+    s->settled=elapsed>=1400;
+    float t=.001f*(float)elapsed;
+    float a=.18f;
+    if (!s->settled) a+=expf(-3.9f*t)*(.44f*sinf(11.f*t)-.18f*cosf(11.f*t));
+    float y=s->y+.130136f*(1.f-cosf(a))+.319049f*sinf(a);
+    float z=s->top+.130136f*sinf(a)+.319049f*cosf(a);
+    uint32_t h=s->board.handle;
+    FD(SIGN_MOVE,h,FD_F(s->x),FD_F(y),FD_F(z));
+    FD(SIGN_QUATERNION,h,FD_F(-sinf(.5f*a)),0,0,FD_F(cosf(.5f*a)));
+}
+
+/* 0 off (no objects), 1 matched fixed control, 2 loose mounting.
+ * Use a level, empty site. Supply surface Z, approach the board from -Y.
+ * Returns -1 on failure, 0 while loading, 1 fixed, 2 loose, 3 released.
+ * Call finish before leaving the scene, including on an aborted take. */
+static int fold_visual_sign_step(struct fold_drive_call *d, uint32_t ms, unsigned mode,
+                                 float x, float y, float ground_z) {
+    struct fold_sign_state *s=&fold_sign;
+    if (!mode) {
+        if (s->mode) fold_visual_sign_finish(d);
+        return 0;
+    }
+    if (mode>2 || d->failed || !fd_state.ped || FD0(GET_MISSION_FLAG) ||
+        !FD(IS_CHAR_ON_FOOT,fd_state.ped)) return -1;
+    if (!s->mode) {
+        if (!isfinite(x) || !isfinite(y) || !isfinite(ground_z)) return -1;
+        /* A missing lifted handler aborts FoldDrive before its cleanup.
+         * Check every new dependency before acquiring either object. */
+        static const uint32_t handlers[]={
+            FD_SIGN_CREATE, FD_SIGN_DELETE, FD_SIGN_MODEL, FD_SIGN_BODY, FD_SIGN_FREEZE,
+            FD_SIGN_INVINCIBLE, FD_SIGN_COLLISION, FD_SIGN_TOUCH, FD_SIGN_MOVE,
+            FD_SIGN_QUATERNION, FD_SIGN_WAKE, FD_SIGN_DYNAMIC, FD_SIGN_VELOCITY, FD_SIGN_SPIN
+        };
+        for (unsigned i=0;i<sizeof(handlers)/sizeof(handlers[0]);++i) {
+            if (!gta4_dispatch_lookup(handlers[i])) {
+                PASS953_LOG("sign_missing ms=%u va=%08x",ms,handlers[i]);
+                return -1;
+            }
+        }
+        s->mode=mode;
+        s->began=ms;
+        s->x=x;
+        s->y=y;
+        s->top=ground_z+.410f;
+        s->crate.model=0x4BCF755Cu; /* cj_crate_2 */
+        s->board.model=0x2A839A55u; /* caution_sign */
+        FD(REQUEST_MODEL,s->crate.model);
+        FD(REQUEST_MODEL,s->board.model);
+        return d->failed ? -1 : 0;
+    }
+    if (mode!=s->mode) return -1;
+    if (!s->phase) {
+        if (ms-s->began>5000) return -1;
+        if (!FD(HAS_MODEL_LOADED,s->crate.model) || !FD(HAS_MODEL_LOADED,s->board.model))
+            return d->failed ? -1 : 0;
+        if (!fold_drive_vacant(d,s->x,s->y+.65f,s->top,.85f,1.35f)) return -1;
+        if (!fold_sign_spawn(d,&s->crate,s->x,s->y+.28f,s->top-.24f) ||
+            !fold_sign_spawn(d,&s->board,s->x,s->y,s->top+.319049f)) return -1;
+        PASS953_LOG("sign_ready ms=%u mode=%u",ms,mode);
+        s->last=ms;
+        return s->phase=1;
+    }
+    if (ms==s->last) return s->phase;
+    s->last=ms;
+    if (!fold_sign_owned(d,&s->board) || !fold_sign_owned(d,&s->crate)) return -1;
+    uint32_t h=s->board.handle;
+    if (s->phase==3) return 3;
+    int touch=!!FD(SIGN_TOUCH,fd_state.ped,h);
+    if (d->failed) return -1;
+    int began=touch && !s->touched;
+    s->touched=touch;
+    if (began) PASS953_LOG("sign_touch ms=%u phase=%d armed=%d",ms,s->phase,s->rearmed);
+    if (mode==1) return 1;
+    if (s->phase==1 && began) {
+        s->impact=ms;
+        s->phase=2;
+    } else if (s->phase==2) {
+        /* Do not count contact chatter or the swinging board retreating
+         * from a stationary player. Require an actual step back. */
+        if (!touch && !s->rearmed && ms-s->impact>=200) {
+            uint32_t out=d->ctx+96;
+            FD(GET_CHAR_COORDINATES,fd_state.ped,out,out+4,out+8);
+            if (!d->failed && rdf32(out+4)<s->y-.9f) {
+                s->rearmed=1;
+                PASS953_LOG("sign_rearmed ms=%u",ms);
+            }
+        }
+        if (began && s->rearmed) {
+            FD(SIGN_INVINCIBLE,h,0);
+            FD(SIGN_WAKE,h,1);
+            FD(SIGN_FREEZE,h,0);
+            FD(SIGN_DYNAMIC,h,1);
+            FD(SIGN_VELOCITY,h,0,FD_F(2.15f),FD_F(.65f));
+            FD(SIGN_SPIN,h,FD_F(-4.4f),0,0);
+            if (d->failed || !FD(SIGN_BODY,h)) return -1;
+            PASS953_LOG("sign_release ms=%u",ms);
+            return s->phase=3;
+        }
+        /* The native rotation handler needs a live object matrix. */
+        if (!fold_trip_readable(s->board.object,0x24) ||
+            !fold_trip_readable(rd32(s->board.object+0x20),0x40)) return -1;
+        fold_sign_swing(d,ms-s->impact);
+    }
+    return d->failed ? -1 : s->phase;
+}
