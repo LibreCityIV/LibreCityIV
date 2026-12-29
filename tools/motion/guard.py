@@ -13,6 +13,7 @@ TABLES = {
     "reply": "ea48245bf6ab121063b4b3256ad0437dca2ee7c6a5f03c127458e493dbf5a421",
     "both": "abec8f4404f27dbee39f57f9116e1fedb818deea9b705f5db2470794bb0c2ca2",
     "feint": "c57f6125763e9e724c6b219343065a7c1dbaf43ffe2c6aad5c60139bb31d7016",
+    "full-control": "59d21dff86a17067dadbdbb0104c8a0674788c98a8e240f8847140d573601e29",
     "full": "ccb28b9a61d6274deebd68e3c509146189e60058b7fc7bdfed18d5285899e752",
 }
 # These are names of existing decisions. Borrow the opponent move, time
@@ -114,6 +115,8 @@ def feint(fields, rows, check):
 def options(profile):
     if profile != "stock" and profile not in TABLES:
         raise ValueError("unknown melee profile")
+    if profile == "full-control":
+        profile = "full"
     return (profile in ("guard", "both", "full"), profile in ("reply", "both", "full"),
             profile in ("feint", "full"))
 
