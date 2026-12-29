@@ -140,6 +140,30 @@ def check(image, dll, memory, n, bind):
 
     if n != 80 or bind:
         return
+    # CPed render submission uses E4C9C0. Give it two different skeletons
+    # and keep the fragment cache at an independent address.
+    frag, cache, link = DATA+0x21000, DATA+0x22000, DATA+0x23000
+    for direct, owner, flags, expected in ((SKEL, 0, None, SKEL), (0, frag, None, SKEL),
+                                           (SKEL+512, frag, 0x30000000, SKEL),
+                                           (SKEL, frag, 0x10000000, 0)):
+        state = {PED: words(0x182BBCC), PED+0x100: words(direct), PED+0x7B4: words(owner),
+                 frag: words(0x186994C), frag+0x5C: words(0 if flags is None else link),
+                 frag+0x64: words(cache, 0, link), cache+0x160: words(SKEL),
+                 link: words(cache, 0, flags or 0)}
+        actual = reference(dict(va=0xE4C9C0, args=[], name="player skin", ecx=PED,
+                                mem=state, out=[]), image)["eax"]
+        if actual != expected:
+            raise ValueError(f"unexpected CE player skeleton {actual:x}")
+        for address, data in state.items():
+            memory[address:address+len(data)] = data
+        dll.gta4_stride_sample(0, 0, 0)
+        for i in range(-6, 1):
+            sample(1000+i*33, 0, i*.12)
+        sample(1033, 0, 0)
+        draw(actual == SKEL)
+    memory[PED+0x7B4:PED+0x7B8] = words(0)
+    print("CPlayerPed direct, fragment, redirected and unavailable skin passed")
+
     for step in (16, 33, 50):
         for flags in (0, 4, 5):
             dll.gta4_stride_sample(0, 0, 0)
