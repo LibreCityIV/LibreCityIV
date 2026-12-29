@@ -1,0 +1,87 @@
+/* CE rain mist and wind debris callers, with the original evolution
+ * setter. Stub the scene query, effect lookup and particle playback. */
+#include "cpu.h"
+#include "iv_wheel_spray.h"
+#include <assert.h>
+#include <stdio.h>
+
+void L_016ED980(CPU *);
+void L_016EDBC0(CPU *);
+void __wrap_L_00F97490(CPU *);
+uint8_t *g_gta4_mem_base;
+uint32_t g_image_delta;
+static CPU cpu;
+enum { VIEW=0x20000, FX=0x21000, RULE=0x22000, CLOCK=0x1B035B4, RAIN=0x1C6DEAC };
+
+void L_013E23F0(CPU *c) { wr8(rd32(c->esp+16), 1); fpush(c, 0); c->esp += 4; }
+void gta4_native_atStringHash(CPU *c) { c->eax = 1; c->esp += 4; }
+void L_01430380(CPU *c) { c->eax = FX; c->esp += 24; }
+void L_00F96F50(CPU *c) { c->esp += 8; }
+void L_00F97870(CPU *c) { assert(0); } /* An existing instance needs no play. */
+void L_00FE96B0(CPU *c) {
+    uint32_t name = rd32(c->esp+4);
+    if (name == 0x1878718 || name == 0x1878738 || name == 0x1870F64) c->eax = 0;
+    else if (name == 0x1878720 || name == 0x1878740) c->eax = 1;
+    else { assert(name == 0x1878710); c->eax = 2; }
+    c->esp += 8;
+}
+
+static void pushf(float value) {
+    push32(&cpu, 0);
+    wrf32(cpu.esp, value);
+}
+
+static float camera(int mist, uint32_t ms, float wind) {
+    wr32(CLOCK, ms);
+    cpu.ecx = 0x20B3BB0;
+    pushf(.125f);
+    pushf(wind);
+    if (mist) pushf(.75f);
+    pushf(.875f);
+    push32(&cpu, VIEW);
+    push32(&cpu, mist ? 0x015B7530 : 0x015B7725);
+    (mist ? L_016ED980 : L_016EDBC0)(&cpu);
+    assert(cpu.esp == 0x10000 && rdf32(FX+0x1a0) == .875f);
+    assert(rdf32(FX+0x1a8) == .125f && (!mist || rdf32(FX+0x1ac) == .75f));
+    return rdf32(FX+0x1a4);
+}
+
+static float prop(uint32_t hash, uint32_t ms) {
+    wr32(CLOCK, ms);
+    wr32(RULE + 4, hash);
+    cpu.esi = RULE;
+    cpu.ecx = FX;
+    pushf(.5f);
+    push32(&cpu, 0x1870F64);
+    push32(&cpu, 0x016B410C);
+    __wrap_L_00F97490(&cpu);
+    assert(cpu.esp == 0x10000);
+    return rdf32(FX+0x1a4);
+}
+
+int main(void) {
+    g_gta4_mem_base = calloc(1, 0x2400000);
+    assert(g_gta4_mem_base);
+    cpu.esp = 0x10000;
+    wr32(FX+0x78, 0x23000); wr32(0x23100, 0x24000);
+    wrf32(VIEW+0x14, 1); wrf32(0x19788e8, 1);
+    wrf32(RAIN, 1);
+    assert(camera(1, 2560, .5f) == .5f && camera(0, 2820, .5f) == .5f);
+    gta4_street_gust_start(1);
+    assert(camera(1, 0, .5f) == .25f && camera(0, 0, .5f) == .25f);
+    assert(camera(1, 2560, .5f) == .75f && camera(0, 2820, .5f) == .75f);
+    assert(prop(0x3FBF47D4, 2700) == .75f && prop(0x431A6FA3, 2820) == .75f);
+    assert(prop(0x3FBF47D4, 2560) < .75f && prop(0x12345678, 2700) == .5f);
+    assert(camera(0, 2820, 0) == 0 && camera(0, 2820, 1) == 1);
+    assert(camera(1, 2560, 1.5f) == 1.5f);
+    wr8(0x1B6923C, 1);
+    assert(camera(1, 2560, .5f) == .5f);
+    wr8(0x1B6923C, 0);
+    wrf32(RAIN, 0);
+    assert(camera(0, 2820, .5f) == .5f);
+    gta4_street_gust_start(0);
+    wrf32(RAIN, 1);
+    assert(prop(0x3FBF47D4, 2700) == .5f);
+    free(g_gta4_mem_base);
+    puts("IV street gust: mist, steam and debris peak at 2560, 2700 and 2820 ms");
+}
