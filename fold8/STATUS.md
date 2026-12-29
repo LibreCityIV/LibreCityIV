@@ -4,6 +4,26 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-nav-signal"></a>
+## 29 December 2026 · A wake inside the IV navigation search
+
+[Lab 3](#lab-guard) build `cf8aa83`, APK SHA-256 `21fb3e5d9cc4974f0135376b76fe51b2f78632f4bff08280b042488101e13a2c`. Same IV High route as [the split trial](#lab-split), Clip Capture off, PS12, reserve, absolute sleep, Turnip, 60 Hz. `da295dc` compares counting only (A) with `fold-nav` (B) on one binary. The worker must hold IV’s navigation section and reach the verified 10 ms sleep from `0174D6A0`. Wake it only while Main needs that section. Keep cancellation, the job queue and the ordinary Win32 waits. Perfetto takes user stacks at blocking switches of Main and worker 2017, scoped to this process. Exclude interrupt wakes even when the interrupted thread belongs to IV.
+
+| Run | Route m | Intervals | >49.9 / max ms | Main collisions / eligible delays / shortened | SKIN start → peak °C / status |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 05c A | 930 | 5,100 | 0 / 33.33 | 0 / 83 / 0 | 34.8 → 42.2 / 2 |
+| 06 B | 825 | 5,100 | 1 / 54.17 | 2 / 91 / 2 | 36.1 → 42.4 / 2 |
+| 07 B | 818 | 5,100 | 1 / 58.31 | 1 / 64 / 1 | 36.4 → 42.5 / 2 |
+| 08 A | 940 | 5,099 | 1 / 91.67 | 0 / 54 / 0 | 36.6 → 42.5 / 2 |
+
+**One confirmed load.** Counts cover each process, including startup and exit. On 06 at +51.0925 s of display history Main woke worker 2017 after 5.223 ms in the search delay. 39 µs later Main slept for 65 µs and 2017 woke it. Main waited another 311 µs to run. In the exact library (`d1c43827`), relative PC `0x13599b4` calls the first lock from `015B3E60`, at `02048FA4`. The second call is at `0x13599f0`. Nearby displays were 33.33 ms. The nearest poll was at goal 1. The [166 ms stall](#lab-split) was near goal 2. That earlier trace has no switch stacks. The only 54.17 ms gap on 06 instead overlapped 34.29 ms of dxvk-cs direct reclaim, followed within 0.50 ms by a +256 KiB change.
+
+**Keep the stock wake in the combination.** On 07 the one visible 274 µs sleep of Main ending in a wake by 2017 came from WaitForSingleObject. The process count alone cannot identify a contested acquisition in the comparison window. The gaps on 07 and 08 overlapped dxvk-cs direct reclaim of 33.70 and 37.39 ms (orders 5 and 4). GPU memory grew by 128 KiB within 1.0 and 0.17 ms respectively. Only 08 replaced a frame. No trace loss. Audio starvation counters started at 6, 1, 5 and 5 and stayed flat during motion. The worker did shorten real delays, but the routes diverged and none of these drives reproduced the long lock stall. Revisit on recurrence with a stack. AI behavior and a whole-session benefit remain unproven.
+
+**Interference.** In [the split series](#lab-split), periods between the first and last scheduled slice of short-lived dumpsys and cmd processes covered 10.6–11.3% of the inner 169 s. They overlapped 34.8–37.4% of Render runnable delay in waits of at least 0.5 ms, including preemption. Shifting every period by 1–14 display intervals either way gave medians of 9.4–10.2%. This association alone does not establish cause. Keep every safety check. A single combined regular expression cost 169.9 ms of grep CPU per second on 05c. Literal filters reduced it to 12.0 on 06. Both used about 150 ms/s of tracing CPU. Do not rank energy or heat from these diagnostic runs.
+
+**Exclusions.** 05 stopped before collection when the host could not confirm the thread name. Verify identity inside the trace. 05a failed the temperature gate before launch. 05b stopped on pointer activity before driving, without a clean exit. After 90 s idle all four profile entries matched. Removed only known signals and preserved the recording. The four measured launches exited cleanly. The original profiles, earlier Lab and reference 150 were unchanged.
+
 <a id="lab-split"></a>
 ## 29 December 2026 · Does splitting command buffers save frame time?
 
