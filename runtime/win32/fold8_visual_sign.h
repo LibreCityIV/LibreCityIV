@@ -33,6 +33,10 @@ static uint32_t fold_sign_object(uint32_t handle) {
     return pass953_object(rd32(GVA(0x01FC2C60u)),handle);
 }
 
+static int fold_sign_has_matrix(uint32_t object) {
+    return fold_trip_readable(object,0x24) && fold_trip_readable(rd32(object+0x20),0x40);
+}
+
 static int fold_sign_owned(struct fold_drive_call *d, const struct fold_sign_part *p) {
     return p->object && fold_sign_object(p->handle)==p->object &&
            fold_drive_out(d,FD_SIGN_MODEL,p->handle)==p->model && !d->failed;
@@ -165,14 +169,17 @@ static int fold_visual_sign_step(struct fold_drive_call *d, uint32_t ms, unsigne
             FD(SIGN_FREEZE,h,0);
             FD(SIGN_DYNAMIC,h,1);
             FD(SIGN_VELOCITY,h,0,FD_F(2.15f),FD_F(.65f));
-            FD(SIGN_SPIN,h,FD_F(-4.4f),0,0);
+            /* CE scales local spin by 50 * simulation dt before handing
+             * it to the body. Linear velocity has no such conversion. */
+            float dt=rdf32(GVA(0x01B035BCu));
+            if (dt>=.001f && dt<=.25f && fold_sign_has_matrix(s->board.object))
+                FD(SIGN_SPIN,h,FD_F(-4.4f/(50.f*dt)),0,0);
             if (d->failed || !FD(SIGN_BODY,h)) return -1;
             PASS953_LOG("sign_release ms=%u",ms);
             return s->phase=3;
         }
         /* The native rotation handler needs a live object matrix. */
-        if (!fold_trip_readable(s->board.object,0x24) ||
-            !fold_trip_readable(rd32(s->board.object+0x20),0x40)) return -1;
+        if (!fold_sign_has_matrix(s->board.object)) return -1;
         fold_sign_swing(d,ms-s->impact);
     }
     return d->failed ? -1 : s->phase;
