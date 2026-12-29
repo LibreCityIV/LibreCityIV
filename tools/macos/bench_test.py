@@ -96,6 +96,24 @@ class BenchTest(unittest.TestCase):
                           ("duel_next",[dict(dispatch,same="0")]), ("paired_fall",[dict(gate,host_frame="122")])):
             self.assertIsNone(duel.paired_task({**events, key:rows}, 100))
 
+    def test_guard_and_punch_must_change_in_one_observed_pad_sample(self):
+        with patch.object(sys, "path", [str(bench.ROOT / "tools/motion"), *sys.path]):
+            import duel
+        for drill, key, button in (("release", "1", "59"), ("release-y", "3", "60")):
+            command = dict(ms=400, key=key)
+            punch = dict(ms=433, before="400", press="433", control=button)
+            guard = dict(ms=433, before="400", up="433", control="63")
+            events = dict(duel_key=[dict(ms=70,key="0"),command],
+                          duel_press=[punch, punch], duel_up=[guard])
+            self.assertEqual(duel.release_sample(events, drill),
+                             dict(requested=400, before=400, sample=433, control=int(button)))
+            for other in (dict(duel_key=[command, command]), dict(duel_up=[]),
+                          dict(duel_up=[dict(guard, up="434")]), dict(duel_up=[dict(guard, before="399")]),
+                          dict(duel_press=[dict(punch, control="63")]),
+                          dict(duel_press=[punch, dict(punch, press="466")]),
+                          dict(duel_key=[dict(command, ms=433)])):
+                self.assertIsNone(duel.release_sample(dict(events, **other), drill))
+
     def test_duel_camera_only_during_the_wrist_window(self):
         with patch.object(sys, "path", [str(bench.ROOT / "tools/motion"), *sys.path]):
             import duel

@@ -2,15 +2,15 @@
 
 Ages are differences from task + 0x14, not measured ragdoll durations. With
 ped + 0x7b8 == 6 and task bit 0x10 set, test whether CE requests a vector,
-then enters a downstream method. Substitute just the vector provider.
-Do not infer which body supplied the vector, or that entering the method
-switches off ragdoll. Check both on the falling target before tuning IV.
+then enters a downstream method. Run the CE lookup and articulated collider
+with two synthetic links. Mapping component zero to either link changes the
+decision. Check the actual mapping and ragdoll exit on the falling target.
 """
 import argparse
 from pathlib import Path
 from unittest.mock import patch
 
-from unicorn.x86_const import UC_X86_REG_EIP, UC_X86_REG_ESP
+from unicorn.x86_const import UC_X86_REG_ESP
 
 import ce_cases
 import ce_jit
@@ -21,28 +21,49 @@ class Decision(Exception):
     """Stop before either continuation can mutate the actor."""
 
 
-def probe(image, age, flags, vector):
-    task, ped = DATA + 0x2000, DATA + 0x4000
+ZERO = (0, 0, 0)
+PED = DATA + 0x4000
+
+
+def actor(first, second=ZERO, link=0, state=0, offset=0, spin=0):
+    """Single CE level entry and phArticulatedCollider with two link velocities."""
+    (inst, world, level, states, table, body, model, shape, mapping, parts,
+     one, two, matrix) = (DATA + 0x1000 * i for i in range(5, 18))
+    return {
+        PED + 0x20: words(matrix), matrix + 0x30: floats(offset, 0, 0),
+        PED + 0x38: words(inst), inst + 8: words(0),
+        0x1C49C7C: words(world), world + 4: words(level), level + 0x26: words(1),
+        level + 0x70: words(states), states + 4: words(state),
+        level + 0x80: words(table), table: words(body),
+        body: words(0x1976A44), body + 0x10: words(inst),
+        inst + 4: words(model), model + 12: words(shape), shape + 0x92: words(2),
+        body + 0x2CC: words(mapping), mapping: words(link),
+        body + 0x2A0: words(parts), parts: words(2, one, two),
+        one + 0x290: floats(*first), two + 0x290: floats(*second),
+        one + 0x280: floats(0, 0, spin),
+    }
+
+
+def probe(image, age, flags, first, **options):
+    task, ped = DATA + 0x2000, PED
     start = 1250
-    mem = {task + 0x14: words(start, 0x10), ped + 0x7b8: words(6),
+    mem = {**actor(first, **options), task + 0x14: words(start, 0x10), ped + 0x7b8: words(6),
            ped + 0x118: words(flags), 0x1B035B4: words(start + age)}
     case = dict(name="settling", va=0x165DC40, ecx=task, args=[ped], mem=mem, out=[])
-    asked = False
+    called = False
+    vector = None
 
     def trace(cpu, pc, size, data):
-        nonlocal asked
+        nonlocal called, vector
         if pc in (0x165CE10, 0x165DE0B):
-            raise Decision(asked, pc == 0x165CE10)
-        if pc == 0x14B4F30:
+            raise Decision(called, vector, pc == 0x165CE10)
+        if pc == 0x1148A50:  # phArticulatedCollider vtable slot 22
             sp = cpu.reg_read(UC_X86_REG_ESP)
-            back = int.from_bytes(cpu.mem_read(sp, 4), "little")
-            if back != 0x165DD4D or asked:
-                raise ValueError("unexpected vector call")
-            asked = True
-            cpu.reg_write(UC_X86_REG_ESP, sp + 20)
-            cpu.reg_write(UC_X86_REG_EIP, back)
+            if called or cpu.mem_read(sp + 12, 4) != words(0):
+                raise ValueError("unexpected collider query or component")
+            called = True
         if pc == 0x165DD4D:
-            cpu.mem_write(cpu.reg_read(UC_X86_REG_ESP) + 32, floats(*vector))
+            vector = bytes(cpu.mem_read(cpu.reg_read(UC_X86_REG_ESP) + 32, 12))
 
     with patch.object(ce_cases, "ESP", DATA + 0x100800):
         try:
@@ -57,17 +78,33 @@ def check(game):
     count = 0
     for flags in range(4):
         limit = 5000 if flags & 1 else 1000
-        cases = [(age, (0, 0, 0), (age > limit, age > limit))
+        cases = [(age, ZERO, (age > limit, floats(*ZERO) if age > limit else None, age > limit))
                  for age in (990, 1000, 1001, 1023, 5000, 5001)]
         for vector, passes in [((.04999, 0, 0), True), ((.05, 0, 0), False),
                                ((0, 0, .05001), False), ((.04, .04, 0), False)]:
-            cases.append((limit + 1, vector, (True, passes)))
+            cases.append((limit + 1, vector, (True, floats(*vector), passes)))
         for age, vector, expected in cases:
             result = probe(image, age, flags, vector)
             if result != expected:
                 raise AssertionError((flags, age, vector, expected, result))
             count += 1
-    print(f"CE settling branch: {count} cases OK (synthetic actor and vector)")
+    # Same moving link with a different mapping. A missing collider also
+    # returns zero. Rotation matters only off the rotation axis.
+    x, y = (1, 0, 0), (0, 1, 0)
+    for first, options, called, vector, passes in (
+        (x, {}, True, x, False),
+        (ZERO, dict(second=y), True, ZERO, True),
+        (ZERO, dict(second=y, link=1), True, y, False),
+        (ZERO, dict(second=y, link=2), True, ZERO, True),
+        (x, dict(state=1), False, ZERO, True),
+        (ZERO, dict(spin=4), True, ZERO, True),
+        (ZERO, dict(spin=4, offset=.25), True, y, False),
+    ):
+        result = probe(image, 1023, 0, first, **options)
+        if result != (called, floats(*vector), passes):
+            raise AssertionError((first, options, result))
+        count += 1
+    print(f"CE settling branch: {count} cases OK (synthetic articulated body)")
 
 
 if __name__ == "__main__":

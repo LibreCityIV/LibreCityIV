@@ -86,7 +86,8 @@ int main(int argc, char **argv) try {
         {"reply", 470762, 0xdc2c4d77f0360b24ull},
         {"both",  472460, 0x01259024020109c1ull},
         {"feint", 470455, 0x52b128ef5e7d3317ull},
-        {"full",  472776, 0x9529dfd3768594c2ull},
+        {"full-control", 472776, 0x9529dfd3768594c2ull},
+        {"full",  472780, 0x1f5b791d24ee1556ull},
     };
     auto *selected = &rules[0];
     if (trial) {
