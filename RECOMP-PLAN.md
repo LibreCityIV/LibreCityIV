@@ -1,6 +1,6 @@
 # LibreCity IV project plan
 
-**27 December 2026 · Current milestone M2 · [Project log](fold8/STATUS.md) · [Source map](ARCHITECTURE.md) · [Tests](fold8/checks/README.md) · [По-русски](docs/ru.md)**
+**29 December 2026 · Current milestone M2 · [Project log](fold8/STATUS.md) · [Source map](ARCHITECTURE.md) · [Tests](fold8/checks/README.md) · [По-русски](docs/ru.md)**
 
 This is the single active plan. It supersedes earlier roadmaps, engine plans and proposed work orders in research notes. [Issues](https://github.com/LibreCityIV/LibreCityIV/issues) describe individual tasks. The log records results and device rules. Update the milestone and next decision here when evidence changes them.
 
@@ -31,7 +31,7 @@ Core can change the order, assignments, experiments and technical approach withi
 * **Sound.** The [mixer clock](fold8/STATUS.md#lab-mixer) cut write-to-completion time from 163–175 to 80 ms. Test starvation, restart, pause and sustained playback with [drained buffers](fold8/STATUS.md#lab-play-end). Keep event wakeups separate.
 * **Workload.** After [two early exits](fold8/STATUS.md#lab-blocked) and [one long standstill](fold8/STATUS.md#lab-cycling), keep the 23 m criterion and try a real return through an earlier district. Retain the full route. Test traffic, distances and the reference profile separately. [A single explosion repeated](fold8/STATUS.md#lab-action). [A shot ended early](fold8/STATUS.md#lab-shot-end). Check its path and a separate impact before mixing events. Continue the [second mission](fold8/STATUS.md#lab-later) and test the next save.
 
-**Round two.** Start at [IV Lab `0d9bc27`](fold8/STATUS.md#present-counter) in the `869c2bd` tree. Use **Clip Capture off**, stock shader, absolute sleep and the default worker wake. Keep [`59aa821`](fold8/STATUS.md#lab-save-retry) as the previous save control. Keep the original profile untouched. Separate [earlier recording-on runs](fold8/STATUS.md#lab-replay). Do not spend more time on recording.
+**Current control.** The [interrupted drive](fold8/STATUS.md#lab-transfer) completed the route but failed the motion comparison. Use the [isolated USB build](fold8/STATUS.md#lab-guard) with an independent stop on lost contact. Establish repeatability on High, **Clip Capture off**, Turnip, PS12, reserve, absolute sleep and the default worker wake. Separate pauses inside the backend from delays before it. Recheck the first descent outside training and retain every later lap. Keep the [save control](fold8/STATUS.md#lab-save-retry), original profile and reference 150 intact. Exclude [recording-on runs](fold8/STATUS.md#lab-replay).
 
 | Work in parallel | What closes it on this build |
 | --- | --- |

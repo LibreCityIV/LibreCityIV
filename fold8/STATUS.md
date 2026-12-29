@@ -4,6 +4,30 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-guard"></a>
+## 29 December 2026 · Protect the phone if the host goes away
+
+The [recovered drive](#lab-transfer) shows why the phone needs an independent stop. The new USB-only test install on Fold8 uses a different package and key. It checks a short, atomically replaced host timestamp against Android elapsed time and stops itself on expiry or severe thermal status. The host still checks reservation, focus, activity, offline state, temperatures and stop requests. No playback test without both guards.
+
+* Private Lab `83b0530`, ARM64 control without PGO from `ad8c2f9`, APK SHA-256 `6292a40b6897cc75b2b6dc5e3e07ea8ab8a4488cfd89241da035015c38a318ac`. Offline, Turnip, DXVK `cdaafaf5a237`. The app could not read system uptime directly. The host now supplies it over USB. Deliberately stopped the updates in the launcher with **no guest loaded**. The timeout fired 6.331 s after the last update, the PID disappeared and the host stopped on the return to Home. This validates loss of contact in the launcher only.
+* Staged 5,017 IV files in 74 batches, verified every SHA-256, copied one test slot and the High, Clip Capture off settings. `r3road01` requested PS12, reserve and sleep. Stopped in the menu before any scripted input after the user activity timestamp changed. Peak SKIN 37.2 °C, status 0. No clean guest exit or road sample. Original trial, earlier Lab, settings and the 18 reference 150 file hashes still match. Leave the existing installs in place.
+
+<a id="lab-chain"></a>
+## 29 December 2026 · Reproduce ARM64 on the second host
+
+* At `cc7aaf0`, use the configured Java 17 for packaging, launcher and slot checks. The registry check admits the exact SDK metadata injected by Apple Clang. A foreign file with the same name still fails. 72 portable checks, 746 of 749 Mac checks and the native suite passed. Three private traces unavailable.
+* `5816c67` includes ordered vector transfers and optional `precise-chain`. Compared with `911090a`, the default recipe produced identical contents for 258 generated files and 257 ARM64 objects across all 47,333 functions. The changed recipe signature still requires fresh profile training.
+* On the NDK and Unicorn checks, both ordered and precise arithmetic matched the Intel result in all 80 stress cases. The older operation order differed in 21. The decode and geometry comparisons passed, including 47 additional post-initialization inputs. These are host observations. Keep the gain in work per displayed frame an open question.
+
+<a id="lab-transfer"></a>
+## 29 December 2026 · Recover the interrupted 21-minute drive
+
+Earlier Fold8 [ordinary control](#lab-lap-use) `03fc895`, installed APK SHA-256 `0241dd5868482129f0b90ed538162dc2fdcf23445a8157db607b3ffbffc7f578`. Read the previous Lab without launching it. High and Clip Capture off matched byte for byte. Sleep, reserve, PS12 and profiler files remained present. Their active state cannot be verified without the startup log. The 108,000-row trace reached its hour limit although the drive ended at 1,260.224 s. The trace alone cannot verify thermal safety, displayed frames or shutdown. Exclude the separate short trace.
+
+* The drive finished 21 goals over 7,565.9 m, with 947.95 s at or above 3 m/s. Only 50 of 81 windows matched on three descents, below 54 required. The third covered 127 m in 17 s against about 201 m on each of the first two. Keep the gate. The route alone cannot explain the slowdown.
+* Across 37,807 Present start intervals in the drive, six exceeded 49.9 ms, three exceeded 66.5 ms and one exceeded 100 ms. At 911 s, 139.18 ms of the 155.20 ms gap before #29,059 occurred in the preceding backend call with 0.29 ms of CPU. The 95.11 ms gap near 423 s included just 3.29 ms there. Capture the two kinds of delay separately. No proof of the offending wait or what reached the display.
+* `ad8c2f9` uses the recorded FoldDrive boundaries even across a long frame. Retain the full trajectory and separately test the first descent outside training. Repeat with live temperature, process CPU and display history.
+
 <a id="lab-ir-profile"></a>
 ## 27 December 2026 · Reject stale optimizer counters at compilation
 
