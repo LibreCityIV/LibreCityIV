@@ -211,6 +211,17 @@ class RipplePixelsTest(unittest.TestCase):
         result = px.audit(self.root, foot=True)
         self.assertEqual(result["step"]["material"], 97)
         self.assertEqual([r["player"] for r in result["frames"]], [2, 2, 2])
+        # A previous wave may have been drawn earlier in the same game tick.
+        same = log.replace("ms=190", "ms=200")
+        (self.root / "run.log").write_text(same)
+        self.assertEqual(px.audit(self.root, foot=True)["step"]["ms"], 200)
+        first = same.index("IvTrial : event=step_raw")
+        probe = same.index("IvTrial : event=ripple_pixels frame=20")
+        marker = same.index("[FoldTrace] frame=20")
+        late = same[:first] + same[probe:marker] + same[first:probe] + same[marker:]
+        (self.root / "run.log").write_text(late)
+        with self.assertRaisesRegex(ValueError, "contact before first pixel probe"):
+            px.audit(self.root, foot=True)
         second = ("IvTrial : docks_walk ms=400 site=22\n"
                   "IvTrial : docks_end ms=500 site=22 crossed=1 along=2.7\n")
         (self.root / "run.log").write_text(log+second)
