@@ -72,6 +72,28 @@ def interpolate(samples, ms):
                       heading=a.heading+k*math.remainder(b.heading-a.heading, 360))
 
 
+def interval(samples, lo, hi):
+    clip = [interpolate(samples, lo), *(p for p in samples if lo < p.ms < hi), interpolate(samples, hi)]
+    return [p._replace(ms=p.ms-lo) for p in clip]
+
+
+def motion_deltas(left, right):
+    # Between successive polls of either run, differences are linear.
+    # Keep turns continuous across north, even when the cars turn opposite ways.
+    times = sorted({p.ms for p in left+right})
+    a, b = left[0], right[0]
+    angle = math.remainder(a.heading-b.heading, 360)
+    pos = speed = heading = 0
+    for t in times:
+        x, y = interpolate(left, t), interpolate(right, t)
+        angle += math.remainder(x.heading-a.heading, 360)-math.remainder(y.heading-b.heading, 360)
+        pos = max(pos, math.dist(x.pos, y.pos))
+        speed = max(speed, abs(x.speed-y.speed))
+        heading = max(heading, abs(angle))
+        a, b = x, y
+    return pos, speed, heading
+
+
 def section(samples):
     """One full approach to goals 4, 5 and 6. Use disjoint moving windows."""
     check(len(samples) >= 2, "missing section")
@@ -90,13 +112,17 @@ def section(samples):
                for p, q in zip(span, span[1:])):
             continue
         p = interpolate(span, ms+850)
-        windows.append(dict(pos=p.pos, speed=p.speed, h=p.heading, g=p.goal))
+        windows.append(dict(pos=p.pos, speed=p.speed, h=p.heading, g=p.goal,
+                            clip=interval(span, ms, ms+1700)))
     return windows
 
 
 def compare(a, b):
     def same(p, q):
-        return p["g"] == q["g"] and abs(math.remainder(p["h"]-q["h"], 360)) <= 10
+        if p["g"] != q["g"] or abs(math.remainder(p["h"]-q["h"], 360)) > 10:
+            return False
+        pos, speed, heading = motion_deltas(p["clip"], q["clip"])
+        return pos <= 10 and speed <= 3 and heading <= 10
 
     pairs = drive_pairs.match(a, b, 10, 3, compatible=same)
     counts = [sum(p["g"] == g for p, q in pairs) for g in (4, 5, 6)]
@@ -123,21 +149,17 @@ def descent(samples):
             facing = p.heading+math.remainder(q.heading-p.heading, 360)/2
             check(abs(speed-(p.speed+q.speed)/2) <= 1 and abs(math.remainder(course-facing, 360)) <= 3,
                   "motion inconsistent with speed or heading")
-    clip = [interpolate(samples, lo), *(p for p in samples if lo < p.ms < hi), interpolate(samples, hi)]
+    clip = interval(samples, lo, hi)
     length = road.distances(clip)[-1]
     travel = sum((x.speed+y.speed)*(y.ms-x.ms)/2000 for x, y in zip(clip, clip[1:]))
     drop = clip[0].pos[2]-clip[-1].pos[2]
     check(lo > road.LIMIT_MS and 198 <= length <= 204 and abs(length-travel) <= 1, "travel")
     check(5 <= drop <= 6, "wrong descent")
-    return dict(elapsed_ms=[lo, hi], length_m=length, drop_m=drop), [p._replace(ms=p.ms-lo) for p in clip]
+    return dict(elapsed_ms=[lo, hi], length_m=length, drop_m=drop), clip
 
 
 def differences(left, right):
-    # The union catches both runs' observations without sliding either trajectory.
-    pairs = [(interpolate(left, t), interpolate(right, t)) for t in {p.ms for p in left+right}]
-    pos = max(math.dist(x.pos, y.pos) for x, y in pairs)
-    speed = max(abs(x.speed-y.speed) for x, y in pairs)
-    heading = max(abs(math.remainder(x.heading-y.heading, 360)) for x, y in pairs)
+    pos, speed, heading = motion_deltas(left, right)
     check(pos <= 2 and speed <= 1 and heading <= 2, "different first descents")
     return dict(max_m=pos, max_mps=speed, max_deg=heading)
 
