@@ -4,6 +4,24 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-resume-dma"></a>
+## 29 December 2026 · Resume in fullscreen while the audio output starts
+
+[Previous gap](#lab-launcher-pause) reproduced with the [combined build](#lab-mix-heat). A is `f3511c3`, B is `74f102d` (`2a78555525f6b6f8604bd7f302e58e250e430390162b7a05ebf96b4f497b94b5`). Only the game library changed inside the signed payload. Same apartment, IV High, Clip Capture off, Turnip, 60 Hz, PS12, reserve and absolute sleep on the Fold8. BACK to the launcher menu, BACK again to resume. Measured 10.2/30.6/10.2 s, plus 3.55 s of Perfetto around resume.
+
+| Order | SKIN at startup °C | Audio start returned ms | Fullscreen latch ms | First matching display ms | Longest display gap ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 03 A | 36.0 | 132 | 148.52 | 168.98 | 95.83 |
+| 04 B | 35.4 | 152 | 19.30 | 54.88 | 33.33 |
+| 05 B | 34.8 | 133 | 18.48 | 52.05 | 33.33 |
+| 06 A | 34.1 | 132 | 149.71 | 169.60 | 95.83 |
+
+All offsets start at native resume. Match the SurfaceView position transaction to root frame 25 and the identical game Latch. Confirm that game's present fence in SurfaceFlinger history. No clock drift or trace loss. The first two A displays predate the change of geometry. The gap column includes every distinct valid display in the first two seconds. Input travel and acoustic onset remain unknown.
+
+Until now opening the audio output held the DirectSound lock on the UI thread. The existing DMA worker now restarts the output while sources wait, keeping queued samples on cancellation. Active streams and other playing sources keep the synchronous path. A loopback cancellation moved the muted source by 192 samples in the first attempt. The corrected test keeps its position during start, cancellation and another resume. No new thread or silent playback in the paused menu.
+
+Zero game layer updates in each 30.6 s menu. 76–78 process CPU ms/s, 0.01–0.02% GPU activity. Worker 2009 accounted for 218–226 of 247–252 thread ticks there. Underrun counters stayed at 7/1/1/1. No failed or skipped Presents. All four exits, copied profiles, controls and protected installations checked. Integrated `24e95c9` in `192c04c` after 72 portable checks, 751/754 Mac checks, native tests and sanitizer runs. Three private traces unavailable. Test dialogue, a quick second pause and surface recreation separately.
+
 <a id="lab-mix-heat"></a>
 ## 29 December 2026 · The integrated build reached the thermal stop after three descents
 
