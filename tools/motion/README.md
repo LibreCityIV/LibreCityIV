@@ -229,8 +229,12 @@ The drill taps A after the observed jab or right straight starts and
 the attack button has been released. Check `straight_to_guard_ms` against
 clip events, button edges and contacts. It records adjacent task changes,
 including any in stock. The idle selector can miss a continuation.
-The tracking take keeps its heading while following the fighters' midpoint.
-Reject off-camera or stale poses.
+The tracking take keeps its heading while following the fighters' midpoint
+through the hit. At zero HP or reported death it holds the last view.
+`fall.fixed_camera` compares the logged eye, requested target and FOV
+between 1 and 5.5 s using the same samples as the wrist measurement.
+A missing or duplicate observation makes this unknown. Even with a
+steady view, check the actual frames for occlusion and stale poses.
 
 Build a separate host with `--duel --counter-fall` in place of
 `--duel` to test the same condition on Mac. With `--archive` the

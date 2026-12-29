@@ -310,12 +310,14 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
     float pos[3]={rdf32(out),rdf32(out+4),rdf32(out+8)};
     float distance=fold_drive_distance(pos,s->pos);
     if (!(distance<6.f)) {fold_drive_fail("duel-distance");return;}
-    /* Reuse the tracking take's camera. The two actors can cross the
-     * whole street in 12 s. Off camera the observed pose can go stale. */
-    const float x=(pos[0]+s->pos[0])*.5f, y=(pos[1]+s->pos[1])*.5f, z=(pos[2]+s->pos[2])*.5f;
-    const float eye[]={x-2.85f,y-3.40f,z+.85f};
-    pass953_aim(d,pass953.cam,eye,x,y,z+.10f);
-    if (s->error) return;
+    /* Track both fighters up to the hit. Leave the scripted camera at
+     * that point while IV changes the reference position of the body. */
+    if (!duel.fallen) {
+        const float x=(pos[0]+s->pos[0])*.5f, y=(pos[1]+s->pos[1])*.5f, z=(pos[2]+s->pos[2])*.5f;
+        const float eye[]={x-2.85f,y-3.40f,z+.85f};
+        pass953_aim(d,pass953.cam,eye,x,y,z+.10f);
+        if (s->error) return;
+    }
     memcpy(GTA4_PTR(out),"MELEE_UNARMED_BASE",sizeof "MELEE_UNARMED_BASE");
     memcpy(GTA4_PTR(out+20),"Block",sizeof "Block");
     int block=!dead && FD(IS_CHAR_PLAYING_ANIM,npc,out,out+20);

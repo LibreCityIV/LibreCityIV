@@ -1379,6 +1379,29 @@ v60.0, checked overlapping histories from 43 files and reproduced the
 [2,149-display summary](evidence/composition-rate1.json) exactly. No
 substitute for missing phase metadata or a new phone trace.
 
+## 29 December 2026 UTC · immersion round two, Mac Visual
+
+* Three specialist chats integrated from `556e0d1`. Repeated the
+  [motion test](../docs/motion-fall-scope.ru.md) from `3466335`.
+  Eight ambiguous pairs rule out filtering on just the late clip.
+  Repeated 16 draw and mask tests after `14a5320`. Historical FF
+  profiles can select [another water program](../docs/immersion-water.ru.md).
+  The diagnostic now distinguishes this from a missing probe. No VFS
+  change in the current game.
+* Independently replayed the projections from `b6621a3`. The moving
+  camera followed the root by up to 416 mm per sample in a previous
+  right KO. One subsequent control fled at 102 HP and failed the 6 m
+  scene limit. [Both sides](../docs/motion-knockdown.ru.md#fall)
+  repeated after updating Core. Only the Mac diagnostic now holds
+  the scripted view after zero HP. 12 supervisor tests passed.
+* Four more right KOs with a [fixed view](../docs/motion-fall-review.ru.md)
+  in A B B A order. Each control showed a 462 mm wrist displacement
+  in 33 ms. The two alternatives peaked at 89 and 83 mm. Reviewed
+  the full frames when the second pair exceeded the crop margin.
+  Positions and earlier attacks differ. Identify the actual receiver
+  at task creation and check reuse before considering a narrower trial.
+  No phone, APK run or changes to the game camera.
+
 ## 29 December 2026 UTC · immersion round one, host checks
 
 * [Parallel work](../docs/immersion-plan.ru.md#team) starts from `76af1c9`.
