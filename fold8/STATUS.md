@@ -1354,6 +1354,31 @@ On `d9cbc6d` (macOS 15.7.9 ARM64, Apple Clang 17, CE, `-O2` and `-O1` with UBSan
 
 With synthetic inputs the [HUD](../android/app/src/main/cpp/frame_times.h) reported 30 FPS after 128 regular 30 Hz intervals and a one-second stall. With sysfs unavailable, 4,000 mV and an unsupported current reading (`INT32_MIN`), the [power fallback](../android/app/src/main/cpp/jni_bridge.cpp) reported 8,590 W. Count foreground stalls separately and reject missing power samples before comparing energy. A host test of the pinned DXVK wait also showed that replacing polling with sleep can delay wakeups. Measure both CPU time and missed display deadlines on Android. No device or APK run in this series.
 
+## 29 December 2026 UTC · isolate and retest Motion Lab saves
+
+In the research worktree at `8ec4c26`, the offline slot audit accepted empty
+and truncated synthetic saves, left an interrupted staging file and selected
+temporary files for export. Six failures. Do not install that Motion build
+or the earlier `21f92fc` and `845455f`. No device or owner save was used.
+
+Brought Core `e39f20a` into the research branch at `556e0d1` without
+changing the Core worktree. The same audit rejected bad slots, kept the
+previous bytes and exported the live file. 105 focused tests passed.
+A clean translation produced 47,333 functions and 257 Android objects.
+Rebuilt all four [Motion variants](../docs/motion-input.ru.md#lab)
+offline. Rechecked signatures, records, packaged load segments and
+checksums. All 280 dodge decisions and 72 intercepted
+[fall path](../docs/motion-knockdown.ru.md#fall) probes matched their
+respective controls under ARM64 emulation. No APK execution.
+
+The prepared Mac passed 781 of 784 tests plus native checks. Missing A5
+and incomplete rate1 archives skipped three tests. An explicit rate1 run
+failed on the missing layer file. As a separate check, selected the only
+matching game layer from DrawLayer slices with [Perfetto](https://perfetto.dev/docs/analysis/trace-processor)
+v60.0, checked overlapping histories from 43 files and reproduced the
+[2,149-display summary](evidence/composition-rate1.json) exactly. No
+substitute for missing phase metadata or a new phone trace.
+
 ## 29 December 2026 UTC · immersion round one, host checks
 
 * [Parallel work](../docs/immersion-plan.ru.md#team) starts from `76af1c9`.
