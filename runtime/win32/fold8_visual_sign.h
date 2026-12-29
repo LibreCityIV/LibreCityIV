@@ -17,7 +17,8 @@ enum fold_sign_native {
     FD_SIGN_WAKE = 0x013919C0,         /* 378531F8 */
     FD_SIGN_DYNAMIC = 0x01391CE0,      /* 2C591CCD */
     FD_SIGN_VELOCITY = 0x01391D80,     /* 41ED206B */
-    FD_SIGN_SPIN = 0x01391D40          /* 1C7C4B89 */
+    FD_SIGN_SPIN = 0x01391D40,         /* 1C7C4B89 */
+    FD_SIGN_CAR_TOUCH = 0x01556E20     /* 06CD4EB4 IS_VEHICLE_TOUCHING_OBJECT */
 };
 
 struct fold_sign_part { uint32_t model, handle, object; };
@@ -27,6 +28,9 @@ static struct fold_sign_state {
     float x, y, top;
     unsigned mode;
     int phase, touched, rearmed, settled;
+    uint32_t car, vehicle, sample_ms;
+    float car_x, car_y;
+    int clipped;
 } fold_sign;
 
 static uint32_t fold_sign_object(uint32_t handle) {
@@ -92,6 +96,22 @@ static void fold_sign_unpin(struct fold_drive_call *d, uint32_t h) {
     FD(SIGN_WAKE,h,1);
     FD(SIGN_FREEZE,h,0);
     FD(SIGN_DYNAMIC,h,1);
+}
+
+static int fold_sign_release(struct fold_drive_call *d, float ux, float uy, float speed) {
+    struct fold_sign_part *p=&fold_sign.board;
+    fold_sign_unpin(d,p->handle);
+    FD(SIGN_VELOCITY,p->handle,FD_F(ux*speed),FD_F(uy*speed),FD_F(.65f));
+    /* CE scales local spin by 50 * simulation dt before handing
+     * it to the body. Linear velocity has no such conversion. */
+    float dt=rdf32(GVA(0x01B035BCu));
+    if (dt>=.001f && dt<=.25f && fold_sign_has_matrix(p->object)) {
+        float w=4.4f/(50.f*dt);
+        FD(SIGN_SPIN,p->handle,FD_F(-uy*w),FD_F(ux*w),0);
+    }
+    if (d->failed || !FD(SIGN_BODY,p->handle)) return -1;
+    PASS953_LOG("sign_release ms=%u",fold_sign.last);
+    return fold_sign.phase=3;
 }
 
 /* 0 off (no objects), 1 fixed control, 2 loose mounting, 3 free from spawn.
@@ -177,21 +197,48 @@ static int fold_visual_sign_step(struct fold_drive_call *d, uint32_t ms, unsigne
                 PASS953_LOG("sign_rearmed ms=%u",ms);
             }
         }
-        if (began && s->rearmed) {
-            fold_sign_unpin(d,h);
-            FD(SIGN_VELOCITY,h,0,FD_F(2.15f),FD_F(.65f));
-            /* CE scales local spin by 50 * simulation dt before handing
-             * it to the body. Linear velocity has no such conversion. */
-            float dt=rdf32(GVA(0x01B035BCu));
-            if (dt>=.001f && dt<=.25f && fold_sign_has_matrix(s->board.object))
-                FD(SIGN_SPIN,h,FD_F(-4.4f/(50.f*dt)),0,0);
-            if (d->failed || !FD(SIGN_BODY,h)) return -1;
-            PASS953_LOG("sign_release ms=%u",ms);
-            return s->phase=3;
-        }
+        if (began && s->rearmed) return fold_sign_release(d,0,1,2.15f);
         /* The native rotation handler needs a live object matrix. */
         if (!fold_sign_has_matrix(s->board.object)) return -1;
         fold_sign_swing(d,ms-s->impact);
     }
     return d->failed ? -1 : s->phase;
+}
+
+/* Optional drive-by. The caller supplies one scene car, the player remains
+ * on foot. Only the car's own contact list can trigger the break. Do not
+ * change its flags or use a near miss as evidence of a collision. */
+static inline int fold_visual_sign_traffic(struct fold_drive_call *d, uint32_t ms,
+                                          unsigned mode, float x, float y, float ground_z,
+                                          uint32_t car) {
+    int phase=fold_visual_sign_step(d,ms,mode,x,y,ground_z);
+    struct fold_sign_state *s=&fold_sign;
+    if (phase<=0 || phase==3) return phase;
+    if (!car) {
+        s->car=0;
+        return phase;
+    }
+    uint32_t v=pass953_object(rd32(GVA(0x01C722A4u)),car);
+    if (!v || !fold_sign_has_matrix(v)) return -1;
+    if (car!=s->car && !gta4_dispatch_lookup(FD_SIGN_CAR_TOUCH)) return -1;
+    uint32_t m=rd32(v+0x20), elapsed=ms-s->sample_ms;
+    float cx=rdf32(m+0x30), cy=rdf32(m+0x34);
+    if (!isfinite(cx) || !isfinite(cy)) return -1;
+    int continuous=car==s->car && v==s->vehicle && elapsed<=125;
+    if (continuous && !elapsed) return phase;
+    float dx=cx-s->car_x, dy=cy-s->car_y;
+    s->car=car;
+    s->vehicle=v;
+    s->sample_ms=ms;
+    s->car_x=cx;
+    s->car_y=cy;
+    int hit=!!FD(SIGN_CAR_TOUCH,car,s->board.handle);
+    if (d->failed) return -1;
+    int began=hit && continuous && !s->clipped;
+    s->clipped=hit;
+    if (!began) return phase;
+    float travel=sqrtf(dx*dx+dy*dy), speed=1000.f*travel/(float)elapsed;
+    PASS953_LOG("sign_car ms=%u speed=%.2f",ms,speed);
+    if (mode!=2 || !(speed>=2.f && speed<=25.f)) return phase;
+    return fold_sign_release(d,dx/travel,dy/travel,fminf(4.f,.45f*speed));
 }
