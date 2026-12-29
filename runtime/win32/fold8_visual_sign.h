@@ -87,9 +87,17 @@ static void fold_sign_swing(struct fold_drive_call *d, uint32_t elapsed) {
     FD(SIGN_QUATERNION,h,FD_F(-sinf(.5f*a)),0,0,FD_F(cosf(.5f*a)));
 }
 
-/* 0 off (no objects), 1 matched fixed control, 2 loose mounting.
+static void fold_sign_unpin(struct fold_drive_call *d, uint32_t h) {
+    FD(SIGN_INVINCIBLE,h,0);
+    FD(SIGN_WAKE,h,1);
+    FD(SIGN_FREEZE,h,0);
+    FD(SIGN_DYNAMIC,h,1);
+}
+
+/* 0 off (no objects), 1 fixed control, 2 loose mounting, 3 free from spawn.
  * Use a level, empty site. Supply surface Z, approach the board from -Y.
- * Returns -1 on failure, 0 while loading, 1 fixed, 2 loose, 3 released.
+ * Returns -1 on failure, 0 while loading, 1 ready, 2 loose, 3 torn free.
+ * Both controls stay at 1. In mode 3 IV alone handles every contact.
  * Call finish before leaving the scene, including on an aborted take. */
 static int fold_visual_sign_step(struct fold_drive_call *d, uint32_t ms, unsigned mode,
                                  float x, float y, float ground_z) {
@@ -98,7 +106,7 @@ static int fold_visual_sign_step(struct fold_drive_call *d, uint32_t ms, unsigne
         if (s->mode) fold_visual_sign_finish(d);
         return 0;
     }
-    if (mode>2 || d->failed || !fd_state.ped || FD0(GET_MISSION_FLAG) ||
+    if (mode>3 || d->failed || !fd_state.ped || FD0(GET_MISSION_FLAG) ||
         !FD(IS_CHAR_ON_FOOT,fd_state.ped)) return -1;
     if (!s->mode) {
         if (!isfinite(x) || !isfinite(y) || !isfinite(ground_z)) return -1;
@@ -119,7 +127,7 @@ static int fold_visual_sign_step(struct fold_drive_call *d, uint32_t ms, unsigne
         s->began=ms;
         s->x=x;
         s->y=y;
-        s->top=ground_z+.410f;
+        s->top=ground_z+.400f;
         s->crate.model=0x4BCF755Cu; /* cj_crate_2 */
         s->board.model=0x2A839A55u; /* caution_sign */
         FD(REQUEST_MODEL,s->crate.model);
@@ -132,8 +140,14 @@ static int fold_visual_sign_step(struct fold_drive_call *d, uint32_t ms, unsigne
         if (!FD(HAS_MODEL_LOADED,s->crate.model) || !FD(HAS_MODEL_LOADED,s->board.model))
             return d->failed ? -1 : 0;
         if (!fold_drive_vacant(d,s->x,s->y+.65f,s->top,.85f,1.35f)) return -1;
-        if (!fold_sign_spawn(d,&s->crate,s->x,s->y+.28f,s->top-.24f) ||
+        /* Support both ends in depth. IDE Y spans [-.296,.284] for
+         * the crate and [-.130,.130] for the sign. */
+        if (!fold_sign_spawn(d,&s->crate,s->x,s->y+.165f,s->top-.230f) ||
             !fold_sign_spawn(d,&s->board,s->x,s->y,s->top+.319049f)) return -1;
+        if (mode==3) {
+            fold_sign_unpin(d,s->board.handle);
+            if (d->failed) return -1;
+        }
         PASS953_LOG("sign_ready ms=%u mode=%u",ms,mode);
         s->last=ms;
         return s->phase=1;
@@ -148,7 +162,7 @@ static int fold_visual_sign_step(struct fold_drive_call *d, uint32_t ms, unsigne
     int began=touch && !s->touched;
     s->touched=touch;
     if (began) PASS953_LOG("sign_touch ms=%u phase=%d armed=%d",ms,s->phase,s->rearmed);
-    if (mode==1) return 1;
+    if (mode!=2) return 1;
     if (s->phase==1 && began) {
         s->impact=ms;
         s->phase=2;
@@ -164,10 +178,7 @@ static int fold_visual_sign_step(struct fold_drive_call *d, uint32_t ms, unsigne
             }
         }
         if (began && s->rearmed) {
-            FD(SIGN_INVINCIBLE,h,0);
-            FD(SIGN_WAKE,h,1);
-            FD(SIGN_FREEZE,h,0);
-            FD(SIGN_DYNAMIC,h,1);
+            fold_sign_unpin(d,h);
             FD(SIGN_VELOCITY,h,0,FD_F(2.15f),FD_F(.65f));
             /* CE scales local spin by 50 * simulation dt before handing
              * it to the body. Linear velocity has no such conversion. */
