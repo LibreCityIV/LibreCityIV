@@ -161,16 +161,31 @@ typedef struct {
 static Stride walking;
 static Seat seated;
 
+/* CPed render submission at 01372E30 uses 00E4C9C0. Only a ped without a
+ * fragment uses +100. For the standard ped fragment (01657580) follow
+ * 00F8B8B0 to the cache, even when it has no skeleton this frame. */
+static uint32_t render_skeleton(uint32_t ped) {
+    uint32_t frag = rd32(ped+0x7b4);
+    if (!frag) return rd32(ped+0x100);
+    if (!range_ok(frag, 0x70, GTA4_PROT_READ) || rd32(frag) != GVA(0x0186994cu)) return 0;
+    uint32_t link = rd32(frag+0x5c), cache = rd32(frag+0x64);
+    if (link) {
+        if (!range_ok(link, 12, GTA4_PROT_READ) || (rd32(link+8)&0x30000000) != 0x30000000
+                || !rd32(link)) return 0;
+    } else if (!rd32(frag+0x6c)) return 0;
+    return range_ok(cache, 0x164, GTA4_PROT_READ) ? rd32(cache+0x160) : 0;
+}
+
 void gta4_stride_sample(uint32_t ped, uint32_t ms, int flags) {
     Stride s = walking;
     seated = (Seat){0};
     uint64_t value = 0;
     uint32_t skel = 0, mat = 0;
     if (flags && !(flags & ~(GTA4_STRIDE_STOP|GTA4_STRIDE_CURB|GTA4_STRIDE_TURN))
-            && range_ok(ped, flags & GTA4_STRIDE_CURB ? 0xd20 : 0x26d, GTA4_PROT_READ)
+            && range_ok(ped, flags & GTA4_STRIDE_CURB ? 0xd20 : 0x7b8, GTA4_PROT_READ)
             && rd8(ped+0x219) && rdf32(ped+0x1f0) > 0) {
         mat = rd32(ped+0x20);
-        skel = rd32(ped+0x100);
+        skel = render_skeleton(ped);
     }
     if (!skel || (rd8(ped+0x26c)&4) || !range_ok(mat, 64, GTA4_PROT_READ)) {
         s = (Stride){0};
@@ -241,7 +256,7 @@ void gta4_stride_seated(uint32_t ped, uint32_t ms, float speed, int enabled) {
     if (enabled && speed >= 0 && speed < 65 && range_ok(ped, 0xb34, GTA4_PROT_READ)
             && (rd8(ped+0x26c)&4) && rdf32(ped+0x1f0) > 0) {
         car = rd32(ped+0xb30);
-        skel = rd32(ped+0x100);
+        skel = render_skeleton(ped);
     }
     uint64_t value = 0;
     if (skel && range_ok(car, 0xf54, GTA4_PROT_READ))
