@@ -148,16 +148,27 @@ def first_tick(image, tables, case, wrap, sector, clip, group, loaded):
 
 def interrupts(image, tables, case, arena):
     """Branch from the same state each time. These are abort requests, not damage rolls."""
+    switch = resume(case, arena, 0x14D59A0, EVENT, [30000, A, 0])
+    event, = reference(dict(switch, out=[(EVENT, 24)]), image)["out"]
+    if event[:4] != words(tables["CEventSwitch2NM"]):
+        raise ValueError("unexpected NaturalMotion request")
+    damage = words(tables["CEventDamage"])
+    # The flag at +0x38 is a deliberate counterfactual. Ordinary contacts
+    # in motion_hit queued a damage event with this bit clear.
+    cases = ((words(tables["CEventMeleeAction"]), False), (damage, False),
+             (damage.ljust(0x38, b"\0") + b"\2", True), (event, True))
+    child = u32(arena, A + 8)
+    rising = u32(arena, child) == tables["CTaskSimpleGetUp"]
     count = 0
-    for event, priority in product(("CEventMeleeAction", "CEventDamage"), (0, 1, 2)):
-        probe = resume(case, arena, ABORT, A, [B, priority, EVENT], {EVENT: words(tables[event])})
+    for (payload, urgent), priority in product(cases, (0, 1, 2)):
+        probe = resume(case, arena, ABORT, A, [B, priority, EVENT], {EVENT: payload})
         result = reference(probe, image)
         end, = result["out"]
-        child = u32(arena, A + 8)
-        if ((result["eax"] & 255) != (priority == 2)
-                or bool(u32(end, child + 12) & 2) != (priority == 2)
-                or bool(u32(end, B + 0x26C) & 1) != (priority == 2 and child == SECOND)):
-            raise ValueError(f"{case['name']} unexpected abort for {event}/{priority}")
+        allowed = priority == 2 or (priority == 1 and urgent)
+        if ((result["eax"] & 255) != allowed
+                or bool(u32(end, child + 12) & 2) != allowed
+                or bool(u32(end, B + 0x26C) & 1) != (allowed and rising)):
+            raise ValueError(f"{case['name']} unexpected abort for priority {priority}, urgent {urgent}")
         count += 1
     return count
 
@@ -238,6 +249,11 @@ def check(image):
             elif loaded:
                 for state in (stock, wrapped):
                     counts["abort requests"] += interrupts(image, tables, case, state)
+                late = resume(case, wrapped, TICK, MANAGER, [], {ANIM + 0x4C: floats(.51)})
+                named, = execute(late, image)[0]["out"]
+                if u32(named, u32(named, A + 8)) != tables["CTaskSimpleRunNamedAnim"]:
+                    raise ValueError("missing late step before abort")
+                counts["abort requests"] += interrupts(image, tables, case, named)
                 # Separate forks: what would another consumer draw before the step ended?
                 rolls = [execute(resume(case, state, RAND, 0, []), image)[0]["eax"]
                          for state in (stock, wrapped)]
