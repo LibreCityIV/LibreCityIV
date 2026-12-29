@@ -13,7 +13,7 @@ void L_01433460(CPU *);
 enum { RS = 0x02185848, M = 0x01D40EF0, VB = 0x20000, NODE = 0x30000 };
 static unsigned local, ocean, last;
 static unsigned queries;
-static int dry_center, no_hit, reset_during_query;
+static int dry_center, no_hit, reset_during_query, narrow;
 CPU *gta4_tls_get_current_cpu(void) { return &cpu; }
 void gta4_dispatch_ic_slow(CPU *c, uint32_t target, gta4_ic_slot_t *slot) {
     (void)c; (void)target; (void)slot;
@@ -32,7 +32,8 @@ void L_010C8880(CPU *c) {
     assert(fabsf(rdss(line + 8) - z - 0.12f) < 0.00001f);
     assert(fabsf(rdss(line + 24) - z + 0.12f) < 0.00001f);
     wrf32(hit + 0x18, z + (y < 0.65f ? 0.08f : 0));
-    wr32(hit + 0x48, 0x1000000 | (dry_center || x > 2.25f ? 8 : x < 2 ? 97 : 96));
+    int dry = dry_center || x > 2.25f || (narrow && x < 1.8f);
+    wr32(hit + 0x48, 0x1000000 | (dry ? 8 : x < 2 ? 97 : 96));
     ++queries;
     if (reset_during_query) {
         reset_during_query = 0;
@@ -185,6 +186,29 @@ static void check_curb(void) {
     cpu.esp = 0x80000;
     step(12033, 1, 2);
     render(12033, 6);
+
+    /* A 45 cm wet strip ends at the curb. Both soles arrive in one
+     * tick. The dry sole must not cost the wet one its entire width. */
+    narrow = 1;
+    for (unsigned wet_first = 0; wet_first < 2; ++wet_first) {
+        unsigned ms = 13000 + wet_first*1000, before = queries;
+        gta4_ripples_start(1);
+        cpu.esp = 0x80000;
+        if (wet_first) step(ms, 1, 2);
+        gta4_ripple_contact(ms, 1, 2, 2.3f, 1, 4 - .3f*.28f/.96f, .28f, 0, .96f, &cpu);
+        if (!wet_first) step(ms, 1, 2);
+        assert(queries-before == 9);
+        for (unsigned dt = 0; dt <= 34; dt += 17) {
+            render(ms+dt, 6);
+            assert(rdss(VB+12) == 2 && rdss(VB+16) == 1);
+            assert(rdss(VB) > rdss(VB+3*36) && rdss(VB+4) > rdss(VB+2*36+4));
+            for (unsigned i = 0; i < 6; ++i) {
+                float x = rdss(VB+i*36), y = rdss(VB+i*36+4);
+                assert(x >= 1.8f && x <= 2.25f && y >= .65f);
+            }
+        }
+    }
+    narrow = 0;
 }
 
 /* Read CE's actual vertex output as one bounded, six-vertex wave ages.
