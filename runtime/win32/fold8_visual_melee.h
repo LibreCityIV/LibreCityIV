@@ -23,7 +23,7 @@ static struct fold_duel_state {
     uint32_t born, start, release, next, fallen;
     uint32_t last, answer, react;
     unsigned presses;
-    int pad, button, counter, early, delayed, jab, right, reply, feint;
+    int pad, button, counter, early, delayed, jab, right, reply, feint, transfer;
 } duel;
 
 /* Only the result (e.g. Block_High) survives into the task. Record the
@@ -179,6 +179,8 @@ static void duel_input(struct fold_drive_call *d, uint32_t ms, uint32_t player) 
         if ((rd8(prev)^invert)<128 && (rd8(cur)^invert)>=128)
             PASS953_LOG("duel_press ms=%u control=%u before=%u press=%u",ms,bindings[i],
                         rd32(prev+4),rd32(cur+4));
+        if (duel.transfer && bindings[i]==63 && (rd8(prev)^invert)>=128 && (rd8(cur)^invert)<128)
+            PASS953_LOG("duel_up ms=%u control=63 before=%u up=%u",ms,rd32(prev+4),rd32(cur+4));
     }
 }
 
@@ -230,6 +232,23 @@ static void duel_counter(uint32_t ms, uint32_t player, uint32_t npc, int ready) 
     if (npc!=old || player || !ready || duel.release) duel.react=0;
     int dodge=player==0x08244132u || player==0x4B84D107u;
     int blocked=player==0x2A8B556Eu || player==0x167CD08Fu;
+    if (duel.transfer && duel.release && !duel.presses) {
+        /* Hold A through a real block. Ask for exactly one change on the
+         * same poll. Only the subsequent CPad edges can confirm it. */
+        if (!ready || dodge || (!blocked && duel.answer)) {
+            gta4_input_inject_pad_button(0,duel.button,0);
+            duel.release=duel.answer=0;
+        } else if (blocked) {
+            if (!duel.answer) duel.answer=ms+125;
+            if (ms>=duel.answer) {
+                gta4_input_inject_pad_button(0,duel.button,0);
+                duel_press(ms,duel.transfer);
+                duel.presses=1;
+            }
+        }
+        return;
+    }
+    if (duel.transfer && (duel.presses || blocked)) return;
     int answer=duel.reply ? blocked : dodge;
     if (!ready || !answer) duel.answer=0;
     if (!ready || duel.release) return;
@@ -251,6 +270,7 @@ static void duel_counter(uint32_t ms, uint32_t player, uint32_t npc, int ready) 
             duel.react=ms+(duel.delayed ? 160u : 0u);
         if (duel.react && ms>=duel.react) {
             duel_press(ms,0);
+            if (duel.transfer) duel.release=ms+2000;
             duel.react=0;
         }
     }
@@ -273,7 +293,9 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
         duel.jab=input && !strcmp(input,"read-jab");
         duel.right=input && !strcmp(input,"read-right");
         duel.delayed=duel.jab || duel.right || (input && !strcmp(input,"read"));
-        duel.reply=input && !strcmp(input,"reply");
+        duel.transfer=input && !strcmp(input,"release") ? 1 :
+                      input && !strcmp(input,"release-y") ? 3 : 0;
+        duel.reply=duel.transfer || (input && !strcmp(input,"reply"));
         duel.feint=input && !strcmp(input,"feint");
         duel.counter=duel.delayed || duel.reply || (input && !strcmp(input,"counter"));
         duel.early=input && !strcmp(input,"early");
