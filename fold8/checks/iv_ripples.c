@@ -3,6 +3,7 @@
 #include "cpu.h"
 #include "tls_seh.h"
 #include "iv_ripples.h"
+#include "ripple_trial.h"
 #include <assert.h>
 #include <stdio.h>
 
@@ -14,6 +15,9 @@ enum { RS = 0x02185848, M = 0x01D40EF0, VB = 0x20000, NODE = 0x30000 };
 static unsigned local, ocean, last;
 static unsigned queries;
 static int dry_center, no_hit, reset_during_query, narrow;
+#ifdef GTA4_PASS953
+void gta4_ripple_subject(int);
+#endif
 CPU *gta4_tls_get_current_cpu(void) { return &cpu; }
 void gta4_dispatch_ic_slow(CPU *c, uint32_t target, gta4_ic_slot_t *slot) {
     (void)c; (void)target; (void)slot;
@@ -132,7 +136,6 @@ static void check_motion(void) {
         render(ms+200,cases[i].vertices);
         if (cases[i].vertices) {
             /* The car scene cannot submit even a live pedestrian's wave. */
-            extern void gta4_ripple_subject(int);
             gta4_ripple_subject(1);
             render(ms+200,0);
             gta4_ripple_subject(3);
@@ -149,6 +152,31 @@ static void step(unsigned ms, unsigned source, unsigned mode) {
 }
 
 static void check_curb(void) {
+#ifdef GTA4_PASS953
+    /* A hidden pedestrian can use the centre before the player. The
+     * second sole was never sampled, even though it is also on water. */
+    gta4_ripples_start(1);
+    gta4_ripple_subject(3);
+    cpu.esp = 0x80000;
+    gta4_ripple_trial.kind = 2;
+    gta4_ripple_contact(9500, 2, 2, 2, 1.8f, 4, .28f, 0, .96f, &cpu);
+    assert(!strcmp(gta4_ripple_trial.result, "created"));
+    unsigned used = queries;
+    gta4_ripple_trial.kind = 3;
+    step(9500, 1, 2);
+    assert(queries == used && !strcmp(gta4_ripple_trial.result, "tick_limit"));
+    render(9500, 0);
+    cpu.esp = 0x80000;
+    dry_center = 1;
+    step(9517, 1, 2);
+    assert(queries == used + 1 && !strcmp(gta4_ripple_trial.result, "edge"));
+    dry_center = 0;
+    step(9517, 1, 2);
+    assert(queries == used + 9 && !strcmp(gta4_ripple_trial.result, "created"));
+    render(9517, 6);
+    assert(rdss(VB+16) == 1);
+    gta4_ripple_subject(0);
+#endif
     /* A sole on asphalt and one in the puddle. Keep the same centre,
      * age and clip on this slope regardless of callback order. */
     for (unsigned wet_first = 0; wet_first < 2; ++wet_first) {
