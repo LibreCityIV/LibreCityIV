@@ -4,6 +4,7 @@
  * No driving task, scripted camera or traffic controls. Only use a complete
  * fold-park.csv with a matching fold-park.result (OK <car> <row count>). */
 #include <time.h>
+#include "fold8_impact.h"
 
 /* Refuse unavailable observation handlers before changing the world. */
 static int fold_park_handlers(void) {
@@ -12,7 +13,7 @@ static int fold_park_handlers(void) {
         FD_PARK_GET_CURRENT_WEATHER, FD_PARK_GET_TIME_OF_DAY};
     for (size_t i=0;i<sizeof(ids)/sizeof(*ids);++i)
         if (!gta4_dispatch_lookup(ids[i])) return 0;
-    return 1;
+    return !fd_state.impact || fold_impact_handlers();
 }
 
 /* Same pool layout as pass953_object. Verify the live root and its slot
@@ -75,14 +76,16 @@ static void fold_park_observe(struct fold_drive_call *d) {
     if (d->failed || weather==UINT32_MAX || h>=24 || m>=60 || mission || others<0) {
         fold_drive_fail("park-world");return;
     }
+    char suffix[64]="";
+    if (s->impact) fold_impact_sample(d,root,v,weather,h*60+m,suffix);
     if (clock_gettime(CLOCK_MONOTONIC,&ts)) {fold_drive_fail("park-clock");return;}
     uint64_t end=(uint64_t)ts.tv_sec*1000000000+ts.tv_nsec;
     char line[384];
     int n=snprintf(line,sizeof(line),"%llu,%llu,%u,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,"
-                   "%.9g,%.9g,%.9g,%.9g,%u,%u,%u,%d\n",
+                   "%.9g,%.9g,%.9g,%.9g,%u,%u,%u,%d%s\n",
                    (unsigned long long)stamp,(unsigned long long)end,s->frame,
                    s->pos[0],s->pos[1],s->pos[2],s->speed,
-                   v[0],v[1],v[2],v[3],v[4],v[5],v[6],weather,h*60+m,mission,others);
+                   v[0],v[1],v[2],v[3],v[4],v[5],v[6],weather,h*60+m,mission,others,suffix);
     if (n<=0 || n>=(int)sizeof(line) || write(s->csv,line,n)!=n) fold_drive_fail("csv-write");
     else ++s->observations;
 }

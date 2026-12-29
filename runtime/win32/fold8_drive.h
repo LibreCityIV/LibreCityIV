@@ -117,6 +117,7 @@ static struct fold_drive_state {
     int pass953, complete;
     uint32_t released_car;
 #endif
+    int impact;
     int dir, csv, hidden, model_requested, forced, tasked, signal, park, park_gap, rainy;
     enum fold_drive_stage stage;
     uint64_t next, deadline, start, assigned, stopped, last_signal, sample, streaming;
@@ -199,9 +200,12 @@ static void fold_drive_finish(uint64_t now) {
     fold_trip.done = 1;
 }
 
+static int fold_impact_marker(const char *bytes);
+
 /* Return true only if this invocation took ownership of dir. A stale CSV
  * blocks a new drive until the host collects the previous run. */
 static int fold_drive_open(int dir, uint64_t now) {
+    int impact = 0;
     struct stat st;
     int park = !fstatat(dir, "fold-park", &st, AT_SYMLINK_NOFOLLOW);
     if (park) {
@@ -219,8 +223,7 @@ static int fold_drive_open(int dir, uint64_t now) {
     const char *marker = park ? "fold-park" : "fold-drive";
     if (fstatat(dir, marker, &st, AT_SYMLINK_NOFOLLOW) || !S_ISREG(st.st_mode) ||
         st.st_uid != getuid() || st.st_nlink != 1) return 0;
-    /* Each marker accepts one exact alternative to the empty request.
-     * The host stages these atomically, before the next game tick. */
+    /* Stage exact five-byte alternatives before the next game tick. */
     if (st.st_size) {
         if (st.st_size != 5) return 0;
         int f = openat(dir, marker, O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC);
@@ -229,21 +232,28 @@ static int fold_drive_open(int dir, uint64_t now) {
         char bytes[6];
         int ok = !fstat(f, &opened) && opened.st_dev == st.st_dev &&
                  opened.st_ino == st.st_ino && opened.st_nlink == 1 &&
-                 read(f, bytes, sizeof(bytes)) == 5 && !memcmp(bytes, park ? "rainy" : "21min", 5);
+                 read(f, bytes, sizeof(bytes)) == 5;
         if (close(f) || !ok) return 0;
+        if (park) impact = fold_impact_marker(bytes);
+        if (!impact && memcmp(bytes, park ? "rainy" : "21min", 5)) return 0;
     }
     if (unlinkat(dir, marker, 0)) return 0;
     fd_state.duration_ms = !park && st.st_size ? 1260000 : 190000;
-    fd_state.rainy = park && st.st_size;
+    fd_state.impact = impact;
+    if (impact) fd_state.duration_ms = 15000;
+    fd_state.rainy = park && st.st_size && !impact;
     fd_state.park = park;
     fd_state.dir = dir;
     fd_state.deadline = now + 15000;
     if (!park) unlinkat(dir, "fold-drive.result", 0);
     fd_state.csv = openat(dir, park ? "fold-park.csv" : "fold-drive.csv",
                           O_CREAT|O_EXCL|O_WRONLY|O_NOFOLLOW|O_CLOEXEC, 0600);
-    const char *header = park ?
-        "observed_ns,end_ns,frame,x,y,z,speed,cam_x,cam_y,cam_z,rot_x,rot_y,rot_z,fov,weather,minute,mission,other_vehicle_slots\n" :
+    #define PARK_FIELDS "observed_ns,end_ns,frame,x,y,z,speed,cam_x,cam_y,cam_z,rot_x,rot_y,rot_z,fov,weather,minute,mission,other_vehicle_slots"
+    const char *header = impact ? PARK_FIELDS
+        ",event,game_ms,issued,touch,gap_cm,a_cms,b_cms,hp_a,hp_b,source\n" :
+        park ? PARK_FIELDS "\n" :
         "phase,elapsed_ms,frame,car,goal,x,y,z,speed,heading,signal\n";
+    #undef PARK_FIELDS
     if (fd_state.csv < 0 || write(fd_state.csv, header, strlen(header)) != (ssize_t)strlen(header)) {
         fold_drive_fail("csv-open");
         fold_drive_finish(now);
@@ -530,6 +540,7 @@ static void fold_drive_release(struct fold_drive_call *d) {
 #ifdef GTA4_PASS953
     if (s->pass953) fold_pass953_release(d);
 #endif
+    if (s->start && s->impact) fold_impact_release(d);
     if (s->hidden) FD(DO_SCREEN_FADE_IN_UNHACKED,350);
     int alive=s->car && FD(DOES_VEHICLE_EXIST,s->car);
     if (s->tasked && alive && !FD0(GET_MISSION_FLAG) && FD(DOES_CHAR_EXIST,s->ped) &&
