@@ -279,15 +279,16 @@ class Build(unittest.TestCase):
         with self.assertRaises(ValueError):
             pgo.archive_info(lib, legacy=True)
         for mode in ("--promote-registers", "--ordered-sse", "--promote-registers=precise",
-                     "--promote-registers=precise-ordered"):
+                     "--promote-registers=precise-ordered", "--promote-registers=precise-chain"):
             folder = self.generate(mode[2:], mode)
             with self.assertRaisesRegex(ValueError, "--local-registers"):
                 self.compile(folder, "local", local_registers=True, hot_registers=True)
 
     def test_ordered_memory_is_a_separate_archive_mode(self):
-        folder = self.generate("ordered", "--promote-registers=precise-ordered")
-        mode = pgo.archive_info(self.compile(folder))["lift"]["lowering"]
-        self.assertEqual(mode, {"promote_registers": "precise-ordered", "ordered_sse": True})
+        for name in ("precise-ordered", "precise-chain"):
+            folder = self.generate(name, "--promote-registers=" + name)
+            mode = pgo.archive_info(self.compile(folder, name + "-archive"))["lift"]["lowering"]
+            self.assertEqual(mode, {"promote_registers": name, "ordered_sse": True})
 
     def test_inputs_checked_after_archiver_before_publish(self):
         folder = self.generate()
