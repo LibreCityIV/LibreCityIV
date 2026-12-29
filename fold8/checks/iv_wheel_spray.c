@@ -1,0 +1,137 @@
+/* CE wet rule -> displacement -> actual matrix and parameter setters.
+ * Redirect 00F97490, 00F97870 and 012F0310 in chunk 161 only. */
+#include "cpu.h"
+#include "iv_wheel_spray.h"
+#include <assert.h>
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+void L_0145FEE0(CPU *);
+uint8_t *g_gta4_mem_base;
+uint32_t g_image_delta;
+static CPU cpu;
+enum { CAR=0x24000, WHEEL=0x26000, RULE=0x28000, BODY=0x2a000, FX=0x30000 };
+static const uint32_t hard_wet = 0xE82A4583u;
+static int requested, played, recorded, live;
+static float velocity;
+
+void gta4_dispatch_ic_slow(CPU *c, uint32_t target, gta4_ic_slot_t *slot) {
+    (void)target; (void)slot;
+    if (rd32(c->esp) == 0x0145FF55) {
+        c->eax = 0x33000; /* wet material group */
+    } else {
+        assert(rd32(c->esp) == 0x015E45DF);
+        c->eax = rd32(c->esp + 4);
+        wrf32(c->eax, 0); wrf32(c->eax+4, velocity); wrf32(c->eax+8, 0);
+    }
+    c->esp += 8;
+}
+
+void L_015E0630(CPU *c) {
+    assert(rd32(c->esp + 4) == 2);
+    c->eax = RULE;
+    c->esp += 12;
+}
+void L_015E4830(CPU *c) { (void)c; assert(0); }
+void L_01430380(CPU *c) {
+    ++requested;
+    wr8(rd32(c->esp + 12), !live);
+    c->eax = FX;
+    c->esp += 24;
+}
+void L_00FE96B0(CPU *c) {
+    uint32_t name = rd32(c->esp + 4);
+    assert(name == 0x185A83C || name == 0x185A844 || name == 0x185A848);
+    c->eax = name == 0x185A83C ? 0 : name == 0x185A844 ? 1 : 2;
+    c->esp += 8;
+}
+void L_00E057C0(CPU *c) { c->eax = 0x31000; c->esp += 4; }
+void L_00F97BF0(CPU *c) { c->esp += 4; }
+void L_01430850(CPU *c) { c->esp += 16; }
+void L_015A9220(CPU *c) { c->esp += 4; }
+void L_015A9920(CPU *c) { c->esp += 4; }
+void wheel_play(CPU *c) { ++played; c->esp += 4; }
+void wheel_record(CPU *c) {
+    assert(rd32(c->esp + 4) == rd32(RULE + 0x3c));
+    assert(rd32(c->esp + 8) == CAR);
+    ++recorded;
+    c->esp += 4;
+}
+
+typedef struct { float axis[3][4], point[4]; } Matrix;
+static Matrix run(int on, float x, float speed, float wet, uint32_t hash) {
+    gta4_wheel_spray_start(on);
+    requested = played = recorded = 0;
+    velocity = speed;
+    wrf32(WHEEL + 0x90, 32 + x);
+    wrf32(WHEEL + 0x114, speed);
+    wr32(RULE + 0x3c, hash);
+    cpu.ecx = WHEEL;
+    cpu.esp = 0x10000;
+    push32(&cpu, 0); push32(&cpu, 0); push32(&cpu, 0);
+    wrf32(cpu.esp, wet);
+    push32(&cpu, CAR); push32(&cpu, 0);
+    L_0145FEE0(&cpu);
+    int active = wet >= .6f && fabsf(speed) > .1f;
+    assert(cpu.esp == 0x10000 && requested == active && recorded == active);
+    assert(played == (active && !live));
+    live = active;
+    if (active) {
+        assert(fabs(rdf32(FX+0x1a4) - fminf(1, (fabsf(speed)-.1f)/9.9f)) < 1e-5f);
+        assert(fabs(rdf32(FX+0x1a8) - (wet-.6f)/.4f) < 1e-5f);
+        assert(fabs(rdf32(FX+0x1ac) - fminf(1, fabsf(speed)/12)) < 1e-5f);
+    }
+    Matrix result;
+    memcpy(&result, GTA4_PTR(FX + 0x120), sizeof(result));
+    return result;
+}
+
+int main(void) {
+    g_gta4_mem_base = calloc(1, 0x2400000);
+    assert(g_gta4_mem_base);
+    wrf32(0x19788e8, 1); wrf32(0x197870c, .01f); wrf32(0x1978790, 1.f/12);
+    wrf32(0x1978654, 3.6e-7f); wr32(0x1978f80, 0x7fffffff); wr32(0x1978fa0, 0x80000000);
+    wrf32(0x185a7f4, .6f);
+    wr32(0x2248968, 0x34000);
+    wr32(CAR+0x24, 32); wr32(CAR+0x20, BODY);
+    wr32(FX+0x78, 0x35000); wr32(0x35100, 0x36000);
+    for (int i = 0; i < 3; i++) wrf32(BODY+i*20, 1);
+    wrf32(BODY+0x30, 32); /* Both wheel contacts have positive world X. */
+    wrf32(WHEEL+0x94, 1.3f); wrf32(WHEEL+0x98, -.25f);
+    wrf32(WHEEL+0xc8, 1); wrf32(WHEEL+0x160, 1);
+    wrf32(RULE+0x30, .1f); wrf32(RULE+0x38, 1.f/9.9f);
+    for (int side = -1; side <= 1; side += 2) {
+        for (int dir = -1; dir <= 1; dir += 2) {
+            float x = side*.8f, speed = dir*10.f;
+            live = 0;
+            Matrix stock = run(0, x, speed, 1, hard_wet);
+            live = 0;
+            Matrix fan = run(1, x, speed, 1, hard_wet);
+            assert(stock.axis[1][0] == 0 && stock.axis[2][0] == 0);
+            assert(-side*fan.axis[1][0] > .4f && side*fan.axis[2][0] > .35f);
+            assert(fabsf(fan.point[0]-x) < 1e-5f && !memcmp(stock.point, fan.point, sizeof(fan.point)));
+            for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) {
+                float dot = 0;
+                for (int k = 0; k < 3; k++) dot += fan.axis[i][k] * fan.axis[j][k];
+                assert(fabsf(dot - (i == j)) < 1e-5f);
+            }
+            Matrix repeat = run(1, x, speed, 1, hard_wet);
+            assert(!memcmp(&fan, &repeat, sizeof(fan)));
+            Matrix light = run(1, x, speed, .8f, hard_wet);
+            assert(-side*light.axis[1][0] > .2f && -side*light.axis[1][0] < .3f);
+            Matrix creep = run(1, x, dir, 1, hard_wet);
+            Matrix mod = run(1, x, speed, 1, 0x12345678);
+            wr8(0x1b6923c, 1);
+            Matrix mission = run(1, x, speed, 1, hard_wet);
+            wr8(0x1b6923c, 0);
+            assert(!memcmp(&stock, &creep, sizeof(stock)));
+            assert(!memcmp(&stock, &mod, sizeof(stock)));
+            assert(!memcmp(&stock, &mission, sizeof(stock)));
+        }
+    }
+    run(1, .8f, 10, .5f, hard_wet);
+    run(1, .8f, 0, 1, hard_wet);
+    free(g_gta4_mem_base);
+    puts("IV wheel spray: mirrored spray, unchanged contacts and IV controls");
+}
