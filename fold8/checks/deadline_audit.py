@@ -1,7 +1,8 @@
-"""Audit Fold8 30 FPS deadlines on the 60 Hz layer. Emit aggregates in input order.
+"""Audit Fold8 30 FPS deadlines. Emit aggregates in input order.
 
-The two step ranges follow from fold8_clock.h for consecutive submissions.
-Layer history cannot verify frame IDs, submit times or the actual latch cutoff.
+By default read 60 Hz layer histories. Step sizes are historical heuristics,
+not the clock's decisions. With --decisions read A3 v1 JSON files instead.
+Coverage ends at the last observed queue sequence. A lost tail is unknown.
 """
 import argparse
 from collections import Counter
@@ -15,11 +16,85 @@ import road
 
 P = 33_333_333
 SEED = 21_000_000
-# next = previous + P. If next <= now + 2 ms, now + 21 ms advances by
+# Historical restart model only. If next <= now + 2 ms, now + 21 ms advances by
 # at least P + 19 ms. If next > now + P + floor(P/4), the upper bound
 # for the short step is exclusive.
 LATE_MIN = P + SEED - 2_000_000
 EARLY_LIMIT = SEED - P//4
+
+# FoldPresentClock::Decision v2. ID 0 (None) is not a recorded call.
+CLOCK_VERSION = 2
+BRANCHES = {1: "seed", 2: "seed_clamp", 3: "regular", 4: "late", 5: "early",
+            6: "early_clamp", 7: "repeat", 8: "reset_input", 9: "reset_feedback",
+            10: "reset_lead"}
+ZERO_RESULT = {"repeat", "reset_input", "reset_feedback", "reset_lead"}
+
+
+def uint64(value):
+    return type(value) is int and 0 <= value < 2**64
+
+
+def valid_result(branch, sample, target):
+    # Check bounds on a reported v2 result, without assigning a branch.
+    if branch in ZERO_RESULT:
+        return target == 0
+    lead = target-sample
+    if branch == "late":
+        return lead == 2_000_000
+    if branch == "seed":
+        return lead == SEED
+    if branch in ("seed_clamp", "early_clamp"):
+        return lead == P
+    return 2_000_000 < lead <= P
+
+
+def decisions(data):
+    """Count only direct observations. Never recover a branch from a target delta."""
+    if (not isinstance(data, dict) or type(data.get("version")) is not int or data["version"] != 1
+            or not uint64(data.get("session")) or not isinstance(data.get("events"), list)):
+        raise ValueError("expected one v1 session")
+    seen = {}
+    branches = Counter()
+    last = duplicates = missing = other = invalid = zero = 0
+    fields = ("clock_frame", "clock_domain", "sample_ns", "target_ns")
+    for row in data["events"]:
+        if not isinstance(row, dict) or not isinstance(row.get("kind"), str):
+            raise ValueError("invalid event")
+        if row["kind"] != "queue":
+            continue
+        seq = row.get("seq")
+        if not uint64(seq) or not seq:
+            raise ValueError("invalid queue sequence")
+        if seq <= last:
+            if seen.get(seq) != row:
+                raise ValueError("conflicting or reversed queue sequence")
+            duplicates += 1
+            continue
+        seen[seq] = row
+        last = seq
+        version = row.get("clock_version")
+        branch = row.get("branch")
+        if version is None:
+            missing += 1
+        elif not uint64(version):
+            invalid += 1
+        elif version != CLOCK_VERSION:
+            other += 1
+        elif branch is None or any(row.get(k) is None for k in fields):
+            missing += 1
+        else:
+            if type(branch) is int:
+                branch = BRANCHES.get(branch)
+            if (branch not in BRANCHES.values() or not all(uint64(row[k]) for k in fields)
+                    or not valid_result(branch, row["sample_ns"], row["target_ns"])):
+                invalid += 1
+                continue
+            branches[branch] += 1
+            zero += row["target_ns"] == 0
+    return dict(clock_version=CLOCK_VERSION, through_queue_seq=last, missing_queue=last-len(seen),
+                duplicate_queue=duplicates, missing_decision=missing, other_version=other,
+                invalid_decision=invalid, covered=sum(branches.values()), zero_targets=zero,
+                branch_counts=dict(branches))
 
 
 def step(delta):
@@ -133,13 +208,22 @@ def analyze(root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--decisions", action="store_true",
+                        help="read linked clock decisions in v1 event files instead of run directories")
     parser.add_argument("runs", type=Path, nargs="+")
     args = parser.parse_args()
+    if not args.decisions:
+        try:
+            cadence.same_package(args.runs)
+        except (OSError, ValueError):
+            parser.error("expected a single Fold8 package across histories")
     output = []
     for index, root in enumerate(args.runs, 1):
         try:
-            output.append(analyze(root))
+            output.append(decisions(json.loads(root.read_text())) if args.decisions else analyze(root))
         except (OSError, ValueError):
+            if args.decisions:
+                parser.error(f"invalid decision stream in input {index}")
             parser.error(f"invalid or incomplete Fold8 deadline history in input {index}")
     print(json.dumps(output, indent=2))
 

@@ -119,6 +119,17 @@ static void sha256_final(gta4_sha256_ctx_t *ctx, uint8_t hash[32]) {
     }
 }
 
+#if defined(GTA4_FOLD8_CE) && defined(__ANDROID__)
+int gta4_sha256_matches(const void *data, size_t length, const uint8_t *expected) {
+    gta4_sha256_ctx_t ctx;
+    uint8_t digest[32];
+    sha256_init(&ctx);
+    sha256_update(&ctx, data, length);
+    sha256_final(&ctx, digest);
+    return !memcmp(digest, expected, sizeof digest);
+}
+#endif
+
 static void hmac_sha256_multi(const uint8_t *key, size_t key_len,
                               const uint8_t *const *chunks, const size_t *lens, size_t nchunks,
                               uint8_t out[32]) {

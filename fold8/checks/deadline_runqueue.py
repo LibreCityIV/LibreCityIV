@@ -1,6 +1,8 @@
 """Scheduler state between QueuePresentKHR entries for successive shown buffers.
 
-Intervals include work for other pipeline stages. No game-frame attribution.
+Intervals include work for other pipeline stages. Runnable waits are possible
+scheduling clues and do not establish which work delayed a displayed frame.
+The previous display plus one game period is a proxy for the next slot.
 """
 import argparse
 from bisect import bisect_right
@@ -12,7 +14,6 @@ from pathlib import Path
 from statistics import median
 import subprocess
 
-import cadence
 from deadline_audit import histories, P
 import deadline_trace as trace
 
@@ -73,16 +74,26 @@ def describe(values):
                 p95_ms=values[(95*n-1)//100]/1e6, max_ms=values[-1]/1e6)
 
 
-def summarize(frames, windows):
+def summarize(frames, windows, *, deadlines=False):
     groups = {"regular_1ms": [], "request_only": [], "both_late": []}
+    if deadlines:
+        groups.update(ready_only=[], neither_late=[])
     intervals = []
     for i, (a, b) in enumerate(zip(frames, frames[1:])):
         intervals.append(b["queue"]-a["queue"])
         gap = b["shown"]-a["shown"]
         if abs(gap-P) < 1_000_000:
             groups["regular_1ms"].append(i)
-        elif gap > 49_900_000 and b["requested"] > a["shown"]+P:
-            groups["both_late" if b["ready"] > a["shown"]+P else "request_only"].append(i)
+        elif gap > 49_900_000:
+            # Keep unknown observations in other_intervals, never treat them as on time.
+            if deadlines and not all(type(b.get(k)) is int and 0 < b[k] <= b["shown"]
+                                     for k in ("requested", "ready")):
+                continue
+            slot = a["shown"]+P
+            if b["requested"] > slot:
+                groups["both_late" if b["ready"] > slot else "request_only"].append(i)
+            elif deadlines:
+                groups["ready_only" if b["ready"] > slot else "neither_late"].append(i)
     result = dict(intervals=len(intervals), coverage_ns_per_thread=sum(intervals),
                   other_intervals=len(intervals)-sum(map(len, groups.values())))
     for key, ids in groups.items():
@@ -114,13 +125,11 @@ def summarize(frames, windows):
     return result
 
 
-def analyze(root, tool):
+def analyze(root, tool, *, deadlines=False):
     times, requests = histories(root)
     layer = (root/"layer").read_text().strip()
-    if not cadence.LAYER.fullmatch(layer):
-        raise ValueError("invalid game layer")
     result = subprocess.run([tool, "query", "--no-agent", "--quiet", "--format", "csv",
-                             root/"trace.pftrace", trace.SQL.replace("LAYER", layer)+SQL],
+                             root/"trace.pftrace", trace.query_sql(layer, SQL)],
                             text=True, capture_output=True, check=True)
     clocks, displays, events, calls, state_rows = result.stdout.strip().split("\n\n")
     clock, display, event, queue = [list(csv.DictReader(io.StringIO(s)))
@@ -135,15 +144,17 @@ def analyze(root, tool):
     states = csv.reader(io.StringIO(state_rows))
     if next(states) != ["upid", "utid", "name", "ts", "dur", "state"]:
         raise ValueError("unexpected scheduler fields")
-    return summarize(frames, partition(edges, (pid, tid), states))
+    return summarize(frames, partition(edges, (pid, tid), states), deadlines=deadlines)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tool", default="trace_processor_shell")
+    parser.add_argument("--deadlines", action="store_true",
+                        help="split display gaps over 49.9 ms by late request and late buffer")
     parser.add_argument("run", type=Path)
     args = parser.parse_args()
     try:
-        print(json.dumps(analyze(args.run, args.tool), indent=2))
+        print(json.dumps(analyze(args.run, args.tool, deadlines=args.deadlines), indent=2))
     except (OSError, ValueError, IndexError, KeyError, subprocess.CalledProcessError) as error:
         parser.error(f"incomplete scheduler trace ({type(error).__name__})")

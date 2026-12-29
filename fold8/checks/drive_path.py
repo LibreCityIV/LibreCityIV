@@ -10,6 +10,7 @@ from typing import NamedTuple
 
 
 LIMIT_MS = 190_000
+SUSTAINED_MS = 21 * 60_000
 MOVING_MPS = .65
 STOP_MS = 5_000
 RADIUS_M = 15  # Includes the three legal starting spaces, 6.5 m apart.
@@ -57,7 +58,9 @@ def continuous(a, b):
     check(math.dist(a.pos, b.pos) <= limit, "discontinuous drive")
 
 
-def read(path, winlator):
+def read(path, winlator, *, sustained=False):
+    check(not (sustained and winlator), "sustained mode is native only")
+    limit = SUSTAINED_MS if sustained else LIMIT_MS
     with path.open() as src:
         events = json.load(src) if winlator else list(csv.DictReader(src))
     phases = [e["phase"] for e in events]
@@ -71,7 +74,7 @@ def read(path, winlator):
     order = [int(e["epoch_ms" if winlator else "frame"]) for e in events]
     check(order == sorted(order), "reversed event order")
     elapsed = [int(e["elapsed_ms"]) for e in events[4:]]
-    check(0 <= elapsed[0] < LIMIT_MS and elapsed == sorted(elapsed), "reversed drive clock")
+    check(0 <= elapsed[0] < limit and elapsed == sorted(elapsed), "reversed drive clock")
     if winlator:
         check(len({t-ms for t, ms in zip(order[4:], elapsed)}) == 1, "inconsistent drive clock")
     route = goals()
@@ -111,7 +114,7 @@ def read(path, winlator):
                 check(new == (goal+1) % len(route) and
                       math.dist(previous.pos[:2], route[goal][:2]) <= 23.001,
                       "skipped or distant goal")
-                if previous.ms <= LIMIT_MS:
+                if previous.ms <= limit:
                     reached.append(previous.ms)
             goal = new
             if phase == "destination":
@@ -121,20 +124,20 @@ def read(path, winlator):
         if phase == "done":
             # CLEO takes a fresh sample after its loop condition. It can cross
             # the deadline in the few milliseconds after the last drive note.
-            if winlator and previous.ms < LIMIT_MS <= ms:
+            if winlator and previous.ms < limit <= ms:
                 points.append(p)
             break
         check(int(data["goal"]) == goal, "unassigned goal")
-        check(previous.ms < ms and previous.ms < LIMIT_MS, "out-of-order drive sample")
+        check(previous.ms < ms and previous.ms < limit, "out-of-order drive sample")
         points.append(p)
 
     prev, last = points[-2:]
-    check(last.ms >= LIMIT_MS, "short drive")
-    # The final poll can be slightly later than 190 s. Keep only the fraction
+    check(last.ms >= limit, "short drive")
+    # The final poll can be slightly later than requested. Keep only the fraction
     # of that segment inside the common time budget, never count done twice.
-    fraction = (LIMIT_MS-prev.ms)/(last.ms-prev.ms)
+    fraction = (limit-prev.ms)/(last.ms-prev.ms)
     pos = tuple(a+(b-a)*fraction for a, b in zip(prev.pos, last.pos))
-    points[-1] = last._replace(ms=LIMIT_MS, pos=pos)
+    points[-1] = last._replace(ms=limit, pos=pos)
     return points, reached
 
 

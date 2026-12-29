@@ -1,4 +1,4 @@
-/* Link the three original CE functions on Mac. See ENGINE-PLAN.md. */
+/* Link the three original CE functions on Mac. See RECOMP-PLAN.md#wet-street. */
 #include "cpu.h"
 #include "iv_weather.h"
 #include <assert.h>

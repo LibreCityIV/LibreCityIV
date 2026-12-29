@@ -8,7 +8,6 @@ from statistics import median
 import subprocess
 import tempfile
 
-import cadence
 from deadline_audit import histories, P, SEED
 import deadline_trace
 
@@ -96,9 +95,7 @@ def replay(raw, frames=()):
 def analyze(root, tool):
     times, groups = histories(root)
     layer = (root/"layer").read_text().strip()
-    if not cadence.LAYER.fullmatch(layer):
-        raise ValueError("invalid game layer")
-    sql = deadline_trace.SQL.replace("LAYER", layer)
+    sql = deadline_trace.query_sql(layer)
     text = subprocess.run([tool, "query", "--no-agent", "--quiet", "--format", "csv",
                            root/"trace.pftrace", sql], check=True, capture_output=True, text=True).stdout
     tables = [list(csv.DictReader(io.StringIO(s))) for s in text.strip().split("\n\n")]

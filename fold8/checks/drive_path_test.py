@@ -11,7 +11,7 @@ import unittest
 import drive_path as path
 
 
-def recordings(root):
+def recordings(root, limit=190_000):
     arm, win = root/"fold-drive.csv", root/"events.json"
     route = path.goals()
     start = (957.025, -634.25, 13.28125)
@@ -38,7 +38,7 @@ def recordings(root):
         event("destination", 11000, dict(why="next", goal=1, pt=route[1]))
         for t in range(11500, 21001, 500):
             both("drive", t, corner, 1, red=True)
-        for t in range(21250, 190251, 500):
+        for t in range(21250, limit+251, 500):
             pos = (corner[0], corner[1]+(t-21000)/1000, corner[2])
             both("drive", t, pos, 1, 1)
         both("done", t, pos, 1, 1)
@@ -67,6 +67,20 @@ class DrivePathTest(unittest.TestCase):
             length = math.dist((957.025, -634.25, 13.28125), path.goals()[0])*11/12 + 169
             self.assertAlmostEqual(row["distance_m"], length, places=2)
             self.assertAlmostEqual(row["mean_kmh"], length*3.6/190, places=2)
+
+    def test_sustained_requires_a_complete_native_run(self):
+        with tempfile.TemporaryDirectory() as temp:
+            arm, _ = recordings(Path(temp))
+            with self.assertRaisesRegex(path.Invalid, "short drive"):
+                path.read(arm, False, sustained=True)
+            arm, win = recordings(Path(temp), 1_260_000)
+            points, goals = path.read(arm, False, sustained=True)
+            self.assertEqual(points[-1].ms, 1_260_000)
+            self.assertEqual(goals, [11_000])
+            with self.assertRaises(path.Invalid):
+                path.read(arm, False)
+            with self.assertRaises(path.Invalid):
+                path.read(win, True, sustained=True)
 
     def test_failure_order_and_jump(self):
         with tempfile.TemporaryDirectory() as temp:

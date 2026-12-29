@@ -11,11 +11,12 @@ if (scenario === 'expired') now += 600000;
 let player = {x: 892.438, y: -499.805, z: 19.429};
 let car, destination, hidden = false, speed = 0, boardAt = Infinity;
 const seated = () => now >= boardAt && scenario !== 'door';
-const atLight = () => scenario === 'red' && now < 1700000050000;
+const atLight = () => (scenario === 'red' && now < 1700000050000) ||
+    (scenario === 'cycling' && now % 25000 < 15000);
 
 function wait(ms) {
     now += ms;
-    if (!destination || atLight() || scenario === 'blocked') return;
+    if (!destination || atLight() || scenario === 'blocked' || scenario === 'cycling') return;
     const delta = destination.map((v, i) => v - car['xyz'[i]]);
     const length = Math.hypot(...delta);
     speed = 14;

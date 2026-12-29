@@ -111,6 +111,9 @@ void gta4_input_inject_key(uint8_t dik_code, int down);
 void gta4_input_inject_pad_button(int pad_idx, int btn, int pressed);
 void gta4_input_inject_pad_axis(int pad_idx, int axis, float value); /* 0:LX,1:LY,2:RX,3:RY,4:LT(0..1),5:RT(0..1) */
 void gta4_input_inject_pad_pov(int pad_idx, int pov_deg_x100);       /* -1 = centered */
+/* One Android joystick sample. Negative trigger axes keep digital control.
+ * Trigger button edges are 0/1 or -1 for no transition. */
+void gta4_input_inject_pad_motion(int pad_idx, const float axes[6], int l2, int r2, int pov_deg_x100);
 void gta4_input_set_pad_connected(int pad_idx, int connected);
 void gta4_input_clear_injected(void);
 int  gta4_input_has_injected_gamepad(void);

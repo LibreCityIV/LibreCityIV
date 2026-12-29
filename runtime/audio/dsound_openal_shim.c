@@ -43,6 +43,7 @@
 #define DS_OK                       0x00000000u
 #define DSERR_GENERIC               0x80004005u
 #define DSERR_INVALIDPARAM          0x80070057u
+#define DSERR_INVALIDCALL           0x88780032u
 #define DSERR_OUTOFMEMORY           0x8007000Eu
 #define DSERR_NOINTERFACE           0x80004002u
 #define DSERR_NODRIVER              0x88780078u
@@ -908,9 +909,13 @@ static void dma_prime_silence_locked(ds_buffer_t *b, uint32_t num_slices) {
 }
 
 /* ---- Circular DMA Pull Engine (1.5 ms Gold-core thread) ---- */
-static void dma_pull_one_slice_locked(ds_buffer_t *b, int allow_underrun_count) {
-    if (!b->al_source || !b->guest_buf_va || b->dma_slice_bytes == 0u || b->buf_bytes == 0u) return;
-    if (b->al_q_count >= GTA4_DS_STREAM_QUEUE_BUFS - 1u) return;
+static int dma_pull_one_slice_locked(ds_buffer_t *b, int allow_underrun_count) {
+    if (!b->al_source || !b->guest_buf_va || !b->dma_slice_count ||
+        !b->dma_slice_bytes || !b->buf_bytes) return 0;
+    if (b->al_q_count >= GTA4_DS_STREAM_QUEUE_BUFS - 1u) return 0;
+    uint32_t slot = b->al_q_tail;
+    ALuint albuf = b->al_queue_bufs[slot];
+    if (!albuf) return 0;
 
     uint32_t slice_idx = (b->dma_pull_pos / b->dma_slice_bytes) % b->dma_slice_count;
     uint32_t src_bytes = b->dma_slice_bytes;
@@ -918,7 +923,7 @@ static void dma_pull_one_slice_locked(ds_buffer_t *b, int allow_underrun_count) 
         src_bytes = b->buf_bytes - b->dma_pull_pos;
     }
     uint32_t frames = src_bytes / (b->src_block_align ? b->src_block_align : 1u);
-    if (frames == 0u) return;
+    if (frames == 0u) return 0;
 
     int16_t local_s16[4096 * 2];
     int16_t *pcm = local_s16;
@@ -944,7 +949,7 @@ static void dma_pull_one_slice_locked(ds_buffer_t *b, int allow_underrun_count) 
         b->dma_last_frame[0] = pcm[(frames - 1u) * b->channels + 0u];
         b->dma_last_frame[1] = (b->channels > 1u) ? pcm[(frames - 1u) * b->channels + 1u] : b->dma_last_frame[0];
     } else {
-        /* Smooth decay to silence without advancing pull_pos or notify credits */
+        /* A submitted fade advances the cursor and notifications like any other slice. */
         if (allow_underrun_count) {
             g_dma_underruns++;
             b->dma_need_fadein = 1;
@@ -969,9 +974,6 @@ static void dma_pull_one_slice_locked(ds_buffer_t *b, int allow_underrun_count) 
     }
     g_dma_rms_samples += total_samples;
 
-    uint32_t slot = b->al_q_tail;
-    ALuint albuf = b->al_queue_bufs[slot];
-    if (!albuf) return;
     ALsizei al_bytes = (ALsizei)(total_samples * sizeof(int16_t));
     alBufferData(albuf, b->al_format, pcm, al_bytes, (ALsizei)b->sample_rate);
     alSourceQueueBuffers(b->al_source, 1, &albuf);
@@ -1000,6 +1002,7 @@ static void dma_pull_one_slice_locked(ds_buffer_t *b, int allow_underrun_count) 
             }
         }
     }
+    return 1;
 }
 
 typedef struct {
@@ -1010,6 +1013,41 @@ typedef struct {
     uint32_t     next_idx;
     uint32_t     next_ev;
 } dma_fire_cand_t;
+
+/* Win32 event hooks must run without the OpenAL lock. */
+static void dma_dispatch_notification(const dma_fire_cand_t *c) {
+    if (!c->next_ev) return;
+    /* Sequential single-event dispatch: never signal if ANY ring event is still signaled */
+    for (uint32_t r = 0u; r < c->ring_count; ++r) {
+        if (c->ring_events[r] && gta4_audio_is_event_signaled(c->ring_events[r])) {
+            return;
+        }
+    }
+
+    uint32_t ev_to_signal = 0u;
+    pthread_mutex_lock(&g_al_lock);
+    ds_buffer_t *b = c->buf;
+    /* Pause or shutdown can win the lock during the event queries. */
+    if (!g_dma_stop && !g_al_paused && b->used && b->gen == c->gen &&
+        b->playing && b->is_dma_ring &&
+        b->dma_notify_credits > 0u && b->dma_ring_count == c->ring_count) {
+        uint32_t idx = b->dma_next_notify_idx % b->dma_ring_count;
+        if (b->dma_has_fired_once && idx != ((b->dma_last_fired_idx + 1u) % b->dma_ring_count)) {
+            g_dma_out_of_order++;
+        }
+        b->dma_last_fired_idx = idx;
+        b->dma_has_fired_once = 1;
+        b->dma_next_notify_idx = (idx + 1u) % b->dma_ring_count;
+        b->dma_notify_credits--;
+        g_notify_events_fired++;
+        ev_to_signal = b->dma_ring_notifies[idx].event_handle;
+    }
+    pthread_mutex_unlock(&g_al_lock);
+
+    if (ev_to_signal) {
+        gta4_audio_signal_event(ev_to_signal);
+    }
+}
 
 static void *dma_thread_main(void *arg) {
     (void)arg;
@@ -1098,7 +1136,7 @@ static void *dma_thread_main(void *arg) {
                 if (dt_ns > 50000000ull) dt_ns = 50000000ull;
                 b->dma_last_tick_ns = now_ns;
 
-                /* Crystal-smooth PLL pacing around target q_depth == 10 (58 ms > CoreAudio 32 ms) */
+                /* Keep 9 to 11 slices queued. At 512 frames and 44.1 kHz each takes 11.61 ms. */
                 uint32_t q = b->al_q_count;
                 double rate_scale = 1.0;
                 if (q <= 5u) rate_scale = 1.015;
@@ -1115,7 +1153,7 @@ static void *dma_thread_main(void *arg) {
 
                 while (b->dma_clock_bytes >= (double)(b->dma_last_pull_bytes + b->dma_slice_bytes) &&
                        b->al_q_count < GTA4_DS_STREAM_QUEUE_BUFS - 1u) {
-                    dma_pull_one_slice_locked(b, 1);
+                    if (!dma_pull_one_slice_locked(b, 1)) break;
                 }
 
                 if (b->al_source && b->al_q_count > 0u) {
@@ -1169,39 +1207,7 @@ static void *dma_thread_main(void *arg) {
         if (cand_cnt > 0 && !g_dma_stop) {
             pthread_mutex_unlock(&g_al_lock);
             for (int k = 0; k < cand_cnt; ++k) {
-                dma_fire_cand_t *c = &cands[k];
-                if (!c->next_ev) continue;
-                /* Sequential single-event dispatch: never signal if ANY ring event is still signaled */
-                int any_sig = 0;
-                for (uint32_t r = 0u; r < c->ring_count; ++r) {
-                    if (c->ring_events[r] && gta4_audio_is_event_signaled(c->ring_events[r])) {
-                        any_sig = 1;
-                        break;
-                    }
-                }
-                if (any_sig) continue;
-
-                uint32_t ev_to_signal = 0u;
-                pthread_mutex_lock(&g_al_lock);
-                ds_buffer_t *b = c->buf;
-                if (b->used && b->gen == c->gen && b->playing && b->is_dma_ring &&
-                    b->dma_notify_credits > 0u && b->dma_ring_count == c->ring_count) {
-                    uint32_t idx = b->dma_next_notify_idx % b->dma_ring_count;
-                    if (b->dma_has_fired_once && idx != ((b->dma_last_fired_idx + 1u) % b->dma_ring_count)) {
-                        g_dma_out_of_order++;
-                    }
-                    b->dma_last_fired_idx = idx;
-                    b->dma_has_fired_once = 1;
-                    b->dma_next_notify_idx = (idx + 1u) % b->dma_ring_count;
-                    b->dma_notify_credits--;
-                    g_notify_events_fired++;
-                    ev_to_signal = b->dma_ring_notifies[idx].event_handle;
-                }
-                pthread_mutex_unlock(&g_al_lock);
-
-                if (ev_to_signal) {
-                    gta4_audio_signal_event(ev_to_signal);
-                }
+                dma_dispatch_notification(&cands[k]);
             }
             pthread_mutex_lock(&g_al_lock);
         }
@@ -2151,7 +2157,11 @@ static void dsbuf_Play(CPU *c) {
         if (b->is_dma_ring) {
             switch_to_streaming_locked(b);
             alSourcei(b->al_source, AL_LOOPING, AL_FALSE);
-            if (b->al_q_count == 0u) {
+            /* Repeated DirectSound Play updates flags. OpenAL Play would rewind. */
+            ALint state = AL_INITIAL;
+            if (b->al_q_count) alGetSourcei(b->al_source, AL_SOURCE_STATE, &state);
+            /* Prime only an empty queue with no prior completions. */
+            if (!b->al_q_count && !b->stream_completed_bytes) {
                 b->dma_pull_pos = 0u;
                 b->play_cursor = 0u;
                 b->write_cursor = b->buf_bytes ? (b->dma_slice_bytes % b->buf_bytes) : 0u;
@@ -2163,10 +2173,12 @@ static void dsbuf_Play(CPU *c) {
                 b->dma_last_frame[1] = 0;
                 b->dma_notify_credits = (b->dma_ring_count >= 5u) ? 5u : ((b->dma_ring_count > 0u) ? 1u : 0u);
                 dma_prime_silence_locked(b, 8u);
-            } else {
+            } else if (b->al_q_count && (state == AL_PAUSED || state == AL_INITIAL)) {
                 b->dma_last_tick_ns = dma_now_ns();
             }
-            if (b->al_q_count > 0u) {
+            /* A drained source still holds its processed buffers. Let DMA
+             * retire those before restarting, or Play will replay them. */
+            if (b->al_q_count && (state == AL_INITIAL || state == AL_PAUSED)) {
                 alSourcePlay(b->al_source);
                 record_al_err_locked();
             }
@@ -2221,6 +2233,7 @@ static void dsbuf_SetCurrentPosition(CPU *c) {
     ds_buffer_t *b = buf_from_obj_locked(self, NULL);
     if (b && b->buf_bytes > 0u) {
         pos %= b->buf_bytes;
+        if (b->src_block_align) pos -= pos % b->src_block_align;
         b->play_cursor = pos;
         b->prev_notify_cursor = pos;
         if (b->is_dma_ring) {
@@ -2236,10 +2249,15 @@ static void dsbuf_SetCurrentPosition(CPU *c) {
 
 static void dsbuf_SetFormat(CPU *c) {
     uint32_t self = GTA4_ARG(c, 0), wfx_va = GTA4_ARG(c, 1);
-    if (!wfx_va) { GTA4_RET_STDCALL(c, 2, DS_OK); return; }
     pthread_mutex_lock(&g_al_lock);
     ds_buffer_t *b = buf_from_obj_locked(self, NULL);
-    if (b) {
+    /* A secondary buffer keeps its creation format for the life of its queue. */
+    if (b && !b->is_primary) {
+        pthread_mutex_unlock(&g_al_lock);
+        GTA4_RET_STDCALL(c, 2, DSERR_INVALIDCALL);
+        return;
+    }
+    if (b && wfx_va) {
         ds_wfx_parsed_t fmt;
         parse_waveformat_va(wfx_va, &fmt);
         b->format_tag      = fmt.format_tag;

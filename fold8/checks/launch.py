@@ -12,12 +12,23 @@ import apk
 HERE = Path(__file__).resolve().parent
 KOTLIN = apk.MAIN / "java/com/gta4recomp"
 PROFILE_PROBE = r'''
-#include "runtime/win32/win32_common.h"
-#include <stdio.h>
+#define GTA4_FOLD8_CE 1
+#define __ANDROID__ 1
+#include "runtime/win32/offline_trilogy_shim.c"
+#include <unistd.h>
 int main(int argc, char **argv) {
     char dir[1300], id[16], guest[256], host[1500];
     if (argc != 2) return 1;
     gta4_win32_set_docs_dir("gta4_docs");
+    /* A sign-in query must not recreate the app directory. Explicit creation still must. */
+    gta4_win32_set_save_override_dir("private");
+    if (rmdir("private") || rgsc_get_active_profile_id64(id) != 0xF0000001u ||
+        strcmp(id, "F0000001") || !access("private", F_OK)) return 4;
+    if (!gta4_win32_get_profile_save_dir(dir, sizeof(dir), id, sizeof(id), 1) ||
+        access("private", F_OK)) return 5;
+    gta4_win32_set_save_override_dir(NULL);
+    if (setenv("GTA4_SAVE_DIR", "env", 1) || rgsc_get_active_profile_id64(id) != 0xF0000001u ||
+        access("env", F_OK)) return 6;
     gta4_win32_set_save_override_dir(argv[1]);
     if (!gta4_win32_get_profile_save_dir(dir, sizeof(dir), id, sizeof(id), 1)) return 2;
     snprintf(guest, sizeof(guest), "C:\\Users\\Player\\Documents\\Rockstar Games\\GTA IV\\Profiles\\%s\\SGTA400", id);
@@ -31,13 +42,14 @@ int main(int argc, char **argv) {
 def verify_save_path(tmp):
     # Compare the Kotlin picker path with JNI and run the real Win32 path resolver.
     importer = (KOTLIN / "MainActivity.kt").read_text()
-    if ("File(filesDir, Fold8Ce.PROFILE)" not in importer or
-            'val dst = File(saveDir, "SGTA400")' not in importer):
+    if ("File(filesDir.canonicalFile, Fold8Ce.PROFILE)" not in importer or
+            "nativeImportSlot(dir.absolutePath, bytes)" not in importer):
         raise SystemExit("Review the Android save path fixture against the updated importer")
     kotlin = (KOTLIN / "Fold8Ce.kt").read_text()
     profile = re.search(r'const val PROFILE = "([^"]+)"', kotlin)[1]
     cpp = (apk.MAIN / "cpp/jni_bridge.cpp").read_text()
     if (profile != "gta4_docs/Rockstar Games/GTA IV/Profiles/F0000001" or
+            'JoinPath(profile, "SGTA400")' not in cpp or
             f'JoinPath(docs_dir, "{profile.split("/", 1)[1]}")' not in cpp or
             "gta4_win32_set_save_override_dir(save_dir.c_str())" not in cpp):
         raise SystemExit("Review the updated app-specific save path")
@@ -108,7 +120,7 @@ def main():
         subprocess.run([java, "-Xmx1g", "-cp", cp, "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler",
                         "-no-stdlib", "-no-reflect", "-jvm-target", "17", "-classpath", stdlib,
                         "-d", classes, KOTLIN / "Fold8Ce.kt", KOTLIN / "FoldFrameRate.kt",
-                        HERE / "launch.kt"], check=True)
+                        KOTLIN / "FoldBattery.kt", HERE / "launch.kt"], check=True)
         inputs = [args.game_dir.resolve()] if args.game_dir else []
         subprocess.run([java, "-cp", f"{classes}{os.pathsep}{stdlib}",
                         "com.gta4recomp.LaunchKt", tmp, *inputs], check=True)

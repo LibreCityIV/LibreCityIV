@@ -70,7 +70,7 @@ def gap(a, b):
     return math.dist(a["pos"], b["pos"])
 
 
-def match(arm, win, radius=10, speed_delta=math.inf):
+def match(arm, win, radius=10, speed_delta=math.inf, *, compatible=None):
     # Each prefix can skip either endpoint or add both. The cost excludes
     # GPU readings, number of displays and performance of those displays.
     empty = (0, 0, [])
@@ -80,7 +80,8 @@ def match(arm, win, radius=10, speed_delta=math.inf):
         for j, b in enumerate(win):
             options = [current[-1], previous[j+1]]
             d = gap(a, b)
-            if d <= radius and abs(a["speed"]-b["speed"]) <= speed_delta:
+            if (d <= radius and abs(a["speed"]-b["speed"]) <= speed_delta
+                    and (compatible is None or compatible(a, b))):
                 n, score, pairs = previous[j]
                 options.append((n+1, score-d, pairs+[(a, b)]))
             current.append(max(options, key=lambda x: x[:2]))
@@ -141,6 +142,8 @@ def check_route(a, b, limits):
 def analyze(arm, win, offsets, zone, pad_ms=100, limits=(100, 750), *, other_is_arm=False):
     # Keep the original API and output for comparisons against Winlator.
     platforms = ("ARM64_A", "ARM64_B") if other_is_arm else ("ARM64", "Winlator")
+    if other_is_arm:
+        cadence.same_package((arm, win))
     a = drive_path.read(arm/"fold-drive.csv", False)[0]
     b = drive_path.read(win/("fold-drive.csv" if other_is_arm else "events.json"), not other_is_arm)[0]
     check_route(a, b, limits)

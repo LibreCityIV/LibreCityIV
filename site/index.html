@@ -33,7 +33,7 @@ pre{overflow-x:auto;background:#202936;padding:15px 19px;border-radius:6px;font-
 <header>
 <h1>GTA IV on Android ARM64</h1>
 <p>LibreCity IV is an experimental native Android port and remaster of <b>Grand Theft Auto IV</b> (GTA 4). We use static recompilation of the PC Complete Edition to work on the engine and add optional mods while keeping Liberty City’s muted light, heavy cars and unpredictable streets.</p>
-<nav aria-label="Project"><a href="https://github.com/LibreCityIV/LibreCityIV">View source on GitHub ↗</a><a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/RECOMP-PLAN.md">Roadmap</a><a href="https://github.com/LibreCityIV/LibreCityIV/issues">Open tasks</a><a lang="ru" href="https://github.com/LibreCityIV/LibreCityIV/blob/main/docs/ru.md">По-русски</a></nav>
+<nav aria-label="Project"><a href="https://github.com/LibreCityIV/LibreCityIV">View source on GitHub ↗</a><a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/RECOMP-PLAN.md">Project plan</a><a href="https://github.com/LibreCityIV/LibreCityIV/issues">Open tasks</a><a lang="ru" href="https://github.com/LibreCityIV/LibreCityIV/blob/main/docs/ru.md">По-русски</a></nav>
 <aside><strong>No public ARM64 APK.</strong> The old releases are for the retired Winlator installer. Playing requires your own compatible PC copy.</aside>
 </header>
 <section>
@@ -48,7 +48,7 @@ pre{overflow-x:auto;background:#202936;padding:15px 19px;border-radius:6px;font-
 </section>
 <section>
 <h2>How does the engine run on Android?</h2>
-<p>The <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/ARCHITECTURE.md">runtime</a> runs recompiled x86 game functions on ARM64 and maps Direct3D 9 rendering to Vulkan through DXVK. The input is the Windows PC Complete Edition 1.2.0.59. The ARM64 build runs without Winlator. Current work includes frame pacing, shadow rendering and save integrity.</p>
+<p>The <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/ARCHITECTURE.md">runtime</a> runs recompiled x86 game functions on ARM64 and maps Direct3D 9 rendering to Vulkan through DXVK. The input is the Windows PC Complete Edition 1.2.0.59. The ARM64 build runs without Winlator. We aim for a steady 30 FPS on a warm Fold8. The <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/RECOMP-PLAN.md#first">current milestone</a> covers save recovery, reproducible builds and reliable measurement of display gaps and energy use.</p>
 <h3>What has run on a phone?</h3>
 <p>On 22 December 2026 an early Galaxy Z Fold8 build completed the opening mission and reloaded manual and automatic saves after restarts. A full playthrough and a performance advantage over Winlator remain unverified. <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/evidence/iv-mission.csv">31 mission checkpoints</a></p>
 <h3>Did batching help?</h3>

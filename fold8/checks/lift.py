@@ -168,8 +168,10 @@ def main():
         parser.add_argument("--" + key, type=Path, required=True)
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--ordered-sse", action="store_true", help="Preserve Intel NaN selection on SIMD arithmetic")
-    modes.add_argument("--promote-registers", nargs="?", const="on", choices=("on", "experimental-fp", "precise"),
-                       help="Local registers. precise includes ordered SSE and local flags. experimental-fp may change NaNs")
+    modes.add_argument("--promote-registers", nargs="?", const="on", choices=lift_inputs.PROMOTIONS[1:],
+                       help="Local registers. precise includes ordered SSE and local flags. Experimental "
+                            "precise-ordered orders guest accesses and precise-chain also shares scalar NaN "
+                            "checks. experimental-fp may change NaNs")
     args = parser.parse_args()
     out = args.out.resolve()
     if out.exists() or any(out.is_relative_to(p.resolve()) for p in (ce.ROOT, args.pe.parent, args.cfg, args.pcrecomp)):

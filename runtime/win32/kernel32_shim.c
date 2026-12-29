@@ -11,6 +11,7 @@
 #define _FILE_OFFSET_BITS 64
 
 #include "win32_common.h"
+#include "iv_slot.h"
 #include "../host/benchmark.h"
 #include "../core/dispatch.h"
 #include "../core/mem.h"
@@ -68,6 +69,13 @@ static _Thread_local uint32_t g_tls_stack_size      = 0u;
 static uint32_t               g_next_tid            = 2000u;
 
 static int                    g_shutting_down       = 0;
+#ifdef GTA4_FOLD8_CE
+static int g_ce_close_wake;
+
+void gta4_win32_enable_close_wake(void) {
+    __atomic_store_n(&g_ce_close_wake, 1, __ATOMIC_RELEASE);
+}
+#endif
 /* High word: first caller (zero if none). Low word: the complete DWORD.
  * Publish them together, even if a worker exits while main is unwinding. */
 static uint64_t               g_guest_exit          = 0;
@@ -544,8 +552,12 @@ void gta4_win32_set_save_override_dir(const char *dir) {
     gta4_win32_invalidate_path_cache();
 }
 
+int gta4_win32_has_explicit_save_override(void) {
+    return g_save_override_dir[0] != '\0';
+}
+
 const char *gta4_win32_get_save_override_dir(void) {
-    if (g_save_override_dir[0]) return g_save_override_dir;
+    if (gta4_win32_has_explicit_save_override()) return g_save_override_dir;
     const char *env = getenv("GTA4_SAVE_DIR");
     return (env && env[0]) ? env : NULL;
 }
@@ -1112,8 +1124,8 @@ int gta4_win32_resolve_path(const char *win_path, char *out_host, size_t cap, in
  * 4-Step Atomic Save Commit (.tmp -> fflush+fsync -> .bak -> rename) & Recovery
  * ============================================================================ */
 static int fsync_parent_dir(const char *path) {
-    char dir[1024];
-    snprintf(dir, sizeof(dir), "%s", path);
+    char dir[1060];
+    if (snprintf(dir, sizeof(dir), "%s", path) >= (int)sizeof(dir)) return -1;
     char *slash = strrchr(dir, '/');
     if (slash) {
         if (slash == dir) dir[1] = '\0';
@@ -1121,12 +1133,11 @@ static int fsync_parent_dir(const char *path) {
     } else {
         snprintf(dir, sizeof(dir), ".");
     }
-    int dfd = open(dir, O_RDONLY);
-    if (dfd >= 0) {
-        (void)fsync(dfd);
-        close(dfd);
-    }
-    return 0;
+    int dfd = open(dir, O_RDONLY | O_DIRECTORY);
+    if (dfd < 0) return -1;
+    int rc = fsync(dfd);
+    if (close(dfd)) return -1;
+    return rc;
 }
 
 static int copy_fd_exact(int src_fd, int dst_fd) {
@@ -1210,7 +1221,7 @@ static int stage_copy(const char *src_path, const char *tmp_dst) {
         return -1;
     }
     int rc = copy_fd_exact(sfd, dfd);
-    if (rc == 0 && fsync(dfd) != 0 && errno != EINVAL) rc = -1;
+    if (rc == 0 && fsync(dfd) != 0) rc = -1;
     if (close(dfd) != 0) rc = -1;
     close(sfd);
     if (rc != 0) {
@@ -1228,8 +1239,7 @@ static int copy_claimed_file(const char *src_path, const char *dst_path) {
         unlink(tmp_dst);
         return -1;
     }
-    (void)fsync_parent_dir(dst_path);
-    return 0;
+    return fsync_parent_dir(dst_path);
 }
 
 static int copy_file_atomic(const char *src_path, const char *dst_path) {
@@ -1244,9 +1254,136 @@ static int copy_file_atomic(const char *src_path, const char *dst_path) {
     return rc;
 }
 
+static int numbered_slot(const char *path, const char *suffix) {
+#ifdef GTA4_FOLD8_CE
+    const char *name = strrchr(path, '/');
+    name = name ? name + 1 : path;
+    return !strncasecmp(name, "SGTA4", 5) && isdigit((unsigned char)name[5]) &&
+           isdigit((unsigned char)name[6]) && !strcasecmp(name + 7, suffix);
+#else
+    (void)path;
+    (void)suffix;
+    return 0;
+#endif
+}
+
+/* Private publication files are hidden in directory listings. Guest writes
+ * to them could destroy the only complete generation between two renames. */
+static int slot_sidecar(const char *path) {
+    return numbered_slot(path, ".tmp") || numbered_slot(path, ".bak") ||
+           numbered_slot(path, ".bak.tmp");
+}
+
+typedef struct {
+    int fd;
+    size_t size;
+} slot_file_t;
+
+static int read_slot_at(const void *src, size_t offset, void *dst, size_t n) {
+    const slot_file_t *file = src;
+    return pread(file->fd, dst, n, (off_t)offset) == (ssize_t)n ? 0 : -1;
+}
+
+typedef enum { SAVE_CURRENT_EPISODE, SAVE_IMPORT_IV } save_policy_t;
+
+/* Return -1 on I/O failure. Unknown formats are not evidence of corruption. */
+static int slot_file_status(const char *path, slot_file_t *out, save_policy_t policy) {
+    int fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+    if (fd < 0) return -1;
+    struct stat st;
+    if (fstat(fd, &st) || !S_ISREG(st.st_mode)) {
+        close(fd);
+        return -1;
+    }
+    slot_file_t file = {fd, (size_t)st.st_size};
+    int episode = policy == SAVE_CURRENT_EPISODE && gta4_trilogy_get_episode() != GTA4_EPISODE_IV;
+    int status = file.size && episode ? GTA4_SLOT_UNKNOWN :
+                 gta4_classify_slot_reader(&file, file.size, read_slot_at);
+    if (out) *out = file;
+    else close(fd);
+    return status;
+}
+
+static int same_slot_bytes(const slot_file_t *live, const slot_file_t *pending) {
+    if (live->size != pending->size) return 0;
+    uint8_t a[4096], b[4096];
+    for (size_t pos = 0; pos < live->size; ) {
+        size_t n = live->size - pos;
+        if (n > sizeof(a)) n = sizeof(a);
+        if (read_slot_at(live, pos, a, n) || read_slot_at(pending, pos, b, n)) return -1;
+        if (memcmp(a, b, n)) return 0;
+        pos += n;
+    }
+    return 1;
+}
+
+/* A stop between the two renames can leave the sole previous generation
+ * in .bak.tmp. Resolve this before cleanup or opening another writer.
+ * Return 1 when the live slot was restored, 0 otherwise, -1 on failure. */
+static int retain_slot_backup(const char *target, const char *pending, save_policy_t policy) {
+    if (!numbered_slot(target, "")) return 0;
+    char bak[1060], staged[1072];
+    if (snprintf(bak, sizeof(bak), "%s.bak", target) >= (int)sizeof(bak)) return -1;
+    snprintf(staged, sizeof(staged), "%s.tmp", bak);
+    struct stat st;
+    if (lstat(staged, &st)) return errno == ENOENT ? 0 : -1;
+    if (!S_ISREG(st.st_mode)) return -1;
+    if (!st.st_size) return unlink(staged);
+    /* A stale .tmp is not proof that .bak.tmp is an unfinished copy.
+     * It might be the only complete IV generation after another stop. */
+    int has_pending = !lstat(pending, &st);
+    if (has_pending ? !S_ISREG(st.st_mode) : errno != ENOENT) return -1;
+    int previous = slot_file_status(staged, NULL, policy);
+    if (previous < 0) return -1;
+    int current = GTA4_SLOT_INVALID;
+    if (!lstat(target, &st)) {
+        current = slot_file_status(target, NULL, policy);
+        if (current < 0) return -1;
+    } else if (errno != ENOENT || previous != GTA4_SLOT_IV_STRUCTURED) return -1;
+    if (has_pending && previous != GTA4_SLOT_IV_STRUCTURED) {
+        /* Never discard a possible opaque original with no usable source. */
+        if (previous == GTA4_SLOT_UNKNOWN && current == GTA4_SLOT_INVALID &&
+            slot_file_status(bak, NULL, policy) != GTA4_SLOT_IV_STRUCTURED) return -1;
+        return unlink(staged);
+    }
+    if (current == GTA4_SLOT_IV_STRUCTURED && (has_pending || previous == GTA4_SLOT_INVALID))
+        return unlink(staged);
+    if (!lstat(bak, &st)) {
+        if (!S_ISREG(st.st_mode)) return -1;
+        if (previous == GTA4_SLOT_IV_STRUCTURED && current == GTA4_SLOT_INVALID) {
+            if (rename(staged, target) || fsync_parent_dir(target)) return -1;
+            return 1;
+        }
+        /* Complete the rotation in either direction between IV and opaque
+         * data. A second pending file makes a usable backup ambiguous. */
+        int mixed = (current == GTA4_SLOT_UNKNOWN && previous == GTA4_SLOT_IV_STRUCTURED) ||
+                    (current == GTA4_SLOT_IV_STRUCTURED && previous == GTA4_SLOT_UNKNOWN);
+        if (!mixed) return 0;
+        if (has_pending && slot_file_status(bak, NULL, policy) != GTA4_SLOT_INVALID) return -1;
+    } else if (errno != ENOENT || previous == GTA4_SLOT_INVALID) return -1;
+    if (rename(staged, bak)) return -1;
+    return fsync_parent_dir(bak);
+}
+
+/* Until the backup copy is gone, the pending file tells recovery that
+ * .bak.tmp may be a short prefix. A failed unlink must not turn it into
+ * an apparently finished backup on the next launch. */
+static void discard_failed_save(const char *target, const char *pending) {
+    if (numbered_slot(target, "")) {
+        char staged[1072];
+        struct stat st;
+        if (snprintf(staged, sizeof(staged), "%s.bak.tmp", target) >= (int)sizeof(staged)) return;
+        /* A directory blocking creation cannot contain a partial file
+         * at this path. Leave it untouched and discard our failed write. */
+        if (!lstat(staged, &st) ? !S_ISDIR(st.st_mode) : errno != ENOENT) return;
+    }
+    unlink(pending);
+}
+
 /* Preserve the current backup until publication succeeds. A failed stage
  * leaves both known-good versions in place. The caller owns tmp_path. */
-static int publish_save(const char *target_path, const char *tmp_path) {
+static int publish_save(const char *target_path, const char *tmp_path, save_policy_t policy,
+                        int *structured_iv) {
     char bak[1060], staged[1072];
     if (snprintf(bak, sizeof(bak), "%s.bak", target_path) >= (int)sizeof(bak)) return -1;
     snprintf(staged, sizeof(staged), "%s.tmp", bak);
@@ -1254,6 +1391,28 @@ static int publish_save(const char *target_path, const char *tmp_path) {
     int exists = lstat(target_path, &st) == 0;
     if (exists ? !S_ISREG(st.st_mode) : errno != ENOENT) return -1;
     int rotate = exists && st.st_size > 0;
+    if (numbered_slot(target_path, "")) {
+        slot_file_t pending = {-1, 0}, live = {-1, 0};
+        int next = slot_file_status(tmp_path, &pending, policy);
+        int current = rotate ? slot_file_status(target_path, &live, policy) : GTA4_SLOT_UNKNOWN;
+        /* Retrying the same bytes must not consume the last distinct copy,
+         * even when neither file's format is known to the runtime. */
+        int same = rotate && current >= 0 && next >= 0 ? same_slot_bytes(&live, &pending) : 0;
+        if (live.fd >= 0) close(live.fd);
+        if (pending.fd >= 0) close(pending.fd);
+        if (current < 0 || next < 0 || next == GTA4_SLOT_INVALID || same < 0) return -1;
+        if (policy == SAVE_IMPORT_IV && next != GTA4_SLOT_IV_STRUCTURED) return -1;
+        if (structured_iv) *structured_iv = next == GTA4_SLOT_IV_STRUCTURED;
+        if (current == GTA4_SLOT_INVALID || same) rotate = 0;
+        if (rotate && current == GTA4_SLOT_UNKNOWN && next == GTA4_SLOT_UNKNOWN) {
+            /* Two unrecognized files (including prefixes shorter than the
+             * header) must not displace the last known complete IV slot. */
+            if (!lstat(bak, &st)) {
+                int previous = slot_file_status(bak, NULL, policy);
+                if (previous < 0 || previous == GTA4_SLOT_IV_STRUCTURED) return -1;
+            } else if (errno != ENOENT) return -1;
+        }
+    }
     if (rotate) {
         if (lstat(bak, &st) == 0 ? !S_ISREG(st.st_mode) : errno != ENOENT) return -1;
         if (stage_copy(target_path, staged)) return -1;
@@ -1267,12 +1426,39 @@ static int publish_save(const char *target_path, const char *tmp_path) {
         (void)rename(staged, target_path);
         return -1;
     }
-    (void)fsync_parent_dir(target_path);
-    return 0;
+    /* A failed directory sync leaves the renames visible but unconfirmed. */
+    return fsync_parent_dir(target_path);
 }
 
-static int write_claimed_file(const char *target_path, const void *data, size_t size) {
+/* Called under the slot claim, before recovery or cleanup can move a file.
+ * A prior episode may own any of the four paths in an interrupted commit. */
+static int iv_import_paths_allowed(const char *target) {
+    const char *suffix[] = {"", ".bak", ".tmp", ".bak.tmp"};
+    for (size_t i = 0; i < sizeof(suffix) / sizeof(suffix[0]); ++i) {
+        char path[1072];
+        if (snprintf(path, sizeof(path), "%s%s", target, suffix[i]) >= (int)sizeof(path)) return 0;
+        int fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+        if (fd < 0) {
+            if (errno == ENOENT) continue;
+            return 0;
+        }
+        struct stat st;
+        uint8_t header[32];
+        int ok = !fstat(fd, &st) && S_ISREG(st.st_mode);
+        if (ok) {
+            size_t n = (size_t)st.st_size < sizeof(header) ? (size_t)st.st_size : sizeof(header);
+            ok = pread(fd, header, n, 0) == (ssize_t)n && !gta4_slot_episode_title(header, n);
+        }
+        close(fd);
+        if (!ok) return 0;
+    }
+    return 1;
+}
+
+static int write_claimed_file(const char *target_path, const void *data, size_t size,
+                              save_policy_t policy) {
     if (!target_path || (!data && size > 0u)) return -1;
+    if (policy == SAVE_IMPORT_IV && !iv_import_paths_allowed(target_path)) return -1;
 
     char parent[1024];
     snprintf(parent, sizeof(parent), "%s", target_path);
@@ -1286,6 +1472,7 @@ static int write_claimed_file(const char *target_path, const void *data, size_t 
     if (snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", target_path) >= (int)sizeof(tmp_path)) return -1;
 
     /* Step 1: write to .tmp */
+    if (retain_slot_backup(target_path, tmp_path, policy) < 0) return -1;
     int out = open_save_temp(tmp_path, O_WRONLY);
     if (out < 0) return -1;
     FILE *fp = fdopen(out, "wb");
@@ -1303,7 +1490,7 @@ static int write_claimed_file(const char *target_path, const void *data, size_t 
         return -1;
     }
     int fd = fileno(fp);
-    if (fd >= 0 && fsync(fd) != 0 && errno != EINVAL) {
+    if (fd < 0 || fsync(fd) != 0) {
         fclose(fp);
         unlink(tmp_path);
         return -1;
@@ -1313,28 +1500,41 @@ static int write_claimed_file(const char *target_path, const void *data, size_t 
         return -1;
     }
 
-    if (publish_save(target_path, tmp_path)) {
-        unlink(tmp_path);
+    if (publish_save(target_path, tmp_path, policy, NULL)) {
+        discard_failed_save(target_path, tmp_path);
         return -1;
     }
     return 0;
 }
 
-int gta4_atomic_write_file(const char *target_path, const void *data, size_t size) {
+static int atomic_write_file(const char *target_path, const void *data, size_t size,
+                             save_policy_t policy) {
     if (!target_path || !*target_path) return -1;
 #ifdef GTA4_FOLD8_CE
     save_claim_t claim;
     if (!save_claim(&claim, target_path)) return -1;
 #endif
-    int rc = write_claimed_file(target_path, data, size);
+    int rc = write_claimed_file(target_path, data, size, policy);
 #ifdef GTA4_FOLD8_CE
     save_release(&claim);
 #endif
     return rc;
 }
 
+int gta4_atomic_write_file(const char *target_path, const void *data, size_t size) {
+    return atomic_write_file(target_path, data, size, SAVE_CURRENT_EPISODE);
+}
+
+int gta4_import_iv_slot(const char *target_path, const void *data, size_t size) {
+    if (!target_path || !numbered_slot(target_path, "") || size > (16u << 20) ||
+        gta4_classify_slot(data, size) != GTA4_SLOT_IV_STRUCTURED) return -1;
+    return atomic_write_file(target_path, data, size, SAVE_IMPORT_IV);
+}
+
 static int recover_claimed_file(const char *target_path) {
     if (!target_path || !target_path[0]) return -1;
+    /* Attribute queries on a backup must not consume the slot's .bak.tmp. */
+    if (slot_sidecar(target_path)) return 0;
 
     char tmp_path[1060];
     char bak_path[1060];
@@ -1343,17 +1543,33 @@ static int recover_claimed_file(const char *target_path) {
     snprintf(bak_path, sizeof(bak_path), "%s.bak", target_path);
     snprintf(bak_tmp_path, sizeof(bak_tmp_path), "%s.bak.tmp", target_path);
 
+    int retained = retain_slot_backup(target_path, tmp_path, SAVE_CURRENT_EPISODE);
+    if (retained < 0) return -1;
     struct stat st_tmp;
     if (stat(tmp_path, &st_tmp) == 0) {
         unlink(tmp_path);
     }
+    if (retained) return 1;
     if (stat(bak_tmp_path, &st_tmp) == 0) {
         unlink(bak_tmp_path);
     }
 
     struct stat st_target, st_bak;
-    int has_target = (stat(target_path, &st_target) == 0 && S_ISREG(st_target.st_mode) && st_target.st_size > 0);
-    int has_bak    = (stat(bak_path, &st_bak) == 0 && S_ISREG(st_bak.st_mode) && st_bak.st_size > 0);
+    int slot = numbered_slot(target_path, "");
+    int found = slot ? lstat(target_path, &st_target) : stat(target_path, &st_target);
+    if (slot && (found ? errno != ENOENT : !S_ISREG(st_target.st_mode))) return -1;
+    int has_target = !found && S_ISREG(st_target.st_mode) && st_target.st_size > 0;
+    int has_bak = stat(bak_path, &st_bak) == 0 && S_ISREG(st_bak.st_mode) && st_bak.st_size > 0;
+    if (has_bak && slot) {
+        int current = has_target ? slot_file_status(target_path, NULL, SAVE_CURRENT_EPISODE) : GTA4_SLOT_INVALID;
+        if (current < 0) return -1;
+        if (current != GTA4_SLOT_INVALID) return 0;
+        int backup = slot_file_status(bak_path, NULL, SAVE_CURRENT_EPISODE);
+        if (backup < 0 || backup == GTA4_SLOT_INVALID) return -1;
+        /* Never replace nonempty bytes from an unrecognized backup. */
+        if (has_target && backup != GTA4_SLOT_IV_STRUCTURED) return 0;
+        has_target = 0;
+    }
     if (!has_target && has_bak) {
         if (copy_claimed_file(bak_path, target_path) == 0) {
             return 1; /* recovered from .bak */
@@ -1423,7 +1639,7 @@ typedef struct wait_link {
     struct wait_link *next;
 } wait_link_t;
 
-typedef struct {
+typedef struct kobj {
     hobj_kind_t kind;
     wait_link_t *groups; /* protected by this object's mutex */
     int         in_use;
@@ -1441,8 +1657,10 @@ typedef struct {
             size_t   mem_pos;
             int      mem_need_free;
             int      is_atomic_save;
+            int      replaces_save;
             int      is_benchmark_txt;
             int      write_err;
+            uint32_t save_views, save_writes; /* guarded by g_mapview_lock */
             char     save_target[1024];
             char     save_tmp[1060];
 #ifdef GTA4_FOLD8_CE
@@ -1454,6 +1672,8 @@ typedef struct {
             uint64_t max_size;
             uint32_t protect;
             uint8_t *anon_buf;
+            struct kobj *save_file; /* pin until the last writable mapping reference */
+            int      read_only_save;
             char     name[128];
         } mapping;
         struct {
@@ -1485,6 +1705,9 @@ typedef struct {
             uint32_t        start_va;
             uint32_t        param;
             uint32_t        exit_code;
+#ifdef GTA4_FOLD8_CE
+            uint64_t        retiring_wait; /* CE work semaphore and worker, scoped to this thread */
+#endif
             int             suspended;
             int             exited;
             int             cleanup_ready;
@@ -1666,6 +1889,14 @@ static void normalize_benchmark_txt_file(const char *path) {
     fclose(out);
 }
 
+/* CE can ignore CloseHandle's return after a successful WriteFile. Publish
+ * the outcome without calling into Android under the handle-table lock.
+ * Keep a failed close visible through shutdown and Activity recreation. */
+static int g_iv_save_unconfirmed;
+int gta4_win32_iv_save_unconfirmed(void) {
+    return __atomic_load_n(&g_iv_save_unconfirmed, __ATOMIC_ACQUIRE);
+}
+
 static int file_finalize_before_close_locked(kobj_t *obj) {
     if (!obj->u.file.is_atomic_save) return 1;
 
@@ -1683,13 +1914,21 @@ static int file_finalize_before_close_locked(kobj_t *obj) {
         same_file = !fstat(fd, &opened) && !lstat(obj->u.file.save_tmp, &pending) &&
                     opened.st_dev == pending.st_dev && opened.st_ino == pending.st_ino;
         if (!same_file) ok = 0;
-        if (ok && fsync(fd) != 0 && errno != EINVAL) ok = 0;
+        if (ok && fsync(fd) != 0) ok = 0;
         if (close(fd) != 0) ok = 0;
         obj->u.file.fd = -1;
     }
-    if (ok) ok = publish_save(obj->u.file.save_target, obj->u.file.save_tmp) == 0;
-    if (!ok && same_file) unlink(obj->u.file.save_tmp);
+    int structured_iv = 0;
+    if (ok) ok = publish_save(obj->u.file.save_target, obj->u.file.save_tmp,
+                              SAVE_CURRENT_EPISODE, &structured_iv) == 0;
+    if (!ok && same_file) discard_failed_save(obj->u.file.save_target, obj->u.file.save_tmp);
 #ifdef GTA4_FOLD8_CE
+    /* CE saves with CREATE_ALWAYS. A handle seeded from an existing file
+     * can still look complete after no write or a one-byte update. Keep
+     * opaque replacements, but do not assure the player that IV can load one. */
+    if ((!ok || obj->u.file.replaces_save) &&
+        numbered_slot(obj->u.file.save_target, "") && gta4_trilogy_get_episode() == GTA4_EPISODE_IV)
+        __atomic_store_n(&g_iv_save_unconfirmed, !ok || !structured_iv, __ATOMIC_RELEASE);
     save_release(&obj->u.file.claim);
 #endif
     return ok;
@@ -1734,6 +1973,8 @@ static uint32_t htbl_alloc(hobj_kind_t kind, kobj_t **out_obj) {
     return 0u;
 }
 
+static int htbl_release_locked(kobj_t *obj);
+
 static int kobj_destroy_locked(kobj_t *obj) {
     if (!obj || !obj->in_use) return 0;
     int ok = 1;
@@ -1753,10 +1994,15 @@ static int kobj_destroy_locked(kobj_t *obj) {
             }
         }
     } else if (obj->kind == HOBJ_MAPPING) {
+        kobj_t *file = obj->u.mapping.save_file;
         if (obj->u.mapping.fd >= 0) {
-            close(obj->u.mapping.fd);
+            if (close(obj->u.mapping.fd)) {
+                if (file) __atomic_store_n(&file->u.file.write_err, 1, __ATOMIC_RELEASE);
+                ok = 0;
+            }
             obj->u.mapping.fd = -1;
         }
+        if (file && !htbl_release_locked(file)) ok = 0;
         free(obj->u.mapping.anon_buf);
         obj->u.mapping.anon_buf = NULL;
     } else if (obj->kind == HOBJ_FIND) {
@@ -1797,17 +2043,22 @@ static kobj_t *htbl_acquire(uint32_t h) {
     return obj;
 }
 
-static void htbl_release(kobj_t *obj) {
-    if (!obj) return;
-    pthread_mutex_lock(&g_htbl_lock);
+static int htbl_release_locked(kobj_t *obj) {
     if (obj->ref_cnt > 0u) obj->ref_cnt--;
     if (obj->in_use && obj->closed && obj->ref_cnt == 0u) {
-        if (obj->kind != HOBJ_THREAD || obj->u.thread.cleanup_ready) {
-            if (!kobj_destroy_locked(obj))
-                fprintf(stderr, "[VFS] deferred save publication failed\n");
-        }
+        if (obj->kind != HOBJ_THREAD || obj->u.thread.cleanup_ready)
+            return kobj_destroy_locked(obj);
     }
+    return 1;
+}
+
+static int htbl_release(kobj_t *obj) {
+    if (!obj) return 1;
+    pthread_mutex_lock(&g_htbl_lock);
+    int ok = htbl_release_locked(obj);
     pthread_mutex_unlock(&g_htbl_lock);
+    if (!ok) fprintf(stderr, "[VFS] deferred file or mapping close failed\n");
+    return ok;
 }
 
 /* Called under the object lock. Group waiters always drop the group
@@ -2083,10 +2334,9 @@ typedef struct {
     uint32_t view_va;
     uint32_t raw_va;
     size_t   size;
-    int      fd;
     uint64_t file_offset;
-    int      writable;
     int      is_stream;
+    kobj_t  *write_mapping; /* owns the descriptor for writeback */
 } map_view_entry_t;
 
 static pthread_mutex_t  g_mapview_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -2571,7 +2821,11 @@ static void make_abs_timeout(struct timespec *ts, uint32_t timeout_ms) {
     }
 }
 
-static uint32_t wait_handle_impl(uint32_t handle, uint32_t timeout_ms, int *loader) {
+static uint32_t wait_handle_impl(uint32_t handle, uint32_t timeout_ms, int *loader,
+                                 uint32_t ce_worker) {
+#ifndef GTA4_FOLD8_CE
+    (void)ce_worker;
+#endif
     flush_self_qos_if_pending();
     if (gta4_win32_is_shutting_down()) {
         gta4_win32_maybe_unwind_worker();
@@ -2589,7 +2843,7 @@ static uint32_t wait_handle_impl(uint32_t handle, uint32_t timeout_ms, int *load
         timeout_ms = 0;
     }
     struct timespec deadline;
-    int has_deadline = (timeout_ms != 0xFFFFFFFFu);
+    int has_deadline = timeout_ms && timeout_ms != UINT32_MAX;
     if (has_deadline) make_abs_timeout(&deadline, timeout_ms);
 
     uint32_t res = GTA4_WAIT_OBJECT_0;
@@ -2637,6 +2891,16 @@ static uint32_t wait_handle_impl(uint32_t handle, uint32_t timeout_ms, int *load
     } else if (obj->kind == HOBJ_SEMAPHORE) {
         pthread_mutex_lock(&obj->u.sem.mtx);
         while (obj->u.sem.count <= 0 && !gta4_win32_is_shutting_down()) {
+#ifdef GTA4_FOLD8_CE
+            /* The retiring worker checks its stop bit on the timeout path.
+             * Leave real work, all peers and their original deadlines alone. */
+            if (ce_worker && g_tls_thread_obj &&
+                __atomic_load_n(&g_tls_thread_obj->u.thread.retiring_wait, __ATOMIC_ACQUIRE)
+                    == (((uint64_t)handle << 32) | ce_worker)) {
+                res = GTA4_WAIT_TIMEOUT;
+                break;
+            }
+#endif
             if (timeout_ms == 0u) { res = GTA4_WAIT_TIMEOUT; break; }
             int rc = has_deadline
                 ? cond_timedwait_monotonic_abs(&obj->u.sem.cv, &obj->u.sem.mtx, &deadline)
@@ -2668,7 +2932,7 @@ static uint32_t wait_handle_impl(uint32_t handle, uint32_t timeout_ms, int *load
 }
 
 uint32_t gta4_wait_handle(uint32_t handle, uint32_t timeout_ms) {
-    return wait_handle_impl(handle, timeout_ms, NULL);
+    return wait_handle_impl(handle, timeout_ms, NULL, 0);
 }
 
 static pthread_mutex_t *wait_lock(kobj_t *o) {
@@ -2882,6 +3146,9 @@ int gta4_win32_is_shutting_down(void) {
 
 void gta4_win32_set_main_exit_jmpbuf(void *jmpbuf_ptr, int valid) {
     if (valid && jmpbuf_ptr) {
+#ifdef GTA4_FOLD8_CE
+        __atomic_store_n(&g_ce_close_wake, 0, __ATOMIC_RELEASE);
+#endif
         __atomic_store_n(&g_shutting_down, 0, __ATOMIC_SEQ_CST);
         g_tls_main_exit_jmpbuf = (jmp_buf *)jmpbuf_ptr;
         __atomic_store_n(&g_has_main_exit_jmpbuf, 1, __ATOMIC_RELEASE);
@@ -2939,6 +3206,15 @@ void gta4_win32_shutdown(void) {
 #endif
 
     pthread_mutex_lock(&g_htbl_lock);
+    /* A forced teardown is not the final successful unmap. The table is
+     * destroyed in index order, which can visit the file or mapping first. */
+    for (uint32_t i = 1; i < GTA4_MAX_HANDLES; ++i) {
+        kobj_t *obj = &g_htbl[i];
+        if (obj->in_use && obj->kind == HOBJ_MAPPING && obj->u.mapping.save_file) {
+            __atomic_store_n(&obj->u.mapping.save_file->u.file.write_err, 1, __ATOMIC_RELEASE);
+            obj->u.mapping.save_file = NULL;
+        }
+    }
     for (uint32_t i = 1; i < GTA4_MAX_HANDLES; ++i) {
         if (!g_htbl[i].in_use) continue;
         if (remaining > 0u && g_htbl[i].kind == HOBJ_THREAD && !g_htbl[i].u.thread.cleanup_ready) {
@@ -2964,12 +3240,25 @@ void gta4_win32_shutdown(void) {
     }
 
     pthread_mutex_lock(&g_valloc_lock);
+    if (!remaining) {
+        for (int i = 0; i < GTA4_MAX_VALLOCS; ++i) {
+            valloc_entry_t *entry = &g_vallocs[i];
+            if (!entry->used || !entry->raw_va) continue;
+            if (entry->is_stream) (void)gta4_stream_free(entry->raw_va);
+            else (void)gta4_heap_free(entry->raw_va);
+        }
+    }
     memset(g_vallocs, 0, sizeof(g_vallocs));
     pthread_mutex_unlock(&g_valloc_lock);
 
     pthread_mutex_lock(&g_mapview_lock);
-    for (int i = 0; i < GTA4_MAX_MAP_VIEWS; ++i) {
-        if (g_mapviews[i].used && g_mapviews[i].fd >= 0) close(g_mapviews[i].fd);
+    if (!remaining) {
+        for (int i = 0; i < GTA4_MAX_MAP_VIEWS; ++i) {
+            map_view_entry_t *entry = &g_mapviews[i];
+            if (!entry->used || !entry->raw_va) continue;
+            if (entry->is_stream) (void)gta4_stream_free(entry->raw_va);
+            else (void)gta4_heap_free(entry->raw_va);
+        }
     }
     memset(g_mapviews, 0, sizeof(g_mapviews));
     pthread_mutex_unlock(&g_mapview_lock);
@@ -3626,20 +3915,29 @@ static void k32_VirtualAlloc(CPU *c) {
     uint32_t fl_type = GTA4_ARG(c, 2);
     uint32_t fl_prot = GTA4_ARG(c, 3);
 
-    if (dw_size == 0u) {
+    /* A fixed address can only commit pages inside an existing reservation.
+     * A second MEM_RESERVE must not change its state or protection. */
+    if (!dw_size || (lp_addr && (fl_type & 0x3000u) != 0x1000u)) {
         gta4_set_last_error(c, GTA4_ERROR_INVALID_PARAMETER);
         GTA4_RET_STDCALL(c, 4, 0u);
         return;
     }
 
-    uint32_t page_sz = (dw_size + 4095u) & ~4095u;
+    uint64_t span = (uint64_t)dw_size + (lp_addr & 4095u);
+    uint64_t rounded = (span + 4095u) & ~4095ull;
+    if (rounded > UINT32_MAX - 4096u) {
+        gta4_set_last_error(c, GTA4_ERROR_NOT_ENOUGH_MEMORY);
+        GTA4_RET_STDCALL(c, 4, 0u);
+        return;
+    }
+    uint32_t page_sz = (uint32_t)rounded;
+    pthread_mutex_lock(&g_valloc_lock);
     if (lp_addr != 0u) {
         uint32_t aligned_in = lp_addr & ~4095u;
-        pthread_mutex_lock(&g_valloc_lock);
         for (int i = 0; i < GTA4_MAX_VALLOCS; ++i) {
             if (g_vallocs[i].used &&
                 aligned_in >= g_vallocs[i].base_va &&
-                aligned_in < g_vallocs[i].base_va + g_vallocs[i].req_size) {
+                aligned_in + rounded <= (uint64_t)g_vallocs[i].base_va + g_vallocs[i].req_size) {
                 g_vallocs[i].committed = 1;
                 g_vallocs[i].protect   = fl_prot;
                 pthread_mutex_unlock(&g_valloc_lock);
@@ -3649,12 +3947,26 @@ static void k32_VirtualAlloc(CPU *c) {
             }
         }
         pthread_mutex_unlock(&g_valloc_lock);
+        gta4_set_last_error(c, GTA4_ERROR_INVALID_PARAMETER);
+        GTA4_RET_STDCALL(c, 4, 0u);
+        return;
+    }
 
-        if (aligned_in >= GTA4_HEAP_BASE && aligned_in + page_sz <= GTA4_STREAM_POOL_END) {
-            gta4_set_last_error(c, GTA4_ERROR_SUCCESS);
-            GTA4_RET_STDCALL(c, 4, aligned_in);
-            return;
+    /* Reserve the record without holding the table lock during allocation.
+     * A zero-length record cannot satisfy a commit, query or release. */
+    valloc_entry_t *entry = NULL;
+    for (int i = 0; i < GTA4_MAX_VALLOCS; ++i) {
+        if (!g_vallocs[i].used) {
+            entry = &g_vallocs[i];
+            *entry = (valloc_entry_t){.used = 1};
+            break;
         }
+    }
+    pthread_mutex_unlock(&g_valloc_lock);
+    if (!entry) {
+        gta4_set_last_error(c, GTA4_ERROR_NOT_ENOUGH_MEMORY);
+        GTA4_RET_STDCALL(c, 4, 0u);
+        return;
     }
 
     /* Route >= 64 KiB streaming buffers to isolated 768 MiB pool (0xC0000000..0xEFFFFFFF) */
@@ -3670,30 +3982,16 @@ static void k32_VirtualAlloc(CPU *c) {
         raw_va = gta4_heap_alloc(page_sz + 4096u, 1);
     }
 
-    if (!raw_va) {
-        gta4_set_last_error(c, GTA4_ERROR_NOT_ENOUGH_MEMORY);
-        GTA4_RET_STDCALL(c, 4, 0u);
-        return;
-    }
-
     uint32_t aligned_va = (raw_va + 4095u) & ~4095u;
     pthread_mutex_lock(&g_valloc_lock);
-    int slot = -1;
-    for (int i = 0; i < GTA4_MAX_VALLOCS; ++i) {
-        if (!g_vallocs[i].used) { slot = i; break; }
-    }
-    if (slot >= 0) {
-        g_vallocs[slot].used      = 1;
-        g_vallocs[slot].base_va   = aligned_va;
-        g_vallocs[slot].raw_va    = raw_va;
-        g_vallocs[slot].req_size  = page_sz;
-        g_vallocs[slot].protect   = fl_prot;
-        g_vallocs[slot].is_stream = use_stream;
-        g_vallocs[slot].committed = (fl_type & 0x1000u) ? 1 : 0; /* MEM_COMMIT */
-    }
+    *entry = (valloc_entry_t){
+        .used = raw_va != 0, .base_va = aligned_va, .raw_va = raw_va,
+        .req_size = page_sz, .protect = fl_prot, .is_stream = use_stream,
+        .committed = (fl_type & 0x1000u) != 0
+    };
     pthread_mutex_unlock(&g_valloc_lock);
 
-    gta4_set_last_error(c, GTA4_ERROR_SUCCESS);
+    gta4_set_last_error(c, raw_va ? GTA4_ERROR_SUCCESS : GTA4_ERROR_NOT_ENOUGH_MEMORY);
     GTA4_RET_STDCALL(c, 4, aligned_va);
 }
 
@@ -3701,9 +3999,8 @@ static void k32_VirtualFree(CPU *c) {
     uint32_t lp_addr   = GTA4_ARG(c, 0);
     uint32_t dw_size   = GTA4_ARG(c, 1);
     uint32_t free_type = GTA4_ARG(c, 2);
-    (void)dw_size;
-
-    if (!lp_addr) {
+    if (!lp_addr || (free_type != 0x4000u && free_type != 0x8000u) ||
+        (free_type == 0x8000u && dw_size)) {
         gta4_set_last_error(c, GTA4_ERROR_INVALID_PARAMETER);
         GTA4_RET_STDCALL(c, 3, 0u);
         return;
@@ -3716,12 +4013,13 @@ static void k32_VirtualFree(CPU *c) {
     pthread_mutex_lock(&g_valloc_lock);
     for (int i = 0; i < GTA4_MAX_VALLOCS; ++i) {
         if (g_vallocs[i].used && g_vallocs[i].base_va == lp_addr) {
+            if (dw_size > g_vallocs[i].req_size) break;
             found = 1;
-            if (free_type & 0x8000u) { /* MEM_RELEASE */
+            if (free_type == 0x8000u) { /* MEM_RELEASE */
                 raw_va    = g_vallocs[i].raw_va;
                 is_stream = g_vallocs[i].is_stream;
                 g_vallocs[i].used = 0;
-            } else if (free_type & 0x4000u) { /* MEM_DECOMMIT */
+            } else { /* MEM_DECOMMIT */
                 g_vallocs[i].committed = 0;
             }
             break;
@@ -3729,18 +4027,10 @@ static void k32_VirtualFree(CPU *c) {
     }
     pthread_mutex_unlock(&g_valloc_lock);
 
-    if (found && raw_va != 0u) {
-        if (is_stream) (void)gta4_stream_free(raw_va);
-        else           (void)gta4_heap_free(raw_va);
-    } else if (!found && (free_type & 0x8000u)) {
-        if (lp_addr >= GTA4_STREAM_POOL_BASE && lp_addr < GTA4_STREAM_POOL_END) {
-            (void)gta4_stream_free(lp_addr);
-        } else if (lp_addr >= GTA4_HEAP_BASE && lp_addr < GTA4_HEAP_END) {
-            (void)gta4_heap_free(lp_addr);
-        }
-    }
-    gta4_set_last_error(c, GTA4_ERROR_SUCCESS);
-    GTA4_RET_STDCALL(c, 3, 1u);
+    int ok = found;
+    if (raw_va) ok = is_stream ? gta4_stream_free(raw_va) : gta4_heap_free(raw_va);
+    gta4_set_last_error(c, ok ? GTA4_ERROR_SUCCESS : GTA4_ERROR_INVALID_PARAMETER);
+    GTA4_RET_STDCALL(c, 3, (uint32_t)ok);
 }
 
 static void k32_VirtualQuery(CPU *c) {
@@ -3932,6 +4222,8 @@ static void k32_CreateFileMappingA(CPU *c) {
     uint64_t req_size = ((uint64_t)max_hi << 32) | (uint64_t)max_lo;
     int dup_fd = -1;
     uint8_t *anon = NULL;
+    kobj_t *save_file = NULL;
+    int read_only_save = 0;
 
     if (hfile != 0xFFFFFFFFu) {
         kobj_t *fobj = htbl_acquire(hfile);
@@ -3946,7 +4238,18 @@ static void k32_CreateFileMappingA(CPU *c) {
             req_size = (uint64_t)st.st_size;
         }
         dup_fd = dup(fobj->u.file.fd);
-        htbl_release(fobj);
+        /* Transfer the reference already acquired above. CloseHandle may
+         * run between dup and installing the mapping. */
+        if (dup_fd >= 0 && fobj->u.file.is_atomic_save) {
+            if (protect & (0x04u | 0x40u)) save_file = fobj;
+            else read_only_save = 1;
+        }
+        if (!save_file && !htbl_release(fobj)) {
+            if (dup_fd >= 0) close(dup_fd);
+            gta4_set_last_error(c, GTA4_ERROR_WRITE_FAULT);
+            GTA4_RET_STDCALL(c, 6, 0u);
+            return;
+        }
         if (dup_fd < 0) {
             gta4_set_last_error(c, GTA4_ERROR_NOT_ENOUGH_MEMORY);
             GTA4_RET_STDCALL(c, 6, 0u);
@@ -3970,6 +4273,7 @@ static void k32_CreateFileMappingA(CPU *c) {
     uint32_t mh = htbl_alloc(HOBJ_MAPPING, &mobj);
     if (!mh) {
         if (dup_fd >= 0) close(dup_fd);
+        if (save_file) htbl_release(save_file);
         free(anon);
         gta4_set_last_error(c, GTA4_ERROR_NOT_ENOUGH_MEMORY);
         GTA4_RET_STDCALL(c, 6, 0u);
@@ -3979,10 +4283,56 @@ static void k32_CreateFileMappingA(CPU *c) {
     mobj->u.mapping.max_size = req_size;
     mobj->u.mapping.protect  = protect;
     mobj->u.mapping.anon_buf = anon;
+    mobj->u.mapping.save_file = save_file;
+    mobj->u.mapping.read_only_save = read_only_save;
     snprintf(mobj->u.mapping.name, sizeof(mobj->u.mapping.name), "%s", name);
 
     gta4_set_last_error(c, GTA4_ERROR_SUCCESS);
     GTA4_RET_STDCALL(c, 6, mh);
+}
+
+static uint32_t map_io_errno(int err_no, int is_write);
+
+/* Views are independent copies. Reserve a writable save range before pread
+ * and retain it through pwrite, even across different mapping handles.
+ * A zero view_va means that map/unmap is still in progress. */
+static map_view_entry_t *reserve_view(kobj_t *mapping, uint64_t off, size_t size,
+                                      uint32_t *error) {
+    kobj_t *file = mapping ? mapping->u.mapping.save_file : NULL;
+    map_view_entry_t *entry = NULL;
+    pthread_mutex_lock(&g_mapview_lock);
+    int busy = file && file->u.file.save_writes;
+    for (int i = 0; !busy && i < GTA4_MAX_MAP_VIEWS; ++i) {
+        map_view_entry_t *other = &g_mapviews[i];
+        if (!other->used) {
+            if (!entry) entry = other;
+            if (!file || !file->u.file.save_views) break;
+        } else if (file && other->write_mapping &&
+                   other->write_mapping->u.mapping.save_file == file &&
+                   off < other->file_offset + other->size && other->file_offset < off + size) {
+            busy = 1;
+        }
+    }
+    if (busy) {
+        *error = GTA4_ERROR_SHARING_VIOLATION;
+        entry = NULL;
+    } else if (entry) {
+        *entry = (map_view_entry_t){.used = 1, .file_offset = off,
+                                    .size = size, .write_mapping = mapping};
+        if (file) file->u.file.save_views++;
+    }
+    pthread_mutex_unlock(&g_mapview_lock);
+    return entry;
+}
+
+static void release_view(map_view_entry_t *entry, int write_failed) {
+    kobj_t *mapping = entry->write_mapping;
+    kobj_t *file = mapping ? mapping->u.mapping.save_file : NULL;
+    if (file && write_failed) __atomic_store_n(&file->u.file.write_err, 1, __ATOMIC_RELEASE);
+    pthread_mutex_lock(&g_mapview_lock);
+    if (file) file->u.file.save_views--;
+    entry->used = 0;
+    pthread_mutex_unlock(&g_mapview_lock);
 }
 
 static void k32_MapViewOfFile(CPU *c) {
@@ -4000,108 +4350,129 @@ static void k32_MapViewOfFile(CPU *c) {
         return;
     }
 
+    int writable = (access & 0x0002u) != 0u; /* includes FILE_MAP_ALL_ACCESS */
+    if (writable && mobj->u.mapping.read_only_save) {
+        htbl_release(mobj);
+        gta4_set_last_error(c, GTA4_ERROR_ACCESS_DENIED);
+        GTA4_RET_STDCALL(c, 5, 0u);
+        return;
+    }
     uint64_t off = ((uint64_t)off_hi << 32) | (uint64_t)off_lo;
-    size_t sz = nbytes ? (size_t)nbytes : (size_t)(mobj->u.mapping.max_size > off ? mobj->u.mapping.max_size - off : 0ull);
-    if (sz == 0u || off > mobj->u.mapping.max_size) {
+    uint64_t max = mobj->u.mapping.max_size;
+    uint64_t length = nbytes ? nbytes : (max > off ? max - off : 0ull);
+    if (!length || off > max || length > max - off || length > UINT32_MAX - 4096u ||
+        off > INT64_MAX - length) {
         htbl_release(mobj);
         gta4_set_last_error(c, GTA4_ERROR_INVALID_PARAMETER);
         GTA4_RET_STDCALL(c, 5, 0u);
         return;
     }
 
+    size_t sz = (size_t)length;
+    /* A reader only needs the snapshot. Writers already hold a reference
+     * to the mapping, so they can share its descriptor for positional I/O. */
+    int pin = writable && mobj->u.mapping.fd >= 0;
+    uint32_t error = GTA4_ERROR_NOT_ENOUGH_MEMORY;
+    map_view_entry_t *entry = reserve_view(pin ? mobj : NULL, off, sz, &error);
+    if (!entry) {
+        htbl_release(mobj);
+        gta4_set_last_error(c, error);
+        GTA4_RET_STDCALL(c, 5, 0u);
+        return;
+    }
     int use_stream = (sz >= 65536u);
     uint32_t raw_va = use_stream ? gta4_stream_alloc((uint32_t)(sz + 4096u), 1) : gta4_heap_alloc((uint32_t)(sz + 4096u), 1);
     if (!raw_va && use_stream) {
         use_stream = 0;
         raw_va = gta4_heap_alloc((uint32_t)(sz + 4096u), 1);
     }
-    if (!raw_va) {
-        htbl_release(mobj);
-        gta4_set_last_error(c, GTA4_ERROR_NOT_ENOUGH_MEMORY);
-        GTA4_RET_STDCALL(c, 5, 0u);
-        return;
-    }
+    if (!raw_va) goto fail_view;
     uint32_t view_va = (raw_va + 4095u) & ~4095u;
     uint8_t *dst = (uint8_t *)GTA4_PTR(view_va);
 
-    int dup_fd = -1;
     if (mobj->u.mapping.fd >= 0) {
         size_t done = 0u;
         while (done < sz) {
             ssize_t r = pread(mobj->u.mapping.fd, dst + done, sz - done, (off_t)(off + done));
             if (r < 0) {
                 if (errno == EINTR) continue;
-                break;
+                error = map_io_errno(errno, 0);
+                goto fail_view;
             }
             if (r == 0) break;
             done += (size_t)r;
         }
-        dup_fd = dup(mobj->u.mapping.fd);
     } else if (mobj->u.mapping.anon_buf) {
-        size_t avail = (size_t)(mobj->u.mapping.max_size - off);
-        size_t copy_n = sz < avail ? sz : avail;
-        memcpy(dst, mobj->u.mapping.anon_buf + off, copy_n);
+        memcpy(dst, mobj->u.mapping.anon_buf + off, sz);
     }
-    htbl_release(mobj);
-
-    int writable = ((access & 0x0002u) != 0u || (access & 0x000F001Fu) == 0x000F001Fu);
+    /* A concurrent CloseHandle can leave even a reader responsible for
+     * publishing the pending save. Check that release before exposing dst. */
+    if (!pin) {
+        int ok = htbl_release(mobj);
+        mobj = NULL;
+        if (!ok) {
+            error = GTA4_ERROR_WRITE_FAULT;
+            goto fail_view;
+        }
+    }
     pthread_mutex_lock(&g_mapview_lock);
-    int slot = -1;
-    for (int i = 0; i < GTA4_MAX_MAP_VIEWS; ++i) {
-        if (!g_mapviews[i].used) { slot = i; break; }
-    }
-    if (slot >= 0) {
-        g_mapviews[slot].used        = 1;
-        g_mapviews[slot].view_va     = view_va;
-        g_mapviews[slot].raw_va      = raw_va;
-        g_mapviews[slot].size        = sz;
-        g_mapviews[slot].fd          = dup_fd;
-        g_mapviews[slot].file_offset = off;
-        g_mapviews[slot].writable    = writable;
-        g_mapviews[slot].is_stream   = use_stream;
-    } else if (dup_fd >= 0) {
-        close(dup_fd);
-    }
+    entry->view_va   = view_va;
+    entry->raw_va    = raw_va;
+    entry->is_stream = use_stream;
     pthread_mutex_unlock(&g_mapview_lock);
-
     gta4_set_last_error(c, GTA4_ERROR_SUCCESS);
     GTA4_RET_STDCALL(c, 5, view_va);
+    return;
+
+fail_view:
+    if (raw_va && use_stream) (void)gta4_stream_free(raw_va);
+    else if (raw_va) (void)gta4_heap_free(raw_va);
+    release_view(entry, 0);
+    htbl_release(mobj);
+    gta4_set_last_error(c, error);
+    GTA4_RET_STDCALL(c, 5, 0u);
 }
 
 static void k32_UnmapViewOfFile(CPU *c) {
     uint32_t view_va = GTA4_ARG(c, 0);
     map_view_entry_t ev;
-    int found = 0;
+    map_view_entry_t *entry = NULL;
     memset(&ev, 0, sizeof(ev));
-    ev.fd = -1;
 
     pthread_mutex_lock(&g_mapview_lock);
     for (int i = 0; i < GTA4_MAX_MAP_VIEWS; ++i) {
-        if (g_mapviews[i].used && g_mapviews[i].view_va == view_va) {
-            ev = g_mapviews[i];
-            g_mapviews[i].used = 0;
-            found = 1;
+        if (view_va && g_mapviews[i].used && g_mapviews[i].view_va == view_va) {
+            entry = &g_mapviews[i];
+            ev = *entry;
+            entry->view_va = 0;
             break;
         }
     }
     pthread_mutex_unlock(&g_mapview_lock);
 
-    if (found) {
-        if (ev.writable && ev.fd >= 0) {
+    uint32_t error = entry ? GTA4_ERROR_SUCCESS : GTA4_ERROR_INVALID_PARAMETER;
+    if (entry) {
+        if (ev.write_mapping) {
+            int fd = ev.write_mapping->u.mapping.fd;
             const uint8_t *src = (const uint8_t *)GTA4_PTR(ev.view_va);
             size_t done = 0u;
             while (done < ev.size) {
-                ssize_t w = pwrite(ev.fd, src + done, ev.size - done, (off_t)(ev.file_offset + done));
+                ssize_t w = pwrite(fd, src + done, ev.size - done, (off_t)(ev.file_offset + done));
                 if (w < 0 && errno == EINTR) continue;
-                if (w <= 0) break;
+                if (w <= 0) {
+                    error = map_io_errno(w ? errno : EIO, 1);
+                    break;
+                }
                 done += (size_t)w;
             }
         }
-        if (ev.fd >= 0) close(ev.fd);
+        release_view(entry, error != GTA4_ERROR_SUCCESS);
+        if (!htbl_release(ev.write_mapping) && !error) error = GTA4_ERROR_WRITE_FAULT;
         if (ev.is_stream) (void)gta4_stream_free(ev.raw_va);
         else              (void)gta4_heap_free(ev.raw_va);
     }
-    GTA4_RET_STDCALL(c, 1, 1u);
+    gta4_set_last_error(c, error);
+    GTA4_RET_STDCALL(c, 1, error == GTA4_ERROR_SUCCESS);
 }
 
 /* ============================================================================
@@ -4538,11 +4909,13 @@ static void k32_ReleaseMutex(CPU *c) {
     kobj_t *obj = htbl_acquire(GTA4_ARG(c, 0));
     if (!obj || obj->kind != HOBJ_MUTEX) {
         if (obj) htbl_release(obj);
+        gta4_set_last_error(c, GTA4_ERROR_INVALID_HANDLE);
         GTA4_RET_STDCALL(c, 1, 0u);
         return;
     }
     pthread_mutex_lock(&obj->u.mutex.mtx);
-    if (obj->u.mutex.owner_tid == current_tid(c) && obj->u.mutex.lock_count > 0) {
+    uint32_t owned = obj->u.mutex.owner_tid == current_tid(c) && obj->u.mutex.lock_count > 0;
+    if (owned) {
         obj->u.mutex.lock_count--;
         if (obj->u.mutex.lock_count == 0) {
             obj->u.mutex.owner_tid = 0u;
@@ -4552,7 +4925,8 @@ static void k32_ReleaseMutex(CPU *c) {
     }
     pthread_mutex_unlock(&obj->u.mutex.mtx);
     htbl_release(obj);
-    GTA4_RET_STDCALL(c, 1, 1u);
+    if (!owned) gta4_set_last_error(c, GTA4_ERROR_NOT_OWNER);
+    GTA4_RET_STDCALL(c, 1, owned);
 }
 
 static void k32_CreateSemaphoreA(CPU *c) {
@@ -4621,9 +4995,52 @@ static uint64_t stream_now_ns(void) {
     return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
 }
 
+static int ce_readable(uint32_t addr, uint32_t bytes) {
+    uint32_t base, size;
+    int prot;
+    return addr && addr <= UINT32_MAX - (bytes - 1) &&
+           gta4_mem_query(addr, &base, &size, &prot) == 1 && (prot & GTA4_PROT_READ) &&
+           addr >= base && addr - base < size && bytes <= size - (addr - base);
+}
+
+/* CE 1.2.0.59 stops the pool one worker at a time under its lock. Main has
+ * set this worker's stop bit and is about to wait for its private completion.
+ * Broadcast with a thread-specific predicate, never add a shared permit.
+ * Pin all three objects before taking the queue lock. The completion and
+ * subsequent thread join still go through their normal Win32 waits. */
+static void ce_notify_retiring_worker(CPU *c, uint32_t done) {
+    uint32_t pool = c->ebx, worker = c->edi;
+    if (!ce_readable(pool, 0x4c) || !ce_readable(worker, 0x19) ||
+        rd32(worker) != pool || rd32(worker + 0x0c) != done ||
+        !(rd8(worker + 0x18) & 1u)) return;
+    uint32_t work = rd32(pool + 0x48), tid = rd32(worker + 4);
+    if (work == done) return;
+    kobj_t *queue = htbl_acquire(work);
+    kobj_t *thread = htbl_acquire(tid);
+    kobj_t *ack = htbl_acquire(done);
+    if (queue && queue->kind == HOBJ_SEMAPHORE && thread && thread->kind == HOBJ_THREAD &&
+        ack && ack->kind == HOBJ_SEMAPHORE) {
+        pthread_mutex_lock(&queue->u.sem.mtx);
+        __atomic_store_n(&thread->u.thread.retiring_wait,
+                         ((uint64_t)work << 32) | worker, __ATOMIC_RELEASE);
+        pthread_cond_broadcast(&queue->u.sem.cv);
+        pthread_mutex_unlock(&queue->u.sem.mtx);
+    }
+    htbl_release(ack);
+    htbl_release(thread);
+    htbl_release(queue);
+}
+
 static uint32_t stream_wait(CPU *c) {
     const uint32_t handle = GTA4_ARG(c, 0), ms = GTA4_ARG(c, 1);
     g_stream_timeout_cpu = NULL;
+    /* A worker can already be asleep when WM_CLOSE arrives. */
+    if (ms == 1000 && c->ebx && rd32(c->esp) == 0x0120E977u)
+        return wait_handle_impl(handle, ms, NULL, c->ebx);
+    if (ms == UINT32_MAX && g_tls_main_exit_jmpbuf &&
+        __atomic_load_n(&g_ce_close_wake, __ATOMIC_ACQUIRE) &&
+        rd32(c->esp) == 0x0120E728u)
+        ce_notify_retiring_worker(c, handle);
     if ((!g_stream_enabled && !g_stream_trace) || ms || !handle ||
         c->esp > UINT32_MAX - 19u || rd32(c->esp) != 0x00D93CA4u ||
         rd32(c->esp + 12u) != 0x016EB31Eu || rd32(c->esp + 16u) != handle)
@@ -4631,7 +5048,7 @@ static uint32_t stream_wait(CPU *c) {
 
     uint64_t start = g_stream_trace ? stream_now_ns() : 0;
     int loader = 1;
-    uint32_t result = wait_handle_impl(handle, g_stream_enabled ? 10u : 0u, &loader);
+    uint32_t result = wait_handle_impl(handle, g_stream_enabled ? 10u : 0u, &loader, 0);
     if (!loader) return result;
     if (g_stream_trace) {
         __atomic_fetch_add(&g_stream_stats.wait_ns, stream_now_ns() - start, __ATOMIC_RELAXED);
@@ -5026,8 +5443,11 @@ static int open_pending_save(const char *target, const char *pending, int flags)
     if (!exists && (errno != ENOENT || !(flags & O_CREAT))) return -1;
     if (exists && (flags & O_EXCL)) { errno = EEXIST; return -1; }
     if (exists && !S_ISREG(st.st_mode)) { errno = EINVAL; return -1; }
+    int restored = retain_slot_backup(target, pending, SAVE_CURRENT_EPISODE);
+    if (restored < 0) return -1;
+    if (restored && (flags & O_EXCL)) { errno = EEXIST; return -1; }
     int fd = open_save_temp(pending, flags & O_ACCMODE);
-    if (fd < 0 || !exists || (flags & O_TRUNC)) return fd;
+    if (fd < 0 || (!exists && !restored) || (flags & O_TRUNC)) return fd;
     int src = open(target, O_RDONLY | O_NOFOLLOW);
     int ok = src >= 0 && !copy_fd_exact(src, fd) && lseek(fd, 0, SEEK_SET) == 0;
     if (src >= 0) close(src);
@@ -5044,6 +5464,10 @@ static uint32_t open_win32_file(CPU *c, const char *win_path, uint32_t access,
     int want_write = (access & (0x40000000u | 0x10000000u | 0x0002u | 0x0004u)) ||
                      (disp == 1u) || (disp == 2u) || (disp == 4u) || (disp == 5u);
     gta4_win32_resolve_path(win_path, host_path, sizeof(host_path), want_write);
+    if (want_write && slot_sidecar(host_path)) {
+        gta4_set_last_error(c, GTA4_ERROR_ACCESS_DENIED);
+        return 0xFFFFFFFFu;
+    }
     if (getenv("GTA4_TRACE_FILES")) {
         fprintf(stderr, "[VFS] CreateFile('%s', acc=0x%08X, disp=%u) -> '%s'\n",
                 win_path, access, disp, host_path);
@@ -5128,6 +5552,7 @@ static uint32_t open_win32_file(CPU *c, const char *win_path, uint32_t access,
 #endif
         }
         obj->u.file.is_atomic_save = fd >= 0;
+        obj->u.file.replaces_save = (flags & (O_TRUNC | O_EXCL)) != 0;
     } else {
         fd = open(host_path, flags, 0644);
     }
@@ -5229,6 +5654,22 @@ static void signal_overlapped_event(uint32_t ovl_va) {
     }
 }
 
+/* CloseHandle can leave the last file operation responsible for commit.
+ * Preserve a more specific I/O error when the operation itself failed. */
+static int finish_file_op(CPU *c, kobj_t *file, int ok) {
+    if (!htbl_release(file) && ok) {
+        gta4_set_last_error(c, GTA4_ERROR_WRITE_FAULT);
+        return 0;
+    }
+    return ok;
+}
+
+static void complete_overlapped(uint32_t ovl_va, uint32_t bytes) {
+    wr32(ovl_va, 0u);
+    wr32(ovl_va + 4u, bytes);
+    signal_overlapped_event(ovl_va);
+}
+
 static void k32_ReadFile(CPU *c) {
     uint32_t h       = GTA4_ARG(c, 0);
     uint32_t buf_va  = GTA4_ARG(c, 1);
@@ -5261,13 +5702,7 @@ static void k32_ReadFile(CPU *c) {
             done = ((size_t)nbytes < avail) ? (size_t)nbytes : avail;
             if (done > 0u) memcpy(dst, obj->u.file.mem_buf + pos, done);
         }
-        if (ovl_va) {
-            wr32(ovl_va + 0u, 0u);
-            wr32(ovl_va + 4u, (uint32_t)done);
-            signal_overlapped_event(ovl_va);
-        } else {
-            obj->u.file.mem_pos = pos + done;
-        }
+        if (!ovl_va) obj->u.file.mem_pos = pos + done;
     } else if (ovl_va) {
         int fd = obj->u.file.fd;
         uint64_t off = ((uint64_t)rd32(ovl_va + 12u) << 32) | (uint64_t)rd32(ovl_va + 8u);
@@ -5298,11 +5733,6 @@ static void k32_ReadFile(CPU *c) {
             if (r == 0) break;
             done += (size_t)r;
         }
-        if (!err) {
-            wr32(ovl_va + 0u, 0u);
-            wr32(ovl_va + 4u, (uint32_t)done);
-            signal_overlapped_event(ovl_va);
-        }
     } else {
         int fd = obj->u.file.fd;
         while (done < (size_t)nbytes) {
@@ -5317,14 +5747,13 @@ static void k32_ReadFile(CPU *c) {
             done += (size_t)r;
         }
     }
-    htbl_release(obj);
-
     if (read_va) wr32(read_va, (uint32_t)done);
-    if (err) {
-        gta4_set_last_error(c, map_io_errno(saved_errno, 0));
+    if (!finish_file_op(c, obj, !err)) {
+        if (err) gta4_set_last_error(c, map_io_errno(saved_errno, 0));
         GTA4_RET_STDCALL(c, 5, 0u);
         return;
     }
+    if (ovl_va) complete_overlapped(ovl_va, (uint32_t)done);
     gta4_set_last_error(c, GTA4_ERROR_SUCCESS);
     GTA4_RET_STDCALL(c, 5, 1u);
 }
@@ -5357,6 +5786,24 @@ static void k32_GetOverlappedResult(CPU *c) {
     GTA4_RET_STDCALL(c, 4, 1u);
 }
 
+/* A direct write or truncate uses a movable file position. Keep it separate
+ * from copied writable views without holding the table lock during I/O. */
+static int begin_save_write(kobj_t *file) {
+    if (!file || !file->u.file.is_atomic_save) return 1;
+    pthread_mutex_lock(&g_mapview_lock);
+    int ok = !file->u.file.save_views;
+    if (ok) file->u.file.save_writes++;
+    pthread_mutex_unlock(&g_mapview_lock);
+    return ok;
+}
+
+static void end_save_write(kobj_t *file) {
+    if (!file || !file->u.file.is_atomic_save) return;
+    pthread_mutex_lock(&g_mapview_lock);
+    file->u.file.save_writes--;
+    pthread_mutex_unlock(&g_mapview_lock);
+}
+
 static void k32_WriteFile(CPU *c) {
     uint32_t h       = GTA4_ARG(c, 0);
     uint32_t buf_va  = GTA4_ARG(c, 1);
@@ -5384,6 +5831,14 @@ static void k32_WriteFile(CPU *c) {
         return;
     }
 
+    if (nbytes && !begin_save_write(obj)) {
+        htbl_release(obj);
+        if (writ_va) wr32(writ_va, 0u);
+        gta4_set_last_error(c, GTA4_ERROR_SHARING_VIOLATION);
+        GTA4_RET_STDCALL(c, 5, 0u);
+        return;
+    }
+
     const uint8_t *src = (const uint8_t *)GTA4_PTR(buf_va);
     size_t done = 0u;
     int err = 0;
@@ -5402,11 +5857,6 @@ static void k32_WriteFile(CPU *c) {
             if (w == 0) { saved_errno = EIO; err = 1; break; }
             done += (size_t)w;
         }
-        if (!err) {
-            wr32(ovl_va + 0u, 0u);
-            wr32(ovl_va + 4u, (uint32_t)done);
-            signal_overlapped_event(ovl_va);
-        }
     } else {
         while (done < (size_t)nbytes) {
             ssize_t w = write(fd, src + done, (size_t)nbytes - done);
@@ -5421,14 +5871,14 @@ static void k32_WriteFile(CPU *c) {
         }
     }
     if (obj && err) __atomic_store_n(&obj->u.file.write_err, 1, __ATOMIC_RELEASE);
-    if (obj) htbl_release(obj);
-
+    if (nbytes) end_save_write(obj);
     if (writ_va) wr32(writ_va, (uint32_t)done);
-    if (err) {
-        gta4_set_last_error(c, map_io_errno(saved_errno, 1));
+    if (!finish_file_op(c, obj, !err)) {
+        if (err) gta4_set_last_error(c, map_io_errno(saved_errno, 1));
         GTA4_RET_STDCALL(c, 5, 0u);
         return;
     }
+    if (ovl_va && is_disk) complete_overlapped(ovl_va, (uint32_t)done);
     gta4_set_last_error(c, GTA4_ERROR_SUCCESS);
     GTA4_RET_STDCALL(c, 5, 1u);
 }
@@ -5448,14 +5898,14 @@ static void k32_FlushFileBuffers(CPU *c) {
     }
     int rc = 0;
     if (!obj->u.file.is_mem_vfs && obj->u.file.fd >= 0) {
-        if (fsync(obj->u.file.fd) != 0 && errno != EINVAL) {
+        if (fsync(obj->u.file.fd) != 0 && (obj->u.file.is_atomic_save || errno != EINVAL)) {
             gta4_set_last_error(c, map_io_errno(errno, 1));
             __atomic_store_n(&obj->u.file.write_err, 1, __ATOMIC_RELEASE);
             rc = -1;
         }
     }
-    htbl_release(obj);
-    GTA4_RET_STDCALL(c, 1, (rc == 0) ? 1u : 0u);
+    int ok = finish_file_op(c, obj, rc == 0);
+    GTA4_RET_STDCALL(c, 1, (uint32_t)ok);
 }
 
 static void k32_SetFilePointer(CPU *c) {
@@ -5485,9 +5935,8 @@ static void k32_SetFilePointer(CPU *c) {
     }
     int whence = (method == 1u) ? SEEK_CUR : (method == 2u) ? SEEK_END : SEEK_SET;
     off_t pos = lseek(obj->u.file.fd, (off_t)offset, whence);
-    htbl_release(obj);
-    if (pos == (off_t)-1) {
-        gta4_set_last_error(c, GTA4_ERROR_INVALID_PARAMETER);
+    if (!finish_file_op(c, obj, pos != (off_t)-1)) {
+        if (pos == (off_t)-1) gta4_set_last_error(c, GTA4_ERROR_INVALID_PARAMETER);
         GTA4_RET_STDCALL(c, 4, 0xFFFFFFFFu);
         return;
     }
@@ -5524,9 +5973,8 @@ static void k32_SetFilePointerEx(CPU *c) {
     }
     int whence = (method == 1u) ? SEEK_CUR : (method == 2u) ? SEEK_END : SEEK_SET;
     off_t pos = lseek(obj->u.file.fd, (off_t)offset, whence);
-    htbl_release(obj);
-    if (pos == (off_t)-1) {
-        gta4_set_last_error(c, GTA4_ERROR_INVALID_PARAMETER);
+    if (!finish_file_op(c, obj, pos != (off_t)-1)) {
+        if (pos == (off_t)-1) gta4_set_last_error(c, GTA4_ERROR_INVALID_PARAMETER);
         GTA4_RET_STDCALL(c, 5, 0u);
         return;
     }
@@ -5543,13 +5991,20 @@ static void k32_SetEndOfFile(CPU *c) {
         GTA4_RET_STDCALL(c, 1, 0u);
         return;
     }
+    if (!begin_save_write(obj)) {
+        htbl_release(obj);
+        gta4_set_last_error(c, GTA4_ERROR_SHARING_VIOLATION);
+        GTA4_RET_STDCALL(c, 1, 0u);
+        return;
+    }
     off_t cur = lseek(obj->u.file.fd, 0, SEEK_CUR);
     int ok = (cur >= 0 && ftruncate(obj->u.file.fd, cur) == 0);
     if (!ok) {
         gta4_set_last_error(c, map_io_errno(errno, 1));
         __atomic_store_n(&obj->u.file.write_err, 1, __ATOMIC_RELEASE);
     }
-    htbl_release(obj);
+    end_save_write(obj);
+    ok = finish_file_op(c, obj, ok);
     GTA4_RET_STDCALL(c, 1, (uint32_t)ok);
 }
 
@@ -5570,8 +6025,7 @@ static void k32_GetFileSizeEx(CPU *c) {
     }
     struct stat st;
     int rc = fstat(obj->u.file.fd, &st);
-    htbl_release(obj);
-    if (rc != 0) {
+    if (!finish_file_op(c, obj, rc == 0)) {
         GTA4_RET_STDCALL(c, 2, 0u);
         return;
     }
@@ -5587,7 +6041,7 @@ static void k32_GetFileType(CPU *c) {
     }
     kobj_t *obj = htbl_acquire(h);
     uint32_t ft = (obj && obj->kind == HOBJ_FILE) ? 1u : 0u; /* FILE_TYPE_DISK */
-    if (obj) htbl_release(obj);
+    if (!finish_file_op(c, obj, ft != 0)) ft = 0;
     GTA4_RET_STDCALL(c, 1, ft);
 }
 
@@ -5617,8 +6071,7 @@ static void k32_GetFileInformationByHandle(CPU *c) {
     }
     struct stat st;
     int rc = fstat(obj->u.file.fd, &st);
-    htbl_release(obj);
-    if (rc != 0) {
+    if (!finish_file_op(c, obj, rc == 0)) {
         GTA4_RET_STDCALL(c, 2, 0u);
         return;
     }
@@ -5643,8 +6096,8 @@ static void k32_SetFileTime(CPU *c) {
         GTA4_RET_STDCALL(c, 4, 0u);
         return;
     }
-    htbl_release(obj);
-    GTA4_RET_STDCALL(c, 4, 1u);
+    int ok = finish_file_op(c, obj, 1);
+    GTA4_RET_STDCALL(c, 4, (uint32_t)ok);
 }
 
 static uint32_t query_file_attributes_common(CPU *c, const char *wp) {
@@ -5732,68 +6185,87 @@ static void k32_GetFileAttributesExW(CPU *c) {
 
 static void k32_SetFileAttributesA(CPU *c) { GTA4_RET_STDCALL(c, 2, 1u); }
 
-static void k32_DeleteFileA(CPU *c) {
-    char wp[1024], hp[1024];
-    gta4_read_cstr(GTA4_ARG(c, 0), wp, sizeof(wp));
-    gta4_win32_resolve_path(wp, hp, sizeof(hp), 0);
-    if (getenv("GTA4_TRACE_FILES")) {
-        fprintf(stderr, "[VFS] GetFileAttributes('%s') -> '%s'\n", wp, hp);
-    }
-    int ok = (unlink(hp) == 0);
-    if (ok) gta4_win32_invalidate_path_cache();
-    else    gta4_set_last_error(c, GTA4_ERROR_FILE_NOT_FOUND);
-    GTA4_RET_STDCALL(c, 1, (uint32_t)ok);
+/* A guest copy is a new publication. Recovery itself uses copy_claimed_file
+ * directly so it never rotates the backup it is reading. */
+static int copy_guest_file(const char *src, const char *dst) {
+    if (!numbered_slot(dst, "")) return copy_claimed_file(src, dst);
+    char tmp[1060];
+    if (snprintf(tmp, sizeof(tmp), "%s.tmp", dst) >= (int)sizeof(tmp)) return -1;
+    if (retain_slot_backup(dst, tmp, SAVE_CURRENT_EPISODE) < 0 || stage_copy(src, tmp)) return -1;
+    int rc = publish_save(dst, tmp, SAVE_CURRENT_EPISODE, NULL);
+    if (rc) discard_failed_save(dst, tmp);
+    return rc;
 }
 
-static void k32_DeleteFileW(CPU *c) {
-    char wp[1024], hp[1024];
-    gta4_read_wstr_utf8(GTA4_ARG(c, 0), wp, sizeof(wp));
-    gta4_win32_resolve_path(wp, hp, sizeof(hp), 0);
-    if (getenv("GTA4_TRACE_FILES")) {
-        fprintf(stderr, "[VFS] GetFileAttributes('%s') -> '%s'\n", wp, hp);
+typedef enum { FILE_DELETE, FILE_MOVE, FILE_COPY, FILE_COPY_NEW } file_change_t;
+
+static uint32_t change_guest_file(const char *src, const char *dst, file_change_t op) {
+#ifdef GTA4_FOLD8_CE
+    /* Neither name may belong to a pending save. A live slot and its own
+     * temporary file already share a claim. Never wait for another writer. */
+    int from_sidecar = dst && save_related(dst, src);
+    /* Rotating this backup or clearing scratch files would change the
+     * source of CopyFileA. Only explicit recovery owns that transition. */
+    if (from_sidecar && numbered_slot(dst, "") && (op == FILE_COPY || op == FILE_COPY_NEW))
+        return GTA4_ERROR_SHARING_VIOLATION;
+    save_claim_t from, to;
+    if (!save_claim(&from, from_sidecar ? dst : src)) return GTA4_ERROR_SHARING_VIOLATION;
+    int second = dst && !from_sidecar && !save_related(src, dst);
+    if (second && !save_claim(&to, dst)) {
+        save_release(&from);
+        return GTA4_ERROR_SHARING_VIOLATION;
     }
-    int ok = (unlink(hp) == 0);
-    if (ok) gta4_win32_invalidate_path_cache();
-    else    gta4_set_last_error(c, GTA4_ERROR_FILE_NOT_FOUND);
-    GTA4_RET_STDCALL(c, 1, (uint32_t)ok);
-}
-
-static void k32_CopyFileA(CPU *c) {
-    char src_w[1024], dst_w[1024], src_h[1024], dst_h[1024];
-    gta4_read_cstr(GTA4_ARG(c, 0), src_w, sizeof(src_w));
-    gta4_read_cstr(GTA4_ARG(c, 1), dst_w, sizeof(dst_w));
-    int fail_exists = (GTA4_ARG(c, 2) != 0u);
-    gta4_win32_resolve_path(src_w, src_h, sizeof(src_h), 0);
-    gta4_win32_resolve_path(dst_w, dst_h, sizeof(dst_h), 1);
-
+#endif
+    uint32_t error = GTA4_ERROR_SUCCESS;
     struct stat st;
-    if (fail_exists && stat(dst_h, &st) == 0) {
-        gta4_set_last_error(c, GTA4_ERROR_FILE_EXISTS);
-        GTA4_RET_STDCALL(c, 3, 0u);
-        return;
+    if ((dst && slot_sidecar(dst)) ||
+        ((op == FILE_DELETE || op == FILE_MOVE) && slot_sidecar(src))) {
+        error = GTA4_ERROR_ACCESS_DENIED;
+    } else if (op == FILE_DELETE) {
+        if (unlink(src)) error = GTA4_ERROR_FILE_NOT_FOUND;
+    } else if (op == FILE_COPY_NEW && !stat(dst, &st)) {
+        error = GTA4_ERROR_FILE_EXISTS;
+    } else if (op == FILE_MOVE) {
+        /* MoveFileA has no replace-existing flag. */
+        if (numbered_slot(dst, "") && (!lstat(dst, &st) || errno != ENOENT))
+            error = GTA4_ERROR_ALREADY_EXISTS;
+        else if (rename(src, dst)) {
+            if (errno != EXDEV || copy_guest_file(src, dst) || unlink(src))
+                error = GTA4_ERROR_FILE_NOT_FOUND;
+        }
+    } else if (copy_guest_file(src, dst)) {
+        error = numbered_slot(dst, "") ? GTA4_ERROR_WRITE_FAULT : GTA4_ERROR_FILE_NOT_FOUND;
     }
-    int ok = (copy_file_atomic(src_h, dst_h) == 0);
-    if (ok) gta4_win32_invalidate_path_cache();
-    else    gta4_set_last_error(c, GTA4_ERROR_FILE_NOT_FOUND);
-    GTA4_RET_STDCALL(c, 3, (uint32_t)ok);
+#ifdef GTA4_FOLD8_CE
+    if (second) save_release(&to);
+    save_release(&from);
+#endif
+    return error;
 }
 
-static void k32_MoveFileA(CPU *c) {
-    char src_w[1024], dst_w[1024], src_h[1024], dst_h[1024];
-    gta4_read_cstr(GTA4_ARG(c, 0), src_w, sizeof(src_w));
-    gta4_read_cstr(GTA4_ARG(c, 1), dst_w, sizeof(dst_w));
-    gta4_win32_resolve_path(src_w, src_h, sizeof(src_h), 0);
-    gta4_win32_resolve_path(dst_w, dst_h, sizeof(dst_h), 1);
-    int ok = (rename(src_h, dst_h) == 0);
-    if (!ok && errno == EXDEV) {
-        if (copy_file_atomic(src_h, dst_h) == 0) {
-            unlink(src_h);
-            ok = 1;
-        }
+static void file_change(CPU *c, file_change_t op, int wide) {
+    char wp[1024], src[1024], dst[1024];
+    if (wide) gta4_read_wstr_utf8(GTA4_ARG(c, 0), wp, sizeof(wp));
+    else gta4_read_cstr(GTA4_ARG(c, 0), wp, sizeof(wp));
+    gta4_win32_resolve_path(wp, src, sizeof(src), 0);
+    if (op != FILE_DELETE) {
+        gta4_read_cstr(GTA4_ARG(c, 1), wp, sizeof(wp));
+        gta4_win32_resolve_path(wp, dst, sizeof(dst), 1);
+    } else if (getenv("GTA4_TRACE_FILES")) {
+        fprintf(stderr, "[VFS] DeleteFile('%s') -> '%s'\n", wp, src);
     }
-    if (ok) gta4_win32_invalidate_path_cache();
-    else    gta4_set_last_error(c, GTA4_ERROR_FILE_NOT_FOUND);
-    GTA4_RET_STDCALL(c, 2, (uint32_t)ok);
+    uint32_t error = change_guest_file(src, op == FILE_DELETE ? NULL : dst, op);
+    if (!error) gta4_win32_invalidate_path_cache();
+    else gta4_set_last_error(c, error);
+    uint32_t nargs = op == FILE_DELETE ? 1u : op == FILE_MOVE ? 2u : 3u;
+    GTA4_RET_STDCALL(c, nargs, !error);
+}
+
+static void k32_DeleteFileA(CPU *c) { file_change(c, FILE_DELETE, 0); }
+static void k32_DeleteFileW(CPU *c) { file_change(c, FILE_DELETE, 1); }
+static void k32_MoveFileA(CPU *c) { file_change(c, FILE_MOVE, 0); }
+static void k32_CopyFileA(CPU *c) {
+    file_change(c, GTA4_ARG(c, 2) ? FILE_COPY_NEW : FILE_COPY, 0);
 }
 
 static void k32_CreateDirectoryA(CPU *c) {

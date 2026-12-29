@@ -1,5 +1,15 @@
 // Mac-only regression probe for the actual Fold8 handle table. No guest program.
+#include <time.h>
+
+static _Thread_local unsigned clock_reads;
+static int count_clock(clockid_t id, struct timespec *ts) {
+    if (id == CLOCK_MONOTONIC) ++clock_reads;
+    return clock_gettime(id, ts);
+}
+
+#define clock_gettime count_clock
 #include "../../runtime/win32/kernel32_shim.c"
+#undef clock_gettime
 #include <assert.h>
 
 static uint8_t arena[256];
@@ -71,7 +81,45 @@ static void release(uint32_t h, void (*fn)(CPU *)) {
     assert(c.eax == 1);
 }
 
+static void release_error(uint32_t h, uint32_t expected) {
+    static CPU c;
+    c.esp = 16;
+    wr32(20, h);
+    gta4_set_last_error(&c, 0);
+    k32_ReleaseMutex(&c);
+    assert(!c.eax && c.esp == 24);
+    assert(gta4_get_last_error(&c) == expected);
+}
+
+static void *foreign_release(void *arg) {
+    release_error(*(uint32_t *)arg, GTA4_ERROR_NOT_OWNER);
+    return NULL;
+}
+
+static void mutex_ownership(void) {
+    kobj_t *m;
+    uint32_t h = htbl_alloc(HOBJ_MUTEX, &m);
+    assert(m && gta4_wait_handle(h, 0) == OK);
+    pthread_t other;
+    assert(!pthread_create(&other, NULL, foreign_release, &h));
+    assert(!pthread_join(other, NULL));
+    assert(m->u.mutex.lock_count == 1 && m->u.mutex.owner_tid == current_tid(NULL));
+    release(h, k32_ReleaseMutex);
+    release_error(h, GTA4_ERROR_NOT_OWNER);
+    release(h, k32_CloseHandle);
+    release_error(h, GTA4_ERROR_INVALID_HANDLE);
+    release_error(make_event(1, 0), GTA4_ERROR_INVALID_HANDLE);
+}
+
 static void validate(void) {
+    uint32_t sem = make_semaphore();
+    clock_reads = 0;
+    assert(gta4_wait_handle(sem, 0) == OK);
+    assert(gta4_wait_handle(sem, 0) == TIMEOUT);
+    assert(!clock_reads);
+    assert(gta4_wait_handle(sem, 1) == TIMEOUT && clock_reads);
+    release(sem, k32_CloseHandle);
+
     uint32_t h[65] = {make_event(1, 0), 0};
     assert(gta4_wait_multiple(0, h, 0, 0) == FAILED);
     assert(gta4_wait_multiple(65, h, 0, 0) == FAILED);
@@ -276,6 +324,7 @@ static void deferred_close(void) {
 
 int main(void) {
     validate();
+    mutex_ownership();
     resources();
     for (unsigned i = 0; i < 50; ++i) competing();
     request stop = {{make_event(0, 0), make_event(0, 0)}, 0, UINT32_MAX};

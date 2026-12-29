@@ -37,6 +37,15 @@ def report(s, p=None):
 
 
 class ClipTimingTest(unittest.TestCase):
+    def test_lab_requires_an_explicit_package_match(self):
+        stock = samples(sample(0), sample(60_000_000, MARK), sample(150_000_000))
+        lab = stock.replace("fold8", "fold8.lab")
+        r = clip_timing.report(StringIO(profile()), StringIO(lab), lab=True)
+        self.assertEqual(r, report(stock))
+        for data, use_lab in ((lab, False), (stock, True), (lab.replace(".lab", ".lab2"), True)):
+            with self.subTest(use_lab=use_lab), self.assertRaises(ValueError):
+                clip_timing.report(StringIO(profile()), StringIO(data), lab=use_lab)
+
     def test_exact_half_open_boundaries_and_partial_frames(self):
         r = report(samples(sample(0), sample(109_999_999, caller=MARK),
                            sample(50_000_000, MARK), sample(110_000_000, MARK),

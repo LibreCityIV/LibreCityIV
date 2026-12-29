@@ -32,12 +32,14 @@ HEADER = """#define GTA4_USE_LOCAL_MEM 1
 #include "gta4_lifted_decls.h"
 uint8_t *g_gta4_mem_base;
 """
-TRAPS = """
+COMMON_TRAPS = """
 #include "cpu.h"
 void dispatch_jmp(CPU *c, uint32_t va) { __builtin_trap(); }
 void gta4_dispatch_ic_slow(CPU *c, uint32_t va, gta4_ic_slot_t *s) { __builtin_trap(); }
 void L_0112C940(CPU *c) { __builtin_trap(); }
 void L_011A80C0(CPU *c) { __builtin_trap(); }
+"""
+TRAPS = COMMON_TRAPS + """
 void L_011A8E40(CPU *c) { __builtin_trap(); }
 void L_011A9650(CPU *c) { __builtin_trap(); }
 """

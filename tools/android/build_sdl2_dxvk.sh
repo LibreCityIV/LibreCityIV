@@ -574,6 +574,9 @@ cp -a "${SDL2_STAGE}" "${DEPS_ARM64}/sdl2"
 echo ""
 echo "=== [2/3] Patching & Building dxvk-native for Android arm64-v8a ==="
 python3 "${ANDROID_PATCHER}" "${DXVK_SRC}"
+if [[ ${GTA4_FOLD8_CE:-} == 1 ]]; then
+    python3 -B "$SCRIPT_DIR/../../fold8/checks/gpu_shader_post.py" --dxvk "$DXVK_SRC" --game
+fi
 
 DXVK_ARM_WORK="${BUILD_ROOT}/build_dxvk_arm64"
 DXVK_ARM_STAGE="${BUILD_ROOT}/stage_arm64/dxvk"

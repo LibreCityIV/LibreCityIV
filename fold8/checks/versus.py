@@ -106,6 +106,7 @@ def main():
     if len(names) != len(set(names)):
         parser.error("duplicate run name")
     try:
+        cadence.same_package(args.arm)
         rows = [r for win, group in [(False, args.arm), (True, args.winlator)]
                 for root in group for r in analyze(root, win, per_window=args.windows)]
     except (ValueError, IndexError, OSError) as exc:

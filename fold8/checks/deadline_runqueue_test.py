@@ -51,6 +51,55 @@ class RunqueueTest(unittest.TestCase):
         self.assertEqual(late["runnable_single_ge_2ms"], 0)
         self.assertNotIn(OWNER[1], json.dumps(report))
 
+    def test_deadlines_split_one_wait_at_queue_entry(self):
+        windows = rq.partition(EDGES, OWNER, fixture())
+        t = 10**15
+        slot = t+rq.P
+        frames = [dict(queue=EDGES[0], shown=t),
+                  dict(queue=EDGES[1], shown=t+50*MS, requested=slot, ready=slot+1, buffers=2),
+                  dict(queue=EDGES[2], shown=t+100*MS, requested=slot+50*MS, ready=slot+50*MS, buffers=1),
+                  # Exactly 49.9 ms, even if both times are late.
+                  dict(queue=EDGES[3], shown=t+149_900_000, requested=slot+100*MS+1,
+                       ready=slot+100*MS+1, buffers=1)]
+        old = rq.summarize(frames, windows)
+        self.assertEqual(old, dict(intervals=3, coverage_ns_per_thread=20*MS, other_intervals=3,
+                                   regular_1ms=dict(n=0), request_only=dict(n=0), both_late=dict(n=0)))
+        report = rq.summarize(frames, windows, deadlines=True)
+        ready, neither = report["ready_only"], report["neither_late"]
+        self.assertEqual((ready["n"], neither["n"], report["other_intervals"]), (1, 1, 1))
+        self.assertEqual((ready["queue_gap"]["mean_ms"], neither["queue_gap"]["mean_ms"]), (5, 4))
+        self.assertEqual(ready["replaced_rows"], 1)
+        # All three watched threads wait from 2 to 6 ms. Count one stall, not three.
+        self.assertEqual(ready["any_main_render_submit_single_ge_2ms"], 1)
+        self.assertEqual(neither["any_main_render_submit_single_ge_2ms"], 0)
+        for name in rq.THREADS:
+            self.assertEqual(ready["threads"][name]["runnable"]["mean_ms"], 3)
+            self.assertEqual(neither["threads"][name]["runnable"]["mean_ms"], 1)
+
+    def test_deadline_categories_are_exclusive(self):
+        windows = rq.partition(EDGES[:2], OWNER, fixture())
+        first = dict(queue=0, shown=10**15)
+        slot = first["shown"]+rq.P
+        for request, ready, key in [(0, 0, "neither_late"), (0, 1, "ready_only"),
+                                    (1, 0, "request_only"), (1, 1, "both_late")]:
+            with self.subTest(key=key):
+                last = dict(queue=EDGES[1], shown=first["shown"]+49_900_001, buffers=1,
+                            requested=slot+request, ready=slot+ready)
+                report = rq.summarize([first, last], windows, deadlines=True)
+                self.assertEqual((report[key]["n"], report["other_intervals"]), (1, 0))
+
+    def test_unknown_deadline_is_not_on_time(self):
+        windows = rq.partition(EDGES[:2], OWNER, fixture())
+        first = dict(queue=0, shown=10**15)
+        for key in ("requested", "ready"):
+            for value in (None, 0, "unknown", 2**63-1):
+                with self.subTest(key=key, value=value):
+                    last = dict(queue=EDGES[1], shown=first["shown"]+50*MS, buffers=1,
+                                requested=first["shown"]+rq.P+1, ready=first["shown"]+rq.P+1)
+                    last[key] = value
+                    report = rq.summarize([first, last], windows, deadlines=True)
+                    self.assertEqual(report["other_intervals"], 1)
+
     def test_gaps_duplicates_owner_and_unknown_states_are_rejected(self):
         data = fixture()
         for broken in (data[:-1], data[1:], data[:2]+data[3:], data[:2]+data[1:],

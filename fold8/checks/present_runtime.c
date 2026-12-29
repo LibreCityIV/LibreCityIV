@@ -39,7 +39,11 @@ int main(void) {
         assert(gta4_d3d9_is_render_thread());
         pthread_t next;
         assert(!pthread_create(&next, NULL, other_thread, NULL));
+        /* Main can sample the count before the next Present finishes. */
+        uint32_t observed = gta4_d3d9_get_frame_count();
+        assert(observed == 1 || observed == 2);
         assert(!pthread_join(next, NULL));
+        assert(gta4_d3d9_get_frame_count() == 2);
         assert(!gta4_d3d9_is_render_thread() && !g_cpu_frame_cnt);
         frame(0);  /* D3D_OK with a skipped backend must not change ADPF membership. */
         assert(reports == 2);
@@ -50,6 +54,7 @@ int main(void) {
         record_cpu_frame_ns(23, 442, 44, 567, 1);
         assert(g_bench_cpu_frame_cnt == 1 && g_bench_pres_stall[0]);
         gta4_d3d9_shutdown();
+        assert(gta4_d3d9_get_frame_count() == 0);
         assert(!gta4_d3d9_is_render_thread() && !g_bench_pres_stall);
     }
 }

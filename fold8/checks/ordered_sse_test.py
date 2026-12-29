@@ -65,6 +65,25 @@ def programs():
             for modrm in (0xc1, 0x00, 0xc0):  # xmm1, [eax], xmm0 itself
                 raw = bytes.fromhex(prefix) + bytes((15, opcode, modrm))
                 yield op + kind, raw, bits, lanes
+    for bits, prefix in ((32, 0xf3), (64, 0xf2)):
+        # A later NaN must never replace an earlier payload or an indefinite
+        # result. Include the same register as both operands and a final load.
+        for ops in (((0x59, 0xc1), (0x58, 0x00)),
+                    ((0x5c, 0xc0), (0x5e, 0xc1), (0x59, 0x00)),
+                    ((0x5e, 0x00), (0x58, 0xc1), (0x59, 0xc0), (0x5c, 0x00))):
+            yield "chain", b"".join(bytes((prefix, 15, op, src)) for op, src in ops), bits, 1
+
+
+def samples(name, bits):
+    for a, b in operands(bits):
+        yield a, b, b
+    if name == "chain":
+        one = 0x3f800000 if bits == 32 else 0x3ff0000000000000
+        # Two rounded operations give zero here. A fused multiply-add does not.
+        yield one + 1, one - 2, one | (1 << (bits - 1))
+        # 0 * infinity must take precedence over a later independent qNaN.
+        inf = 0x7f800000 if bits == 32 else 0x7ff0000000000000
+        yield 0, inf, inf | (1 << (22 if bits == 32 else 51)) | 55
 
 
 def build(inputs, folder, opt):
@@ -79,6 +98,14 @@ def build(inputs, folder, opt):
     names = []
     for i, (name, raw, _, _) in enumerate(inputs):
         va = 0x00D91000 + 0x100 * i
+        if name == "chain":
+            lf.promote_registers = "precise-chain"
+            body = lf.lift_function(b"\x89\xc9" * 16 + raw + b"\xc3", va)
+            if body.count("GTA4_UNLIKELY(isnan(") != 1 or body.count("gta4_sse_nan") != len(raw) // 4:
+                raise AssertionError(body)
+            code.append(body)
+            names.append(f"L_{va:08X}")
+            continue
         # Also check a two-instruction function that cannot use promoted registers.
         lf.ordered_sse = True
         lf.promote_registers = False
@@ -134,17 +161,22 @@ class OrderedSSE(unittest.TestCase):
                 # The last accessible bytes catch wide reads of scalar operands.
                 width = bits * lanes // 8
                 addr = 65536 - width
-                for a, b in operands(bits):
-                    src = b.to_bytes(16, "little")[:width]
+                for a, b, mem in samples(name, bits):
+                    src = mem.to_bytes(16, "little")[:width]
                     guest.mem_write(addr, src)
                     guest.reg_write(x.UC_X86_REG_MXCSR, 0x1f80)
                     guest.reg_write(x.UC_X86_REG_EAX, addr)
                     guest.reg_write(x.UC_X86_REG_XMM0, a)
                     guest.reg_write(x.UC_X86_REG_XMM1, b)
-                    guest.emu_start(pc, pc + len(raw))
-                    model = guest.reg_read(x.UC_X86_REG_XMM0)
-                    target = expected(a, a if raw[-1] == 0xc0 else b, model, bits, lanes)
-                    overrides += target != model
+                    target = a
+                    step = 4 if name == "chain" else len(raw)
+                    for j in range(0, len(raw), step):
+                        guest.emu_start(pc + j, pc + j + step)
+                        model = guest.reg_read(x.UC_X86_REG_XMM0)
+                        rhs = {0xc0: target, 0xc1: b, 0x00: mem}[raw[j + step - 1]]
+                        target = expected(target, rhs, model, bits, lanes)
+                        overrides += target != model
+                        guest.reg_write(x.UC_X86_REG_XMM0, target)
                     total += 1
 
                     regs = bytearray(size)
