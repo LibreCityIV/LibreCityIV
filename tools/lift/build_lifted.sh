@@ -51,7 +51,7 @@ while (( $# )); do
         --skip-relift) SKIP_RELIFT=1 ;;
         --pcrecomp) PCRECOMP="${1:?Expected the pinned pcrecomp root}"; shift ;;
         --pcrecomp=*) PCRECOMP="${arg#*=}" ;;
-        --promote-registers|--promote-registers=precise|--ordered-sse)
+        --promote-registers|--promote-registers=precise|--promote-registers=precise-ordered|--ordered-sse)
             if [[ -n "$REGISTER_MODE" ]]; then echo "Choose one lowering mode." >&2; exit 2; fi
             REGISTER_MODE="$arg" ;;
         --x64-only)    BUILD_TARGET=x64 ;;
@@ -95,7 +95,7 @@ sys.path.insert(0, sys.argv[1])
 from lift_inputs import chunk_header, lowering
 
 folder, count, option = Path(sys.argv[2]), int(sys.argv[3]), sys.argv[4]
-registers = {"--promote-registers": "on", "--promote-registers=precise": "precise"}.get(option)
+registers = (option.partition("=")[2] or "on") if option.startswith("--promote-registers") else None
 header = (chunk_header(**lowering(registers, option == "--ordered-sse")) + "\n").encode()
 names = {f"gta4_chunk_{i:03}.c" for i in range(count)}
 if {p.name for p in folder.glob("gta4_chunk_*.c")} != names:

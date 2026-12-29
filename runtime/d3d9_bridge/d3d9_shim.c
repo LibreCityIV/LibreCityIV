@@ -371,8 +371,10 @@ typedef struct {
     uint32_t tss_val[8][36];
 
     uint32_t tex_valid;
+#ifndef GTA4_FOLD8_CE
     uint32_t tex_rt_or_ds_mask;
     uint32_t tex_single_mip_mask;
+#endif
     uint32_t tex_va[GTA4_SC_MAX_SAMPLERS];
 
     uint8_t  rt_valid_mask;
@@ -485,8 +487,10 @@ static void d3d9_sc_scrub_one_on_owner(uint32_t guest_va) {
         for (uint32_t s = 0; s < GTA4_SC_MAX_SAMPLERS; ++s) {
             if ((g_sc.tex_valid & (1u << s)) && g_sc.tex_va[s] == guest_va) {
                 g_sc.tex_valid           &= ~(1u << s);
+#ifndef GTA4_FOLD8_CE
                 g_sc.tex_rt_or_ds_mask   &= ~(1u << s);
                 g_sc.tex_single_mip_mask &= ~(1u << s);
+#endif
             }
         }
     }
@@ -1069,7 +1073,8 @@ void gta4_d3d9_set_pre_exit_hook(void (*cb)(void)) {
 }
 
 uint32_t gta4_d3d9_get_frame_count(void) {
-    return g_d3d9_frames;
+    /* The counter advances at Present entry. It does not publish frame data. */
+    return __atomic_load_n(&g_d3d9_frames, __ATOMIC_RELAXED);
 }
 
 void gta4_d3d9_set_dump_frame(uint32_t frame_num, const char *ppm_path) {
@@ -1105,7 +1110,7 @@ void gta4_d3d9_add_dump_frame(uint32_t frame_num, const char *ppm_path) {
 void gta4_d3d9_get_telemetry(gta4_d3d9_telemetry_t *out) {
     if (!out) return;
     memset(out, 0, sizeof(*out));
-    out->frames           = g_d3d9_frames;
+    out->frames           = gta4_d3d9_get_frame_count();
     out->total_draws      = g_stat_draws + __atomic_load_n(&g_draws_this_frame, __ATOMIC_RELAXED);
     out->last_frame_draws = g_last_frame_draws;
     out->peak_frame_draws = g_peak_frame_draws;
@@ -1125,11 +1130,11 @@ void gta4_d3d9_get_telemetry(gta4_d3d9_telemetry_t *out) {
     out->const_writes     = g_stat_const_writes;
     out->const_skipped    = g_stat_const_skipped;
     out->const_flushes    = g_stat_const_flushes;
-    if (g_d3d9_frames > 1u && g_last_present_end_ns > g_first_present_ns) {
+    if (out->frames > 1u && g_last_present_end_ns > g_first_present_ns) {
         double secs = (double)(g_last_present_end_ns - g_first_present_ns) / 1e9;
         if (secs > 0.0) {
-            out->avg_fps = (double)(g_d3d9_frames - 1u) / secs;
-            out->avg_frame_ms = (secs * 1000.0) / (double)(g_d3d9_frames - 1u);
+            out->avg_fps = (double)(out->frames - 1u) / secs;
+            out->avg_frame_ms = (secs * 1000.0) / (double)(out->frames - 1u);
         }
     }
     pthread_mutex_lock(&g_cpu_stats_mtx);
@@ -1387,6 +1392,13 @@ static pthread_mutex_t g_com_fl_mtx = PTHREAD_MUTEX_INITIALIZER;
 static uint32_t        g_com_freelist[GTA4_COM_FREELIST_CAP];
 static uint32_t        g_com_freelist_cnt = 0;
 
+/* Only the optional anisotropic override consumes this texture metadata. */
+#ifdef GTA4_FOLD8_CE
+static inline void d3d9_com_set_single_mip(uint32_t guest_va, int single_mip) {
+    (void)guest_va;
+    (void)single_mip;
+}
+#else
 /* Lock-free 1-bit-per-16-byte COM-arena bitfield tracking single-mip textures (levels == 1) */
 #define GTA4_COM_SINGLE_MIP_SLOTS ((GTA4_COM_ARENA_END - GTA4_COM_ARENA_BASE) >> 4)
 #define GTA4_COM_SINGLE_MIP_WORDS ((GTA4_COM_SINGLE_MIP_SLOTS + 63u) / 64u)
@@ -1409,6 +1421,7 @@ static inline int d3d9_com_is_single_mip(uint32_t guest_va) {
     uint32_t idx = (guest_va - GTA4_COM_ARENA_BASE) >> 4;
     return (__atomic_load_n(&g_com_single_mip_bits[idx >> 6], __ATOMIC_ACQUIRE) & (1ull << (idx & 63u))) != 0ull;
 }
+#endif
 
 static uint32_t alloc_d3d_res(uint32_t vtbl, uint32_t backing_bytes, uint32_t w, uint32_t h, uint32_t fmt) {
     /* A failed backing allocation must not consume a reusable object. */
@@ -4090,6 +4103,7 @@ static uint32_t d3d9_exec_set_texture(uint32_t self, uint32_t stage, uint32_t te
     int can_cache = 0;
     if (slot >= 0) {
         can_cache = d3d9_sc_ready_owner(self);
+#ifndef GTA4_FOLD8_CE
         if (can_cache) {
             uint32_t mask = 1u << (uint32_t)slot;
             if ((g_sc.tex_valid & mask) && g_sc.tex_va[slot] == tex) {
@@ -4098,6 +4112,7 @@ static uint32_t d3d9_exec_set_texture(uint32_t self, uint32_t stage, uint32_t te
                 return GTA4_S_OK;
             }
         }
+#endif
     }
 #ifndef GTA4_FOLD8_CE
     if (is_valid_guest_com_va_c(tex)) {
@@ -4126,6 +4141,7 @@ static uint32_t d3d9_exec_set_texture(uint32_t self, uint32_t stage, uint32_t te
         uint32_t mask = 1u << (uint32_t)slot;
         g_sc.tex_valid |= mask;
         g_sc.tex_va[slot] = tex;
+#ifndef GTA4_FOLD8_CE
         g_sc.tex_rt_or_ds_mask &= ~mask;
         g_sc.tex_single_mip_mask &= ~mask;
         if (tex) {
@@ -4143,6 +4159,7 @@ static uint32_t d3d9_exec_set_texture(uint32_t self, uint32_t stage, uint32_t te
                 g_sc.tex_single_mip_mask |= mask;
             }
         }
+#endif
     }
     return hr;
 }
@@ -5636,7 +5653,7 @@ void gta4_d3d9_shutdown(void) {
     g_bench_cpu_frame_sum_ns = 0ull;
     g_bench_wall_sum_ns = 0ull;
     pthread_mutex_unlock(&g_cpu_stats_mtx);
-    g_d3d9_frames      = 0;
+    __atomic_store_n(&g_d3d9_frames, 0u, __ATOMIC_RELAXED);
     g_stat_tex         = 0;
     g_stat_vb          = 0;
     g_stat_ib          = 0;

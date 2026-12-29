@@ -20,10 +20,10 @@ enum fold_duel_native {
 
 static struct fold_duel_state {
     uint32_t model, npc, object, weapon;
-    uint32_t born, start, release, next;
+    uint32_t born, start, release, next, fallen;
     uint32_t last, answer, react;
     unsigned presses;
-    int pad, button, counter, early, delayed, reply, feint;
+    int pad, button, counter, early, delayed, jab, right, reply, feint;
 } duel;
 
 /* Only the result (e.g. Block_High) survives into the task. Record the
@@ -65,12 +65,18 @@ void __wrap_L_01665A30(CPU *c) {
     __real_L_01665A30(c);
 }
 
-static void fold_visual_melee_reset(void) {
-    __atomic_store_n(&duel_participants[1],0,__ATOMIC_RELEASE);
+static void duel_release_input(void) {
     if (duel.pad) {
         if (duel.release) gta4_input_inject_pad_button(0,duel.button,0);
         gta4_input_inject_pad_axis(0,4,0);
+        duel.release=0;
+        duel.pad=0;
     }
+}
+
+static void fold_visual_melee_reset(void) {
+    __atomic_store_n(&duel_participants[1],0,__ATOMIC_RELEASE);
+    duel_release_input();
     duel=(struct fold_duel_state){0};
 }
 
@@ -207,6 +213,10 @@ static void duel_counter(uint32_t ms, uint32_t player, uint32_t npc, int ready) 
             duel.answer=UINT32_MAX;
         }
     } else if (!player) {
+        /* Optionally wait for a jab or a right swing in the second
+         * exchange. Other attacks may land. Never steer the NPC. */
+        if (duel.jab && duel.presses && npc!=0xFB079A68u) return;
+        if (duel.right && duel.presses && npc!=0xF8CA225Du && npc!=0x80FFEF3Eu) return;
         if (npc!=old && (npc==0xFB079A68u || npc==0xF8CA225Du ||
             npc==0xE7ED0493u || npc==0x80FFEF3Eu))
             duel.react=ms+(duel.delayed ? 160u : 0u);
@@ -231,7 +241,9 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
         FD(REQUEST_MODEL,model);
         duel.model=model;
         const char *input=getenv("GTA4_MAC_DUEL_INPUT");
-        duel.delayed=input && !strcmp(input,"read");
+        duel.jab=input && !strcmp(input,"read-jab");
+        duel.right=input && !strcmp(input,"read-right");
+        duel.delayed=duel.jab || duel.right || (input && !strcmp(input,"read"));
         duel.reply=input && !strcmp(input,"reply");
         duel.feint=input && !strcmp(input,"feint");
         duel.counter=duel.delayed || duel.reply || (input && !strcmp(input,"counter"));
@@ -272,8 +284,10 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
         return;
     }
     uint32_t npc=duel.npc;
-    if (!duel_owns(d) || FD(IS_CHAR_DEAD,npc)) {fold_drive_fail("duel-lost");return;}
+    if (!duel_owns(d)) {fold_drive_fail("duel-lost");return;}
+    const int dead=!!FD(IS_CHAR_DEAD,npc);
     if (!duel.start) {
+        if (dead) {fold_drive_fail("duel-lost");return;}
         if (ms-duel.born<350 || FD(IS_CHAR_WAITING_FOR_WORLD_COLLISION,npc)) return;
         if (fold_drive_out(d,FD_GET_CURRENT_CHAR_WEAPON,ped) ||
             fold_drive_out(d,FD_GET_CURRENT_CHAR_WEAPON,npc)) {fold_drive_fail("duel-weapon");return;}
@@ -289,8 +303,8 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
         gta4_input_inject_pad_button(0,duel.button,0);
         duel.release=0;
     }
-    int lock=!!FD(IS_PLAYER_TARGETTING_CHAR,s->id,npc);
-    int a=!!FD(IS_CHAR_IN_MELEE_COMBAT,ped), b=!!FD(IS_CHAR_IN_MELEE_COMBAT,npc);
+    int lock=!dead && FD(IS_PLAYER_TARGETTING_CHAR,s->id,npc);
+    int a=!!FD(IS_CHAR_IN_MELEE_COMBAT,ped), b=!dead && FD(IS_CHAR_IN_MELEE_COMBAT,npc);
     unsigned h=fold_drive_out(d,FD_GET_CHAR_HEALTH,ped),k=fold_drive_out(d,FD_GET_CHAR_HEALTH,npc);
     FD(GET_CHAR_COORDINATES,npc,out,out+4,out+8);
     float pos[3]={rdf32(out),rdf32(out+4),rdf32(out+8)};
@@ -304,14 +318,32 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
     if (s->error) return;
     memcpy(GTA4_PTR(out),"MELEE_UNARMED_BASE",sizeof "MELEE_UNARMED_BASE");
     memcpy(GTA4_PTR(out+20),"Block",sizeof "Block");
-    int block=!!FD(IS_CHAR_PLAYING_ANIM,npc,out,out+20);
+    int block=!dead && FD(IS_CHAR_PLAYING_ANIM,npc,out,out+20);
     uint32_t own=duel_result(duel_object(ped)), other=duel_result(duel.object);
     PASS953_LOG("duel ms=%u t=%u d=%.3f lock=%d fight=%d%d hp=%u,%u moves=%08x,%08x block=%d",
         ms,ms-duel.start,distance,lock,a,b,h,k,own,other,block);
     duel_input(d,ms,duel_object(ped));
     duel_pose(d,ms);
-    if (h<=55 || k<=45 || ms-duel.start>=12000) {
-        s->complete=1;
+    /* A paired result can finish several seconds after HP reaches zero.
+     * Leave IV in charge and watch for a late return to the get-up task. */
+    if (duel.fallen || !k || dead) {
+        if (!duel.fallen) {
+            duel.fallen=ms;
+            duel_release_input();
+        }
+        int down=!!FD(IS_PED_RAGDOLL,npc);
+        int rising=!!FD(IS_CHAR_GETTING_UP,npc);
+        PASS953_LOG("duel_fall ms=%u t=%u dead=%d ragdoll=%d rising=%d z=%.4f",
+                    ms,ms-duel.fallen,dead,down,rising,pos[2]);
+        if (ms-duel.fallen>=5500 || h<=55) s->complete=1;
+        return;
+    }
+    /* Stop sending inputs at the deadline. The receiver can still be
+     * in KO B before its damage marker (left clip lasts about 6.6 s). */
+    const unsigned limit=(duel.jab || duel.right) ? 22000u : duel.delayed ? 16000u : 12000u;
+    if (h<=55 || k<=45 || ms-duel.start>=limit) {
+        int pending=duel.delayed && (other==0x62223371u || other==0x0EF75F3Du);
+        if (h<=55 || k<=45 || !pending || ms-duel.start>=limit+7000u) s->complete=1;
         return;
     }
     if (duel.counter) {

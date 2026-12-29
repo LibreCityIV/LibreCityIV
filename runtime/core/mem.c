@@ -32,7 +32,9 @@ uint32_t g_image_delta   = 0;
 static uint8_t *g_page_prot = NULL;
 
 /* Internal allocator state */
-#define GTA4_STACK_FREELIST_CAP   256u
+/* Every committed pool range keeps its record, including while on loan. */
+#define GTA4_STACK_POOL_CAP       ((GTA4_STACK_END - GTA4_STACK_BASE) / GTA4_MIN_THREAD_STACK_SIZE)
+#define GTA4_HEAP_STACK_CAP       256u
 #define GTA4_HEAP_MAGIC_ALLOC     0x47544841u /* "GTHA" */
 #define GTA4_HEAP_MAGIC_FREE      0x47544846u /* "GTHF" */
 #define GTA4_HEAP_MAGIC_MAG       0x4754484Du /* "GTHM" */
@@ -51,11 +53,12 @@ static uint8_t *g_page_prot = NULL;
 typedef struct {
     uint32_t bottom;
     uint32_t size;
-    uint32_t top;
-} gta4_free_stack_t;
+    int      in_use;
+} gta4_pool_stack_t;
 
 typedef struct {
     uint32_t bottom;
+    uint32_t size;
     uint32_t hbuf;
 } gta4_heap_stack_t;
 
@@ -102,10 +105,9 @@ static pthread_mutex_t    g_prot_lock      = PTHREAD_MUTEX_INITIALIZER;
 static uint32_t           g_page_size      = GTA4_PAGE_SIZE;
 static uint32_t           g_mem_epoch      = 0u;
 
-static uint32_t           g_stack_cursor   = GTA4_STACK_END;
-static gta4_free_stack_t  g_stack_freelist[GTA4_STACK_FREELIST_CAP];
-static uint32_t           g_stack_free_cnt = 0u;
-static gta4_heap_stack_t  g_heap_stacks[GTA4_STACK_FREELIST_CAP];
+static gta4_pool_stack_t  g_stack_pool[GTA4_STACK_POOL_CAP];
+static uint32_t           g_stack_cnt      = 0u;
+static gta4_heap_stack_t  g_heap_stacks[GTA4_HEAP_STACK_CAP];
 static uint32_t           g_heap_stack_cnt = 0u;
 static uint32_t           g_com_cursor     = GTA4_COM_ARENA_BASE;
 static uint32_t           g_com_committed  = GTA4_COM_ARENA_BASE;
@@ -644,8 +646,7 @@ int gta4_mem_init(void) {
     g_gta4_mem_base  = (uint8_t *)base;
     g_page_prot      = pprot;
     g_image_delta    = 0u;
-    g_stack_cursor   = GTA4_STACK_END;
-    g_stack_free_cnt = 0u;
+    g_stack_cnt      = 0u;
     g_heap_stack_cnt = 0u;
     g_com_cursor     = GTA4_COM_ARENA_BASE;
     g_com_committed  = GTA4_COM_ARENA_BASE;
@@ -676,7 +677,7 @@ void gta4_mem_shutdown(void) {
     pthread_mutex_unlock(&g_mag_list_lock);
 
     pthread_mutex_lock(&g_mem_lock);
-    g_stack_free_cnt = 0u;
+    g_stack_cnt      = 0u;
     g_heap_stack_cnt = 0u;
     pthread_mutex_unlock(&g_mem_lock);
 
@@ -788,83 +789,82 @@ int gta4_mem_query(uint32_t va, uint32_t *out_base, uint32_t *out_size, int *out
 
 /* ---- Stack & COM Arena Allocators ---- */
 
-uint32_t gta4_stack_alloc(uint32_t size, uint32_t *out_bottom) {
-    uint32_t ps = g_page_size ? g_page_size : GTA4_PAGE_SIZE;
+static uint32_t stack_size_aligned(uint32_t size) {
     if (size < GTA4_MIN_THREAD_STACK_SIZE) size = GTA4_MIN_THREAD_STACK_SIZE;
-    size = align_up_u32(size, ps);
-    uint32_t guard = ps;
-    uint32_t total = size + guard;
+    const uint64_t ps = g_page_size;
+    const uint64_t aligned = (size + ps - 1u) & ~(ps - 1u);
+    /* Include heap fallback padding before narrowing to a guest address. */
+    if (aligned + 2u * ps > GTA4_HEAP_END - GTA4_HEAP_BASE) return 0u;
+    return (uint32_t)aligned;
+}
 
-    pthread_mutex_lock(&g_mem_lock);
-    for (uint32_t i = 0u; i < g_stack_free_cnt; ++i) {
-        if (g_stack_freelist[i].size == size) {
-            gta4_free_stack_t reused = g_stack_freelist[i];
-            g_stack_freelist[i] = g_stack_freelist[--g_stack_free_cnt];
-            pthread_mutex_unlock(&g_mem_lock);
-            if (out_bottom) *out_bottom = reused.bottom;
-            return reused.top;
+static uint32_t stack_alloc_locked(uint32_t size) {
+    for (uint32_t i = 0u; i < g_stack_cnt; ++i) {
+        gta4_pool_stack_t *s = &g_stack_pool[i];
+        if (!s->in_use && s->size == size) {
+            s->in_use = 1;
+            return s->bottom;
         }
     }
-    if (g_stack_cursor < GTA4_STACK_BASE + total) {
-        pthread_mutex_unlock(&g_mem_lock);
-        uint32_t hbuf = gta4_heap_alloc(size + 2u * ps, 0);
-        if (!hbuf) {
-            fprintf(stderr, "[mem] FATAL: Stack region and heap fallback exhausted\n");
-            return 0u;
-        }
-        uint32_t bottom_h = align_up_u32(hbuf, ps);
+
+    /* Grow down from the last successful commit, leaving one host guard page. */
+    const uint32_t ps = g_page_size;
+    const uint32_t limit = g_stack_cnt ? g_stack_pool[g_stack_cnt - 1u].bottom - ps : GTA4_STACK_END;
+    if (size + ps <= limit - GTA4_STACK_BASE) {
+        uint32_t bottom = limit - size;
+        if (gta4_mem_commit(bottom, size, GTA4_PROT_RW) != 0) return 0u;
+        g_stack_pool[g_stack_cnt++] = (gta4_pool_stack_t){bottom, size, 1};
+        return bottom;
+    }
+
+    /* Never issue an aligned address without retaining its actual heap base. */
+    if (g_heap_stack_cnt == GTA4_HEAP_STACK_CAP) return 0u;
+    uint32_t hbuf = gta4_heap_alloc(size + 2u * ps, 0);
+    if (!hbuf) return 0u;
+    uint32_t bottom = align_up_u32(hbuf, ps);
+    g_heap_stacks[g_heap_stack_cnt++] = (gta4_heap_stack_t){bottom, size, hbuf};
+    return bottom;
+}
+
+uint32_t gta4_stack_alloc(uint32_t size, uint32_t *out_bottom) {
+    size = stack_size_aligned(size);
+    uint32_t bottom = 0u;
+    if (size && g_gta4_mem_base) {
         pthread_mutex_lock(&g_mem_lock);
-        if (g_heap_stack_cnt < GTA4_STACK_FREELIST_CAP) {
-            g_heap_stacks[g_heap_stack_cnt].bottom = bottom_h;
-            g_heap_stacks[g_heap_stack_cnt].hbuf   = hbuf;
-            g_heap_stack_cnt++;
-        }
+        bottom = stack_alloc_locked(size);
         pthread_mutex_unlock(&g_mem_lock);
-        if (out_bottom) *out_bottom = bottom_h;
-        return bottom_h + size - 0x1000u;
-    }
-    uint32_t top_limit = g_stack_cursor;
-    g_stack_cursor -= total;
-    uint32_t bottom = g_stack_cursor + guard; /* leave host-page guard PROT_NONE */
-    pthread_mutex_unlock(&g_mem_lock);
-
-    if (gta4_mem_commit(bottom, size, GTA4_PROT_RW) != 0) {
-        return 0u;
     }
     if (out_bottom) *out_bottom = bottom;
-    return top_limit - 0x1000u;
+    return bottom ? bottom + size - GTA4_PAGE_SIZE : 0u;
 }
 
 void gta4_stack_free(uint32_t stack_bottom, uint32_t size) {
     if (!stack_bottom) return;
+    size = stack_size_aligned(size);
+    uint32_t hbuf = 0u;
+    pthread_mutex_lock(&g_mem_lock);
     if (stack_bottom >= GTA4_HEAP_BASE) {
-        uint32_t hbuf = 0u;
-        pthread_mutex_lock(&g_mem_lock);
         for (uint32_t i = 0u; i < g_heap_stack_cnt; ++i) {
-            if (g_heap_stacks[i].bottom == stack_bottom) {
-                hbuf = g_heap_stacks[i].hbuf;
-                g_heap_stacks[i] = g_heap_stacks[--g_heap_stack_cnt];
+            gta4_heap_stack_t *s = &g_heap_stacks[i];
+            if (s->bottom == stack_bottom && s->size == size) {
+                hbuf = s->hbuf;
+                *s = g_heap_stacks[--g_heap_stack_cnt];
                 break;
             }
         }
-        pthread_mutex_unlock(&g_mem_lock);
-        if (hbuf != 0u) gta4_heap_free(hbuf);
-        return;
-    }
-    uint32_t ps = g_page_size ? g_page_size : GTA4_PAGE_SIZE;
-    if (size < GTA4_MIN_THREAD_STACK_SIZE) size = GTA4_MIN_THREAD_STACK_SIZE;
-    size = align_up_u32(size, ps);
-    if (size >= GTA4_DONTNEED_THRESHOLD && g_gta4_mem_base != NULL) {
-        (void)madvise(g_gta4_mem_base + stack_bottom, size, MADV_DONTNEED);
-    }
-    pthread_mutex_lock(&g_mem_lock);
-    if (g_stack_free_cnt < GTA4_STACK_FREELIST_CAP) {
-        g_stack_freelist[g_stack_free_cnt].bottom = stack_bottom;
-        g_stack_freelist[g_stack_free_cnt].size   = size;
-        g_stack_freelist[g_stack_free_cnt].top    = stack_bottom + size - 0x1000u;
-        g_stack_free_cnt++;
+    } else {
+        for (uint32_t i = 0u; i < g_stack_cnt; ++i) {
+            gta4_pool_stack_t *s = &g_stack_pool[i];
+            if (s->bottom == stack_bottom && s->size == size && s->in_use) {
+                if (size >= GTA4_DONTNEED_THRESHOLD)
+                    (void)madvise(g_gta4_mem_base + stack_bottom, size, MADV_DONTNEED);
+                s->in_use = 0;
+                break;
+            }
+        }
     }
     pthread_mutex_unlock(&g_mem_lock);
+    if (hbuf) gta4_heap_free(hbuf);
 }
 
 uint32_t gta4_com_alloc(uint32_t size) {

@@ -1,4 +1,4 @@
-"""Generate a guarded PS12 specialization inside a private Android DXVK build."""
+"""Build the opt-in DXVK transform without game files. Audit it separately on private PS12."""
 import argparse
 from hashlib import sha256
 from pathlib import Path
@@ -6,9 +6,6 @@ import re
 import struct
 import subprocess
 import tempfile
-
-from gpu_shader_index import directory
-from gpu_shader import validate
 
 HERE = Path(__file__).resolve().parent
 VERSION = {
@@ -26,6 +23,11 @@ SLOTS = {
     26: '574dadb3786caa76d245c1e05884563d3a9d0d6b81e16774b7900f9a4b94a322',
     28: '15510138a936f2209a8ca7fcbec413573ea147207341e3c91933f20ebb52f96a',
 }
+
+
+# Word ranges, constant indices and result digest from the independent private audit.
+PS12 = ([313, 344, 352, 538, 838], [44, 72, 73, 74, 75, 76, 77, 78, 79, 80, 85],
+        'beb1ca5e3627deb0853475d988b9f2a06d256046612b9961b4cd66567876f12d')
 
 
 def instructions(words):
@@ -108,7 +110,12 @@ def specialize(code, slot, ops):
     copy = (0x02000001, tokens[gate][1], tokens[gate][4])
     result = tokens[:start] + reads + [tokens[i] for i in retained] + [copy] + tokens[gate+1:]
     expected = ops[:start] + [f'mov r0, c{i}' for i in unused] + kept
-    return (original, preamble + tuple(w for op in result for w in op)), expected
+    center = preamble + tuple(w for op in result for w in op)
+    # Word offsets suffice to reproduce PS12 from the program passed to D3D9.
+    # The offline verifier keeps the binary and the disassembly private.
+    offsets = [len(preamble) + sum(map(len, tokens[:i]))
+               for i in (start, hdr, hdr+2, one, gate)]
+    return (original, center), expected, (offsets, unused)
 
 
 def prove_select(asm, register):
@@ -134,6 +141,8 @@ def prove_select(asm, register):
 
 
 def verify(args, data, slot, temp):
+    from gpu_shader_index import directory
+    from gpu_shader import validate
     rec, = [r for r in directory(data) if (r.stage, r.slot) == ('ps', slot)]
     code = data[rec.offset:rec.offset+rec.size]
     if sha256(code).hexdigest() != SLOTS[slot]:
@@ -141,7 +150,7 @@ def verify(args, data, slot, temp):
     sm3, spv = temp/'test.bin', temp/'test.spv'
     sm3.write_bytes(code)
     ops = disassemble(args.tools, sm3)
-    variants, expected = specialize(code, slot, ops)
+    variants, expected, recipe = specialize(code, slot, ops)
     sizes = []
     for i, words in enumerate(variants):
         sm3.write_bytes(struct.pack(f'<{len(words)}I', *words))
@@ -158,14 +167,69 @@ def verify(args, data, slot, temp):
     if samplers != ([2, 3] if slot == 28 else [2, 4, 3, 5] if slot in (24, 26) else [2, 3, 4]):
         raise ValueError('unexpected retained samples')
     print(f'PS{slot} TEX {before} -> {len(samplers)} {samplers}, SPIR-V bytes {sizes[0]} -> {sizes[1]}')
-    return variants
+    if slot == 12:
+        measured = (*recipe, sha256(sm3.read_bytes()).hexdigest())
+        if measured != PS12 or len(variants[0]) != 950 or len(variants[1]) != output_size(*recipe):
+            raise ValueError('PS12 transform differs from verified bytecode')
 
 
-HEADER = r"""
+def output_size(offsets, unused):
+    if (not all(type(i) is int for i in offsets + unused) or
+            unused != sorted(set(unused)) or any(not 10 <= i < 224 for i in unused)):
+        raise ValueError('invalid PS12 constants')
+    start, hdr, end, one, gate = offsets
+    size = start + 3*len(unused) + (end-hdr) + 3 + 3 + (950-gate-5)
+    if not (0 < start < hdr < end <= one and one+3 <= gate < 945 and size < 950):
+        raise ValueError('invalid PS12 ranges')
+    return size
+
+
+COMMON_HEADER = r"""
 #include <android/log.h>
 #include <atomic>
 #include <cstdlib>
 #include <cstring>
+#include <cstdint>
+#include <algorithm>
+#include <initializer_list>
+using Fold8Match = int (*)(const void*, size_t, const uint8_t*);
+static std::atomic<Fold8Match> fold8Match{nullptr};
+"""
+
+# No readback control, per-draw TLS or pass instrumentation in the game build.
+# The bridge supplies a matcher only for IV. Read the Lab marker at game start.
+GAME_HEADER = COMMON_HEADER + r"""
+#define FOLD8_POST_GAME
+#include <cstdio>
+#include <limits.h>
+#include <string_view>
+#include <sys/stat.h>
+#include <unistd.h>
+static constexpr bool fold8ForceOriginal = false;
+extern "C" __attribute__((visibility("default"))) void fold8_post_init_v1(Fold8Match match) {
+  const char* root = std::getenv("GTA4_FOLD_FILES");
+  const char* turnip = std::getenv("GTA4_FOLD8_TURNIP");
+  constexpr std::string_view lab = "/com.gta4recomp.fold8.lab/files";
+  const std::string_view dir = root ? root : "";
+  bool use = false;
+  if (match && turnip && !std::strcmp(turnip, "1") && dir.size() >= lab.size()
+      && dir.substr(dir.size() - lab.size()) == lab) {
+    char path[PATH_MAX];
+    struct stat st{};
+    const int n = std::snprintf(path, sizeof(path), "%s/fold-ps12", root);
+    use = n > 0 && size_t(n) < sizeof(path) && !::lstat(path, &st)
+       && S_ISREG(st.st_mode) && st.st_uid == ::getuid() && st.st_nlink == 1 && st.st_size == 0;
+    __android_log_print(ANDROID_LOG_INFO, "Fold8Post", "PS12 requested=%d", int(use));
+  }
+  fold8Match.store(use ? match : nullptr);
+}
+"""
+
+HEADER = COMMON_HEADER + r"""
+extern "C" __attribute__((visibility("default"))) void fold8_post_init_v1(Fold8Match match) {
+  const auto* use = std::getenv("FOLD8_SHADER_USE");
+  fold8Match.store(use && !std::strcmp(use, "1") ? match : nullptr);
+}
 static thread_local bool fold8ForceOriginal = false;
 static thread_local bool fold8LastCenter = false;
 
@@ -177,39 +241,78 @@ extern "C" __attribute__((visibility("default"))) int fold8_post_control(int com
 }
 """
 
-CREATE = r"""
-    if (bytecodeLength == sizeof(fold8PS12) && !std::memcmp(pFunction, fold8PS12, sizeof(fold8PS12))) {
-      const auto* use = std::getenv("FOLD8_SHADER_USE");
-      if (use && !std::strcmp(use, "1")) {
+
+def creation(offsets, unused, digest):
+    size = output_size(offsets, unused)
+    start, hdr, end, one, gate = offsets
+    if not re.fullmatch('[0-9a-f]{64}', digest):
+        raise ValueError('invalid PS12 digest')
+
+    def octets(h):
+        return ','.join(map(str, bytes.fromhex(h)))
+
+    return f"""
+    if (bytecodeLength == 3800) {{
+      // Keep the two temporary programs off the ordinary CreatePixelShader stack.
+      auto specialize = [&](Fold8Match match) __attribute__((noinline)) {{
+        static constexpr uint8_t before[] = {{{octets(SLOTS[12])}}};
+        static constexpr uint8_t after[] = {{{octets(digest)}}};
+        DWORD src[950], dst[{size}];
+        UINT bytes = sizeof(src);
+        if (FAILED((*ppShader)->GetFunction(src, &bytes)) || bytes != sizeof(src) ||
+            !match(src, bytes, before)) return;
+        // Keep DXVK's constant layout, center HDR, exposure and the original suffix.
+        auto out = std::copy(src, src + {start}, dst);
+        for (DWORD i : std::initializer_list<DWORD>{{{','.join(map(str, unused))}}}) {{
+          *out++ = 0x02000001; *out++ = 0x800f0000; *out++ = 0xa0e40000 + i;
+        }}
+        out = std::copy(src + {hdr}, src + {end}, out);
+        out = std::copy_n(src + {one}, 3, out);
+        *out++ = 0x02000001; *out++ = src[{gate+1}]; *out++ = src[{gate+4}];
+        std::copy(src + {gate+5}, src + 950, out);
+        if (!match(dst, sizeof(dst), after)) {{
+          __android_log_print(ANDROID_LOG_ERROR, "Fold8Post", "PS12 output hash mismatch");
+          return;
+        }}
+""" + r"""
         auto center = std::make_unique<D3D9CommonShader>();
         size_t length = 0;
         bool ok = SUCCEEDED(CreateShaderModule(center.get(), &length,
-          D3D9ShaderType::PixelShader, fold8PS12Center))
-          && length == sizeof(fold8PS12Center)
+          D3D9ShaderType::PixelShader, dst))
+          && length == sizeof(dst)
           && center->GetConstantLayout() == module.GetConstantLayout()
           && center->GetShaderMask().rtMask == module.GetShaderMask().rtMask
           && !(center->GetShaderMask().samplerMask & ~module.GetShaderMask().samplerMask);
         if (ok)
           static_cast<D3D9PixelShader*>(*ppShader)->fold8Center = std::move(center);
         __android_log_print(ANDROID_LOG_INFO, "Fold8Post", "PS12 c79.w=1 ready=%d", int(ok));
+      };
+      if (auto match = fold8Match.load()) try {
+        specialize(match);
+      } catch (...) {
+        __android_log_print(ANDROID_LOG_ERROR, "Fold8Post", "PS12 creation failed");
       }
     }
 """
 
 DRAW = r"""
+#ifndef FOLD8_POST_GAME
     fold8LastCenter = false;
+#endif
     auto* post = m_state.pixelShader.ptr();
     if (unlikely(post && post->fold8Center && UseProgrammablePS())) {
       uint32_t bits;
       std::memcpy(&bits, &m_state.psConsts->fConsts[79].data[3], sizeof(bits));
-      bool active = !fold8ForceOriginal && bits == 0x3f800000u &&
+      bool active = !fold8ForceOriginal && fold8Match.load(std::memory_order_relaxed) && bits == 0x3f800000u &&
         !m_textureSlotTracking.unresolvableHazardRT && !m_textureSlotTracking.unresolvableHazardDS;
       for (uint32_t slot : {2u, 3u, 4u})
         active = active && m_state.textures[slot] && m_state.textures[slot]->GetType() == D3DRTYPE_TEXTURE;
       // The public PS object is unchanged. Always bind, including on fallback
       // when the application only changed constants between two draws.
       BindShader<D3D9ShaderType::PixelShader>(active ? post->fold8Center.get() : post->GetCommonShader());
+#ifndef FOLD8_POST_GAME
       fold8LastCenter = active;
+#endif
       static std::atomic<uint32_t> count[2]{};
       uint32_t n = count[active].fetch_add(1, std::memory_order_relaxed) + 1;
       if (n == 1 || !(n & 63))
@@ -219,7 +322,8 @@ DRAW = r"""
 """
 
 
-def install(root, variants):
+def install(root, *, game=False):
+    create = creation(*PS12)
     root = root.resolve()
     folder = (root / 'src/d3d9').resolve()
     if root.is_relative_to(HERE.parents[1]) or not folder.is_relative_to(root):
@@ -231,17 +335,15 @@ def install(root, variants):
             raise ValueError(f'expected unmodified DXVK 19ed75f {name}')
         src[name] = path.read_text()
     with (folder / 'fold8_post.h').open('x') as out:
-        out.write(HEADER)
-        for label, words in zip(['fold8PS12', 'fold8PS12Center'], variants):
-            out.write('static constexpr DWORD ' + label + '[] = {')
-            out.write(','.join(hex(x) for x in words) + '};\n')
-    src['d3d9.sym'] = src['d3d9.sym'].replace('  global:', '  global:\n    fold8_post_control;')
+        out.write(GAME_HEADER if game else HEADER)
+    control = '' if game else '    fold8_post_control;\n'
+    src['d3d9.sym'] = src['d3d9.sym'].replace('  global:', '  global:\n' + control + '    fold8_post_init_v1;')
     shader = src['d3d9_shader.h'].replace('#include <array>', '#include <array>\n#include <memory>')
     pos = shader.index('  public:', shader.index('class D3D9PixelShader final')) + len('  public:')
     src['d3d9_shader.h'] = shader[:pos] + '\n    std::unique_ptr<D3D9CommonShader> fold8Center;' + shader[pos:]
     device = src['d3d9_device.cpp'].replace('#include "d3d9_device.h"', '#include "d3d9_device.h"\n#include "fold8_post.h"')
     pos = device.index('    return D3D_OK;', device.index('*ppShader = ref(new D3D9PixelShader'))
-    device = device[:pos] + CREATE + device[pos:]
+    device = device[:pos] + create + device[pos:]
     pos = device.index('{', device.index('void D3D9DeviceEx::PrepareDraw(')) + 1
     src['d3d9_device.cpp'] = device[:pos] + DRAW + device[pos:]
     for name, data in src.items():
@@ -251,23 +353,30 @@ def install(root, variants):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ('fxc', 'tools', 'bin'):
-        parser.add_argument('--' + key, type=Path, required=True)
-    mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument('--dxvk', type=Path, help='install PS12 in a private DXVK source tree')
-    mode.add_argument('--audit-family', action='store_true', help='also validate the six offline variants')
+        parser.add_argument('--' + key, type=Path)
+    parser.add_argument('--dxvk', type=Path, help='private DXVK source tree')
+    parser.add_argument('--game', action='store_true', help='Lab marker only, without readback controls')
+    parser.add_argument('--audit-family', action='store_true', help='also validate the six offline variants')
     parser.add_argument('--linked', type=Path, help='check the DXVK-linked original PS12 SPIR-V')
     args = parser.parse_args()
+    if args.dxvk:
+        if any((args.fxc, args.tools, args.bin, args.linked, args.audit_family)):
+            parser.error('install with --dxvk only')
+        return install(args.dxvk, game=args.game)
+    if args.game:
+        parser.error('--game requires --dxvk')
+    if not (args.fxc and args.tools and args.bin):
+        parser.error('verify with --fxc, --tools and --bin')
     data = (args.fxc/'rage_postfx.fxc').read_bytes()
     if args.linked:
+        from gpu_shader import validate
         if sha256(args.linked.read_bytes()).hexdigest() != '27540003fbf2caf7f1a2fc02f25cd1f4bfb26965ba17f4caecd58b8b4a1ddcfd':
             raise ValueError('expected captured DXVK 19ed75f PS12')
         validate(args.bin, args.linked)
         prove_select(subprocess.check_output([args.bin/'spirv-dis', args.linked], text=True), 79)
     with tempfile.TemporaryDirectory() as td:
         for slot in SLOTS if args.audit_family else [12]:
-            variants = verify(args, data, slot, Path(td))
-    if args.dxvk:
-        install(args.dxvk, variants)
+            verify(args, data, slot, Path(td))
 
 
 if __name__ == '__main__':

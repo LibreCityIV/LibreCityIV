@@ -12,11 +12,39 @@ from pathlib import Path
 import re
 import sys
 
-LAYER = re.compile(r"(?:[\da-fA-F]+ +)?SurfaceView\[com\.gta4recomp\.fold8/"
+PACKAGE = "com.gta4recomp.fold8"
+LAB_PACKAGE = PACKAGE + ".lab"
+LAYER = re.compile(r"(?:[\da-fA-F]+ +)?SurfaceView\[(?P<package>com\.gta4recomp\.fold8(?:\.lab)?)/"
                    r"com\.gta4recomp\.MainActivity\]@\d+\(BLAST\)#\d+")
 XLAYER = re.compile(r"X\+\+ window#\d+")
 FIELDS = ("run i phase overlap duplicates intervals duration_s p95_ms max_ms "
           "over_49_9_ms over_66_5_ms quiet_inner peaks_window_s peaks_run_s").split()
+
+
+def native_package(layer):
+    match = LAYER.fullmatch(layer)
+    if not match:
+        raise ValueError("expected the Fold8 game BLAST SurfaceView")
+    return match["package"]
+
+
+def canonical_layer(text, package):
+    """Unwrap one --list result for --latency, preserving the hex prefix and BLAST number.
+
+    Only the collector crosses this boundary. Recorded evidence must already
+    contain the exact unwrapped name that was queried.
+    """
+    match = re.fullmatch(r"RequestedLayerState\{(?P<layer>" + LAYER.pattern +
+                         r") parentId=[0-9]+\}(?:\r?\n)?", text, re.ASCII)
+    if not match or match["package"] != package:
+        raise ValueError("expected one RequestedLayerState for the exact Fold8 package")
+    return match["layer"]
+
+
+def same_package(roots):
+    """Compare native inputs by package, independent of BLAST instance or layer number."""
+    if len(roots) > 1 and len({native_package((root/"layer").read_text().strip()) for root in roots}) != 1:
+        raise ValueError("native packages differ")
 
 
 def fixed(ns, digits=9):
@@ -51,7 +79,7 @@ def history(path):
     return times, duplicates, int(lines[0])
 
 
-def analyze(root, *, periods=False, winlator=False, intervals=None):
+def analyze(root, *, periods=False, winlator=False, intervals=None, p99=False):
     run = root.name or root.resolve().name
     if not re.fullmatch(r"[A-Za-z0-9][\w.-]*", run):
         raise ValueError("invalid run name")
@@ -59,8 +87,8 @@ def analyze(root, *, periods=False, winlator=False, intervals=None):
     if winlator:
         if not XLAYER.fullmatch(layer):
             raise ValueError("expected the Winlator X++ game window")
-    elif not LAYER.fullmatch(layer):
-        raise ValueError("expected the Fold8 game BLAST SurfaceView")
+    else:
+        native_package(layer)
     rows = []
     previous = []
     for i, line in enumerate((root / "sf.jsonl").read_text().splitlines()):
@@ -103,6 +131,8 @@ def analyze(root, *, periods=False, winlator=False, intervals=None):
             # endpoints so a transition doesn't relabel a whole window.
             rows[-1].update(begin_period_ns=previous_period, end_period_ns=period)
             previous_period = period
+        if p99:
+            rows[-1]["p99_ms"] = fixed(gaps[(99*len(gaps)-1)//100], 6)
         previous = current
     if not rows:
         raise ValueError("need init and at least one measured window")
@@ -148,15 +178,22 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--periods", action="store_true",
                         help="include SurfaceFlinger refresh periods at both window boundaries")
+    parser.add_argument("--p99", action="store_true",
+                        help="append the nearest-rank p99 display interval in ms for each window")
     parser.add_argument("--winlator", action="store_true",
                         help="require the direct X++ layer of an isolated Winlator run")
     parser.add_argument("runs", type=Path, nargs="+")
     args = parser.parse_args()
+    if not args.winlator:
+        try:
+            same_package(args.runs)
+        except (OSError, ValueError) as exc:
+            parser.error(exc.strerror if isinstance(exc, OSError) else str(exc))
     rows = []
     seen = set()
     for root in args.runs:
         try:
-            block = analyze(root, periods=args.periods, winlator=args.winlator)
+            block = analyze(root, periods=args.periods, winlator=args.winlator, p99=args.p99)
         except OSError as exc:
             parser.error(f"cannot read sample files ({exc.strerror})")
         except ValueError as exc:
@@ -166,6 +203,8 @@ def main():
         seen.add(block[0]["run"])
         rows.extend(block)
     extra = ["begin_period_ns", "end_period_ns"] if args.periods else []
+    if args.p99:
+        extra.append("p99_ms")
     writer = csv.DictWriter(sys.stdout, fieldnames=FIELDS + extra, lineterminator="\n")
     writer.writeheader()
     writer.writerows(rows)

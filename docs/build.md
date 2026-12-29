@@ -25,6 +25,8 @@ python3 -B fold8/checks/apk.py --fixture --deps "$DEPS" --out "$WORK/app"
 
 Use a new build directory for this revision. Native library recipes and the trial verification report have changed. The first build downloads [native inputs](../fold8/checks/android_sources.txt) and [Kotlin JARs](../fold8/checks/apk_jars.txt). Keep this shell open for the next steps. The expected artifact is `$WORK/app/fold8-fixture.apk`. Its dispatch table is empty. Do **not** install it. A useful report gives the first failed command, tool versions and the first sanitized error.
 
+To reproduce the empty build, repeat it in another fresh checkout at the same commit with a new `WORK`. Keep both output directories. Use the two JSON paths printed after `Build record` with `python3 -B fold8/checks/fixture_match.py FIRST.json SECOND.json`. This compares the recorded inputs, native libraries and uncompressed package contents. Independent debug keys can change the signing files and whole APK hash. The comparison does not install or run either package.
+
 ## Check your own input
 
 Only the [pinned PC Complete Edition 1.2.0.59 layout](../fold8/ce.json) is targeted. The same displayed version can have a different EXE. Check the file locally before making a full copy. If the hash differs, stop and report just the version, size and digest. Never upload the EXE.
@@ -75,3 +77,5 @@ python3 -B fold8/checks/apk.py --offline --deps "$DEPS" --out "$WORK/app" \
 For a private device comparison, add `--lab` to the archive command. This creates `fold8-ce-lab.apk` with package `com.gta4recomp.fold8.lab`, label **LibreCity IV · Lab**, and its own app storage. Confirm this ID in the record and on the device. Use only copied profiles and point every tool at the correct package. The default tools target `com.gta4recomp.fold8`. Use the same package and signing identity for both arms. Never install an empty fixture.
 
 Keep the signing key, APK, game folder and build records private. This is the end of the build check. Setting up game storage and testing on a device are separate work. Review [the device safeguards](../fold8/STATUS.md) before any installation. The existing Winlator installer cannot prepare this version.
+
+**First launch.** The IV content inventory and a verified executable alone did not reach gameplay on a fresh Lab profile. A Social Club startup message with code 1 can coexist with a steady 30 Present calls per second. Check the original PC runtime supplied with your installation, including the private `files/gta4_docs/Rockstar Games/Social Club/` folder. The [Mac staging check](../tools/macos/bench.py) records the fingerprint used for the successful [offline trial](../fold8/STATUS.md#lab-control). Keep that input outside the APK and repository. Confirm an actual menu, load, controllable scene and orderly exit before timing the game.

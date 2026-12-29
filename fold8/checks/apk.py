@@ -30,6 +30,16 @@ TURNIP_SHA256 = "bea4a64ad6bfe0ebf1afeb0904ac8eded7b5a146ddf83aad2877330e172eb3f
 TURNIP_SO = "libvulkan_freedreno.so"
 
 
+def mac_java_home():
+    # A portable JDK need not be registered with macOS.
+    if home := os.getenv("JAVA_HOME"):
+        jdk = Path(home)
+        if ((jdk / "bin/javac").is_file() and (jdk / "release").is_file()
+                and re.search(r'^JAVA_VERSION="17(?:[.+"-])', (jdk / "release").read_text(), re.M)):
+            return str(jdk.resolve())
+    return subprocess.check_output(["/usr/libexec/java_home", "-v", "17"], text=True).strip()
+
+
 def run(*cmd):
     result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     if result.stdout:
@@ -38,7 +48,7 @@ def run(*cmd):
     return result.stdout
 
 
-def sources(fixture=False):
+def sources(fixture=False, counter_fall=False):
     files = [HERE / "apk.py", HERE / "apk_jars.txt", MAIN / "AndroidManifest.xml",
              HERE / "android.py", HERE / "native_inputs.py", HERE / "ce.py", HERE.parent / "ce.json",
              HERE / "pgo.py", HERE / "build_record.py", HERE / "ce_toolchain.py", HERE / "lift.py",
@@ -48,6 +58,8 @@ def sources(fixture=False):
              ROOT / "tools/android/stage_adrenotools.py", ROOT / "tools/android/fold8-adrenotools.patch"]
     if fixture:
         files.append(HERE / "android/table.c")
+    if counter_fall:
+        files.extend(HERE/name for name in ("counter_fall.py", "port_codegen.py", "archive.py"))
     for folder in (ROOT / "runtime", MAIN / "java", MAIN / "cpp", MAIN / "res"):
         files.extend(sorted(f for f in folder.rglob("*") if f.name != ".DS_Store" and f.is_file()))
     keys = [f"{f.relative_to(ROOT)} {sha(f)}" for f in files]
@@ -89,12 +101,13 @@ def build_inputs(args, ndk, sdk, tools, bt):
             "Native dependencies and APK require the same NDK")
     rev = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True, capture_output=True)
     return {"commit": rev.stdout.strip() if rev.returncode == 0 else None,
-            "source_sha256": sources(args.fixture), "ce": ce.check_contract(),
+            "source_sha256": sources(args.fixture, bool(args.counter_fall)), "ce": ce.check_contract(),
             "archive": archive, "archive_sha256": sha(args.archive) if args.archive else None,
             "mode": args.pgo[0], "training_id": args.pgo[1], "legacy": args.legacy_archive,
             "diagnostic": args.diagnostic, "fixture": args.fixture, "runtime_thinlto": args.thinlto,
             **({"pass953": True} if args.pass953 else {}),
             **({"melee_dodge": True} if args.melee_dodge else {}),
+            **({"counter_fall": True} if args.counter_fall else {}),
             "turnip_sha256": TURNIP_SHA256 if args.archive else None,
             "android": {"abi": "arm64-v8a", "min_sdk": 29, "target_sdk": 34},
             "dependencies": deps, "toolchain": tool_versions}
@@ -202,6 +215,10 @@ def native(args, ndk, tools, build):
         pgo.check_members(members, symbols, args.pgo)
         print(f"Lifted symbols: {len(addresses)}", flush=True)
 
+    fall = ""
+    if args.counter_fall:
+        import counter_fall
+        fall = counter_fall.android_object(args.counter_fall, archive, tools, build)
     run("cmake", "-S", MAIN / "cpp", "-B", build, "-G", "Ninja",
         f"-DCMAKE_TOOLCHAIN_FILE={ndk}/build/cmake/android.toolchain.cmake",
         "-DANDROID_ABI=arm64-v8a", "-DANDROID_PLATFORM=android-29", "-DANDROID_STL=c++_shared",
@@ -210,6 +227,7 @@ def native(args, ndk, tools, build):
         "-DGTA4_IV_WEATHER=" + ("OFF" if args.fixture else "ON"),
         "-DGTA4_IV_GETUP=" + ("ON" if args.pass953 and not args.fixture else "OFF"),
         "-DGTA4_IV_DODGE=" + ("ON" if args.melee_dodge else "OFF"),
+        f"-DGTA4_IV_FALL_OBJECT={fall}",
         "-DGTA4_PASS953=" + ("ON" if args.pass953 else "OFF"),
         "-DGTA4_LINK_LIFTED_ARCHIVE=ON", f"-DGTA4_LIFTED_ARCHIVE={archive}",
         f"-DGTA4_GAME_PGO={mode}", f"-DGTA4_GAME_PGO_ID={training_id}",
@@ -432,6 +450,10 @@ def package_tag(args):
     if getattr(args, "melee_dodge", False):
         require(motion, "Player dodge trials require Motion Lab")
         tag += "-melee-dodge"
+    if getattr(args, "counter_fall", None):
+        require(motion and not args.legacy_archive and mode == "OFF",
+                "Counter fall requires Motion Lab with an untrained CE archive")
+        tag += "-counter-fall"
     if motion:
         require(args.diagnostic and args.app_id == MOTION_ID, "Expected the diagnostic Motion Lab package")
         tag += "-motion-lab"
@@ -457,12 +479,14 @@ def parse_args(argv=None):
     parser.add_argument("--pass953", action="store_true", help="Diagnostic carrec953 overpass scene with FoldInputs")
     parser.add_argument("--melee-dodge", action="store_true",
                         help="Measure the unarmed dodge window from button down (implies --motion-lab)")
+    parser.add_argument("--counter-fall", type=Path, metavar="LIFT",
+                        help="Test the episode-2 transition in IV's shared death task (implies --motion-lab)")
     parser.add_argument("--dxvk-variant", choices=native_inputs.VARIANTS, default="game",
                         help="Require this exact DXVK build; non-game variants imply --diagnostic")
     parser.add_argument("--turnip", type=Path, default=os.getenv("FOLD8_TURNIP_SO"),
                         help="Turnip v27.0.0-20261222-A8xx library (or FOLD8_TURNIP_SO)")
     args = parser.parse_args(argv)
-    args.motion_lab |= args.melee_dodge
+    args.motion_lab |= args.melee_dodge or args.counter_fall is not None
     args.diagnostic |= args.dxvk_variant != "game" or args.pass953 or args.motion_lab
     args.app_id = MOTION_ID if args.motion_lab else (LAB_ID if args.lab else APP_ID)
     return args
@@ -486,7 +510,7 @@ def main():
     tools = ndk / "toolchains/llvm/prebuilt" / (platform.system().lower() + "-x86_64") / "bin"
     bt = sdk / "build-tools/35.0.0"
     if platform.system() == "Darwin":
-        os.environ["JAVA_HOME"] = subprocess.check_output(["/usr/libexec/java_home", "-v", "17"], text=True).strip()
+        os.environ["JAVA_HOME"] = mac_java_home()
     os.environ["PATH"] = f"{os.environ['JAVA_HOME']}/bin:{sdk}/cmake/3.22.1/bin:{os.environ['PATH']}"
     for name in ("CFLAGS", "CXXFLAGS", "LDFLAGS", "CPATH", "C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH",
                  "CCC_OVERRIDE_OPTIONS", "DEPENDENCIES_OUTPUT", "COMPILER_PATH"):

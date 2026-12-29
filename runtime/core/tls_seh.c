@@ -145,18 +145,22 @@ void gta4_tls_get_directory_info(gta4_tls_dir_info_t *out) {
 uint32_t gta4_tib_alloc(uint32_t tid, uint32_t stack_top, uint32_t stack_bottom) {
     if (!g_gta4_mem_base) return 0u;
 
-    uint32_t va = 0u;
-    int reused = 0;
+    uint32_t va;
 
     pthread_mutex_lock(&g_tib_lock);
     if (g_tib_free_cnt > 0u) {
         va = g_tib_freelist[--g_tib_free_cnt];
-        reused = 1;
     } else {
         va = g_tib_cursor;
         if (va + GTA4_TIB_STRIDE > GTA4_TIB_END) {
             pthread_mutex_unlock(&g_tib_lock);
             fprintf(stderr, "[tls_seh] FATAL: 252-thread TIB region exhausted\n");
+            return 0u;
+        }
+        /* Recycled slots skip commit. Advance only past usable TIBs, and
+         * keep the next address exclusive until the commit has succeeded. */
+        if (gta4_mem_commit(va, GTA4_TIB_STRIDE, GTA4_PROT_RW) != 0) {
+            pthread_mutex_unlock(&g_tib_lock);
             return 0u;
         }
         g_tib_cursor += GTA4_TIB_STRIDE;
@@ -167,10 +171,6 @@ uint32_t gta4_tib_alloc(uint32_t tid, uint32_t stack_top, uint32_t stack_bottom)
         memcpy(tpl_copy, g_tls_template, tpl_size);
     }
     pthread_mutex_unlock(&g_tib_lock);
-
-    if (!reused && gta4_mem_commit(va, GTA4_TIB_STRIDE, GTA4_PROT_RW) != 0) {
-        return 0u;
-    }
 
     memset(GTA4_PTR(va), 0, GTA4_TIB_STRIDE);
 

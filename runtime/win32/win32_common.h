@@ -43,6 +43,7 @@ extern "C" {
 #define GTA4_ERROR_ALREADY_EXISTS      183u
 #define GTA4_ERROR_MORE_DATA           234u
 #define GTA4_ERROR_NO_MORE_ITEMS       259u
+#define GTA4_ERROR_NOT_OWNER           288u
 #define GTA4_ERROR_IO_INCOMPLETE       996u
 #define GTA4_ERROR_IO_PENDING          997u
 
@@ -95,6 +96,7 @@ void        gta4_win32_set_docs_dir(const char *dir);
 const char *gta4_win32_get_docs_dir(char *out_dir, size_t cap);
 const char *gta4_win32_get_save_dir(char *out_dir, size_t cap);
 void        gta4_win32_set_save_override_dir(const char *dir);
+int         gta4_win32_has_explicit_save_override(void);
 const char *gta4_win32_get_save_override_dir(void);
 const char *gta4_win32_get_profile_save_dir(char *out_dir, size_t cap,
                                             char *out_prof_id8, size_t id_cap,
@@ -124,6 +126,8 @@ void gta4_win32_wake_for_shutdown(void);
 void gta4_win32_dispatch_fault(void);
 void gta4_win32_request_process_exit(int exit_code);
 int  gta4_win32_is_shutting_down(void);
+/* The latest in-game IV slot close failed, even if WriteFile succeeded. */
+int  gta4_win32_iv_save_unconfirmed(void);
 void gta4_win32_set_main_exit_jmpbuf(void *jmpbuf_ptr, int valid);
 void gta4_win32_shutdown(void);
 /* Call after requesting exit. Zero polls, UINT32_MAX waits until drained. */
@@ -165,6 +169,10 @@ void gta4_vfs_clear_virtual_files(void);
 
 /* ---- 4-step atomic save commit (.tmp -> fflush+fsync -> .bak -> rename) ---- */
 int gta4_atomic_write_file(const char *target_path, const void *data, size_t size);
+/* Import one structurally confirmed main IV CE slot (SGTA4NN, up to 16 MiB).
+ * Independent of the selected episode. Returns 0 on confirmed publication,
+ * -1 on rejection or I/O failure, including a failed post-rename sync. */
+int gta4_import_iv_slot(const char *target_path, const void *data, size_t size);
 int gta4_atomic_recover_file(const char *target_path);
 
 /* ---- Per-thread LastError (stored in FS:[0x34] when fs_base is valid) ---- */
@@ -183,6 +191,7 @@ typedef struct {
     uint64_t waits, timeouts, failures, skipped_sleeps, wait_ns, sleep_ns;
 } gta4_stream_wait_stats_t;
 void gta4_stream_wait_configure(int enabled, int trace);
+void gta4_win32_enable_close_wake(void);
 void gta4_stream_wait_get_stats(gta4_stream_wait_stats_t *out);
 #endif
 uint32_t gta4_wait_multiple(uint32_t count, const uint32_t *handles, int wait_all, uint32_t timeout_ms);

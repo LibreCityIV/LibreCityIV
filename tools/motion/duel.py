@@ -2,6 +2,7 @@
 import argparse
 from collections import Counter
 import json
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -25,6 +26,67 @@ def reaction_edges(rows, results=("DAM_Block_Left_Res", "DAM_Block_Right_Res")):
         if previous in starts and player != previous:
             yield dict(ms=row["ms"], before=previous, after=player)
         previous = player
+
+
+def fall_poses(fall, poses, end):
+    """Keep distinct host frames at the same game time. Never bridge a missing pose."""
+    if not fall or int(fall[-1]["t"]) < end:
+        return []
+    expected = [(r["ms"], r["host_frame"]) for r in fall if 1000 <= int(r["t"]) <= end]
+    points = {(r["ms"], r["host_frame"]): r for r in poses}
+    if len(points) != len(poses) or any(k not in points for k in expected):
+        return []
+    return [points[k] for k in expected]
+
+
+def late_rise(fall, poses):
+    """Head height regained 1–4 s after zero HP. This is not a get-up signal."""
+    samples = fall_poses(fall, poses, 4000)
+    if len(samples) < 2:
+        return None
+    lowest = float("inf")
+    rise = 0.
+    for row in samples:
+        z = float(row["head"].split(",")[2])
+        bench.require(math.isfinite(z), "invalid head height")
+        lowest = min(lowest, z)
+        rise = max(rise, z-lowest)
+    return round(rise*1000)
+
+
+def wrist_step(fall, poses):
+    """Largest observed wrist displacement, with the actual sample interval."""
+    def wrist(row, side):
+        xyz = tuple(map(float, row[side].split(",")[3:]))
+        bench.require(len(xyz) == 3 and all(map(math.isfinite, xyz)), "invalid wrist pose")
+        return xyz
+
+    points = fall_poses(fall, poses, 5500)
+    if len(points) < 2:
+        return None
+    step, a, b, side = max(((math.dist(wrist(a, side), wrist(b, side)), a, b, side)
+                           for a, b in zip(points, points[1:]) for side in ("left", "right")),
+                          key=lambda entry: entry[0])
+    return dict(mm=round(1000*step), interval_ms=b["ms"]-a["ms"],
+                end_ms=b["ms"]-fall[0]["ms"], side=side)
+
+
+def fall_summary(events):
+    fall = events["duel_fall"]
+    if not fall:
+        return None
+    ms = fall[0]["ms"]
+    times = [r["ms"] for r in fall]
+    bench.require(times == [r["ms"] for r in events["duel"][-len(fall):]] and
+                  times == sorted(times) and all(t-ms == int(r["t"]) for t,r in zip(times,fall)),
+                  "missing post-hit samples")
+    bench.require(all(r["ms"] < ms for r in events["duel_key"]), "input during recovery")
+    def first(key):
+        return next((r["ms"]-ms for r in fall if r[key] == "1"), None)
+    return dict(start=ms, elapsed=times[-1]-ms, dead=first("dead"),
+                ragdoll=first("ragdoll"), rising=first("rising"),
+                head_rise_mm=late_rise(fall, events["duel_pose"]),
+                wrist_step=wrist_step(fall, events["duel_pose"]))
 
 
 def summarize(events, trial, after_block=False, feint=False):
@@ -62,7 +124,7 @@ def summarize(events, trial, after_block=False, feint=False):
                 straight_to_guard_ms=[r["ms"] for r in straight if r["after"] == intro],
                 pose_samples=len(events["duel_pose"]), contacts=len(events["duel_contact"]),
                 fresh_ms=[r["ms"] for r in events["duel_contact"] if r["known"] == "0"],
-                health_change_ms=changes,
+                health_change_ms=changes, fall=fall_summary(events),
                 health=[rows[0]["hp"],rows[-1]["hp"]])
 
 
@@ -126,7 +188,8 @@ if __name__ == "__main__":
     p.add_argument("--guard", action="store_true")
     p.add_argument("--after-block", action="store_true", help="enable player replies in the action table")
     p.add_argument("--profile", choices=["stock", *guard.TABLES], help="one table, replaces --guard/--after-block")
-    p.add_argument("--input", choices=("early", "close", "counter", "read", "reply", "feint"), default="close")
+    p.add_argument("--input", choices=("early", "close", "counter", "read", "read-jab",
+                                       "read-right", "reply", "feint"), default="close")
     args = p.parse_args()
     try:
         observed = run(json.loads(args.config.read_text()), args.host, args.out,

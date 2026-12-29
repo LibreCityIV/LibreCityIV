@@ -144,6 +144,7 @@ def main():
     if not roots or len(set(p.name for p in roots)) != len(roots):
         parser.error('specify unique run names')
     try:
+        cadence.same_package(args.arm)
         results = [r for p in roots for r in analyze(p, p in args.winlator, pool=args.pool)]
     except (OSError, ValueError, IndexError) as exc:
         parser.error(exc.strerror if isinstance(exc, OSError) else str(exc))

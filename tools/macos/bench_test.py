@@ -62,6 +62,49 @@ class BenchTest(unittest.TestCase):
             report=duel.summarize(events,*duel.guard.options(mode))
             self.assertEqual(report["straight_to_guard_ms"], [81])
 
+    def test_passive_knockout_observations(self):
+        with patch.object(sys, "path", [str(bench.ROOT / "tools/motion"), *sys.path]):
+            import duel
+        rows = [dict(ms=90),dict(ms=100),dict(ms=134),dict(ms=170)]
+        fall = [dict(ms=100,t="0",dead="0",ragdoll="0",rising="0"),
+                dict(ms=134,t="34",dead="0",ragdoll="1",rising="0"),
+                dict(ms=170,t="70",dead="1",ragdoll="0",rising="0")]
+        events = dict(duel=rows,duel_fall=fall,duel_key=[dict(ms=90)],duel_pose=[])
+        self.assertEqual(duel.fall_summary(events),dict(start=100,elapsed=70,dead=70,
+                                                       ragdoll=34,rising=None,head_rise_mm=None,wrist_step=None))
+        with patch.dict(events,duel_fall=[]):
+            self.assertIsNone(duel.fall_summary(events))
+        with patch.dict(events,duel_fall=fall[::2]), self.assertRaisesRegex(ValueError,"post-hit"):
+            duel.fall_summary(events)
+        with patch.dict(events,duel_key=[dict(ms=100)]), self.assertRaisesRegex(ValueError,"input during"):
+            duel.fall_summary(events)
+
+    def test_head_rise_needs_same_frames_and_a_prior_low(self):
+        with patch.object(sys, "path", [str(bench.ROOT / "tools/motion"), *sys.path]):
+            import duel
+        times = (0, 1000, 1033, 1033, 1098, 4000, 4040)
+        fall = [dict(t=str(t), ms=t+10, host_frame=str(i)) for i,t in enumerate(times)]
+        poses = [dict(r, head=f"0,0,{z}") for r,z in zip(fall,(9, 8, 7, 7.167, 7.03, 6, 9))]
+        self.assertEqual(duel.late_rise(fall,poses), 167)
+        self.assertIsNone(duel.late_rise(fall,poses[:3]+poses[4:]))
+        self.assertIsNone(duel.late_rise(fall[:5],poses))
+
+    def test_wrist_step_retains_the_sample_interval(self):
+        with patch.object(sys, "path", [str(bench.ROOT / "tools/motion"), *sys.path]):
+            import duel
+        times = (0, 1000, 1032, 1032, 1067, 5500)
+        fall = [dict(t=str(t), ms=t+10, host_frame=str(i)) for i,t in enumerate(times)]
+        poses = [dict(r, left=f"{i},0,0,1,0,2", right=f"0,0,0,{x},0,{z}") for i,(r,x,z) in
+                 enumerate(zip(fall, (9,0,0,0,.3,.3), (9,0,.1,.1,.5,.5)))]
+        self.assertEqual(duel.wrist_step(fall,poses),
+                         dict(mm=500,interval_ms=35,end_ms=1067,side="right"))
+        self.assertIsNone(duel.wrist_step(fall,poses[:3]+poses[4:]))
+        self.assertIsNone(duel.wrist_step(fall[:-1],poses))
+        self.assertIsNone(duel.wrist_step(fall,poses+poses[-1:]))
+        poses[4]["right"] = "0,0,0,1,nan,3"
+        with self.assertRaisesRegex(ValueError, "invalid wrist"):
+            duel.wrist_step(fall,poses)
+
     def test_visual_hooks_follow_the_selected_runtime(self):
         manifest = (bench.ROOT / "cmake/MacVisual.cmake").read_text()
         sources = re.findall(r"runtime/(?:weather|motion)/\w+\.c", manifest)

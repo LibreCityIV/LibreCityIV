@@ -99,7 +99,8 @@ def check_profile(info, signature, *, probe=False, host_probe=False):
 
 def flags(mode, profile="game.profdata"):
     if mode == "USE":
-        return [f"-fprofile-use={profile}", "-Werror=profile-instr-out-of-date"]
+        # NDK 28.2 reports IR counter and indirect-call mismatches via the backend.
+        return [f"-fprofile-use={profile}", "-Werror=profile-instr-out-of-date", "-Werror=backend-plugin"]
     if mode == "GEN":
         return ["-fprofile-generate", "-fprofile-update=atomic"]
     return []
