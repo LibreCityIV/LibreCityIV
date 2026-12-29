@@ -15,7 +15,7 @@ uint32_t g_image_delta;
 static CPU cpu;
 enum { PED = 0x20000, FOOT = 0x22000, CAR = 0x24000, WHEEL = 0x26000, RULE = 0x28000,
        WATER = 0x02068DE0 + 0xC + 34 * 0x68 };
-static int enabled, contacts, recorded, puddle_step;
+static int enabled, contacts, recorded, puddle_step, water_requests;
 static uint32_t emitter = 0x30000;
 #ifdef GTA4_PASS953
 _Thread_local RippleTrial gta4_ripple_trial;
@@ -45,7 +45,11 @@ void gta4_ripple_contact(uint32_t ms, uint32_t source, unsigned mode, float x, f
 
 void __real_L_012EE720(CPU *c) { ++recorded; c->esp += 4; }
 void __real_L_012F0310(CPU *c) { ++recorded; c->esp += 4; }
-void L_0142F2D0(CPU *c) { c->eax = emitter; c->esp += 16; }
+void L_0142F2D0(CPU *c) {
+    if (rd32(c->esp + 4) == 0x563982D5) ++water_requests;
+    c->eax = emitter;
+    c->esp += 16;
+}
 void L_01430380(CPU *c) { c->eax = emitter; c->esp += 24; }
 void L_00E057C0(CPU *c) { c->eax = 0x31000; c->esp += 4; }
 void gta4_dispatch_ic_slow(CPU *c, uint32_t target, gta4_ic_slot_t *slot) {
@@ -83,7 +87,7 @@ static void run(void (*caller)(CPU *), uint32_t hash, int expected) {
     push32(&cpu, foot ? (puddle ? WATER : RULE) : CAR);
     push32(&cpu, foot ? PED : WHEEL);
     push32(&cpu, foot ? 0x01380A75 : 0);
-    recorded = contacts = 0;
+    recorded = contacts = water_requests = 0;
     caller(&cpu);
     int native_fx = !puddle || rd32(WATER + 0x64);
     assert(cpu.esp == 0x10000 && recorded == (native_fx && emitter) && contacts == expected);
@@ -123,11 +127,14 @@ int main(void) {
     run(__wrap_L_015DDBC0, 0x563982D5, 0);
     run(__wrap_L_015DDBC0, 0xB6D8885A, 0);
     run(__wrap_L_015DDBC0, 96, 1);
+    assert(!water_requests);
     run(__wrap_L_015DDBC0, 97, 1);
+    assert(!water_requests);
     run(__wrap_L_015DDBC0, 98, 0);
     /* A custom WATER rule with its own wet emitter stays stock. */
     wr32(WATER + 0x64, 0x563982D5);
     run(__wrap_L_015DDBC0, 97, 0);
+    assert(water_requests == 1);
     wr32(WATER + 0x64, 0);
     /* A walk across a shallow puddle is a different case from the
      * stock emitter. Dry weather, open water and idle steps stay quiet. */
@@ -162,13 +169,22 @@ int main(void) {
     wr32(0x32000 + 0x598, 0);
     run(__wrap_L_015DDBC0, 0x563982D5, 0);
     wr32(0x32000 + 0x598, PED);
+#endif
     wrf32(0x01C6DE98, 0.299f);
     emitter = 0;
     run(__wrap_L_015DDBC0, 0x563982D5, 0);
-    emitter = 0x30000;
+    assert(!water_requests);
+    /* A failed allocation hides the request from the replay callback. */
     wrf32(0x01C6DE98, 0.3f);
     run(__wrap_L_015DDBC0, 0x563982D5, 0);
-#endif
+    assert(water_requests == 1);
+    wr32(PED + 0xb80, 2);
+    run(__wrap_L_015DDBC0, 0x563982D5, 0);
+    assert(!water_requests);
+    wr32(PED + 0xb80, 3);
+    emitter = 0x30000;
+    run(__wrap_L_015DDBC0, 0x563982D5, 0);
+    assert(water_requests == 1);
     /* All original wheel emitters fire once, including variants outside
      * the 953 gate. None can start a local wave, in either arm. */
 #ifdef GTA4_PASS953
