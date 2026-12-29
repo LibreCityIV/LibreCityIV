@@ -4,6 +4,26 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-launcher-pause"></a>
+## 29 December 2026 · Stop rendering behind the launcher's pause menu
+
+[USB Lab](#lab-guard), Fold8, apartment from the same copied slot, IV High, Clip Capture off, PS12, reserve, absolute sleep, Turnip, 60 Hz. A is `83b0530` (`6292a40b6897cc75b2b6dc5e3e07ea8ab8a4488cfd89241da035015c38a318ac`), B is `02ebb4c` (`5efdb5a1aa3096f6f2c4da812db36015afc677f988f89ec912cbf2e112a4e017`). Only classes.dex differed in the signed payload. Use BACK from gameplay and again from the menu. Wait 2.5 s after each transition. Sample the game layer and KGSL for 10.2, 30.6 and 10.2 s, bracket each phase with process ticks. No scheduler trace.
+
+| Build and phase | Layer updates | Process CPU ms/s | Device GPU active % | GPU Mcycles/s |
+| --- | ---: | ---: | ---: | ---: |
+| A play | 307 | 906.54 | 70.96 | 192.59 |
+| A menu | 918 | 905.94 | 71.66 | 193.20 |
+| A return | 306 | 951.40 | 71.81 | 189.72 |
+| B play | 307 | 894.91 | 71.26 | 192.76 |
+| B menu | 0 | 126.26 | 0.01 | 0.03 |
+| B return | 305 | 907.30 | 70.77 | 192.87 |
+
+A never requested a native pause. B requested exactly one pause and one resume. One Present entered 24.7 ms after pause and blocked for 35.54 s. In the settled menu B used 86% less process CPU time per second. SKIN rose during A's menu and fell during B's. Live start → peak was 36.6 → 40.5 °C (status 1) and 36.5 → 39.1 °C (0). This fixes the hidden render loop. It does not establish zero simulation time, watts or the effect during play.
+
+**Return hitch.** On B two Presents began 7.3 and 17.6 ms after resume. The next started at 146.7 ms. Two distinct displays 75.5 and 179.7 ms after resume were 104.2 ms apart. Exclude the duplicate first timestamp with a zero ready time. Keep this gap outside the steady phase table and inspect it on the combined build. Audio counters stayed at six and seven respectively. Both exits clean, copied slots, settings and protected installs unchanged. Check physical controller return and recreation separately.
+
+[Integrated](../RECOMP-PLAN.md#play) the lifecycle repair from `3952ad2` after 72 portable checks, 750/753 Mac checks and the native suite. Three private traces unavailable. A separate read of the [PowerStats HAL](https://android.googlesource.com/platform/hardware/google/pixel/+/refs/tags/android-mainline-12.0.0_r3%5E1..refs/tags/android-mainline-12.0.0_r3/#11685) outside the runs returned no readable, labeled CPU, GPU or memory meter lines in the reference format. This leaves total energy unknown over USB.
+
 <a id="lab-chain-training"></a>
 ## 29 December 2026 · Training the integrated IV candidate
 
