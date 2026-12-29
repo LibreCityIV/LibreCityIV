@@ -1,0 +1,83 @@
+"""Private CE input probe for an attack sampled as the player lets go of guard."""
+import argparse
+from pathlib import Path
+import sys
+
+import ce_jit
+from motion_dodge import C, DATA, action, floats, reference, words
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/motion"))
+import guard
+import roster
+
+
+def rows(raw):
+    return {f[0]: f for line in raw.decode("latin1").splitlines()
+            if len(f := line.split(",")) in (42, 43)}
+
+
+def accepts(image, rule, step, press, release, *, hold=False, rearm=False):
+    """Only the two input terms vary in an otherwise admissible CE action.
+
+    press and release count samples back from now. -1 means still guarding.
+    The recoil window, stance and target selection are outside this call.
+    """
+    case = action(rule[0], custom=True)
+    mem, pad = case["mem"], case["args"][-2]
+    command = {"attack": 1, "attack2": 2}[rule[16]]
+    if rule[14:16] != ["and", "1"] or rule[17] != "pressed":
+        raise ValueError("unexpected strike input")
+    if rule[20] == "1" and rule[21:23] != ["block", "heldUp"]:
+        raise ValueError("unexpected guard input")
+    # CE parser modes for pressed and heldUp. Exercise the original AND
+    # and both native ring scans with the same timestamps across controls.
+    mem[C + 0x44] = (words(1, 1, command, 5) + floats(0, 0, float(rule[19]))
+                     + words(int(rule[20]), 6, 2) + floats(0, 0, float(rule[24])))
+    for binding, ring in ((58 + command, DATA + 0x30000), (63, DATA + 0x31000)):
+        samples = []
+        for i in range(64):
+            if binding == 63:
+                down = i > release or (rearm and i == 0)
+            else:
+                down = i == press or (hold and i < press)
+            samples.append(255 * int(down))
+            mem[ring + 8 * (-i % 64)] = words(samples[-1], 10000 - step * i)
+        mem[pad + 0x2698 + binding * 16 + 4] = bytes([0, 0, *samples[:2]]) + words(0, ring)
+    out = reference(case, image)
+    if 0x13D9C00 not in out["path"]:
+        raise ValueError("press history not consulted")
+    return bool(out["eax"] & 255)
+
+
+def check(game):
+    image = ce_jit.read_image(game / "GTAIV.exe")
+    files = roster.loose(game)
+    stock, reply = rows(files[guard.TABLE]), rows(guard.generate(files, "reply"))
+    for side in ("Left", "Right"):
+        name = f"DAM_Block_{side}_Res"
+        if stock[name][36:40:2] != ["None", "None"] or reply[name][36:40:2] != ["MotionReplyR", "MotionReplyL"]:
+            raise ValueError("unexpected block continuations")
+    for side in "RL":
+        hook, move = stock[f"hook_{side}_Act"], reply["MotionReply" + side]
+        if move[14:20] != hook[14:20] or move[20:25] != stock["Block_High_Outro_p_Act"][15:20]:
+            raise ValueError("expected stock hook and guard release terms")
+        for step in (8, 16, 33, 50, 66):
+            # Last readable edge and first expired edge at this sample rate.
+            last = 200 // step - 1
+            for age in (0, last, last + 1):
+                for hold in (False, True):
+                    if accepts(image, hook, step, age, age, hold=hold) != (age <= last):
+                        raise ValueError("unexpected stock hook input")
+                    if accepts(image, move, step, age, age, hold=hold):
+                        raise ValueError("simultaneous release and press unexpectedly passed")
+            if (not accepts(image, move, step, last, last + 1)
+                    or accepts(image, move, step, last, -1)
+                    or accepts(image, move, step, last, last + 1, rearm=True)):
+                raise ValueError("expected an earlier release, never a held guard")
+    print("IV hook reads the edge. Equal 200 ms histories reject same-sample replies on B and Y.")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--game", type=Path, required=True)
+    check(parser.parse_args().game)
