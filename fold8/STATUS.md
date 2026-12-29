@@ -4,6 +4,51 @@
 
 **Next independent result wanted** · Run [the clean checkout checks](../CONTRIBUTING.md). For Android, start with the empty fixture, then reproduce the mission and both cold loads on one identified build.
 
+## 29 December 2026 UTC · immersion round one, host checks
+
+* [Parallel work](../docs/immersion-plan.ru.md#team) starts from `76af1c9`.
+  Three specialist worktrees have separate owners. The integration
+  lead keeps the paired KO trial and shared checks. Core owns the
+  device and production decisions. No phone or reference 150 changes.
+* [Pedestrian step](../docs/motion-avoidance.ru.md#parent) `e3ec7dc`.
+  Repeated 72 x86 task pairs, 72 interruption requests and 84 ARM64
+  selection pairs. Six eligible missing steps now request an animation
+  before recovery. The recovery random draw moves later. Test actual
+  reachability and a moving target before any gameplay switch.
+* [Newspaper box](../docs/immersion-breakage-review.ru.md) `a28ae3b`.
+  Repeated the 147 original cases and five two-event comparisons on Mac
+  with the PC CE routines. Synthetic bundle collision disappeared even
+  with the wrong effect tag. Only the matching tag caused a lookup on
+  the first impact. The support still blocked a ray. No ID for model
+  1 in the 38 listed loose WPLs or three extra files. Find a live
+  instance before adding particles or changing any damage value.
+* [Puddle edge](../docs/immersion-water.ru.md) `926bd87`. Accepted for
+  research. Preserve a wet second contact after a centre miss, within
+  nine rays. Rejected contacts no longer evict an active ring. Inspect
+  diagonal edges on the final image. Archived render targets are from
+  another APK and cannot establish current visibility.
+* A fresh build on the new Apple Silicon Mac reproduced the previous
+  47,333-function Android archive. Three Mac test errors went away
+  with a private FFmpeg build. The first 674-test run had one failure
+  and four skips. Clang 21 adds the selected SDK manifest under `-MMD`.
+  Reused Core `b24d518` after reproducing that dependency with three
+  SDK selections. The integrated tree passed 66 repository tests,
+  28 Mac tests and 60 focused tests including the dependency check.
+  With the third result and wrist measurement, 66 repository tests,
+  29 Mac tests and all six `iv_features.sh` probes passed. Setting
+  `DW8_PCRECOMP_DIR` to the checkout instead of its `tools/lift` made
+  one extra test fail. Both ordered SSE tests passed on the pinned
+  path at O1 and O2. Three private trace tests remain unavailable.
+* [Mac knockout](../docs/motion-knockdown.ru.md#fall). Added an opt-in
+  shared death task condition for Motion Lab. The first new Mac take
+  stopped mid-clip. Kept the input deadline and allowed the active
+  recipient to finish. Two complete comparisons landed the same left
+  KO B, with the original 140 → 0 health change. The largest wrist
+  steps were 270 and 270 mm on stock, 115 and 117 mm on the candidate
+  over 32–33 ms. The candidate entered physics at 3,960 and 3,993 ms.
+  A right-hand exchange needs a separate input choice. Neither the
+  player nor the opponent is forced into a particular result.
+
 ## 27 December 2026 UTC · manual feint, guard timing and an actual paired knockout
 
 * [Manual feint](../docs/motion-feint.ru.md). Compared 1,520 live
