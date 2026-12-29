@@ -1,0 +1,167 @@
+"""Private host trial of ce_reply.c at the CE x86 second-term return."""
+import argparse
+import ctypes
+from itertools import accumulate, cycle, islice
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_ECX, UC_X86_REG_ESP
+
+import ce_jit
+from motion_ce import C, DATA, reference, words
+from motion_guard_order import guard, recoil, request, roster, rows
+
+ROOT = Path(__file__).resolve().parents[2]
+PADS = (0x1B0E700, 0x1B15C08)
+RETURN = 0x172FC06
+
+
+def native(work):
+    lib = work / "reply.so"
+    link = "-dynamiclib" if sys.platform == "darwin" else "-shared"
+    subprocess.run(["clang", "-O2", "-Wall", "-Wextra", "-Werror", "-fPIC", link,
+                    ROOT / "runtime/motion/ce_reply.c", "-x", "c", "-", "-o", lib],
+                   input=b"unsigned char *g_gta4_mem_base;\n", check=True)
+    dll = ctypes.CDLL(str(lib))
+    memory = ctypes.create_string_buffer(DATA + 0x100000)
+    ctypes.c_void_p.in_dll(dll, "g_gta4_mem_base").value = ctypes.addressof(memory)
+    dll.gta4_reply_same_sample.argtypes = [ctypes.c_uint32] * 3
+    return dll.gta4_reply_same_sample, memory
+
+
+def tag(image, key):
+    # Use IV's name lookup on strings read from the private table.
+    query = dict(name="tag", va=0x1264E50, ecx=0, args=[DATA], mem={DATA: key.encode() + b"\0"}, out=[])
+    return reference(query, image)["eax"]
+
+
+def fixture(rule, ids, pad, ages, press, release, **options):
+    case = request(rule, ages, press, release, **options)
+    old = case["args"][-2]
+    case["args"][-2] = pad
+    mem = case["mem"]
+    for addr in list(mem):
+        if old <= addr < old + 0x3000:
+            mem[pad + addr - old] = mem.pop(addr)
+    mem[C] = words(ids[rule[0]])
+    mem[C + 4] = words(int(rule[1]))
+    mem[C + 0xC8] = words(ids[rule[39]]) + mem[C + 0xC8][4:]
+    return case
+
+
+def trial(image, host, case):
+    fn, memory = host
+    base = ctypes.addressof(memory)
+    saved = []
+    grants = []
+
+    def boundary(cpu, pc, size, data):
+        if pc == 0x172D6A0:
+            sp = cpu.reg_read(UC_X86_REG_ESP)
+            saved[:] = [int.from_bytes(cpu.mem_read(sp + i, 4), "little") for i in (0, 4)]
+            saved.insert(1, cpu.reg_read(UC_X86_REG_ECX))
+        elif pc == RETURN and not (cpu.reg_read(UC_X86_REG_EAX) & 255):
+            if saved != [RETURN, C + 0x60, case["args"][-2]]:
+                raise ValueError("unexpected second term")
+            for addr, n in ((C, 0xD0), (saved[2] + 0x2698, 1024), (DATA + 0x30000, 0x3200)):
+                ctypes.memmove(base + addr, bytes(cpu.mem_read(addr, n)), n)
+            grant = fn(*saved)
+            if grant != fn(*saved) or fn(0x172FBE0, *saved[1:]):
+                raise ValueError("consumed input or affected first term")
+            grants.append(grant)
+            if grant:
+                cpu.reg_write(UC_X86_REG_EAX, cpu.reg_read(UC_X86_REG_EAX) | 1)
+
+    result = reference(case, image, instruction_hook=boundary)
+    return bool(result["eax"] & 255), sum(grants)
+
+
+def controls(image, host, ids, pad, rule, hook, full):
+    def make(row=rule, release=5, **kwargs):
+        return fixture(row, ids, pad, [33 * i for i in range(64)], 5, release, **kwargs)
+
+    # All but an exact joint transition must keep the original result.
+    checks = [make(hook), make(full), make(release=4), make(release=6), make(release=-1),
+              make(rearm=True), fixture(full, ids, pad, [16 * i for i in range(64)], 11, 11)]
+    for addr, value in ((C, ids[hook[0]]), (C + 0xC8, 0),
+                        (DATA + 0x31000 + 4, 9999),       # different clocks
+                        (DATA + 0x31000 + 62 * 8, 255),  # brief return to guard
+                        (DATA + 0x30000 + 62 * 8, 255)): # newer strike without release
+        case = make()
+        case["mem"][addr] = words(value) + case["mem"].get(addr, b"")[4:]
+        checks.append(case)
+    duplicate = make()
+    for offset in (0x30000, 0x31000):
+        duplicate["mem"][DATA + offset + 63 * 8 + 4] = words(10000)
+    # A 16 ms edge followed by 50 ms samples skips the grant (166 -> 216).
+    for i in range(5):
+        ages = [j * 50 for j in range(i + 1)]
+        ages.extend(50 * i + 16 * j for j in range(1, 64 - i))
+        checks.append(fixture(rule, ids, pad, ages, i, i))
+    for case in [*checks, duplicate]:
+        stock = bool(reference(case, image)["eax"] & 255)
+        if trial(image, host, case) != (stock, 0):
+            raise ValueError(f"{rule[0]} changed a control")
+    if trial(image, host, make(hold=True)) != (True, 1):
+        raise ValueError("lost fresh held strike")
+    # Invert both physical controls without changing the logical edges.
+    case = make()
+    for binding, offset in ((59 if rule[16] == "attack" else 60, 0x30000), (63, 0x31000)):
+        control = pad + 0x2698 + binding * 16 + 4
+        raw = case["mem"][control]
+        case["mem"][control] = bytes([255, 0, raw[2] ^ 255, raw[3] ^ 255]) + raw[4:]
+        for i in range(64):
+            slot = DATA + offset + i * 8
+            value = case["mem"][slot]
+            case["mem"][slot] = bytes([value[0] ^ 255]) + value[1:]
+    if trial(image, host, case) != (True, 1):
+        raise ValueError("lost inverted bindings")
+
+
+def check(game, host):
+    image = ce_jit.read_image(game / "GTAIV.exe")
+    files = roster.loose(game)
+    stock = rows(files[guard.TABLE])
+    reply, full = (rows(guard.generate(files, mode)) for mode in ("reply", "full"))
+    names = ("MotionReplyR", "MotionReplyL")
+    hooks = {reply[name][39] for name in names}
+    actions = [r for r in stock.values() if len(r) == 42 and not r[0].startswith("//")]
+    if (len(actions) != 1186 or {r[0] for r in actions if r[39] in hooks} != {"hook_R_Act", "hook_L_Act"}
+            or any(r[16] in ("attack", "attack2") and r[21] == "block" for r in actions)):
+        raise ValueError("unexpected stock hook or input pair")
+    ids = {tagname: tag(image, tagname) for name in names
+           for tagname in (name, reply[name][39], "hook_" + name[-1] + "_Act")}
+    for pad, name in zip(PADS, names):
+        rule = reply[name]
+        controls(image, host, ids, pad, rule, stock["hook_" + name[-1] + "_Act"], full[name])
+        for pattern in ((16,), (33,), (34,), (33, 33, 34), (34,) * 3 + (33,) * 6,
+                        (16, 17, 17), (17,) * 6 + (16,) * 3):
+            for start in range(len(pattern)):
+                steps = pattern[start:] + pattern[:start]
+                history = list(accumulate(islice(cycle(steps), 16)))
+                grants = []
+                for i, t in enumerate(history):
+                    ages = [t - k for k in reversed(history[:i + 1])]
+                    ages.extend(t + steps[-1] * j for j in range(64 - len(ages)))
+                    query = fixture(rule, ids, pad, ages, i, i)
+                    allowed, extra = trial(image, host, query)
+                    if allowed != bool(extra):
+                        raise ValueError("unexpected unmodified response")
+                    if extra:
+                        if not recoil(image, 132 + t - steps[0], ages[1]):
+                            raise ValueError("grant outside recovery")
+                        grants.append(t)
+                    if t > 200:
+                        break
+                if len(grants) != 1:
+                    raise ValueError(f"{name}/{steps}: expected one crossing, got {grants}")
+        print(name, "one grant per history through expiry")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--game", type=Path, required=True)
+    with tempfile.TemporaryDirectory() as work:
+        check(parser.parse_args().game, native(Path(work)))
