@@ -71,6 +71,18 @@ def wrist_step(fall, poses):
                 end_ms=b["ms"]-fall[0]["ms"], side=side)
 
 
+def fixed_camera(fall, trajectory):
+    """Same logged eye, requested target and FOV across the wrist measurement."""
+    samples = fall_poses(fall, trajectory, 5500)
+    if len(samples) < 2:
+        return None
+    fields = ("eye_x", "eye_y", "eye_z", "target_x", "target_y", "target_z", "fov")
+    views = {tuple(float(row[key]) for key in fields) for row in samples}
+    bench.require(all(all(map(math.isfinite, v)) and 0 < v[-1] < 180 for v in views),
+                  "invalid duel camera")
+    return len(views) == 1
+
+
 def fall_summary(events):
     fall = events["duel_fall"]
     if not fall:
@@ -85,6 +97,7 @@ def fall_summary(events):
         return next((r["ms"]-ms for r in fall if r[key] == "1"), None)
     return dict(start=ms, elapsed=times[-1]-ms, dead=first("dead"),
                 ragdoll=first("ragdoll"), rising=first("rising"),
+                fixed_camera=fixed_camera(fall, events.get("trajectory", [])),
                 head_rise_mm=late_rise(fall, events["duel_pose"]),
                 wrist_step=wrist_step(fall, events["duel_pose"]))
 
