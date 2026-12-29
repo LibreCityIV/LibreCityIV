@@ -1,6 +1,7 @@
 /* IV CE 1.2.0.59. Sample the collision material only for an accepted
  * puddle footstep. No collision or material access from the draw loop. */
 #include "ce_ripple_edge.h"
+#include "ripple_trial.h"
 #include "../core/mem.h"
 #include "../core/tls_seh.h"
 
@@ -58,7 +59,13 @@ RippleBounds gta4_ce_ripple_edge(CPU *c, uint32_t now, float x, float y, float z
     /* An unavailable query cannot establish that the moving foot is
      * still over water. Never fall back to a full quad on the curb. */
     const RippleBounds none = {0};
-    if (!c || busy || prior == DONE || c != gta4_tls_get_current_cpu() ||
+    if (!c || busy) return none;
+    if (prior == DONE) {
+        /* No ray reached this sole. A previous contact consumed the tick. */
+        RIPPLE_RESULT("tick_limit");
+        return none;
+    }
+    if (c != gta4_tls_get_current_cpu() ||
             c->fs_base < GTA4_TIB_BASE || c->fs_base >= GTA4_TIB_END ||
             FS_RD32(c, GTA4_TIB_OFF_TID) != 1) return none;
     uint32_t low = FS_RD32(c, GTA4_TIB_OFF_STACK_LIMIT);
