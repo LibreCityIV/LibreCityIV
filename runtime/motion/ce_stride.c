@@ -34,13 +34,46 @@ typedef struct {
     uint32_t ped, skel, ms, run_ms, stop_ms;
     Vec pos;
     float dx, dy, speed, lean_x, lean_y;
+    int flags;
+    uint32_t level_ms;
 } Stride;
+
+/* 0137B5B8 -> 016277C0 -> 0162B4E0 updates the two foot offsets
+ * and pelvis together. Only respond to a new one-sided descent. */
+static void down_step(Stride *s, Vec delta, float length, float speed) {
+    uint32_t ik = s->ped+0xbb0;
+    if (rd32(ik+0x40) != s->ped || !(rdf32(ik+0x120) > .5f)
+            || !(rdf32(ik+0x108) > .93f && rdf32(ik+0x118) > .93f)) {
+        s->level_ms = 0;
+        return;
+    }
+    float pelvis = rdf32(ik+0x12c), floor = rdf32(ik+0x134);
+    float l = rdf32(ik+0x138), r = rdf32(ik+0x13c);
+    if (fabsf(l) < .035f && fabsf(r) < .035f && fabsf(pelvis) < .035f)
+        s->level_ms = s->ms;
+    if (!s->level_ms || s->ms-s->level_ms > 200 ||
+            !(pelvis < -.035f && floor < -.075f && floor > -.23f)) return;
+    if (!(l < -.065f || r < -.065f)) return;
+    s->level_ms = 0;
+    if ((s->lean_x || s->lean_y) && s->ms-s->stop_ms < 600) return;
+    if (!(speed > .4f && speed < 2.6f && fabsf(l < r ? r : l) < .04f)) return;
+    /* Project the separation of the two probes onto the lateral axis.
+     * The front foot alone cannot establish the side of the transfer. */
+    Vec feet = sub(point(ik+0x160), point(ik+0x150));
+    float dx = delta.x/length, dy = delta.y/length;
+    float side = dy*feet.x - dx*feet.y;
+    if (!(fabsf(side) > .045f && fabsf(side) < .55f)) return;
+    float roll = copysignf(fminf(.09f, -.58f*floor), l < r ? -side : side);
+    s->lean_x = dx*.035f + dy*roll;
+    s->lean_y = dy*.035f - dx*roll;
+    s->stop_ms = s->ms;
+}
 
 /* Preserve the direction at the start of braking. A new stick direction
  * must not rotate the remaining motion into the next stride. */
 static uint64_t advance(Stride *s, Vec delta, uint32_t dt, float length) {
     const float speed = 1000.f*length/dt;
-    if (speed >= 2.6f) {
+    if ((s->flags & GTA4_STRIDE_STOP) && speed >= 2.6f) {
         if (s->run_ms < 150) s->run_ms += dt;
         s->dx = delta.x/length;
         s->dy = delta.y/length;
@@ -55,6 +88,7 @@ static uint64_t advance(Stride *s, Vec delta, uint32_t dt, float length) {
         s->run_ms = 0;
         s->speed = 0;
     }
+    if (s->flags & GTA4_STRIDE_CURB) down_step(s, delta, length, speed);
     /* Critically damped response to braking. Peak at 120 ms.
      * Re-acceleration fades the residual without steering IV. */
     const uint32_t age = s->ms + dt - s->stop_ms;
@@ -71,11 +105,12 @@ static uint64_t advance(Stride *s, Vec delta, uint32_t dt, float length) {
     return ((uint64_t)s->skel << 32) | ((uint32_t)(uint16_t)x << 16) | (uint16_t)y;
 }
 
-void gta4_stride_sample(uint32_t ped, uint32_t ms, int enabled) {
+void gta4_stride_sample(uint32_t ped, uint32_t ms, int flags) {
     static Stride s;
     uint64_t value = 0;
     uint32_t skel = 0, mat = 0;
-    if (enabled && range_ok(ped, 0x21a, GTA4_PROT_READ)
+    if (flags && !(flags & ~(GTA4_STRIDE_STOP|GTA4_STRIDE_CURB))
+            && range_ok(ped, flags & GTA4_STRIDE_CURB ? 0xd20 : 0x21a, GTA4_PROT_READ)
             && rd8(ped+0x219) && rdf32(ped+0x1f0) > 0) {
         mat = rd32(ped+0x20);
         skel = rd32(ped+0x100);
@@ -85,12 +120,12 @@ void gta4_stride_sample(uint32_t ped, uint32_t ms, int enabled) {
     } else {
         const Vec pos = point(mat+48);
         const uint32_t dt = ms-s.ms;
-        if (s.ped == ped && s.skel == skel && !dt) return;
+        if (s.ped == ped && s.skel == skel && s.flags == flags && !dt) return;
         Vec delta = sub(pos, s.pos);
         float length = hypotf(delta.x, delta.y);
-        if (s.ped != ped || s.skel != skel || dt > 100 || !(length <= .012f*dt)
+        if (s.ped != ped || s.skel != skel || s.flags != flags || dt > 100 || !(length <= .012f*dt)
                 || !(fabsf(delta.z) < .08f))
-            s = (Stride){.ped=ped, .skel=skel};
+            s = (Stride){.ped=ped, .skel=skel, .flags=flags};
         else
             value = advance(&s, delta, dt, length);
         s.ms = ms;

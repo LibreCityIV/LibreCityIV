@@ -13,6 +13,7 @@ from unicorn.x86_const import UC_X86_REG_ESP
 import ce_jit
 from ce_cases import RETURN
 from motion_ce import A, B, C, D, DATA, E, F, G, H, I, J, floats, reference, words
+import motion_support as legs
 from motion_support import matrix
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -136,6 +137,31 @@ def check(image, dll, memory, n, bind):
     print(n, "bones", "bind" if bind else "direct",
           "head %.1f to %.1f mm" % (1000*min(travel), 1000*max(travel)),
           "run, walk, restart, other actor and off passed")
+
+    if n != 80 or bind:
+        return
+    # Carry the actual two-leg CE history, never infer contact from
+    # the synthetic skin. Use its neutral torso to measure just the tilt.
+    template = legs.scene(image)
+    ik = PED + 0xBB0
+    memory[ik+64:ik+68] = words(PED)
+    for levels, side in (((-.16, 0), -1), ((0, -.16), 1), ((.16, 0), 0),
+                         ((-.16, -.16), 0), ((-.04, 0), 0), ((0, 0), 0)):
+        history = legs.INITIAL
+        dll.gta4_stride_sample(0, 0, 0)
+        for i in range(7):
+            height = levels if i >= 2 else (0, 0)
+            history, _, _ = legs.advance(image, template, history, height, .04*i, hz=30)
+            memory[ik+256:ik+256+len(history)] = history
+            memory[MAT:MAT+64] = matrix(0, .04*i, 0)
+            dll.gta4_stride_sample(PED, 5000+i*33, 2)
+        result = draw(bool(side))
+        dx = struct.unpack_from("<f", result, 32+48*4+12)[0]
+        if side and not .048 < side*dx < .060:
+            raise ValueError(f"unexpected side at {levels}: {dx}")
+        dll.gta4_stride_sample(PED, 5198, 1)
+        draw(False)
+        print("support", levels, "extra lateral head travel %.1f mm" % (dx*1000))
 
 
 if __name__ == "__main__":
