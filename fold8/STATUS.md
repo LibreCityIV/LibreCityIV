@@ -11,6 +11,15 @@ The [timed control](#lab-lit-cost) skipped 403,741,100 of 564,081,797 submitted 
 
 Mac ARM64 only. Compared a range test and four-register NEON masks to the original mirror. State, valid and dirty bits and counters matched in 6,000 ASan/UBSan examples including aliases. With about 71% of registers unchanged, four-register calls with scattered changes took 5.40 ns for NEON and 5.31 ns for a range test against 4.25 ns for the original. Sixteen-register calls with whole-range repeats favored NEON at 8.98 vs 14.45 ns. Synthetic inputs do not establish the distribution on the phone. Keep the existing setter until the workload justifies bypassing an entire update or specializing long ranges.
 
+<a id="lab-selected-training"></a>
+## 30 December 2026 · Training the selected compiler groups
+
+Fold8 USB Lab `r3group01`, `91426cd` with Runtime's `25730ad` grouping on the private lift. 73 functions across 20 groups, all 47,333 dispatch entries. GEN APK SHA-256 `166abcf73d3ae4f006200b664394d11907bb073d08535bec3a756aad7fc3d1b6`. Same training conditions as [separate compilation](#lab-separate-train). Main IV, 2040×1540 High, Clip Capture off, PS12, Turnip, 60 Hz layer, sleep, reserve, native traffic AI, copied slot. Neither shadow replacement was enabled for training. Completed 190 s, 941 m, 132 moving seconds, 5,099 measured display intervals, one 83.23 ms gap. Live startup SKIN 33.2 °C, guard peak 40.7 °C, status 1. Profiling changes cost. Do not compare GEN performance. Clean F10, one new 10,082,824-byte profile with the exact installed build ID. Unchanged settings, slot, original trial, old Lab and reference 150.
+
+The 257-object USE build, SHA-256 `bb5e6add62470b72c7a84fc716cded7d32529c77288a4ccf4c11670ca202eaf3`, passed both dispatch and all six direct caller checks in the linked image. Only the game library changed inside the package relative to [separate USE](#lab-sz-road). Rebuilding that control after switching archives reproduced its full signed APK hash. Compare these two on the same road, R32 and Z24 enabled for both, then check an independent scene if warranted.
+
+Core integrated navigation observation and [targeted wake](#lab-nav-witness) in `e005b9b` only for current Lab archives. 74 quick, 762/765 extended with three private skips and native checks passed, including the contention probe with ASan and UBSan. NDK ARM64 without LTO, navigation off vs before the merge, all 290 text sections identical. Only a compiler-local symbol suffix and associated tables changed. No phone run of the integration commit.
+
 <a id="lab-sz-checks"></a>
 ## 30 December 2026 · Pause and impact on the integrated High build
 
