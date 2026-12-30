@@ -338,7 +338,8 @@ def receive(image, dll, memory):
     if cover(low, motion_cover, 200, 180, 200, 183):
         raise ValueError("body shot selected as guarded straight")
     for swing in (push, jab, right):
-        if (entry(0, swing, 1, 1) or entry(0, swing, 0, 1) or entry(0, swing, 1, 0)
+        if (entry(0, swing, 1, 1) or entry(0, swing, 0, 1) != (hurt if swing == right else 0)
+                or entry(0, swing, 1, 0)
                 or entry(low, swing, 0, 0) or entry(low, swing, 1, 0)
                 or entry(cross, swing, 1, 1) or entry(hurt, swing, 0, 0)):
             raise ValueError("wrong pre-hit stance")
@@ -350,6 +351,8 @@ def receive(image, dll, memory):
             or entry(hook_r, tough_low_l, 0, 1)):
         raise ValueError("low left outside the pre-combat lock")
     trades = []
+    # A previous HP pair denotes live combat. On entry, None is a
+    # free player and () a player locked on before joining the fight.
     for own, other, hp, previous, reactions in (
             (cross, right, (169, 183), (176, 192), (hurt, hurt)),
             (hook, upper, (176, 192), (186, 200), (0x94A590B3, hook_r)),
@@ -364,9 +367,10 @@ def receive(image, dll, memory):
             (0, jab, (193, 200), None, (hit, None)),
             (0, right, (162, 200), None, (hurt, None)),
             (0, push, (200, 200), None, (front, None)),
-            (0, tough_low_l, (192, 200), None, (hit_low_l, None)),  # Builder C2
-            (low, push, (192, 189), None, (front, None))):
-        locked = bool(own) or other == tough_low_l
+            (0, tough_low_l, (192, 200), (), (hit_low_l, None)),  # Builder C2
+            (0, right, (193, 200), (), (hurt, None)),  # U6, S1, S2
+            (low, push, (192, 189), (), (front, None))):
+        locked = previous is not None
         select = trade
         if reactions[0] is None:
             select = cover if other == motion_cover else body
