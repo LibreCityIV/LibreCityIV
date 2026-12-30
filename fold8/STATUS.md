@@ -11,6 +11,14 @@ The [timed control](#lab-lit-cost) skipped 403,741,100 of 564,081,797 submitted 
 
 Mac ARM64 only. Compared a range test and four-register NEON masks to the original mirror. State, valid and dirty bits and counters matched in 6,000 ASan/UBSan examples including aliases. With about 71% of registers unchanged, four-register calls with scattered changes took 5.40 ns for NEON and 5.31 ns for a range test against 4.25 ns for the original. Sixteen-register calls with whole-range repeats favored NEON at 8.98 vs 14.45 ns. Synthetic inputs do not establish the distribution on the phone. Keep the existing setter until the workload justifies bypassing an entire update or specializing long ranges.
 
+<a id="lab-sz-heat"></a>
+## 30 December 2026 · The High drive lost the car 24 seconds short of 20 minutes
+
+Fold8 USB Lab `r3sz02`, [same integrated binary](#lab-sz-road) `91426cd`, SHA-256 `e3d84b353286b52906bf30397485fb06d5a9b8113c16a91a8095705ee60c9dd0`. Main IV, 2040×1540 High, Clip Capture off, PS12, Turnip, 60 Hz layer, sleep, reserve, separate training, copied slot. Lightweight SF and counters, no Perfetto or readback. **Failed** `not-in-car` on goal 6 after 1,176.0 s, 7.36 km. Last recorded speed 0.002. This proves loss of the occupancy condition, not why. Neither extend the last sample nor count the menu or launch. F10 closed the guest cleanly. Verified stop order, unchanged slots, original trial, old Lab and reference 150. The early exception skipped the final config export. The next preflight verified the exact High/off settings before launch.
+
+* **Delivery.** 690 contiguous comparisons, 35,188 intervals, 29.999 FPS. p99 37.50 ms. 20 over 49.9 ms (0.57/1,000). One over 66.5 ms, 91.54 ms near +76 s. Including the first SF ring adds 80 intervals and no further long ones. Navigation recorded 3 contested waits at +117/+177/+369 s, 2.69/3.08/1.97 ms, seven worker delays bypassed. All overlapped ordinary 33.33 ms displays. Paired R32/Z24 counters matched through 139,264.
+* **Heat.** Start 32.9 °C, motion 35.6 °C, peak 43.8 °C, max status 2. CPU ceilings 1,785.6 and 1,555.2 MHz at +274/+818 s. RSS peak 2,100 MiB. The [previous hot stop](#lab-joint-heat) was earlier at similar motion temperature. Different traffic, startup and observer cost limit attribution. Process CPU and GPU cycles per display rose from 50.04 ms and 7.40 million in the first 180 comparisons to 56.52 ms and 8.32 million in the last 150. No direct energy reading. Check the car loss before another independent full trial. Keep the 44 °C early stop.
+
 <a id="lab-sz-road"></a>
 ## 30 December 2026 · Integrated High on the road and a new CPU profile
 
