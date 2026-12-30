@@ -812,16 +812,23 @@ def check(image, dll, memory, n, bind):
 
     original = mem
     # Second slowdown in city-stride-b2, before the pole. Replay interval
-    # speeds on a straight line. The authored lean and stance are unknown.
-    for flags, width, reach, active in ((21, .45, 0., True), (5, .45, 0., False),
-                                        (21, .15, 0., False), (21, .45, .28, False)):
+    # speeds on a straight line. Vary heading independently of travel.
+    # At the lean limit a residual turn must not steer the elbow opening.
+    for flags, width, reach, active, yaw in (
+            (21, .45, 0., True, 0.), (5, .45, 0., False, 0.),
+            (21, .15, 0., False, 0.), (21, .45, .28, False, 0.),
+            (21, .45, 0., True, -.06), (21, .45, 0., True, .06)):
         mem = pose(image, n, bind, width, reach, lean=.32)
         memory[WORLD:WORLD+n*64] = mem[WORLD]
         dll.gta4_stride_sample(0, 0, 0)
         y = peak = 0.
-        for i in range(32):
+        # A turn can lean the chest again once the runner accelerates.
+        # Check the locked-out lean only during braking in the yaw cases.
+        for i in range(28 if yaw else 32):
             y += .033*(5.16, 5.17, 5.14, 4.65, 3.18, 1.35, 1.69, 2.19)[i//4]
-            memory[MAT:MAT+64] = matrix(0, y, 0)
+            angle = yaw*min(4, max(0, 23-i))
+            c, s = math.cos(angle), math.sin(angle)
+            memory[MAT:MAT+64] = matrix(0, y, 0, basis=((c, -s, 0), (s, c, 0), (0, 0, 1)))
             dll.gta4_stride_sample(PED, 6501+i*33, flags)
             if i < 20:
                 continue
