@@ -35,36 +35,33 @@ static int same_sample(uint32_t return_pc, uint32_t term, uint32_t pad, int adap
 
     const uint32_t now = rd32(sr + 8 * s + 4);
     uint32_t newer = 0, prior = 0;
-    unsigned gate = 201, previous_gate = 201;
-    int down = 0;
+    int down = 0, pressed = 0;
     for (unsigned i = 0; i < 64; ++i) {
         const uint32_t t = rd32(sr + 8 * s + 4);
         if (!t || t != rd32(gr + 8 * g + 4) || (i && t >= newer) || now - t > 200)
             return 0;
         if (i == 1) prior = t;
-        if (adaptive && i) {
-            /* Predict one more interval from this pair, allowing 1 ms for
-             * integer clocks. Never anticipate by more than one 30 Hz tick.
-             * Express every threshold as an age at the current sample. */
-            const unsigned gap = newer - t;
-            const unsigned threshold = now - newer + 200 - (gap < 33 ? gap + 1 : 33);
-            if (i == 1) gate = threshold;
-            else if (threshold < previous_gate) previous_gate = threshold;
-        }
         const int punch = (rd8(sr + 8 * s) ^ rd8(strike + 4)) >= 128;
         const int cover = (rd8(gr + 8 * g) ^ rd8(guard + 4)) >= 128;
         if (down && !punch) {
             if (!adaptive) {
                 /* Original trial. Keep the interval from the press itself. */
                 const unsigned gap = newer - t;
-                gate = 200 - (gap < 33 ? gap : 33);
+                const unsigned gate = 200 - (gap < 33 ? gap : 33);
                 return cover && prior - t < gate && now - t >= gate;
             }
-            /* A previous long tick can already have crossed its threshold
-             * even if the adjacent short tick did not. Never grant twice. */
-            return cover && now - t >= gate && now - t < previous_gate;
+            pressed = 1;
         }
-        if (cover) return 0;
+        /* Walk back to the last held guard. It must precede the punch
+         * edge, so releasing on the punch is fine, re-guarding is not.
+         * Let CE's recoil window decide the first usable tick. */
+        if (cover) {
+            if (!pressed || i == 63) return 0;
+            const uint32_t older = rd32(sr + 8 * ((s + 63) & 63) + 4);
+            return older && older < t && older == rd32(gr + 8 * ((g + 63) & 63) + 4);
+        }
+        /* Don't attribute two taps to the same guard release. */
+        if (pressed && punch) return 0;
         down = punch;
         newer = t;
         s = (s + 63) & 63;
