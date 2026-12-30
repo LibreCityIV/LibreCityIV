@@ -11,6 +11,13 @@ The [timed control](#lab-lit-cost) skipped 403,741,100 of 564,081,797 submitted 
 
 Mac ARM64 only. Compared a range test and four-register NEON masks to the original mirror. State, valid and dirty bits and counters matched in 6,000 ASan/UBSan examples including aliases. With about 71% of registers unchanged, four-register calls with scattered changes took 5.40 ns for NEON and 5.31 ns for a range test against 4.25 ns for the original. Sixteen-register calls with whole-range repeats favored NEON at 8.98 vs 14.45 ns. Synthetic inputs do not establish the distribution on the phone. Keep the existing setter until the workload justifies bypassing an entire update or specializing long ranges.
 
+<a id="lab-store-end"></a>
+## 30 December 2026 · Keep the depth stores and retire the old support shortcut
+
+Fold8 USB Lab `r3dskip01`, `f1bacde`, APK SHA-256 `bbade4b287513591099571aed457c8de271c513aa405ddf15912704ec132247d`. Same parked High/off run and driver as [the first attempt](#lab-store-inactive). Four road captures showed a separate screen depth image still bound during reduction. Allowed one provably distinct private INTZ image, keeping the same overwrite requirement. 72 quick, 760/763 extended with three private skips, native, 16 targeted and 2,756,082 sanitized combinations passed on host. **Zero issued, zero discarded.** One recorded reduction no longer had the last draw command when the next clear arrived. A separate rejection reported slot 17 at 2040×1540. Neither proves which command intervened or which resource was read. End the retrospective D3D9 probe. Revisit only with a proven attachment lifetime or a way to remove the pass itself. 450 parked polls, 511 intervals at 30.00 FPS, max 41.67 ms. No speed claim. Live startup 34.5 °C, peak guard 37.9 °C, status 0. Clean F10, copied slot, settings and protected originals verified.
+
+**Independent host result.** Runtime's audit of the [old GJK paths](#host-probes) in `722269c` found a finite counterexample. With direction (1, 6, 0) and vertices (0, 0, 0), (6, −1, 0), dividing by length selects 1 in all four variants. CE and both tested ARM64 lifts multiply by a rounded reciprocal and select 0. The guard would also decline the extension branch on essentially all 8.12 million estimated calls in the separate training profile. Extra records account for 56.7% of the estimated decodes. Keep the original including tie order and writes. No phone run of the shortcut.
+
 <a id="lab-sz-second"></a>
 ## 30 December 2026 · Smooth deliveries still reached the early thermal stop
 
