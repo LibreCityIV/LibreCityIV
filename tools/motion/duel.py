@@ -500,7 +500,10 @@ def hydrant_result(events, start, end, across, manual):
     return result
 
 
-def city_result(events, street, name, mode, *, hands_on=False, sunset=False, display_glass=False):
+def city_result(events, street, name, mode, *, hands_on=False, sunset=False, display_glass=False,
+                roam_minutes=0):
+    bench.require(not roam_minutes or (hands_on and name == "avenue" and roam_minutes in (1,5,15)),
+                  "free drive requires a playable avenue")
     bench.require(display_glass == bool(events.get("dukes_display")) and
                   (not display_glass or name == "dukes" and mode in (1,3,4,8,16)),
                   "missing or unexpected shop-window setting")
@@ -538,11 +541,12 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False, dis
                   and camera["ms"] <= start["ms"] < end["ms"] and not events.get("duel_spawn"),
                   "wrong street take")
     duration = end["ms"]-start["ms"]
-    bench.require(duration == int(end["t"]) and duration >= (60000 if hands_on else 15000),
+    bench.require(duration == int(end["t"]) and duration >= (60000*(roam_minutes or 1) if hands_on else 15000),
                   "incomplete street take")
     if hands_on:
         play, = events["city_play"]
-        bench.require(play["ms"] == start["ms"] and end.get("commands") == "0" and
+        bench.require(play["ms"] == start["ms"] and int(play.get("roam_ms",0)) == roam_minutes*60000 and
+                      end.get("commands") == "0" and
                       not events.get("sign_approach") and not events.get("shelter_walk") and
                       not events.get("duel_key"),
                       "expected manual movement without scripted inputs")
@@ -723,6 +727,13 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False, dis
         summary.update(loaded_cars=max(int(r["cars"]) for r in rows),
                        loaded_people=max(int(r["people"]) for r in rows),
                        street_effects={key:int(fx[-1][key]) for key in ("road","puddle","wake","plume")})
+        if roam_minutes:
+            samples = events["city_pos"]
+            bench.require(samples and samples[0]["ms"] == start["ms"] and
+                          all(r.get("foot") in ("0","1") for r in samples),
+                          "missing player travel state")
+            summary.update(roam_minutes=roam_minutes, on_foot=sum(r["foot"]=="1" for r in samples),
+                           off_foot=sum(r["foot"]=="0" for r in samples))
     if name == "crossing":
         site, = events["crossing_site"]
         board, = events["sign_ready"]
@@ -873,7 +884,7 @@ def check_view(events, street, opponent, hold_lock=False, guard_motion=0, run_in
 
 
 def player_preview(paths, out, size, street, opponent, guard_motion=0, *, city=None, mode=None, sunset=False,
-                   run_in=False, display_glass=False, sleeve=False):
+                   run_in=False, display_glass=False, sleeve=False, roam_minutes=0):
     """Keep SDL input. No video, mix recording or scheduled player actions."""
     env = dict(os.environ, GTA4_MAC_WATCH="1")
     for k in ("GTA4_MAC_FD", "DXVK_CONFIG", "DXVK_CONFIG_FILE", "DXVK_HUD", "DXVK_FILTER_DEVICE_NAME"):
@@ -881,7 +892,7 @@ def player_preview(paths, out, size, street, opponent, guard_motion=0, *, city=N
     command = [paths["host"], paths["game"], out, paths["vk"], *map(str, size)]
     with (out/"main.log").open("xb") as log, subprocess.Popen(
             command, env=env, stdout=log, stderr=log) as child:
-        end = time.monotonic()+325
+        end = time.monotonic()+325+60*roam_minutes
         try:
             while child.poll() is None and not (out/"fold-pass953.result").exists():
                 if (out.parent/"stop").exists() or (out/"stop").exists():
@@ -899,7 +910,8 @@ def player_preview(paths, out, size, street, opponent, guard_motion=0, *, city=N
     events = iv_trial.parse((out/"main.log").read_text(errors="replace").splitlines())
     if city:
         return dict(status="played", observed=city_result(events, street, city, mode,
-                                                         hands_on=True, sunset=sunset, display_glass=display_glass))
+                                                         hands_on=True, sunset=sunset, display_glass=display_glass,
+                                                         roam_minutes=roam_minutes))
     check_view(events, street, opponent, guard_motion=guard_motion, run_in=run_in, sleeve=sleeve)
     bench.require(len(events["duel_play"]) == 1 and not events["duel_key"],
                   "expected the player to control the fight")
@@ -913,7 +925,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         street=None, opponent="factory", wave=False, left_only=False, city_mode=None,
         hold_lock=False, guard_motion=0, layer=None, mod_pack=None, watch=None, sunset=False,
         hands_on=False, run_in=False, scene_clock=False, high_shadows=False, foot_frames=False,
-        display_glass=False, arm_frames=False, sleeve=False):
+        display_glass=False, arm_frames=False, sleeve=False, roam_minutes=0):
     bench.require("GTA4_MAC_MANUAL" not in os.environ, "unset GTA4_MAC_MANUAL")
     bench.require(not out.is_symlink(), "use a new directory")
     out = out.resolve()
@@ -947,6 +959,9 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     bench.require(not (hands_on and drill == "shelter"), "shelter is a scripted map comparison")
     bench.require(not hands_on or (city and street and not wave and not watch),
                   "use --hands-on only on a street without --wave or --watch-member")
+    bench.require(not roam_minutes or (hands_on and layer and drill == "avenue" and
+                                       roam_minutes in (1,5,15)),
+                  "use --roam-minutes only with --hands-on --input avenue and a comparison layer")
     bench.require(not sunset or drill in ("sign", "stride", "shelter", "dukes", "hydrant"), "use --sunset for a dry street")
     bench.require(not hold_lock or (street and drill != "play" and not city),
                   "hold LT only in a scripted street fight")
@@ -987,7 +1002,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
                                                    "GTA4_MAC_FF_SCENE_CLOCK", "GTA4_MAC_FF_HIGH_SHADOWS",
                                                    "GTA4_MAC_FOOT_TRACE", "GTA4_MAC_DISPLAY_GLASS",
                                                    "GTA4_MAC_WATCH_PROP", "GTA4_MAC_ARM_FRAMES",
-                                                   "GTA4_MAC_SLEEVE")),
+                                                   "GTA4_MAC_SLEEVE", "GTA4_MAC_ROAM_MINUTES")),
                   "choose street options on the command line")
     if watch is not None:
         city_mods.watch_name(watch)
@@ -1035,6 +1050,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
                 inputs["glass_initial"] = dict(min_damage_force=100, damage_health=100)
         inputs["sunset"] = sunset
         inputs["hands_on"] = hands_on
+        if roam_minutes:
+            inputs["roam_minutes"] = roam_minutes
         inputs.update(settings)
     if arm_frames:
         inputs["arm_frames"] = True
@@ -1063,6 +1080,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         environment["GTA4_MAC_ARM_FRAMES"] = "1"
     if sleeve:
         environment["GTA4_MAC_SLEEVE"] = "1"
+    if roam_minutes:
+        environment["GTA4_MAC_ROAM_MINUTES"] = str(roam_minutes)
     if foot_frames:
         environment["GTA4_MAC_FOOT_TRACE"] = "1"
     if display_glass:
@@ -1090,7 +1109,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         if drill == "play" or hands_on:
             result = player_preview(paths,out,size,street,opponent,guard_motion,
                                     city=drill if city else None, mode=city_mode, sunset=sunset, run_in=run_in,
-                                    display_glass=display_glass, sleeve=sleeve)
+                                    display_glass=display_glass, sleeve=sleeve, roam_minutes=roam_minutes)
             if layer and result["status"] == "played":
                 meta["opened"] = city_mods.receipt((out/"main.log").read_text(errors="replace"), pack, **settings)
             meta.update(result)
@@ -1180,6 +1199,8 @@ if __name__ == "__main__":
                    help="try IV shop-window strength on two upper panels in a private Dukes brick scene")
     p.add_argument("--high-shadows", action="store_true", help="request and verify CE Very High shadows")
     p.add_argument("--hands-on", action="store_true", help="control the player for a minute in a city scene")
+    p.add_argument("--roam-minutes", type=int, choices=(1,5,15), default=0,
+                   help="walk or drive with live traffic on a playable avenue")
     p.add_argument("--guard", action="store_true")
     p.add_argument("--after-block", action="store_true", help="enable player replies in the action table")
     p.add_argument("--profile", choices=["stock", *guard.TABLES, "contact", "early-cover", "hook-blend", "long-hook"],
@@ -1216,7 +1237,7 @@ if __name__ == "__main__":
                        layer=args.layer, mod_pack=args.mod_pack, watch=args.watch_member, sunset=args.sunset,
                        hands_on=args.hands_on, run_in=args.run_in, scene_clock=args.scene_clock,
                        high_shadows=args.high_shadows, foot_frames=args.foot_frames, display_glass=args.display_glass,
-                       arm_frames=args.arm_frames, sleeve=args.sleeve)
+                       arm_frames=args.arm_frames, sleeve=args.sleeve, roam_minutes=args.roam_minutes)
         print(json.dumps(observed, indent=2))
     except (OSError, ValueError, RuntimeError, KeyError, TypeError, IndexError, subprocess.SubprocessError) as error:
         p.error(str(error))

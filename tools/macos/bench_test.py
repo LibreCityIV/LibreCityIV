@@ -553,6 +553,29 @@ class BenchTest(unittest.TestCase):
         report = duel.city_result(events, "along", "avenue", 39)
         self.assertEqual(report["loaded_cars"], 9)
         self.assertEqual(report["street_effects"]["plume"], 3)
+        play = dict(events, city_play=[dict(ms=55,roam_ms="300000")],
+                    city_light=[dict(hour="21",minute="49",weather="4")],
+                    city_pos=[dict(ms=55,foot="1"),dict(ms=240050,foot="0")],
+                    city_end=[dict(ms=300065,t="300010",commands="0",applied="16")])
+        for key in ("avenue", "city_fx"):
+            first,last=events[key]
+            play[key]=[first,dict(last,ms=300065)]
+
+        def roam(**change):
+            return duel.city_result({**play, **change}, "along", "avenue", 39,
+                                    hands_on=True, roam_minutes=5)
+
+        self.assertEqual((roam()["on_foot"],roam()["off_foot"]),(1,1))
+        end = play["city_end"][0]
+        for bad in (dict(city_play=[dict(ms=55)]), dict(city_pos=[dict(ms=55)]),
+                    dict(city_end=[dict(end, commands="1")]), dict(city_pos=[]),
+                    dict(city_end=[dict(end, ms=60055, t="60000")])):
+            with self.assertRaises(ValueError):
+                roam(**bad)
+        with self.assertRaises(ValueError):
+            duel.city_result(play, "along", "avenue", 39, hands_on=True)
+        with self.assertRaises(ValueError):
+            duel.city_result(events, "along", "avenue", 39, roam_minutes=1)
         a, b = events["avenue"]
         for bad in (dict(avenue=[a,dict(b,traffic="0")]), dict(rain_drive=[{}]),
                     dict(city_fx=events["city_fx"][:-1]), dict(avenue=[dict(a,cars="-1"),b])):

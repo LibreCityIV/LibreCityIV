@@ -31,9 +31,16 @@ static struct fold_city {
     int scene, mode, run, task, play;
     unsigned commands, island_cap, island_event, pad_stage;
     uint32_t island_ms;
-    uint32_t began, previous, usage;
+    uint32_t began, previous, usage, roam_ms;
     float x,y,z;
 } city;
+
+/* The avenue owns neither a car nor a pedestrian. Require a live,
+ * player-controlled visit before relaxing any recorded-take conditions. */
+static int city_roaming(void) {
+    return city.scene==CITY_AVENUE && city.play && city.began && city.roam_ms &&
+           duel.street && !pass953.traffic && !pass953.vehicle && !duel.npc && !fd_state.car;
+}
 
 #include "fold8_visual_rain.h"
 #include "fold8_visual_hydrant.h"
@@ -278,7 +285,8 @@ static int city_puddle(struct fold_drive_call *d,uint32_t ms,int end) {
 
 static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const char *name) {
     struct fold_drive_state *s=&fd_state;
-    if (!FD(IS_CHAR_ON_FOOT,s->ped) || FD0(GET_MISSION_FLAG)) {fold_drive_fail("city-control");return;}
+    int on_foot=!!FD(IS_CHAR_ON_FOOT,s->ped);
+    if ((!on_foot && !city_roaming()) || FD0(GET_MISSION_FLAG)) {fold_drive_fail("city-control");return;}
     fold_drive_position(d,0);
     if (s->error) return;
     if (!city.scene) {
@@ -299,6 +307,14 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
         else {fold_drive_fail("city-name");return;}
         const char *input=getenv("GTA4_MAC_DUEL_INPUT");
         city.play=input && !strcmp(input,"play");
+        const char *minutes=getenv("GTA4_MAC_ROAM_MINUTES");
+        if (minutes) {
+            if (!city.play || city.scene!=CITY_AVENUE ||
+                (strcmp(minutes,"1") && strcmp(minutes,"5") && strcmp(minutes,"15"))) {
+                fold_drive_fail("city-roam");return;
+            }
+            city.roam_ms=60000u*atoi(minutes);
+        }
         if (city.play && getenv("GTA4_MAC_FOOT_TRACE")) {fold_drive_fail("puddle-input");return;}
         if (city.scene==CITY_DUKES && ((city.mode&1 && !city.play) || (city.mode>=4 && city.play))) {
             fold_drive_fail("dukes-input");return;
@@ -309,9 +325,11 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
             fold_drive_fail("dukes-display");return;
         }
         fold_dukes_display_pending=!!display;
-        s->deadline=now+(city.play ? 90000 : 36000);
-        duel.weapon=fold_drive_out(d,FD_GET_CURRENT_CHAR_WEAPON,s->ped);
-        if (duel.weapon) FD(SET_CURRENT_CHAR_WEAPON,s->ped,0,1);
+        s->deadline=now+(city.roam_ms ? city.roam_ms+180000 : city.play ? 90000 : 36000);
+        if (!city.roam_ms) {
+            duel.weapon=fold_drive_out(d,FD_GET_CURRENT_CHAR_WEAPON,s->ped);
+            if (duel.weapon) FD(SET_CURRENT_CHAR_WEAPON,s->ped,0,1);
+        }
         city.x=s->pos[0];city.y=s->pos[1]+3.1f;
         if (city.scene==CITY_CROSSING) {
             float site[3];
@@ -366,7 +384,7 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
             gta4_street_fx_probe(1);
             PASS953_LOG("avenue_start ms=%u rules=%u",ms,(unsigned)rd16(GVA(0x020AC9C4u)));
         }
-        if (city.play) PASS953_LOG("city_play ms=%u",ms);
+        if (city.play) PASS953_LOG("city_play ms=%u roam_ms=%u",ms,city.roam_ms);
 #ifdef GTA4_MAC_MODS
         gta4_win32_mod_selection_report();
         if (city.scene==CITY_STRIDE) fold_street_watch(ms);
@@ -375,7 +393,7 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
     const uint32_t t=ms-city.began;
     /* Retain the cold approach as well as a second block in live traffic.
      * The original 15 s cut ended while the first taxi was overtaking. */
-    const uint32_t limit=city.play ? 60000 : city.scene==CITY_AVENUE ? 28500 : 15000;
+    const uint32_t limit=city.roam_ms ? city.roam_ms : city.play ? 60000 : city.scene==CITY_AVENUE ? 28500 : 15000;
     if (city.scene==CITY_PUDDLE) {
         const struct dock_lane *p=&dock_lanes[0];
         if (fabsf(s->pos[0]-p->x)<.4f && fabsf(s->pos[1]-p->y)<.35f) docks.crossed=1;
@@ -416,15 +434,15 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
             int walk=(t>=850 && t<4750) || (t>=9200 && t<13100) || (t>=15900 && t<25400);
             city_input(0,run ? -1.f : walk ? -.70f : 0,run);
         }
-        int safe=FD(IS_PLAYER_CONTROL_ON,s->id) && !FD(IS_PED_RAGDOLL,s->ped) &&
-                 (city.scene!=CITY_HYDRANT || !FD(IS_CHAR_GETTING_UP,s->ped)) &&
+        int safe=on_foot && FD(IS_PLAYER_CONTROL_ON,s->id) && !FD(IS_PED_RAGDOLL,s->ped) &&
+                 ((!city.roam_ms && city.scene!=CITY_HYDRANT) || !FD(IS_CHAR_GETTING_UP,s->ped)) &&
                  !FD(IS_CHAR_IN_MELEE_COMBAT,s->ped) && !fold_drive_out(d,FD_GET_CURRENT_CHAR_WEAPON,s->ped);
         int stride=city.scene==CITY_STRIDE ? city.mode : (city.mode ? 15 : 0);
         gta4_stride_sample(duel_object(s->ped),ms,safe ? stride : 0);
     }
     if (!city.previous || ms-city.previous>=100) {
-        PASS953_LOG("city_pos ms=%u t=%u x=%.3f y=%.3f z=%.3f applied=%u",
-                    ms,t,s->pos[0],s->pos[1],s->pos[2],gta4_stride_applied());
+        PASS953_LOG("city_pos ms=%u t=%u x=%.3f y=%.3f z=%.3f applied=%u foot=%d",
+                    ms,t,s->pos[0],s->pos[1],s->pos[2],gta4_stride_applied(),on_foot);
         city.previous=ms;
     }
     if (t>=limit) {
