@@ -232,11 +232,12 @@ int main(int argc, char **argv) try {
                 const char *value = getenv("GTA4_MAC_CITY_MODE");
                 if (!trial || !getenv("GTA4_MAC_STREET") || !value || !*value ||
                     strlen(value)>3 || strspn(value,"0123456789")!=strlen(value) ||
-                    (rain=unsigned(atoi(value)))>127 || ((rain&64) && !(rain&8))) return -1;
+                    (rain=unsigned(atoi(value)))>255 || ((rain&64) && !(rain&8)) ||
+                    ((rain&128) && (strcmp(place,"rain") || !(rain&32)))) return -1;
             }
             gta4_street_gust_start(!!(rain & 1));
             gta4_wheel_spray_start(!!(rain & 2));
-            gta4_wheel_plume_start(!!(rain & 32));
+            gta4_wheel_plume_start((rain & 128) ? GTA4_WHEEL_TRAIL : int(!!(rain & 32)));
             gta4_street_wake_start(!!(rain & 4));
 #endif
             const bool wet = has("iv-wet-reflections") || (rain & 16);

@@ -288,7 +288,7 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
         city.mode=atoi(option);
         if (!strcmp(name,"stride") && city.mode<=31) city.scene=CITY_STRIDE;
         else if (!strcmp(name,"sign") && city.mode<=4) city.scene=CITY_SIGN;
-        else if (!strcmp(name,"rain") && city.mode<=127 &&
+        else if (!strcmp(name,"rain") && city.mode<=255 && (!(city.mode&128) || (city.mode&32)) &&
                  (!(city.mode&64) || (city.mode&8))) city.scene=CITY_RAIN;
         else if (!strcmp(name,"shelter") && city.mode<=1) city.scene=CITY_SHELTER;
         else if (!strcmp(name,"dukes") && (city.mode<=4 || city.mode==8 || city.mode==16)) city.scene=CITY_DUKES;

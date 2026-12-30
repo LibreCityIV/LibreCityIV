@@ -586,6 +586,15 @@ class BenchTest(unittest.TestCase):
         self.assertFalse(result()["splash"])
         self.assertTrue(result(rain_splash=[look])["look_request"])
         self.assertFalse(result(rain_splash=[busy])["look_request"])
+        def spray(mode, counts):
+            entries = [dict(ms=200+100*i,plume=str(k)) for i,k in enumerate(counts)]
+            change = dict(city_start=[dict(events["city_start"][0],mode=str(mode))], city_fx=entries)
+            return duel.city_result({**events,**change},"along","rain",mode)
+        self.assertEqual(spray(191,[0,3,7])["trail_updates"],7)
+        self.assertEqual(spray(191,[0,0])["trail_updates"],0)
+        for mode, counts in ((159,[0,3]),(191,[]),(191,[2,3]),(191,[0,3,2])):
+            with self.assertRaises(ValueError):
+                spray(mode,counts)
         early = dict(look, ms=5280, x="1266", y="50", z="36")
         with self.assertRaises(ValueError):
             result(rain_glance=[early])
