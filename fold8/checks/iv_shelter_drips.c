@@ -57,7 +57,8 @@ void L_01430B90(CPU *c) {
     uint32_t sp=c->esp,p=rd32(sp+12),r=rd32(sp+16);
     assert(rd32(sp+4)==0x35f1dfd1 && !rd32(sp+8)); /* ambient_water_drips */
     assert(rdf32(p)==10+side*lip && rdf32(p+4)==21.25f && rdf32(p+8)==5.5f-.06f);
-    assert(!rdf32(r) && !rdf32(r+4) && !rdf32(r+8) && rdf32(sp+24)==1);
+    assert(!rdf32(r) && !rdf32(r+4) && !rdf32(r+8));
+    assert(rdf32(sp+24)==(lip==.75f ? 2.f : 1.f));
     ++starts; c->eax=handle; c->esp+=28;
 }
 void L_01430D10(CPU *c) {

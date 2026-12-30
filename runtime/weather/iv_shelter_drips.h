@@ -21,9 +21,14 @@ static inline uint32_t gta4_shelter_drips_start(struct fold_drive_call *d,
     /* The shelter observation already matched the live model. Aim 2 cm
      * beyond the sign.ide half-width (.728 m in queens_m, .906 m in
      * manhat08). Verify both sides even with a replacement WFT. */
-    float offset;
+    float offset, scale=1.f;
     switch (fold_shelter_seen.site.model) {
-        case 0x4bca75efu: offset=.75f; break; /* bm_busstop5 */
+        case 0x4bca75efu: /* bm_busstop5 */
+            offset=.75f;
+            /* A falling drop at the Dukes start occupies one pixel at
+             * 540p. Try the native scale on this loop only. */
+            scale=2.f;
+            break;
         case 0xd52508a6u: offset=.93f; break; /* bm_busstop7 */
         default: return 0;
     }
@@ -45,10 +50,10 @@ static inline uint32_t gta4_shelter_drips_start(struct fold_drive_call *d,
     memcpy(GTA4_PTR(d->ctx+96),name,sizeof(name));
     float lip=x+side*offset;
     uint32_t fx=FD(START_PTFX,d->ctx+96,FD_F(lip),FD_F(y),FD_F(roof.z-.06f),
-                   0,0,0,FD_F(1.f));
+                   0,0,0,FD_F(scale));
 #ifdef PASS953_LOG
-    PASS953_LOG("shelter_drips ms=%u part=%u x=%.4f y=%.4f roof_z=%.4f started=%d",
-                rd32(GVA(0x01B035B4u)),roof.part,lip,y,roof.z,!!fx);
+    PASS953_LOG("shelter_drips ms=%u part=%u x=%.4f y=%.4f roof_z=%.4f started=%d scale=%.2f",
+                rd32(GVA(0x01B035B4u)),roof.part,lip,y,roof.z,!!fx,scale);
 #endif
     return fx;
 }
