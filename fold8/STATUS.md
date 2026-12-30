@@ -27,6 +27,43 @@ In [A38](#lab-selected-cost), three 58.31 ms intervals followed two displaced di
 
 Only A38 had the 16.67 → 50 ms pair within ten requests (±0.1 ms) in 183,595 intervals of 36 short histories. None in 163,294 intervals across sz02, sz05, scene01, joint03 and lap01. These include unsuccessful drives for event detection only. Performance replayed the [clock](../tools/android/fold8_clock.h) on the host. A third off-phase report before reset prevented the three shifts in the reconstruction. A real −4.167 ms phase change and 7.5 ms preparation gave a counterexample, changing a 29.167 ms step to 16.667 → 45.833. Keep the existing behavior. Revisit only if the pattern recurs with internal decision timestamps. The inferred submissions preceded Queue by 125–270 µs.
 
+<a id="lab-gmem-sun"></a>
+## 30 December 2026 · Tile rendering alone made the sunset shadow pass more expensive
+
+Fold8 USB Lab `r3dusk05`, [same signed build and scene as 03](#lab-dusk-edge), original shadow draws, PREFER_GMEM confirmed. 13,413 of 50,404 passes tiled. Aligned 420/420 nearby frames. The time threshold was frame 2,037. Of the same two 55-frame windows 55 and 47 frames matched the 3,205 shadow commands from 03. All 440 shadow-geometry passes used GMEM. All 440 atlas reductions still used system memory. The two large targets already reported UBWC. The geometry groups reported clear/load/store sizes of 4/8/8 bytes per pixel.
+
+* On the matched frames median shadow geometry time 9.35 → 10.49 ms before the switch and 8.28 → 9.86 after it. Geometry plus reduction 10.41 → 11.42 and 9.24 → 10.79 ms. Both increases exceed the entire median tiled-run reduction time. Medians of the sum use each frame's own timings. Total 24.48 → 25.91 and 24.44 → 26.21 ms even with higher GPU frequencies. Keep the existing mode. Test the [integrated clears](#lab-shadow-merge) separately if they eliminate attachment loads.
+* 711 display intervals, three over 49.9 ms, max 99.84 ms including two readbacks. Live start 34.9 °C, guard peak 38.3, status 0. No claim for gameplay cadence. F10, copy, settings and protected versions verified.
+* Graphics tested a smaller multisampled target on the host. A synthetic edge changed coverage from two samples to one under narrower viewport quantization. Every one of 56 archived cascades also used implicit texture derivatives for cutouts. A separate [local read](https://docs.vulkan.org/samples/latest/samples/extensions/dynamic_rendering_local_read/README.html) shader model matched 4,194,304 inputs with aligned quads. Changing addition order produced 934 mismatches. Neither trial establishes a viable on-device replacement.
+
+<a id="lab-observe-lite"></a>
+## 30 December 2026 · Fewer helper processes under the same device guard
+
+Fold8 USB Lab `r3corelive02`, [unchanged APK and High configuration](#lab-corelive-road). Integrated Core plus 251 Hz process sampling, scheduler, FrameTracer and memory counters. Performance found 654 CPU ms/s outside the game even during the [no-Present pause](#lab-sz-checks). The first playing interval failed total tick accounting. Keep the effect of the observer separate from game heat.
+
+For this run the host reused two shell channels for the same health and atomic heartbeat checks. Each sample still required an explicit host request. The reservation, stop markers, checks for owner activity, focus, network, process and temperature, plus the independent app timeout stayed enabled. Host checks covered 30 health replies, nine rejection cases, 24 heartbeat updates and refusal to overwrite a staged file. Three successful on-device checks while idle.
+
+* Compare scheduler Running time for shell, dumpsys, grep, ps, awk, date, cat, mv, pidof, cmd and adbd, excluding the profiler, platform servers and game. In [sz01](#lab-sz-road) vs this drive over about 170 s, the two runs had 172 checks each. Shell processes 1,219 → 880, cat 737 → 395, mv 171 → 172. Listed processes 320 → 270 CPU ms/s, including unrelated uses of the same tools. Control `r3trace42` with lighter tracing had 297. Mean poll intervals including startup were 0.991 and 0.989 s. Keep the lighter observer for long sessions. It still has a cost. No game CPU, lifetime or energy claim.
+* 823.53 m. 5,101 displays matched, no loss, no replacements, 30.00 FPS. p99 37.50 ms, max 41.67 ms. 50.64 CPU ms and estimated 7.63 GPU Mcycles per display. No new audio underruns. 118 direct reclaim spans on dxvk-cs summed to 13.03 ms, longest 0.67 ms. One navigation conflict, 0.043 ms. Both clear counters reached 20,480. Of 65,608 process samples 4,444 had an unwind-info error. Worker `01477990` retained 869 inclusive samples.
+* Live start 33.6 °C, guard peak 40.2, status 1. F10 exit and slot, profile, protected installations and reference 150 verified.
+
+<a id="lab-s8-mismatch"></a>
+## 30 December 2026 · A counterexample to replacing the lighting mask by stencil
+
+Fold8 USB Lab `r3s802`. [Same signed build and High settings](#lab-s8-mask), fixed apartment instead of the drive. Frame 1,345 after loading. Both comparisons true on 3,141,597 pixels. Stencil bit 3 set on **three additional pixels** with zero R16F. Zero misses in the other direction, no invalid values or uncovered pixels. The extra `uniform` warning is correct for the full stencil mask. The host rejected the two-line result after exit. Even without a nonuniform stencil, this sample rules out exact replacement. It does not show that those three pixels affect final output.
+
+Graphics checked 13,485 draws in 14 earlier High frames. 11,409 draw outputs for the fourth target depend on a constant. The same cutout program has used both 0 and 8/255. Do not select by shader ID alone. Color and Z clears need not reset stencil. Keep R16F. Revisit only with a proof covering the consumers, previous contents and mixing. Live start 35.1 °C, guard peak 37.8, status 0. Clean F10, High/off, slots, trial, older Lab and reference 150 unchanged.
+
+<a id="lab-story-rejoin"></a>
+## 30 December 2026 · The warning call worked, the returning passenger failed the identity check
+
+Fold8 USB Lab `r3save37`, `c5eb825` with Benchmarks `c37a55b`, SHA-256 `5865ad3ea125b87a49958f3cb56c0dfbd9eda7791ff46f103153afe4bf095b96`. Main IV, 2040×1540 High, Clip Capture off, PS12, Turnip, 60 Hz layer, sleep, reserve, separate training and original shadow draws. 72 quick, 757/760 extended plus native tests passed, three private skips. Host checked 15 English and Russian source label cases. A disposable copy of one slot with one completed mission, no manual steering.
+
+* 317.30 m walk before the approach, confirmed cutscene skip, 725.01 m driven by IV with neutral stick in 1,569 samples. The cab stopped, Roman left and the incoming call started after 57.67 s. Answered after 0.50 s. Both speakers and both line indices. A moving mission Willard carried two people and stopped 20.33 m away.
+* **Outbound call.** The [previous attempt](#lab-story-surface) stopped before the menu. This time the live page and recognized label mask advanced through 1002/1, 1011/6 and 1012/24. Confirmed the single contact, dial tone and participants. All four dialogue indices in order with alternating speaker IDs. These are game events. Audio output was not evaluated by ear.
+* **Stop.** `FAIL cab-swap` on rejoining 7.07 s after the last call, while control was unavailable. 3,674 rows through +387.133 s. A passenger handle differed from the first ride. Determine whether the script replaces the actor, and how to identify that role independently. Do not start a return on an unknown passenger. New slot and cold load outstanding.
+* Live start 34.4 °C, guard peak 40.2, status 1. Clean F10, copy unchanged and no new slot. Verified template restoration, trial, older Lab and reference 150.
+
 <a id="lab-s8-mask"></a>
 ## 30 December 2026 · The first light mask comparison was uniform
 
