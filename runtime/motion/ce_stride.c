@@ -1102,6 +1102,8 @@ static void arm_matrices(uint32_t skel, uint32_t dst, unsigned ms, unsigned bind
             !readable(&span, world, 64*count) || !readable(&span, draw, 64*count) ||
             !readable(&span, dst, 32+48*count) || rd32(dst) != count ||
             !readable(&span, tags, 4*entries)) return;
+    uint32_t parents = rd32(data+4);
+    if (!readable(&span, parents, 4*count)) parents = 0;
     /* All three matrices in the same 3x4 order. The last translation
      * is relative to the submitted origin and may include bind offsets. */
 #define ARM_ROW(p) rdf32(p),rdf32((p)+16),rdf32((p)+32),rdf32((p)+48)
@@ -1111,12 +1113,18 @@ static void arm_matrices(uint32_t skel, uint32_t dst, unsigned ms, unsigned bind
     for (unsigned i = 0; i <= entries; ++i) {
         unsigned tag = i == entries ? 0 : rd16(tags+4*i);
         unsigned j = i == entries ? 0 : rd16(tags+4*i+2);
-        if (j >= count || (i < entries && tag != 0x1a1 && (tag < 0x4c0 || tag > 0x4c3)
+        /* CE 01406520 identifies upper-arm roll, two forearm twists and
+         * arm roll on each side. Their bases can move with a fixed wrist. */
+        int roll = (tag >= 0x38a0 && tag <= 0x38a2) || tag == 0x3df1 ||
+                   (tag >= 0x39a0 && tag <= 0x39a2) || tag == 0x3e01;
+        if (j >= count || (i < entries && !roll && tag != 0x1a1 && (tag < 0x4c0 || tag > 0x4c3)
                 && (tag < 0x4c7 || tag > 0x4c9) && tag != 0x4d0)) continue;
+        unsigned parent = parents ? rd32(parents+4*j) : count;
         uint32_t skin = dst+32+48*j;
-        GTA4_TRIAL_LOG("duel_arm ms=%u tag=%u index=%u slot=%u bind=%u origin=%.9g,%.9g,%.9g "
+        GTA4_TRIAL_LOG("duel_arm ms=%u tag=%u index=%u parent=%d slot=%u bind=%u origin=%.9g,%.9g,%.9g "
                        "world=" ARM_FMT " draw=" ARM_FMT " skin=" ARM_FMT,
-                       ms,tag,j,slot,bind,rdf32(dst+16),rdf32(dst+20),rdf32(dst+24),
+                       ms,tag,j,parent < j ? (int)parent : -1,slot,bind,
+                       rdf32(dst+16),rdf32(dst+20),rdf32(dst+24),
                        ARM_WORLD(world+64*j),ARM_WORLD(draw+64*j),
                        ARM_SKIN(skin),ARM_SKIN(skin+16),ARM_SKIN(skin+32));
     }
