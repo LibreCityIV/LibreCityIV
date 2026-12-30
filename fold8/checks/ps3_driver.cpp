@@ -13,6 +13,9 @@ static View mode;
 static VkDevice dev=(VkDevice)1;
 static VkCommandBuffer cmd=(VkCommandBuffer)2;
 static U attempts,originals,copies,freed,draws,mask,closing;
+static U caches,released;
+static VkPipelineCache active;
+static VkPipeline live;
 static const VkGraphicsPipelineCreateInfo *original;
 static VkShaderModuleCreateInfo module{};
 static f::Module shader;
@@ -56,17 +59,32 @@ static VkResult device(VkPhysicalDevice,const VkDeviceCreateInfo *p,const VkAllo
     *out=dev;
     return VK_SUCCESS;
 }
+static VkResult newCache(VkDevice d,const VkPipelineCacheCreateInfo *p,
+                         const VkAllocationCallbacks *a,VkPipelineCache *out) {
+    assert(d==dev && !a && !active && !live);
+    assert(p->sType==VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO);
+    assert(!p->flags && !p->pNext && !p->initialDataSize && !p->pInitialData);
+    if (mode=="no-cache") return VK_ERROR_OUT_OF_HOST_MEMORY;
+    *out=active=VkPipelineCache(uintptr_t(300+(++caches)));
+    return VK_SUCCESS;
+}
+static void freeCache(VkDevice d,VkPipelineCache cache,const VkAllocationCallbacks *a) {
+    assert(d==dev && !a && active && active==cache && !live);
+    active={};
+    ++released;
+}
 
 static VkResult create(VkDevice,VkPipelineCache cache,U count,const VkGraphicsPipelineCreateInfo *p,
                        const VkAllocationCallbacks *a,VkPipeline *out) {
-    assert(!cache && !a && count==1);
+    assert(!a && count==1);
     auto *flags=f::find<f::Flags>(p->pNext,VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO_KHR);
     bool capture=(flags?flags->flags:p->flags)&VK_PIPELINE_CREATE_CAPTURE_INTERNAL_REPRESENTATIONS_BIT_KHR;
     if (!capture) {
-        assert(p==original);
+        assert(p==original && !cache && !active);
         *out=VkPipeline(uintptr_t(100+(++originals)));
         return VK_SUCCESS;
     }
+    assert(active && cache==active && caches==copies+1 && !live);
     assert(p!=original && p->pStages!=original->pStages);
     auto *m=static_cast<const VkShaderModuleCreateInfo*>(p->pStages[0].pNext);
     assert(m!=&module && m->pCode!=module.pCode && m->codeSize==module.codeSize);
@@ -76,7 +94,7 @@ static VkResult create(VkDevice,VkPipelineCache cache,U count,const VkGraphicsPi
         assert(m->pCode[i]==(nop?0x10000u:module.pCode[i]));
     }
     if (mode=="fail" && mask==2) return VK_ERROR_OUT_OF_HOST_MEMORY;
-    *out=VkPipeline(uintptr_t(200+copies));
+    *out=live=VkPipeline(uintptr_t(200+copies));
     return VK_SUCCESS;
 }
 static VkResult props(VkDevice,const VkPipelineInfoKHR *p,U *n,VkPipelineExecutablePropertiesKHR *exe) {
@@ -86,14 +104,25 @@ static VkResult props(VkDevice,const VkPipelineInfoKHR *p,U *n,VkPipelineExecuta
     return VK_SUCCESS;
 }
 static VkResult reps(VkDevice,const VkPipelineExecutableInfoKHR *p,U *n,VkPipelineExecutableInternalRepresentationKHR *r) {
-    assert(uintptr_t(p->pipeline)>200 && *n>=2);
+    assert(uintptr_t(p->pipeline)>200 && *n);
+    // A successful original control returning only initial NIR is inconclusive.
+    if (mode=="stale" && !mask) {
+        *n=1;
+        std::strcpy(r[0].name,"NIR from SPIRV");
+        r[0].isText=VK_TRUE;
+        r[0].dataSize=80;
+        return VK_SUCCESS;
+    }
+    assert(*n>=2);
     *n=2;
     bool kill=!(mask&1) || (copies>4 && mask==1);
     for (U i=0;i<2;i++) {
         std::strcpy(r[i].name,i?"IR3 Assembly":"Final NIR");
         r[i].isText=VK_TRUE;
-        const char *body=kill ? (i?"(sy)kill p0.x end f0":"intrinsic demote_if (%5)"):"no_op uses_discard=0";
-        if (mode=="negative" && mask==3) body="intrinsic demote_if (%5)";
+        bool discard=kill || (mode=="negative" && mask==3);
+        const char *body=discard ? (i?"(sy)kill p0.x end f0":"uses_discard\nintrinsic demote_if (%5)")
+                                 :"no_op instruction only";
+        if (mode=="metadata" && !mask && !i) body="intrinsic demote_if (%5)";
         if (mode=="missing" && i) r[i].isText=VK_FALSE;
         if (r[i].pData) {
             assert(r[i].dataSize>std::strlen(body));
@@ -103,7 +132,13 @@ static VkResult reps(VkDevice,const VkPipelineExecutableInfoKHR *p,U *n,VkPipeli
     }
     return VK_SUCCESS;
 }
-static void destroy(VkDevice,VkPipeline p,const VkAllocationCallbacks*) { if (uintptr_t(p)>200) ++freed; }
+static void destroy(VkDevice,VkPipeline p,const VkAllocationCallbacks*) {
+    if (uintptr_t(p)>200) {
+        assert(active && p==live);
+        live={};
+        ++freed;
+    }
+}
 static void closeDevice(VkDevice,const VkAllocationCallbacks*) { ++closing; }
 static VkResult begin(VkCommandBuffer,const VkCommandBufferBeginInfo*) { return VK_SUCCESS; }
 static void bind(VkCommandBuffer,VkPipelineBindPoint,VkPipeline p) { assert(uintptr_t(p)<200); }
@@ -116,6 +151,8 @@ static void remember(VkDevice,const VkShaderModuleCreateInfo*,VkShaderModuleIden
 static PFN_vkVoidFunction gdpa(VkDevice,const char *s) {
     MAP(vkCreateGraphicsPipelines,create);
     MAP(vkDestroyPipeline,destroy);
+    MAP(vkCreatePipelineCache,newCache);
+    MAP(vkDestroyPipelineCache,freeCache);
     MAP(vkCmdBindPipeline,bind);
     MAP(vkCmdDrawIndexed,draw);
     MAP(vkCmdDrawMultiIndexedEXT,multi);
@@ -139,6 +176,9 @@ int main(int argc,char **argv) {
     if (argc>1) mode=argv[1];
     f::gpa=gpa;
     VkDeviceCreateInfo info{};
+    VkPhysicalDeviceFeatures enabledFeatures{};
+    enabledFeatures.pipelineStatisticsQuery=mode!="no-stats";
+    info.pEnabledFeatures=&enabledFeatures;
     const char *names[]={"VK_EXT_other"};
     info.enabledExtensionCount=1;
     info.ppEnabledExtensionNames=names;
@@ -151,8 +191,9 @@ int main(int argc,char **argv) {
     assert(get((VkDevice)2,"vkCmdDrawIndexed")==gdpa({},"vkCmdDrawIndexed"));
     assert(get(dev,"vkCmdDrawIndexed")==PFN_vkVoidFunction(f::draw));
     assert(get(dev,"vkCmdDrawMultiIndexedEXT")==PFN_vkVoidFunction(f::multi));
-    bool enabled=mode!="absent" && mode!="fallback";
-    bool ok=enabled && mode!="fail" && mode!="missing" && mode!="negative";
+    assert(f::driver.stats==(mode!="no-stats"));
+    bool enabled=mode!="absent" && mode!="fallback" && mode!="no-cache";
+    bool ok=enabled && mode!="fail" && mode!="missing" && mode!="negative" && mode!="stale" && mode!="metadata";
 
     auto v=words();
     module.sType=VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
@@ -195,7 +236,9 @@ int main(int argc,char **argv) {
     f::destroy(dev,fast,nullptr);
     use(fast);
     assert(f::current.label.ps<0);
-    build(p);
+    use(build(p));
+    f::draw(cmd,3,1,0,0,0);
+    assert(f::recorded[0][0][0]==(ok?1u:2u));
     assert(copies==(enabled?4u:0u));
 
     VkShaderModuleIdentifierEXT id{};
@@ -230,7 +273,8 @@ int main(int argc,char **argv) {
     f::destroy(dev,libs[3],nullptr);
     use(build(q)); assert(f::current.label.ps<0);
     assert(copies==(enabled?8u:0u) && freed==copies-(mode=="fail"?2:0));
-    assert(draws==6 && originals==11);
+    assert(copies==caches && released==caches && !active && !live);
+    assert(draws==7 && originals==11);
     f::close(dev,nullptr);
     assert(!f::watched && closing==1 && f::catalog.empty() && f::outputs.empty());
 }
