@@ -11,6 +11,16 @@ The [timed control](#lab-lit-cost) skipped 403,741,100 of 564,081,797 submitted 
 
 Mac ARM64 only. Compared a range test and four-register NEON masks to the original mirror. State, valid and dirty bits and counters matched in 6,000 ASan/UBSan examples including aliases. With about 71% of registers unchanged, four-register calls with scattered changes took 5.40 ns for NEON and 5.31 ns for a range test against 4.25 ns for the original. Sixteen-register calls with whole-range repeats favored NEON at 8.98 vs 14.45 ns. Synthetic inputs do not establish the distribution on the phone. Keep the existing setter until the workload justifies bypassing an entire update or specializing long ranges.
 
+<a id="lab-story-surface"></a>
+## 30 December 2026 · Phone surface identified at the warning prompt
+
+Fold8 USB Lab `r3save36`, [joint build](#lab-joint-hit) `c095c94`, SHA-256 `8614499de7702c95880a3123e5143348c59d2d7a7acada3846d7a72959684e6c`, Benchmarks `4e27757`. Main IV, High, Clip Capture off, PS12, Turnip, 60 Hz layer, sleep, reserve, original R32 draw. Only a disposable copy of slot 411 after the first mission. One scripted `back2` attempt, no manual steering.
+
+* 307.94 m walk before the short approach, acknowledged cutscene skip, driver and passenger in the same cab. IV drove 721.22 m with neutral stick in 1,390 motion samples. Stopped within 2.02 m. Roman left. Incoming call after 57.78 s, answer after 0.50 s. Both speakers, two lines. Same cab remained stationary. Saw the occupied Willard, its stop and both exits.
+* **Failed `warn-no-menu` again**. After Up the phone surface had six fresh labels. The aggregate source mask was 17, main text bank plus unsupported format. No confirmed menu, contact selection, outbound call or mission completion. Last sample 340.950 s of 3,250 rows. No further input. No new slot or cold load.
+
+Live SKIN 35.5 → 40.2 °C, status 1. Clean exit. Staged manifest unchanged, still one mission. Restored and verified the Lab template, original trial, old Lab and reference 150. Use the existing call and trip as an independent workload. Resolve the real presentation of the prompt or a trustworthy equivalent game state on the host before another attempt. Keep the positive contact check.
+
 <a id="lab-cascade-share"></a>
 ## 30 December 2026 · Shared geometry between cascades
 
