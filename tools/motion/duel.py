@@ -324,6 +324,10 @@ def check_view(events, street, opponent, hold_lock=False, guard_motion=0, run_in
         approach = [int(g.get("approach", "0")) for g in events["duel_guard"]]
         bench.require(all(a in (0, 1) for a in approach) and approach == sorted(approach, reverse=True) and
                       (guard_motion & 4 or not any(approach)), "unexpected repeated approach")
+    for r in events.get("duel_receive", []):
+        bench.require(guard_motion & 8 and r["changed"] in ("0", "1") and
+                      (r["changed"] == "0" or (r["other"] in ("fb079a68", "12bf2c27") and
+                                               float(r["rate"]) == 16)), "wrong incoming jab")
     if hold_lock and events.get("duel_fall"):
         targets = events.get("duel_target", [])
         bench.require(len(targets) == len(events["duel_fall"]) and
@@ -405,7 +409,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     bench.require(not sunset or drill in ("sign", "stride", "shelter"), "use --sunset for a dry street")
     bench.require(not hold_lock or (street and drill != "play" and not city),
                   "hold LT only in a scripted street fight")
-    bench.require(not guard_motion or (guard_motion in range(1,8) and street and not city and
+    bench.require(not guard_motion or (guard_motion in range(1,16) and street and not city and
+                  (not guard_motion & 8 or " T _gta4_stride_receive\n" in symbols) and
                   (not guard_motion & 4 or " T _gta4_stride_approach\n" in symbols) and
                   all(" T ___wrap_"+h+"\n" in symbols for h in CITY) and
                   " T _gta4_stride_guard\n" in symbols), "use a --duel --city host for guard motion")
@@ -569,8 +574,8 @@ if __name__ == "__main__":
     p.add_argument("--left-only", action="store_true", help="keep stock physics for the right KO B")
     p.add_argument("--hold-lock", action="store_true", help="keep the scripted LT down during the fall")
     p.add_argument("--run-in", action="store_true", help="start a playable duel 5.2 metres apart")
-    p.add_argument("--guard-motion", type=int, choices=range(8), default=0,
-                   help="street guard recoil (1), dodge lean (2), approach (4) or their sum")
+    p.add_argument("--guard-motion", type=int, choices=range(16), default=0,
+                   help="street guard recoil (1), dodge lean (2), approach (4), incoming jab (8) or their sum")
     p.add_argument("--adaptive", action="store_true", help="use recent intervals in the Mac reply trial")
     args = p.parse_args()
     try:
