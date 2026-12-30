@@ -22,8 +22,8 @@ PED, SKEL, WORLD, BANK, MAT, OUT = A, B, D, E, G, H
 SP = DATA + 0x30000
 
 
-def pose(image, n, bind, width=.4, reach=0., lean=0.):
-    # No game assets. One free arm, one raised, in world space.
+def pose(image, n, bind, width=.4, reach=0., lean=0., both_low=False):
+    # No game assets. One free arm, one raised by default, in world space.
     tags = {0x4B2: 2, 0x4B4: 3, 0x4B5: 4, 0x1A4: 5, 0x1A9: 6,
             0x4C8: 7, 0x4C9: 8, 0x4D0: 9, 0x4C1: 10, 0x4C2: 11, 0x4C3: 12}
     parents = [0, 0, 1, 2, 3, 1, 1, 2, 7, 8, 2, 10, 11] + [1]*(n-13)
@@ -32,6 +32,8 @@ def pose(image, n, bind, width=.4, reach=0., lean=0.):
               (-width/2, 0, .1), (width/2, .3, .1), (.3, 0, 1.4),
               (.3+reach/2, -.10, 1.15), (.3+reach, 0, .86), (-.3, 0, 1.4),
               (-.3, .15, 1.18), (-.3, .38, 1.38)]
+    if both_low:
+        points[10:13] = [(-x, y, z) for x, y, z in points[7:10]]
     world = b"".join(matrix(x+12, y+5, z+3) for x, y, z in points)
     mem = {PED+0x100: words(SKEL), PED+0x20: words(MAT), PED+0x219: b"\1", PED+0x1F0: floats(200),
            SKEL+4: words(C), SKEL+16: words(n, WORLD, BANK), BANK: words(WORLD),
@@ -510,7 +512,24 @@ def check(image, dll, memory, n, bind):
                 if move != 0x320C2C27 and not -.002*step < hand[1]-previous < .0001:
                     raise ValueError(f"unexpected offhand release at {age} ms")
                 previous = hand[1]
-    print("prepared forearm, early hit, opening block, jab, release and raised hand passed")
+        # A step under LT starts lowering the prepared hand. Carry its
+        # last visible angle into a zero-weight clip on the same target.
+        for move, lock, target in ((0xE015DF2B, 1, C), (0xC43CA0E8, 1, C),
+                                   (0x93EA53DB, 1, C), (0xE015DF2B, 0, C),
+                                   (0xE015DF2B, 1, C+4)):
+            dll.gta4_stride_guard(0, 0, 0, 0)
+            memory[PED+0x398:PED+0x39C] = words(C)
+            memory[MAT:MAT+64] = matrix(0, 0, 0)
+            for t in range(-48*step, 0, step):
+                dll.gta4_stride_approach(PED, 2000+t, 1)
+            memory[MAT:MAT+64] = matrix(0, 1.33*step*.001, 0)
+            dll.gta4_stride_approach(PED, 2000, lock)
+            raw = draw(True)
+            memory[PED+0x398:PED+0x39C] = words(target)
+            dll.gta4_stride_guard(PED, 2000+step, move, 4)
+            if draw(lock and target == C) != (raw if lock and target == C else mem[OUT]):
+                raise ValueError("lost the prepared hand in motion or carried it to another target")
+    print("prepared forearm, early hit, opening block, moving entry, jab, release and raised hand passed")
 
     # Release LT as the first walking step turns. Take the first three
     # speed intervals from city-stride-a1 and vary the heading separately.
@@ -546,8 +565,35 @@ def check(image, dll, memory, n, bind):
             if abs(head[0]) < .005:
                 raise ValueError("missed the turn on exit")
 
+    # In J2 and H2 both hands are still by the thighs under LT. A hand
+    # already up (tested above) or a forward lean needs no extra pitch.
+    original = mem
+    for lean in (0., .32):
+        mem = pose(image, n, bind, lean=lean, both_low=True)
+        for address, data in mem.items():
+            memory[address:address+len(data)] = data
+        memory[MAT:MAT+64] = matrix(0, 0, 0)
+        memory[PED+0x398:PED+0x39C] = words(C)
+        for step in (16, 33, 50):
+            dll.gta4_stride_sample(0, 0, 0)
+            for t in range(-48*step, 0, step):
+                dll.gta4_stride_approach(PED, 2000+t, 1)
+            held = draw(True)
+            for age in range(0, 126+step, step):
+                dll.gta4_stride_guard(PED, 2000+age, 0xE015DF2B, 4)
+                raw = draw(None)
+                head = struct.unpack_from("<12f", raw, 32+4*48)
+                forward = head[7]+(.5*head[6] if bind else 0)-.65*math.sin(lean)
+                expected = 0 if lean else .052*max(0., 1-age/125)
+                if abs(forward-expected) > .003 or (not age and raw != held):
+                    raise ValueError(f"unexpected prepared lean at {age} ms: {forward}")
+    memory[PED+0x398:PED+0x39C] = words(0)
+    print("low hands, stance before high block and existing pitch passed")
     if n != 80 or bind:
         return
+    mem = original
+    for address, data in mem.items():
+        memory[address:address+len(data)] = data
     # CDrawPedPropsDC compresses out absent slots. Compare world-space
     # transforms against the body with padding and a foot as controls.
     props = DATA+0x20000
@@ -695,7 +741,7 @@ def check(image, dll, memory, n, bind):
                 raise ValueError(f"unexpected carry through deceleration {head}")
     # First city stop, segment speeds interpolated on the 33 ms tick.
     # Change direction during the same interval for the negative control.
-    for turn in (False, True):
+    for turn, opening in ((False, 0xC43CA0E8), (False, 0xE015DF2B), (True, 0xC43CA0E8)):
         dll.gta4_stride_guard(0, 0, 0, 0)
         x = y = 0.
         for i, speed in enumerate([3.83]*9 + [3.91]*4 + [2.44]*4 + [1.33]*4):
@@ -712,15 +758,16 @@ def check(image, dll, memory, n, bind):
             raise ValueError(f"unexpected braking into lock {head}")
         if not turn:
             for t in (33, 33, 66, 99, 132, 231):
-                dll.gta4_stride_guard(PED, 3300+t, 0xC43CA0E8, 7)
+                dll.gta4_stride_guard(PED, 3300+t, opening, 7)
                 now = struct.unpack_from("<f", draw(t < 99), 32+4*48+28)[0]
                 if abs(now - head*max(0., 1-t/100)) > .001:
-                    raise ValueError(f"last step carried into jab at {t} ms: {now}")
+                    raise ValueError(f"last step into {opening:08x} at {t} ms: {now}")
     # Never carry a running correction into a hit, loss of target or
     # another skeleton. Guard flags 0 and 3 still clear the jab immediately.
     for move, flags, target, skel in ((0x320C2C27, 7, C, SKEL), (0xC43CA0E8, 7, 0, SKEL),
                                       (0xC43CA0E8, 7, C, SKEL+512), (0xC43CA0E8, 0, C, SKEL),
-                                      (0xC43CA0E8, 4, C, SKEL)):
+                                      (0xC43CA0E8, 4, C, SKEL), (0xE015DF2B, 4, C, SKEL),
+                                      (0xE015DF2B, 3, C, SKEL)):
         dll.gta4_stride_sample(0, 0, 0)
         for i in range(-10, 5):
             memory[MAT:MAT+64] = matrix(0, min(i, 0)*.12, 0)
@@ -734,7 +781,7 @@ def check(image, dll, memory, n, bind):
         memory[PED+0x100:PED+0x104] = words(SKEL)
         dll.gta4_stride_guard(PED, 1198, 0x320C2C27, flags)
         draw(False)
-    print("opening jab, repeated tick, interruption, target and skeleton change passed")
+    print("opening jab and block, repeated tick, interruption, target and skeleton change passed")
     memory[PED+0x398:PED+0x39C] = words(C)  # Keep the target for guard and dodge.
     for step in (16, 33, 50):
         for reaction, side in ((0x2A8B556E, 1), (0x167CD08F, -1), (0x98C68CB2, 0),
@@ -812,16 +859,23 @@ def check(image, dll, memory, n, bind):
 
     original = mem
     # Second slowdown in city-stride-b2, before the pole. Replay interval
-    # speeds on a straight line. The authored lean and stance are unknown.
-    for flags, width, reach, active in ((21, .45, 0., True), (5, .45, 0., False),
-                                        (21, .15, 0., False), (21, .45, .28, False)):
+    # speeds on a straight line. Vary heading independently of travel.
+    # At the lean limit a residual turn must not steer the elbow opening.
+    for flags, width, reach, active, yaw in (
+            (21, .45, 0., True, 0.), (5, .45, 0., False, 0.),
+            (21, .15, 0., False, 0.), (21, .45, .28, False, 0.),
+            (21, .45, 0., True, -.06), (21, .45, 0., True, .06)):
         mem = pose(image, n, bind, width, reach, lean=.32)
         memory[WORLD:WORLD+n*64] = mem[WORLD]
         dll.gta4_stride_sample(0, 0, 0)
         y = peak = 0.
-        for i in range(32):
+        # A turn can lean the chest again once the runner accelerates.
+        # Check the locked-out lean only during braking in the yaw cases.
+        for i in range(28 if yaw else 32):
             y += .033*(5.16, 5.17, 5.14, 4.65, 3.18, 1.35, 1.69, 2.19)[i//4]
-            memory[MAT:MAT+64] = matrix(0, y, 0)
+            angle = yaw*min(4, max(0, 23-i))
+            c, s = math.cos(angle), math.sin(angle)
+            memory[MAT:MAT+64] = matrix(0, y, 0, basis=((c, -s, 0), (s, c, 0), (0, 0, 1)))
             dll.gta4_stride_sample(PED, 6501+i*33, flags)
             if i < 20:
                 continue

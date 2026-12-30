@@ -29,7 +29,7 @@ enum { CITY_STRIDE=1, CITY_SIGN=2, CITY_RAIN=3, CITY_SHELTER=4, CITY_DUKES=5, CI
        CITY_AVENUE=7 };
 static struct fold_city {
     int scene, mode, run, task, play;
-    unsigned commands, island_cap, island_event;
+    unsigned commands, island_cap, island_event, pad_stage;
     uint32_t island_ms;
     uint32_t began, previous, usage;
     float x,y,z;
@@ -145,6 +145,30 @@ static void city_input(float x, float y, int run) {
     }
 }
 
+/* Replay the ordinary controller in a recorded control. The hands-on
+ * scene never enters this path. Only allow the triggers after CE confirms
+ * that the player is actually carrying the brick. */
+static void city_throw_pad(unsigned stage, uint32_t ms) {
+    if (city.play || city.scene!=CITY_DUKES || city.mode!=16 || city.pad_stage==stage) return;
+    city.pad_stage=stage;
+    city_input(stage==1 ? .23f : 0,stage==1 ? -.56f : 0,0);
+    gta4_input_inject_pad_button(0,4,stage==3);
+    gta4_input_inject_pad_axis(0,4,stage==5 || stage==6 || stage==7 ? 1.f : 0);
+    gta4_input_inject_pad_axis(0,5,stage==6 ? 1.f : 0);
+    if (stage)
+        PASS953_LOG("dukes_pad ms=%u stage=%u held=%d",ms,stage,
+                    fold_sign.carried && !fold_sign.departed);
+}
+
+static void city_throw_replay(uint32_t t, uint32_t ms) {
+    if (t<3300 || !fold_sign.phase) return;
+    unsigned stage=t<3940 ? 1 : t<4700 ? 2 : t<4960 ? 3 : t<7100 ? 4 :
+                   t<8350 ? 5 : t<8900 ? 6 : t<10100 ? 7 : 8;
+    if ((stage==5 || stage==6) && (!fold_sign.carried || fold_sign.departed) &&
+        city.pad_stage!=6) stage=8;
+    if (stage>city.pad_stage) city_throw_pad(stage,ms);
+}
+
 static void city_release(struct fold_drive_call *d) {
     if ((city.scene==CITY_SHELTER && city.mode==1) || (city.scene==CITY_DUKES && (city.mode&2))) {
         int started=!!shelter_drips.fx;
@@ -153,6 +177,7 @@ static void city_release(struct fold_drive_call *d) {
     }
     shelter_leave(d);
     if (!city.scene) return;
+    if (city.pad_stage) city_throw_pad(0,0);
     if (!city.play && (city.scene==CITY_STRIDE || city.scene==CITY_AVENUE)) city_input(0,0,0);
     if (city.scene==CITY_AVENUE) gta4_street_fx_probe(0);
     if (city.scene==CITY_RAIN || city.scene==CITY_CROSSING) rain_release(d);
@@ -239,7 +264,7 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
         else if (!strcmp(name,"rain") && city.mode<=127 &&
                  (!(city.mode&64) || (city.mode&8))) city.scene=CITY_RAIN;
         else if (!strcmp(name,"shelter") && city.mode<=1) city.scene=CITY_SHELTER;
-        else if (!strcmp(name,"dukes") && (city.mode<=4 || city.mode==8)) city.scene=CITY_DUKES;
+        else if (!strcmp(name,"dukes") && (city.mode<=4 || city.mode==8 || city.mode==16)) city.scene=CITY_DUKES;
         else if (!strcmp(name,"crossing") && (!city.mode || city.mode==47)) city.scene=CITY_CROSSING;
         else if (!strcmp(name,"avenue") && (!city.mode || city.mode==39)) city.scene=CITY_AVENUE;
         else {fold_drive_fail("city-name");return;}
@@ -316,9 +341,11 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
         if (city.mode==1) gta4_shelter_drips_step(d,duel.across);
     }
     if (city.scene==CITY_DUKES) {
-        int state=city.mode>=4 ? fold_dukes_test(d,ms,t,duel.across,city.mode,city.play) :
-                                fold_dukes_step(d,ms,t,duel.across,city.mode&1);
+        int replay=city.mode==16;
+        int state=(city.mode==4 || city.mode==8) ? fold_dukes_test(d,ms,t,duel.across,city.mode,city.play) :
+                                fold_dukes_step(d,ms,t,duel.across,replay || (city.mode&1));
         if (state<0) {fold_drive_fail("dukes-shelter");return;}
+        if (replay && state>0) city_throw_replay(t,ms);
         if (city.mode&2) gta4_shelter_drips_step(d,duel.across);
     }
 #ifdef GTA4_MAC_MODS

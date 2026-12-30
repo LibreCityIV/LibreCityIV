@@ -96,7 +96,7 @@ typedef struct {
     Vec pos;
     float dx, dy, speed, braking, lean_x, lean_y;
     int flags, free_arms, brace, standing;
-    uint32_t approach_ms, still_ms, launch_ms;
+    uint32_t approach_ms, still_ms, launch_ms, target;
     float drive;
     uint32_t level_ms, step_ms;
     float step_x, step_y;
@@ -226,8 +226,9 @@ static uint64_t advance(Stride *s, Vec delta, uint32_t dt, float length, uint32_
     /* CE IS_PLAYER_TARGETTING_ANYTHING (015425D0). A lock can precede
      * the melee task by many ticks. Let the existing lean settle, without
      * opening the elbows again as the player comes to a fighting stance. */
-    const int locked = rd32(s->ped+0x398) != 0;
-    s->standing = rival && locked && speed < .5f;
+    const uint32_t locked = rd32(s->ped+0x398);
+    s->target = rival ? locked : 0;
+    s->standing = s->target && speed < .5f;
     if (locked) {
         /* Carry the preceding free run only through the first stop.
          * Discard it on a new heading, strafe or target switch. */
@@ -673,6 +674,7 @@ void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags) {
     /* A task has to start while observed. A held block, a pre-existing
      * reaction or a repeated tick is not a new impact. */
     const int jab = result == 0xc43ca0e8;
+    const int opening = jab || result == 0xe015df2bu; /* Block_High_Intro */
     const int low_hit = result == 0x93ea53dbu; /* Hit_Lowblow_L */
     uint64_t value = 0;
     flags &= ~GTA4_GUARD_RECEIVE;
@@ -682,14 +684,16 @@ void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags) {
         guard.skel = fresh ? 0 : start_guard(ped, result, flags);
         guard.start = ms;
         guard.offhand = 0;
-        /* The jab starts at zero weight. A visible running stop gets
-         * priority over the standing start. Measure it from its last sample. */
-        if ((jab || result == 0xe015df2bu || low_hit) && (flags & GTA4_GUARD_ENTRY) && ped &&
+        /* Jab and high block start at zero weight. Finish a visible
+         * running stop from its last sample before the contact. */
+        if ((opening || low_hit) && (flags & GTA4_GUARD_ENTRY) && ped &&
                 walking.ped == ped && walking.skel &&
                 ms-walking.ms < 100 && range_ok(ped, 0x7b8, GTA4_PROT_READ) &&
-                rd32(ped+0x398) && render_skeleton(ped) == walking.skel) {
+                walking.target && rd32(ped+0x398) == walking.target &&
+                render_skeleton(ped) == walking.skel) {
             uint64_t last = __atomic_load_n(&published, __ATOMIC_RELAXED);
-            if (walking.standing && (last >> 32) == (walking.skel | ARMS) &&
+            /* A step under LT can leave the forearm partway down. */
+            if ((last >> 32) == (walking.skel | ARMS) &&
                     (last & (READY | 3u)) == (READY | OFFHAND)) {
                 /* Hold through the zero-weight entry. Jab and high block
                  * blend at 8/s. The low hit takes over at 1000/s. */
@@ -698,7 +702,7 @@ void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags) {
                 guard.offhand = READY;
                 guard.x = (((last>>9)&127)-64.f)/220.f;
                 guard.y = (((last>>2)&127)-64.f)/220.f;
-            } else if (jab && walking.brace && ms-walking.stop_ms < 280 &&
+            } else if (opening && walking.brace && ms-walking.stop_ms < 280 &&
                     (last >> 32) == (walking.skel | TURN)) {
                 guard.skel = walking.skel;
                 guard.start = walking.ms;
@@ -726,7 +730,7 @@ void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags) {
         } else if (guard.offhand) {
             float amount = t*(1-t);
             value = pack_arms(guard.skel, OFFHAND, 0, 0, guard.x*amount, guard.y*amount);
-        } else if (jab) value = pack(guard.skel, TURN, guard.x*(1-t), guard.y*(1-t));
+        } else if (opening) value = pack(guard.skel, TURN, guard.x*(1-t), guard.y*(1-t));
         else {
             float weight = 4.f*t*(1.f-t);
             value = pack(guard.skel, TURN, guard.x*weight*weight, guard.y*weight*weight);
@@ -761,10 +765,12 @@ static void tilt(float m[12], Tilt t) {
 static int palette(uint32_t skel, uint32_t dst, uint64_t value, const uint32_t *props) {
     int mode = (value >> 32) & 3;
     const int arms = mode == ARMS;
-    float x, y;
+    float x, y, ax = 0, ay = 0;
     if (arms) {
         x = (int8_t)(value >> 24)/700.f;
         y = (int8_t)(value >> 16)/700.f;
+        ax = (((value>>9)&127)-64.f)/220.f;
+        ay = (((value>>2)&127)-64.f)/220.f;
         mode = value & 3;
     } else {
         x = (int16_t)(value >> 16)*1e-5f;
@@ -835,6 +841,17 @@ static int palette(uint32_t skel, uint32_t dst, uint64_t value, const uint32_t *
     Vec back = sub(skull, waist);
     if (!(fabsf(waist.x)+fabsf(waist.y)+fabsf(waist.z) < 2.f
             && back.z > .30f && back.z < .95f && hypotf(back.x, back.y) < .65f)) return 0;
+    /* A long lock from rest with both hands still down. Ease into the
+     * stance with the prepared forearm, yielding as either hand rises. */
+    if (ready && group[hand[0]] == 3 && group[hand[1]] == 6) {
+        float l = rdf32(bones+64*shoulder[0]+56) - rdf32(bones+64*hand[0]+56);
+        float r = rdf32(bones+64*shoulder[1]+56) - rdf32(bones+64*hand[1]+56);
+        if (l > .28f && r > .28f && l < .85f && r < .85f) {
+            float shift = .33f*fminf(1, (fminf(l, r)-.28f)*5.f);
+            x += shift*ax;
+            y += shift*ay;
+        }
+    }
     float angle = hypotf(x,y);
     float requested = fmaxf(.002f, angle), dx = x/requested, dy = y/requested;
     /* Leave the authored lean alone if IV is already well forward. */
@@ -855,13 +872,12 @@ static int palette(uint32_t skel, uint32_t dst, uint64_t value, const uint32_t *
     Tilt gaze = {dx,dy,sinf(counter),cosf(counter),skull};
     Tilt swing[2] = {0}, bend[2] = {0};
     if (arms) {
-        float ax = (((value>>9)&127)-64.f)/220.f;
-        float ay = (((value>>2)&127)-64.f)/220.f;
         float strength = hypotf(ax, ay);
-        /* On a wide braking step, let the elbows open for balance.
-         * Use IV's actual stance across the incoming line of travel. */
+        /* The delayed swing points back along the braking axis. Use that
+         * line for balance even when the chest is banking into a turn. */
+        float norm = fmaxf(strength, .002f), bx = -ax/norm, by = -ay/norm;
         Vec feet = sub(point(bones+64*left+48), point(bones+64*right+48));
-        float width = fabsf(feet.x*dy-feet.y*dx);
+        float width = fabsf(feet.x*by-feet.y*bx);
         float spread = strength*fminf(1, fmaxf(0, (width-.18f)*4.f));
         for (unsigned j = offhand ? 1 : 0; j < 2; ++j) {
             if (group[hand[j]] != (launch || offhand ? 5 : 3)+j || strength < .002f) continue;
@@ -878,23 +894,23 @@ static int palette(uint32_t skel, uint32_t dst, uint64_t value, const uint32_t *
                 if (!(hinge.z < socket.z && socket.z-hinge.z < .5f &&
                       hypotf(hinge.x,hinge.y) < 1.f)) continue;
                 if (ready) {
-                    /* Flex a hanging forearm only. The shoulder, other
-                     * hand, spine and live collision pose stay with IV. */
+                    /* Flex the hanging forearm around its own elbow.
+                     * The collision pose stays with IV. */
                     float a = -2.6f*strength*fminf(1, fmaxf(0, (hinge.z-wrist.z-.08f)*7.f));
-                    if (a < -.002f) bend[j] = (Tilt){ax/strength, ay/strength, sinf(a), cosf(a), hinge};
+                    if (a < -.002f) bend[j] = (Tilt){-bx, -by, sinf(a), cosf(a), hinge};
                     continue;
                 }
                 float a = strength*fminf(1, (drop-.20f)*10.f);
                 if (a < .002f) continue;
-                swing[j] = (Tilt){ax/strength, ay/strength, sinf(a), cosf(a), socket};
-                bend[j] = (Tilt){ax/strength, ay/strength, -swing[j].sn, swing[j].cs, hinge};
+                swing[j] = (Tilt){-bx, -by, sinf(a), cosf(a), socket};
+                bend[j] = (Tilt){-bx, -by, -swing[j].sn, swing[j].cs, hinge};
                 continue;
             }
             if (launch) {
                 /* The forward foot drives the opposite arm. Release a
                  * wrist as soon as the authored swing is already up. */
                 Vec hinge = sub(point(bones+64*elbow[j]+48), root);
-                float fx = ax/strength, fy = ay/strength;
+                float fx = -bx, fy = -by;
                 float across = feet.x*fy-feet.y*fx;
                 float side = shoulder_offset.x*fy-shoulder_offset.y*fx;
                 if (!(fabsf(side) > .06f && fabsf(across) > .06f && fabsf(across) < .75f &&
@@ -911,14 +927,14 @@ static int palette(uint32_t skel, uint32_t dst, uint64_t value, const uint32_t *
                 swing[j] = (Tilt){fx, fy, sinf(sweep), cosf(sweep), socket};
                 continue;
             }
-            float side = shoulder_offset.x*dy-shoulder_offset.y*dx;
-            float reach = copysignf(1, side)*(arm.x*dy-arm.y*dx);
+            float side = shoulder_offset.x*by-shoulder_offset.y*bx;
+            float reach = copysignf(1, side)*(arm.x*by-arm.y*bx);
             float room = fminf(1, fmaxf(0, (.24f-reach)*6.f));
             float open = spread*room*fminf(1, (drop-.20f)*8.f)*fminf(1, fmaxf(-1, side*6.f));
             /* Only undo the tilt actually applied to the chest. A wide
              * braking step can still open the elbows at the lean limit. */
             float follow = fminf(1, (drop-.20f)*3.f)*(angle/requested);
-            float sx = ax*follow-dy*open, sy = ay*follow+dx*open;
+            float sx = ax*follow-by*open, sy = ay*follow+bx*open;
             float a = hypotf(sx,sy);
             if (a < .002f) continue;
             swing[j] = (Tilt){sx/a, sy/a, sinf(a), cosf(a), socket};
