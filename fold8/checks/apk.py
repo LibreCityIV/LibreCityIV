@@ -138,10 +138,12 @@ def check_linked_game(symbols, linked, imports):
             "ADPF must remain optional on API 29")
 
 
-def check_iv_hooks(linked, pass953):
+def check_iv_hooks(linked, pass953, *, entity_links=False):
     # The ordinary Android game must leave the particle, motion and wet
     # lighting callbacks alone. Only the diagnostic build may observe them.
     expected = {"0144F670", "015B5D20", "015DDBC0"}
+    if entity_links:
+        expected.update(("01484710", "01484820"))
     if pass953:
         expected.update(("012EE720", "012F0310", "0147FBF0", "01456AB0",
                          "01206EB0", "01206D30", "016013E0"))
@@ -208,12 +210,14 @@ def native(args, ndk, tools, build):
         pgo.check_members(members, symbols, args.pgo)
         print(f"Lifted symbols: {len(addresses)}", flush=True)
 
+    entity_links = not (args.fixture or args.legacy_archive)
     run("cmake", "-S", MAIN / "cpp", "-B", build, "-G", "Ninja",
         f"-DCMAKE_TOOLCHAIN_FILE={ndk}/build/cmake/android.toolchain.cmake",
         "-DANDROID_ABI=arm64-v8a", "-DANDROID_PLATFORM=android-29", "-DANDROID_STL=c++_shared",
         "-DCMAKE_BUILD_TYPE=Release", "-DGTA4_LINK_RUNTIME=ON",
         f"-DGTA4_ENABLE_THINLTO={'ON' if args.thinlto else 'OFF'}",
         "-DGTA4_IV_WEATHER=" + ("OFF" if args.fixture else "ON"),
+        "-DGTA4_IV_ENTITY_LINKS=" + ("ON" if entity_links else "OFF"),
         "-DGTA4_IV_GETUP=" + ("ON" if args.pass953 and not args.fixture else "OFF"),
         "-DGTA4_PASS953=" + ("ON" if args.pass953 else "OFF"),
         "-DGTA4_LINK_LIFTED_ARCHIVE=ON", f"-DGTA4_LIFTED_ARCHIVE={archive}",
@@ -232,7 +236,7 @@ def native(args, ndk, tools, build):
                                            text=True).splitlines()
         linked = nm("--defined-only")
         check_linked_game(symbols, linked, nm("-D", "--undefined-only"))
-        check_iv_hooks(linked, args.pass953)
+        check_iv_hooks(linked, args.pass953, entity_links=entity_links)
     hooks = build / "libadrenotools/src/hook"
     libs = [build / "libgta4recomp.so"]
     # Package the dependencies actually given to CMake. Check its staging

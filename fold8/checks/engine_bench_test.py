@@ -28,6 +28,14 @@ class EngineBenchTest(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "inventory"):
                 apk.check_iv_hooks(names+[name], False)
         apk.check_iv_hooks(names+diagnostic, True)
+        links = ["__wrap_L_01484710", "__wrap_L_01484820"]
+        for subset in ([], links[:1], links[1:]):
+            with self.assertRaisesRegex(SystemExit, "inventory"):
+                apk.check_iv_hooks(names+subset, False, entity_links=True)
+        apk.check_iv_hooks(names+links, False, entity_links=True)
+        apk.check_iv_hooks(names+diagnostic+links, True, entity_links=True)
+        with self.assertRaisesRegex(SystemExit, "inventory"):
+            apk.check_iv_hooks(names+links, False)
 
     def test_feature_coverage(self):
         catalog = bench.plan()
