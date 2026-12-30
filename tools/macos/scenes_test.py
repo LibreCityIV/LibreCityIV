@@ -44,6 +44,7 @@ class ScenesTest(unittest.TestCase):
 
     def test_clearing_does_not_extend_the_wet_pass(self):
         events = defaultdict(list)
+        events["clearing_request"].append(dict(ms=22000, t="22000"))
         for ms in range(0,148001,125):
             hour,minute = divmod(49+ms//2000,60)
             rain = min(1.,max(0.,(142000-ms)/120000))
@@ -62,7 +63,8 @@ class ScenesTest(unittest.TestCase):
         self.assertEqual(verify()["peak_ms"],102500)
         with self.assertRaisesRegex(ValueError,"reflection"):
             verify(False)
-        for stream,i,field,v in (("clearing",44,"hour",21),("wetpass",1050,"result","1"),
+        for stream,i,field,v in (("clearing_request",0,"t","0"),("clearing",1,"wet",".175"),
+                                 ("clearing",1,"next","1"),("clearing",44,"hour",21),("wetpass",1050,"result","1"),
                                  ("reflection",1050,"result",".2"),("reflection",17,"mission","1")):
             row=events[stream][i]
             old,row[field]=row[field],v

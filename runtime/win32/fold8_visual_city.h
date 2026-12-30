@@ -452,12 +452,10 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
         city.began=ms;
         PASS953_LOG("city_start ms=%u name=%s mode=%d across=%d",ms,name,city.mode,duel.across);
         if (city.clearing) {
-            /* Same request as pass953_transition. Continue from the existing
-             * 21:49 street clock. IV consumes the request at the next hour,
-             * then blends the weather over two real minutes. */
+            /* Keep this hour rainy. Requesting the next weather here can
+             * apply the 49/60 blend immediately on the FF street. */
             FD(SET_TIME_OF_DAY,21,49);
             FD0(RELEASE_TIME_OF_DAY);
-            FD(FORCE_WEATHER,1);
             if (d->failed) return;
         }
 #ifdef FF_EMISSIVE_PHASE
@@ -488,6 +486,13 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
 #endif
     }
     const uint32_t t=ms-city.began;
+    if (city.clearing==1 && rd32(GVA(0x01C25848u))==22) {
+        /* Use the game's own blend from the beginning of the hour. */
+        FD(FORCE_WEATHER,1);
+        if (d->failed) return;
+        city.clearing=2;
+        PASS953_LOG("clearing_request ms=%u t=%u",ms,t);
+    }
     /* Retain the cold approach as well as a second block in live traffic.
      * The original 15 s cut ended while the first taxi was overtaking. */
     const uint32_t limit=city.roam_ms ? city.roam_ms : city.clearing ? 148000 : city.play ? 60000 :
