@@ -20,9 +20,12 @@ enum fold_story_native {
     FD_STORY_STAT = 0x01546380, /* 48994D58 */
 };
 enum { STORY_NEAR=1, STORY_CALL, STORY_RIDE, STORY_DROP, STORY_PICK, STORY_FAST, STORY_WARN,
-       STORY_BACK, STORY_STAT, STORY_DASH, STORY_TURN, STORY_LINE, STORY_SELF };
+       STORY_BACK, STORY_STAT, STORY_DASH, STORY_TURN, STORY_LINE, STORY_SELF, STORY_STOP };
+static int fold_story_self(void) {
+    return fd_state.story==STORY_SELF || fd_state.story==STORY_STOP;
+}
 static int fold_story_turn(void) {
-    return fd_state.story==STORY_TURN || fd_state.story==STORY_LINE || fd_state.story==STORY_SELF;
+    return fd_state.story==STORY_TURN || fd_state.story==STORY_LINE || fold_story_self();
 }
 static int fold_story_dash(void) {
     return fd_state.story==STORY_DASH || fold_story_turn();
@@ -35,7 +38,7 @@ enum { HOME, WALK, EAST, STICK, WAIT_INTRO, CAB_CUT, CAB_FIND, CAB_BOARD,
        LOOKOUT, APPROACHING, PARKED, PHONE_UP, PHONE_MENU, PHONE_BOOK, PHONE_SELECT,
        DIAL, REPLY, REJOIN, RETURNED, BACK_DRIVE, BACK_MOVED, DEPOT, STATS };
 enum { HOLD_STICK=1, HOLD_A, HOLD_UP, HOLD_REVERSE, HOLD_COAST, HOLD_BRAKE,
-       HOLD_STRAIGHT, HOLD_ROLL };
+       HOLD_STRAIGHT, HOLD_ROLL, HOLD_BRAKE_WAIT };
 enum { SKIP_WAIT, SKIP_SENT, SKIP_OBSERVED, SKIP_UNCONFIRMED };
 struct fold_chase_sample {
     uint64_t ms;
@@ -59,8 +62,9 @@ static struct fold_story {
     uint32_t failed;
     char outcome[56];
     struct {
-        uint64_t start;
+        uint64_t start, brake_at;
         float east, north, path;
+        float brake_x, brake_y, brake_speed;
     } turn;
     struct {
         uint32_t car, ped[2], handle[2], screen, render, tick, seen;
@@ -87,7 +91,7 @@ static int fold_story_marker(int dir, const char *bytes) {
              !memcmp(bytes,"warn2",5) ? STORY_WARN : !memcmp(bytes,"back2",5) ? STORY_BACK :
              !memcmp(bytes,"stat2",5) ? STORY_STAT : !memcmp(bytes,"dash2",5) ? STORY_DASH :
              !memcmp(bytes,"turn2",5) ? STORY_TURN : !memcmp(bytes,"line2",5) ? STORY_LINE :
-             !memcmp(bytes,"self2",5) ? STORY_SELF : 0;
+             !memcmp(bytes,"self2",5) ? STORY_SELF : !memcmp(bytes,"stop2",5) ? STORY_STOP : 0;
     if (!mode || !fold_story_lab()) return 0;
     struct stat st;
     const char *conflicts[]={"fold-drive.csv","fold-drive.result","fold-drive.result.tmp",
@@ -105,7 +109,12 @@ static void fold_story_press_a(void) {
 }
 
 static unsigned fold_story_hold_limit(void) {
-    if (story.held==HOLD_BRAKE) return 150;
+    if (story.held==HOLD_BRAKE || story.held==HOLD_BRAKE_WAIT) {
+        /* A neutral repeat is still polled. It cannot renew the watchdog
+         * before a busy script, skipped poll or repeated frame. */
+        uint64_t age=story.held==HOLD_BRAKE_WAIT ? fd_state.sample-story.turn.brake_at : 0;
+        return age>=150 ? 0 : (unsigned)(150-age);
+    }
     if (story.held>=HOLD_REVERSE) return 250;
     return 500;
 }
@@ -509,6 +518,10 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
         }
         if (!fold_story_turn()) story.packet=pad.packet_number;
         else if (!fold_story_packet(&pad)) {fold_drive_fail("story-pad-change");return;}
+#if defined(__ANDROID__)
+        if (s->story==STORY_STOP)
+            __android_log_print(ANDROID_LOG_INFO,"FoldDrive","stop2 request accepted");
+#endif
         s->start=now;
         s->deadline=now+145000;
         story.since=now;

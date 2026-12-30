@@ -4,8 +4,8 @@ enum { FOLD_DASH_CRUISE=24 };
 static int fold_cab_space(struct fold_drive_call *d, uint64_t now, uint32_t v,
                           uint32_t matrix, float x, float y);
 
-/* turn2, line2 and self2. The first street runs back to the west. Both original
- * departures drove away from the destination before turning. Try one
+/* The first street runs back to the west. Both original departures
+ * drove away from the destination before turning. Try one
  * low-speed reverse arc with P1 while the driver still has control.
  * The ordinary return task, if issued, gets no further steering input. */
 static int fold_cab_turn(struct fold_drive_call *d, uint64_t now) {
@@ -16,12 +16,12 @@ static int fold_cab_turn(struct fold_drive_call *d, uint64_t now) {
      * of travel alone cannot distinguish a reversing car. */
     uint32_t m=rd32(v+0x20);
     if (!fold_trip_readable(m,0x18)) {fold_drive_fail("turn-axis");return 0;}
-    float x=rdf32(m+0x10), y=rdf32(m+0x14), len=hypotf(x,y);
+    float raw_x=rdf32(m+0x10), raw_y=rdf32(m+0x14), len=hypotf(raw_x,raw_y);
     float dx=story.target[0]-s->pos[0], dy=story.target[1]-s->pos[1], range=hypotf(dx,dy);
     if (!(len>.95f && len<1.01f && range>150.f && dx<0 && dy<0)) {
         fold_drive_fail("turn-axis");return 0;
     }
-    x/=len;y/=len;
+    float x=raw_x/len, y=raw_y/len;
     float facing=(x*dx+y*dy)/range;
     float along=x*(s->pos[0]-s->previous[0])+y*(s->pos[1]-s->previous[1]);
     if (story.turn.start) story.turn.path+=fold_drive_distance(s->previous,s->pos);
@@ -58,10 +58,38 @@ static int fold_cab_turn(struct fold_drive_call *d, uint64_t now) {
         }
         return 1; /* A full neutral poll before the task. */
     }
-    if (aligned || story.held==HOLD_BRAKE) {
+    int braking=story.held==HOLD_BRAKE || story.held==HOLD_BRAKE_WAIT;
+    if (aligned || braking) {
+        /* r4save05: two frames 10 ms apart reported the same rounded
+         * path and speed under RT. If the full sample really repeats,
+         * release RT immediately. Never infer reverse travel or a stop
+         * from a repeat. Only fresh negative travel can reapply RT. */
+        int repeat=s->story==STORY_STOP && braking &&
+            !memcmp(s->pos,s->previous,sizeof(s->pos)) &&
+            raw_x==story.turn.brake_x && raw_y==story.turn.brake_y &&
+            s->speed==story.turn.brake_speed;
+#if defined(__ANDROID__)
+        if (s->story==STORY_STOP)
+            __android_log_print(ANDROID_LOG_INFO,"FoldDrive",
+                "stop2 ms=%llu frame=%u tick=%u along=%.9g repeat=%d waiting=%d",
+                (unsigned long long)(now-s->start),s->frame,rd32(GVA(0x01B035B4u)),
+                along,repeat,story.held==HOLD_BRAKE_WAIT);
+#endif
         if (s->speed<.5f) {fold_story_neutral();return 0;}
-        if (along>=0) {fold_drive_fail("turn-motion");return 0;}
-        hold=HOLD_BRAKE;
+        if (repeat) hold=HOLD_BRAKE_WAIT;
+        else {
+            /* Do not reapply RT on sub-millimetre jitter while neutral. */
+            if (along>=0 || (story.held==HOLD_BRAKE_WAIT && along>-.001f)) {
+                fold_drive_fail("turn-motion");return 0;
+            }
+            hold=HOLD_BRAKE;
+            if (s->story==STORY_STOP) {
+                story.turn.brake_at=now;
+                story.turn.brake_x=raw_x;
+                story.turn.brake_y=raw_y;
+                story.turn.brake_speed=s->speed;
+            }
+        }
         s->next=now; /* Release RT on the first stopped frame. */
     } else {
         /* Same occupancy query as FoldDrive, a car length behind us.
@@ -89,7 +117,8 @@ static int fold_cab_turn(struct fold_drive_call *d, uint64_t now) {
     if (gta4_win32_is_shutting_down()) {fold_drive_fail("turn-exit");return 0;}
     if (hold!=story.held) {
         enum gta4_lab_motion motion=hold==HOLD_BRAKE ? GTA4_LAB_BRAKE :
-            hold==HOLD_STRAIGHT ? GTA4_LAB_REVERSE : hold==HOLD_ROLL ? GTA4_LAB_NEUTRAL :
+            hold==HOLD_STRAIGHT ? GTA4_LAB_REVERSE :
+            hold==HOLD_ROLL || hold==HOLD_BRAKE_WAIT ? GTA4_LAB_NEUTRAL :
             hold==HOLD_REVERSE ? GTA4_LAB_REVERSE_LEFT : GTA4_LAB_COAST_LEFT;
         if (!gta4_input_lab_p1(story.packet,motion)) {
             fold_drive_fail("story-pad-change");return 0;
