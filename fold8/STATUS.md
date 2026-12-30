@@ -11,6 +11,24 @@ The [timed control](#lab-lit-cost) skipped 403,741,100 of 564,081,797 submitted 
 
 Mac ARM64 only. Compared a range test and four-register NEON masks to the original mirror. State, valid and dirty bits and counters matched in 6,000 ASan/UBSan examples including aliases. With about 71% of registers unchanged, four-register calls with scattered changes took 5.40 ns for NEON and 5.31 ns for a range test against 4.25 ns for the original. Sixteen-register calls with whole-range repeats favored NEON at 8.98 vs 14.45 ns. Synthetic inputs do not establish the distribution on the phone. Keep the existing setter until the workload justifies bypassing an entire update or specializing long ranges.
 
+<a id="lab-mask-light"></a>
+## 30 December 2026 · The forced clock does not hold the sun still
+
+Fold8 USB Lab `r3mask01`, `75a1727` with Graphics `d4a59e3`, APK SHA-256 `fee9524c6f588b071d6e533624080e1926990045692e46cbd9219590f94be9bf`. Main IV, 2040×1540 High, Clip Capture off, PS12, Turnip, stock shadow draws, 60 Hz layer, sleep, reserve, copied slot and native AI. The first build correctly rejected six unlisted hooks. Corrected the Lab inventory and verified all six dispatch entries and 19 direct edges in the packaged ARM64 code. 72 quick and 753/756 extended checks plus native checks passed, three private skips.
+
+| Goal 6 camera → captured frame | All draws | Shadow geometry, near → far | Attributed | Selection rows / queries |
+| --- | --- | --- | --- | --- |
+| 12170 → 12172 | 2806 | 142 / 155 / 297 / 686 | 989 | 4202 / 352 |
+| 21703 → 21705 | 3784 | 219 / 289 / 612 / 1100 | 1640 | 5337 / 435 |
+
+Both captures complete. No event or in-pool selection loss. 22,086 frame counts agree with the profiler. **940 of 978 additional draws** were shadow geometry (+319,469 triangles), 729 in the last two cascades. The two camera observations differ by 1.28 m and 0.43°, speed by 4.50 m/s. A is not a lighting control for B.
+
+* **Hidden input.** All 36 scene rows report weather 0 and minute 889. CE `0135B270` sets the override returned by `01567440`. At `0147F38E` the sun calculation reads the running hour, minute and second instead. Normalized third columns of the selection matrices turned **26.845693°** in 9,533 frames. The changes from selection to submission were 0.002842° and 0.002865°. Benchmarks independently matched the CE solar curve to 15:42:39 and 18:19:15, then one second later in each submitted bank. On a level surface the corresponding ratios of horizontal travel to vertical drop are 0.67 and 1.55. This identifies a confounder, not its cost.
+* **Where lists diverged.** Matching pool, generation, model and position gave 122 arrivals (+854 draws), 32 departures (−272) and 130 persistent keys (+69 from changed masks). None changed the count within a shared cascade. The remaining +289 are unattributed. Of the 854 arrivals, 320 had a previously free or different slot. Of 534 with a prior drawable, 480 had no intersection query on A. One of these had different bounds on B and is ambiguous. 479 had the same phase and cell result, then reached the main sphere test and drew on B. Inspect `012BD680`, `012BD6F0` (planes) and `012BD770` (radius over distance) before blaming residency. The other 54 already reached geometry on A and supplied identical inputs on B.
+* **Observation cost.** 4.01 km in 681 s. 20,196 display intervals, 29.9985 FPS, p99 37.50 ms, six over 49.9 ms. Both over 66.5 ms (104.01, 95.70) aligned with the two heavy captures. Exclude this instrumentation from speed comparisons. SKIN 34.4 → 36.7 at motion → 42.1 °C peak, status 2. Stopped as planned. F10 clean, original profile, settings, slots, trial, older Lab and reference 150 verified.
+
+Repeat with a common solar direction and independent camera fits. Keep time, simulation and traffic advancing. Revisit [the earlier increase](#lab-shadow-objects) only after matching illumination. Do not remove casters from these data.
+
 <a id="lab-story-surface"></a>
 ## 30 December 2026 · Phone surface identified at the warning prompt
 
