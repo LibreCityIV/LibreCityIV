@@ -684,7 +684,7 @@ static void fold_pass953_step(struct fold_drive_call *d, uint64_t now, const flo
     struct fold_drive_state *s=&fd_state;
     float stand[]={919,-563,14.55f};
     const float *p=pass953_origin;
-    int hour=14;
+    int hour=14, weather=4;
 #ifdef GTA4_MAC_CITY
     const char *route=getenv("GTA4_MAC_CITY");
     int rain=pass953.actors && route && !strcmp(route,"rain") &&
@@ -693,6 +693,13 @@ static void fold_pass953_step(struct fold_drive_call *d, uint64_t now, const flo
         rain_stand(stand);
         p=stand;
         hour=21;
+    }
+    if (getenv("GTA4_MAC_SUNSET")) {
+        if (!pass953.actors || !route || (strcmp(route,"stride") && strcmp(route,"sign")) ||
+            !getenv("GTA4_MAC_DUEL") || !getenv("GTA4_MAC_STREET") ||
+            strcmp(getenv("GTA4_MAC_SUNSET"),"1")) {fold_drive_fail("sunset");return;}
+        hour=17;
+        weather=1; /* SUNNY in CE pc/data/timecyc.dat */
     }
 #endif
     const uint32_t ped=s->ped, car=s->car, out=d->ctx+96;
@@ -747,7 +754,10 @@ static void fold_pass953_step(struct fold_drive_call *d, uint64_t now, const flo
         if (s->model!=0x39DA2754u) {fold_drive_fail("model");return;}
         FD(REQUEST_MODEL,s->model); s->model_requested=1;
         FD(REQUEST_CAR_RECORDING,953); pass953.requested=1;
-        FD(FORCE_TIME_OF_DAY,hour,49); FD(FORCE_WEATHER_NOW,4); s->forced=1;
+        FD(FORCE_TIME_OF_DAY,hour,49); FD(FORCE_WEATHER_NOW,weather); s->forced=1;
+#ifdef GTA4_MAC_CITY
+        if (route) PASS953_LOG("city_light hour=%d minute=49 weather=%d",hour,weather);
+#endif
         s->stage=FD_MODEL; s->deadline=now+12000; return;
     case FD_MODEL:
         if (!FD(HAS_MODEL_LOADED,s->model) || !FD(HAS_CAR_RECORDING_BEEN_LOADED,953)) return;

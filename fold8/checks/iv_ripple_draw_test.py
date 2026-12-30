@@ -1,5 +1,6 @@
 """Synthetic ripple strip, game clock and capture interval checks."""
 from pathlib import Path
+import struct
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -9,12 +10,13 @@ from frame_diff_test import pack
 import iv_ripple_draw as check
 
 
-def trace(n, *, vs=check.VS, ps=check.PS, reference=0, primitives=10):
+def trace(n, *, vs=check.VS, ps=check.PS, reference=0, primitives=10, clip=None):
     states = {
         "state.rt01": [1, 2040, 1540, 113],
         "state.shader": [1, *vs, 2, *ps],
         "state.vb0": [1, 0, 36],
-        "state.depth": [0]*6 + [1, 0, 4, 0, 0, 1, 3, reference, 240],
+        "state.tex": [5, 6],
+        "state.depth": [3, 2040, 1540, 75, 0, 0, 1, 0, 4, 0, 0, 1, 3, reference, 240],
         "state.viewport": [0]*11 + [1, 5, 6, 1],
     }
     parts = [pack(1, "frame.begin", [1], frame=n),
@@ -22,6 +24,8 @@ def trace(n, *, vs=check.VS, ps=check.PS, reference=0, primitives=10):
     for key in frame_diff.GROUPS[:8]:
         fields = states.get(key, [])
         parts.append(pack(len(parts)+1, key, fields + [0]*(len(frame_diff.STATES[key])-len(fields)), frame=n))
+        if key == "state.shader" and clip:
+            parts.append(pack(len(parts)+1, "inputs.ps209", struct.unpack("<4I", struct.pack("<4f", *clip)), frame=n))
     parts.append(pack(len(parts)+1, "frame.end", [1, 0], frame=n))
     return b"".join(parts)
 
@@ -76,6 +80,44 @@ class RippleDrawTest(unittest.TestCase):
             bad = self.draw._replace(call=self.draw.call._replace(**changes))
             with self.assertRaises(ValueError):
                 check.correlate(10, 100, [bad], [self.submit], True)
+
+    def test_ff_foot_needs_its_own_depth_readback(self):
+        vs, ps = (4848, 870222943, 2904463661), (588, 3588255875, 2476710363)
+        path = self.root / "trace/10.bin"
+
+        def capture(**kw):
+            settings = dict(vs=vs, ps=ps, primitives=4, clip=(20, 1/14, 16384, .05))
+            path.write_bytes(trace(10, **(settings | kw)))
+            return frame_diff.read(path)
+
+        events = capture()
+        self.assertEqual(check.ff512_foot(events).number, 1)
+        self.assertEqual(check.ff512_foot(capture(clip=(20, .0672373, 30000, .05))).number, 1)
+        with self.assertRaises(check.UnexpectedWaterProgram):
+            list(check.strips(frame_diff.draws(events)))
+
+        # An adjacent native water draw has its own sample. It cannot
+        # supply a missing register or obscure a second foot strip.
+        def combined(first, second):
+            rows = first[:-1] + second[1:-1] + [second[-1]._replace(args=(2, 0))]
+            return [e._replace(seq=i) for i, e in enumerate(rows, 1)]
+
+        native = capture(reference=16)
+        self.assertEqual(check.ff512_foot(combined(native, events)).number, 2)
+        for pair in ((events, events), (native, capture(clip=None)), (events, capture(vs=check.VS, ps=check.PS))):
+            with self.assertRaises(ValueError):
+                check.ff512_foot(combined(*pair))
+        for change in (dict(vs=check.VS), dict(ps=check.PS), dict(reference=16), dict(primitives=10),
+                       dict(clip=None), dict(clip=(20, 1/14, 16384, .1)), dict(clip=(20, 1, 16384, .05)),
+                       dict(clip=(20, 1/14, float("nan"), .05))):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                check.ff512_foot(capture(**change))
+        depth = next(e for e in events if e.op == "state.depth")
+        for key, fields in (("inputs.ps209", dict(tid=2)), ("inputs.ps209", dict(hr=1)),
+                            ("state.tex", dict(args=(5, 5) + (0,)*14)),
+                            ("state.depth", dict(args=depth.args[:7]+(1,)+depth.args[8:]))):
+            with self.subTest(key=key, fields=fields), self.assertRaises(ValueError):
+                check.ff512_foot([e._replace(**fields) if e.op == key else e for e in events])
 
     @patch.object(check.pilot, "inspect", return_value={"captured_frames": [10, 11, 12]})
     def test_cross_link(self, _inspect):

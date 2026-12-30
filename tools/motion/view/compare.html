@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Liberty City · Уличные сцены</title>
+<style>
+:root{color-scheme:dark;--line:#354445;--muted:#aec3c1;--key:#cdf1c3;--dim:#1d292b}
+*{box-sizing:border-box}
+body{margin:0;background:#111719;color:#f1f3eb;font:16px/1.46 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{width:min(1360px,100%);margin:auto;padding:20px clamp(14px,3vw,54px) 40px}
+header,footer,.row,nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header,footer{justify-content:space-between;color:var(--muted);font-size:13px}
+header{border-bottom:1px solid var(--line);padding-bottom:14px}
+header b{font-size:16px;color:var(--key);letter-spacing:.14em;text-transform:uppercase}
+h1{font-size:clamp(25px,3vw,39px);line-height:1.16;letter-spacing:-.03em;margin:19px 0 8px}
+h2{font-size:18px;line-height:1.25;font-weight:650;margin:0 0 12px}
+p{margin:0 0 15px}
+button,input{font:inherit;cursor:pointer}
+button{color:inherit;background:var(--dim);border:1px solid var(--line);border-radius:8px;padding:8px 14px;font-weight:560;font-size:14px}
+button:hover,a:hover{color:white;border-color:#94ada7}
+button[aria-pressed=true],button.go{color:#152216;background:var(--key);border-color:var(--key)}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid #ffc680;outline-offset:3px}
+nav{margin:12px 0 20px;gap:8px}
+nav button{font-size:15px}
+a{color:var(--key);text-underline-offset:3px}
+.desc,small{color:var(--muted)}
+section{display:grid;grid-template-columns:minmax(0,1fr) clamp(264px,26%,342px);gap:clamp(18px,2.1vw,36px);align-items:start}
+video{background:#040506;width:100%;aspect-ratio:16/9;display:block;cursor:pointer;border-radius:8px}
+[hidden]{display:none!important}
+#frame{position:relative;overflow:hidden}
+#seek{flex:1;min-width:50px;accent-color:var(--key);margin:0 12px 0 0}
+#clock{font-size:14px;font-variant-numeric:tabular-nums;color:var(--muted)}
+.time{margin:11px 0}
+.side{flex:1;font-size:16px}
+#watch{min-width:100px}
+#sides{margin-bottom:13px;gap:8px}
+aside{padding:5px 0 0}
+#question{font-size:18px;line-height:1.42;margin:0 0 13px}
+#note{min-height:44px;font-size:14px;color:var(--muted);margin:16px 0}
+#note p{margin-bottom:10px}
+#points{display:grid;gap:6px;margin:12px 0 16px}
+#points button{display:flex;align-items:baseline;gap:10px;text-align:left;background:none;border-color:transparent;border-radius:0;border-bottom-color:var(--line);padding:10px 0}
+#points button:hover{color:var(--key);border-bottom-color:var(--key)}
+#points b{font-size:13px;color:var(--key);font-variant-numeric:tabular-nums}
+#detail{border-top:1px solid var(--line);padding-top:14px;font-size:14px}
+#detail p{margin:0 0 9px}
+#detail b{color:var(--key)}
+#help{font-size:13px;margin:12px 0 0;color:var(--muted)}
+#alert{color:#ffd39e}
+footer{margin-top:24px;padding-top:16px;border-top:1px solid var(--line)}
+@media(max-width:930px){section{grid-template-columns:1fr}#points{grid-template-columns:repeat(auto-fit,minmax(182px,1fr));gap:10px}aside{padding-top:0}#note{min-height:0}}
+@media(max-width:560px){body{font-size:15px}main{padding-top:14px}nav button,button,.side{font-size:14px;padding:7px 10px}nav{gap:6px;margin-bottom:12px}#question{font-size:16px}#help{display:none}header b{font-size:13px}}
+</style>
+<main>
+<header><b>IV　 Liberty City</b><span id="edition"></span></header>
+<h1 id="title"></h1>
+<p class="desc" id="intro"></p>
+<nav id="chapters" aria-label="Сюжеты"></nav>
+<section>
+<div>
+<div id="sides" class="row"><button id="a" class="side"></button><button id="b" class="side"></button></div>
+<div id="frame"><video id="film" playsinline muted preload="auto" aria-label="Смотреть или остановить запись"></video></div>
+<div class="row time"><input id="seek" aria-label="Время" type="range" min="0" max="1" value="0" step="0.001"><output id="clock"></output></div>
+<div class="row">
+<button class="go" id="watch">Смотреть</button><button id="from">С начала</button>
+<button id="sound" aria-pressed="false">Со звуком</button><button id="wide">На весь экран</button>
+</div>
+<p id="alert" role="status"></p>
+<p id="help">Пробел — пауза. Клавиши 1 и 2 меняют дубль в тот же момент. Стрелки на паузе сдвигают запись на один кадр.</p>
+</div>
+<aside>
+<h2 id="what">На что смотреть</h2>
+<p id="question"></p>
+<div id="points"></div>
+<div id="note"></div>
+<button id="reveal">Открыть состав пары</button>
+<div id="detail" hidden></div>
+</aside>
+</section>
+<footer><span id="foot"></span><a id="blind" href="blind.html">Отдельный просмотр без названий →</a></footer>
+</main>
+<script type="application/json" id="manifest">__LIBERTY_REVIEW__</script>
+<script>
+"use strict";
+const $=key=>document.getElementById(key), meta=JSON.parse($("manifest").textContent), video=$("film");
+let chapter=0,side=0,pending=null,revealed=!!meta.open,revision=0;
+function label(el,value){$(el).textContent=value}
+function pressed(el,value){el.setAttribute("aria-pressed",String(value))}
+function pair(){return meta.pairs[chapter]}
+function here(){return pair().clips[side]}
+function stamp(time){
+ const t=Math.round(time*100);
+ return Math.floor(t/6000)+":"+String(Math.floor(t/100)%60).padStart(2,"0")+","+String(t%100).padStart(2,"0")
+}
+function tick(){
+ const t=pending===null?video.currentTime:pending;
+ $("seek").max=here().seconds;$("seek").value=t;
+ label("clock",stamp(t)+" / "+stamp(here().seconds))
+}
+function run(){
+ const token=revision;
+ if(video.ended)video.currentTime=0;
+ video.play().catch(()=>{if(token===revision&&!video.error)label("alert","Нажмите «Смотреть» ещё раз.")})
+}
+function toggle(){if(video.paused)run();else video.pause()}
+function jump(t,play=false){
+ const target=Math.min(here().seconds-1/30,Math.max(0,t));
+ if(!play)video.pause();
+ if(video.readyState){video.currentTime=target;pending=null}else pending=target;
+ tick();if(play)run()
+}
+function identify(){
+ $("detail").replaceChildren();
+ for(const [j,key] of ["a","b"].entries()){
+  const v=pair().clips[j],what=j?"Второй":"Первый";
+  label(key,revealed?v.label:what);pressed($(key),side===j);
+  if(revealed){
+   const line=document.createElement("p"),name=document.createElement("b");
+   name.textContent=v.label;
+   line.append(name,document.createElement("br"),document.createTextNode(v.details));
+   $("detail").append(line)
+  }
+ }
+ $("detail").hidden=!revealed;
+ $("reveal").hidden=!!meta.open;
+ label("reveal",revealed?"Скрыть названия":"Открыть состав пары")
+}
+function selectSide(j,same=true){
+ const t=same?(pending===null?video.currentTime:pending):0,play=same&&!video.paused&&!video.ended;
+ revision++;video.pause();side=j;identify();
+ const clip=here();
+ if(!/^[a-z0-9_-]+\.mp4$/i.test(clip.src))throw new Error("Некорректный файл");
+ pending=t>=clip.seconds-.04?0:t;label("alert","");
+ video.src=clip.src;video.load();tick();
+ $("points").replaceChildren();
+ for(const [at,text] of clip.points){
+  const button=document.createElement("button"),when=document.createElement("b");
+  when.textContent=stamp(at);button.append(when,document.createTextNode(text));
+  button.onclick=()=>jump(at);$("points").append(button)
+ }
+ if(play)run()
+}
+function selectChapter(i){
+ chapter=i;
+ Array.from($("chapters").children).forEach((b,j)=>pressed(b,i===j));
+ label("question",pair().question);label("note",pair().note);
+ selectSide(0,false)
+}
+video.onloadedmetadata=()=>{
+ if(!Number.isFinite(video.duration)||Math.abs(video.duration-here().seconds)>.12)
+  label("alert","Длительность записи отличается от ожидаемой.");
+ if(pending!==null){video.currentTime=pending;pending=null}tick()
+};
+video.onerror=()=>label("alert","Не удалось открыть видео. Сохраните страницу рядом с исходными MP4.");
+video.ontimeupdate=tick;video.onplay=()=>label("watch","Пауза");
+video.onpause=()=>label("watch",video.ended?"Повторить":"Смотреть");
+video.onended=()=>label("watch","Повторить");
+$("watch").onclick=video.onclick=toggle;
+$("from").onclick=()=>jump(0,true);
+$("a").onclick=()=>selectSide(0);$("b").onclick=()=>selectSide(1);
+$("reveal").onclick=()=>{revealed=!revealed;identify()};
+$("seek").oninput=e=>jump(Number(e.target.value));
+$("wide").onclick=()=>{if(video.requestFullscreen)video.requestFullscreen();else if(video.webkitEnterFullscreen)video.webkitEnterFullscreen()};
+$("sound").onclick=()=>{video.muted=!video.muted;pressed($("sound"),!video.muted);label("sound",video.muted?"Со звуком":"Без звука")};
+document.onkeydown=e=>{
+ if(e.altKey||e.ctrlKey||e.metaKey||e.target.tagName==="INPUT")return;
+ if(e.key==="1"||e.key==="2"){selectSide(Number(e.key)-1);return}
+ if(e.code==="Space"){e.preventDefault();toggle()}
+ if(video.paused&&["ArrowRight","ArrowLeft"].includes(e.code)){
+  e.preventDefault();jump((pending??video.currentTime)+(e.code==="ArrowRight"?1:-1)/30)
+ }
+};
+for(const [i,row] of meta.pairs.entries()){
+ const b=document.createElement("button");b.textContent=row.title;
+ b.onclick=()=>selectChapter(i);$("chapters").append(b)
+}
+for(const key of ["edition","title","intro","foot"])label(key,meta[key]);
+$("blind").hidden=!meta.blind;
+if(meta.blind)$("blind").href=meta.blind;
+selectChapter(meta.start||0)
+</script>
+</html>

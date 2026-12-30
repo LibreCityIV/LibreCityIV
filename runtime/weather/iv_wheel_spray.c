@@ -205,20 +205,31 @@ static void deflect(uint32_t matrix, float speed, float wet, int puddle) {
 #endif
 }
 
-/* On creation IV sets scale at 015E4754..479F after the speed setter.
- * Only resize an already running hard-road effect. Keep IV's speed
- * and wet curves. Separate entry/exit speeds prevent flicker. */
-static void size_plume(CPU *c, float speed, float wet, int mission) {
-    if (rd8(c->esp+0x1b)) return; /* new instance, 015E46F1 */
-    float radius = rdf32(c->edi+8);
-    if (!(radius > 0 && radius <= .5f && rdf32(c->edi+0x160) > 0)) return;
+/* CE and FF2 bind wet then speed. Capture the old values only between
+ * these two consecutive setters. The guest address is an identity token. */
+static _Thread_local struct { uint32_t fx; float wet, speed; } prior;
+
+static float plume_size(float radius, float speed, float wet) {
+    /* Blend over 4..8 m/s and road wetness .70..90. IV already mapped
+     * .60..1 to 0..1. Leave both original evolution parameters intact. */
+    if (!(speed > 0 && speed <= 1 && wet > .25f && wet <= 1)) return radius;
+    float mps = speed * 12;
+    if (mps <= 4) return radius;
+    float t = fminf(1, (mps - 4) * .25f) * fminf(1, (wet - .25f) * 2);
     float large = fminf(1, radius * 2.5f);
-    float current = rdf32(c->ecx+0x1ec);
-    if (current != radius && current != large) return; /* custom or damaged */
-    int fast = speed * 12 >= (current == large ? 5 : 7);
-    float target = !mission && fast && speed <= 1 && wet >= .5f && wet <= 1 ? large : radius;
+    return t == 1 ? large : fmaf(large - radius, t*t*(3 - 2*t), radius);
+}
+
+/* On creation IV sets scale at 015E4754..479F after the speed setter.
+ * Only replace the nominal scale or our exact previous output. */
+static void size_plume(uint32_t fx, uint32_t wheel, int mission) {
+    float radius = rdf32(wheel+8);
+    if (!(radius > 0 && radius <= .5f && rdf32(wheel+0x160) > 0)) return;
+    float current = rdf32(fx+0x1ec);
+    if (current != radius && current != plume_size(radius, prior.speed, prior.wet)) return;
+    float target = mission ? radius : plume_size(radius, rdf32(fx+0x1a8), rdf32(fx+0x1a4));
     if (target != current) {
-        wrf32(c->ecx+0x1ec, target);
+        wrf32(fx+0x1ec, target);
 #ifdef GTA4_MAC_CITY
         if (counting()) changed(FX_PLUME);
 #endif
@@ -246,14 +257,30 @@ void __wrap_L_00F97490(CPU *c) {
     (void)group;
 #endif
     uint32_t pc = (enabled || wake || plume) ? rd32(c->esp) : 0;
+    if (plume && pc == 0x015E45CAu) {
+        uint32_t fx = c->ecx;
+        float old = rdf32(fx+0x1a4);
+        __real_L_00F97490(c);
+        prior.fx = c->eax == 0 ? fx : 0;
+        prior.wet = old;
+        prior.speed = rdf32(fx+0x1a8);
+        return;
+    }
     if (pc == 0x015E463Au &&
         rd32(c->ebp + 4) == 0x0145FE44u && rd8(c->ebp + 0x20) &&
         rd32(rd32(c->ebp + 0x14) + 0x3c) == 0xE82A4583u) { /* wheel_disp_hard_w */
         float speed = rdf32(c->esp + 8), wet = rdf32(c->ebp + 0x1c);
         int mission = rd8(GVA(0x01B6923Cu));
-        if (plume) size_plume(c, speed, wet, mission);
         if (!mission && wake) pass_vent(c->edi, speed, wet, 12);
         if (!mission && enabled) deflect(c->ecx + 0x120, speed, wet, 0);
+        if (plume) {
+            uint32_t fx = c->ecx, wheel = c->edi;
+            int live = !rd8(c->esp+0x1b); /* new instance flag at 015E46F1 */
+            __real_L_00F97490(c);
+            if (live && fx == prior.fx && c->eax == 1) size_plume(fx, wheel, mission);
+            prior.fx = 0;
+            return;
+        }
     } else if (pc == 0x015E4CD2u &&
                rd32(c->ebp + 4) == 0x0145FDBCu && rd8(c->ebp + 0x24) &&
                rd32(rd32(c->ebp + 0x14) + 0x2c) == 0xB6D8885Au && /* wheel_friction_water */

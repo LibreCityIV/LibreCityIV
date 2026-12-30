@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 import bench
-from ce_hooks import CITY, DIE, DODGE, DUEL, IMG_LIST, visual_hooks
+from ce_hooks import CITY, DIE, DODGE, DUEL, IMG_LIST, IMG_MEMBER, visual_hooks
 import scenes
 
 
@@ -71,6 +71,29 @@ class BenchTest(unittest.TestCase):
                 duel.city_result({**events, **change}, "along", "sign", 2)
         with self.assertRaises(ValueError):
             duel.city_result(events, "along", "sign", 3)
+
+    def test_manual_street_requires_control_and_a_matching_clock(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        lines = [
+            "weather gusts=0 reflections=0", "ripple_start enabled=0", "getup_start enabled=0",
+            "city_light hour=17 minute=49 weather=1", "street ms=11 camera=game across=0",
+            "city_start ms=55 name=sign mode=2 across=0", "city_play ms=55",
+            "city_end ms=60080 t=60025 applied=0 commands=0"]
+        events = scenes.iv_trial.parse("IvTrial: "+s for s in lines)
+        def verify(**change):
+            return duel.city_result({**events, **change}, "along", "sign", 2, hands_on=True, sunset=True)
+        self.assertEqual(verify()["elapsed_ms"], 60025)
+        end = events["city_end"][0]
+        for change in (dict(city_play=[]), dict(city_light=[]), dict(duel_key=[{}]), dict(sign_approach=[{}]),
+                       dict(city_end=[{**end, "commands":"1"}]),
+                       dict(city_end=[{**end, "ms":15080, "t":"15025"}])):
+            with self.assertRaises(ValueError):
+                verify(**change)
+        with self.assertRaisesRegex(ValueError, "wrong city light"):
+            duel.city_result(events, "along", "sign", 2, hands_on=True)
+        with self.assertRaisesRegex(ValueError, "unexpected player session"):
+            duel.city_result(events, "along", "sign", 2, sunset=True)
 
     def test_rain_takes_need_a_real_pass_and_yield_to_other_reactions(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
@@ -154,10 +177,13 @@ class BenchTest(unittest.TestCase):
             duel.summarize(events,False)
         events["duel"].extend(dict(ms=i+80,moves=m+",00000000",hp="99,99",block="0")
                               for i,m in enumerate(("c43ca0e8","e015df2b","9c896fef","00000000","e015df2b")))
-        for mode, count in (("full",1195), ("full-control",1195), ("guard",1191)):
+        for mode, count in (("full",1195), ("full-control",1195), ("guard",1191),
+                            ("contact",1196), ("early-cover",1196)):
             events["duel_spawn"][0]["rules"]=str(count)
-            report=duel.summarize(events,*duel.guard.options(mode))
+            report=duel.summarize(events,*duel.guard.options(mode),contact=mode in duel.guard.SLIP_HOOK)
             self.assertEqual(report["straight_to_guard_ms"], [81])
+        with self.assertRaisesRegex(ValueError, "action count"):
+            duel.summarize(events, *duel.guard.options("full"))
 
     def test_passive_knockout_observations(self):
         with patch.object(sys, "path", [str(bench.ROOT / "tools/motion"), *sys.path]):
@@ -278,8 +304,11 @@ class BenchTest(unittest.TestCase):
             visual_hooks(bench.ROOT, mods=True)
         default = visual_hooks(bench.ROOT, duel=True, city=True)
         self.assertNotIn(IMG_LIST, default)
+        self.assertNotIn(IMG_MEMBER, default)
         self.assertEqual(visual_hooks(bench.ROOT, duel=True, city=True, mods=True),
-                         sorted(default + [IMG_LIST]))
+                         sorted(default + [IMG_LIST, IMG_MEMBER]))
+        self.assertEqual(re.findall(r"void __wrap_(L_[0-9A-F]{8})\(",
+                         (bench.ROOT/"runtime/win32/fold_mod_selection.h").read_text()), [IMG_MEMBER])
         self.assertEqual(re.findall(r"void __wrap_(L_[0-9A-F]{8})\(",
                          (bench.ROOT/"runtime/win32/fold_mod_img.h").read_text()), [IMG_LIST])
         manifest = (bench.ROOT / "cmake/MacVisual.cmake").read_text()

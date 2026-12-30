@@ -6,6 +6,7 @@ from hashlib import sha256
 import json
 import math
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -25,6 +26,16 @@ INDICES = {
     ("data", "iv27"): "d26d98e266d2eccd6650807dad3a3aa0fc8dea294671ee7af30d8da5c5017e27",
 }
 LAYERS = ("vanilla", "enhanced", "experimental", "remake")
+SETTINGS = "plugins/GTAIV.EFLC.FusionFix.cfg"
+# One byte in a private copy of FF2. Pin the resulting IV + VF index too.
+# FXAA is the cheaper FF alternative to the SMAA setting in profile 1.
+EFFECTS = {
+    "smaa": ("Antialiasing", "2", "4a9908e41384c5aaeafdaa3b39481a6198ec4b8675cb16a15fb3044e21b9ddf9"),
+    "fxaa": ("Antialiasing", "1", "1df3e9301a065943df4ad9209e82eafb78ecbf24611838dd8286eb0e523e13ca"),
+    "fog": ("VolumetricFog", "1", "caec2a469bdae511a6fd7bb2bad0b45a05753a7e876e204d990cd28e306b5bd5"),
+    "sun": ("SunShafts", "1", "a1e3b433fa0f278e2d63fedcff69f0c6a3e5f76d27821fc960e32a13afc8b2c5"),
+    "ao": ("AmbientOcclusion", "1", "3554e2a9fd2e1147ff8b1a727bc5a900d9442f5a8550bb68e95a94f2f10a2386"),
+}
 
 
 def require(ok, message):
@@ -51,19 +62,33 @@ def indexed(root, allowed):
     return key, [line.split("\t") for line in raw.decode("ascii").splitlines()[1:]]
 
 
-def check_profile(pack):
+def check_profile(pack, effect=None):
     cfg = configparser.ConfigParser(interpolation=None)
-    with regular(pack/"plugins/GTAIV.EFLC.FusionFix.cfg").open() as stream:
+    cfg.optionxform = str
+    with regular(pack/SETTINGS).open() as stream:
         cfg.read_file(stream)
+    key, value = EFFECTS[effect][:2] if effect else (None, None)
     with (ROOT/"fold8/mods/profiles.tsv").open() as stream:
         for row in csv.DictReader(stream, delimiter="\t"):
-            require(cfg.get(row["section"], row["key"], fallback=None) == row["ff2"],
+            expected = value if row["key"] == key else row["ff2"]
+            require(cfg.get(row["section"], row["key"], fallback=None) == expected,
                     f"unexpected FF2 setting {row['key']}")
 
 
+def single_effect(raw, effect):
+    key, value, _ = EFFECTS[effect]
+    pattern = rb"(?m)^(%s=[ ]*)0(?=\r?$)" % key.encode("ascii")
+    changed, count = re.subn(pattern, lambda m: m[1]+value.encode("ascii"), raw)
+    require(count == 1, "expected exactly one disabled FF2 setting")
+    return changed
+
+
 def verify(root):
-    key, rows = indexed(root, INDICES.values())
-    tier, provider = next(pair for pair, value in INDICES.items() if value == key)
+    variants = {digest: name for name, (_, _, digest) in EFFECTS.items()}
+    editions = {value: pair for pair, value in INDICES.items()}
+    key, rows = indexed(root, editions.keys() | variants.keys())
+    effect = variants.get(key)
+    tier, provider = ("shaders", "both") if effect else editions[key]
     pack = root/"modpack"
     for _, size, expected, name in rows:
         path = pack/name
@@ -75,13 +100,15 @@ def verify(root):
                 digest.update(chunk)
         require(digest.hexdigest() == expected, f"changed mod {name}")
     if tier == "shaders":
-        check_profile(pack)
-    return dict(index=key, tier=tier, provider=provider, files=len(rows),
+        check_profile(pack, effect)
+    return dict(index=key, tier=tier, provider=provider, effect=effect, files=len(rows),
                 images=[name for kind, _, _, name in rows if kind == "img"])
 
 
-def select(ff2, update, tier, provider, supplement):
+def select(ff2, update, tier, provider, supplement, effect=None):
     require((tier, provider) in INDICES, "shader tier requires FusionFix")
+    require(effect is None or (effect in EFFECTS and (tier, provider) == ("shaders", "both")),
+            "individual FF effects require the complete FF2 + VF shader pack")
     items = []
     if provider != "vf":
         require(ff2, "provide --ff2")
@@ -92,7 +119,13 @@ def select(ff2, update, tier, provider, supplement):
                 continue
             if tier == "data" and (kind == "config" or name.startswith("update/common/shaders/")):
                 continue
-            items.append(((kind, size, digest, name), ff2/"modpack"/name))
+            src = ff2/"modpack"/name
+            if name == SETTINGS and effect:
+                data = regular(src).read_bytes()
+                require(sha256(data).hexdigest() == digest, "changed FF2 source settings")
+                src = single_effect(data, effect)
+                digest = sha256(src).hexdigest()
+            items.append(((kind, size, digest, name), src))
     if provider != "ff":
         require(update, "provide --vf-update")
         if provider == "iv27":
@@ -113,26 +146,31 @@ def select(ff2, update, tier, provider, supplement):
     items.sort(key=order)
     header = "fold8-mod-1\t" + ("ff512-fxc" if tier == "shaders" else "data")
     index = ("\n".join([header] + ["\t".join(row) for row, _ in items]) + "\n").encode("ascii")
-    require(sha256(index).hexdigest() == INDICES[tier, provider], "unexpected IV selection or order")
+    expected = EFFECTS[effect][2] if effect else INDICES[tier, provider]
+    require(sha256(index).hexdigest() == expected, "unexpected IV selection or order")
     return items, index
 
 
-def build(out, ff2, update, tier="data", provider="both", supplement=None):
+def build(out, ff2, update, tier="data", provider="both", supplement=None, effect=None):
     require(not out.is_symlink() and not out.exists() and out.parent.is_dir(), "choose a fresh private path")
     out = out.resolve()
     require(not any((p/".git").exists() for p in out.parents), "do not store packs under Git")
     require(not any(out.is_relative_to(p.resolve()) for p in (ff2, update, supplement) if p), "pack inside input")
-    items, index = select(ff2, update, tier, provider, supplement)
+    items, index = select(ff2, update, tier, provider, supplement, effect)
     out.mkdir(mode=0o700)
     try:
         for row, src in items:
             dst = out/"modpack"/row[3]
             dst.parent.mkdir(parents=True, exist_ok=True)
-            regular(src)
-            if sys.platform == "darwin":
-                subprocess.run(["/bin/cp", "-c", src.resolve(), dst], check=True)
+            if isinstance(src, bytes):
+                require(row[3] == SETTINGS and effect, "unexpected generated payload")
+                dst.write_bytes(src)
             else:
-                shutil.copyfile(src, dst)
+                regular(src)
+                if sys.platform == "darwin":
+                    subprocess.run(["/bin/cp", "-c", src.resolve(), dst], check=True)
+                else:
+                    shutil.copyfile(src, dst)
             dst.chmod(0o400)
         (out/"modpack/index.tsv").write_bytes(index)
         (out/"fold-modpack").write_bytes(sha256(index).hexdigest().encode("ascii"))
@@ -155,22 +193,70 @@ def layer_inputs(layer, pack, changes):
     return verify(pack) if pack is not None else None
 
 
-def check_renderer(log, opened):
+def check_renderer(log, opened, effect=None):
     root = "update/common/shaders/win32_30/"
-    require({root+"gpuptfx_update.fxc", root+"deferred_lighting.fxc"} <= set(opened),
-            "FF lighting or rain FXC was not opened")
+    require({root+"gpuptfx_update.fxc", root+"gta_rmptfx_gpurender.fxc",
+             root+"deferred_lighting.fxc"} <= set(opened), "FF lighting or rain FXC was not opened")
     require("[FF512] episode=0 shaders=1 " in log and "[FF512] pre-alpha R32F " in log
             and "[FF512] CE post " in log, "FusionFix did not reach the post pass")
     samples = [dict(pair.split("=", 1) for pair in line.split("[FF512] ", 1)[1].split() if "=" in pair)
                for line in log.splitlines() if "[FF512] post=" in line]
     require(samples and all(row.get("failed") == "0" for row in samples), "FF post pass failed or not measured")
-    # Unmodified FF2. Check the device state after an actual CE post draw.
+    # These settings are common to FF2 and all single-effect comparisons.
     # Initial camera state during loading differs from the street.
     require(any(int(row["post"]) > 1 and int(row["depth"]) > 1 and
                 math.isfinite(float(row["clip"])) and float(row["clip"]) > 0 and
                 math.isfinite(float(row["ratio"])) and float(row["ratio"]) > 1 and
                 all(float(row[k]) == 1 for k in ("tone", "unclamp", "filter", "tree"))
                 for row in samples), "no verified FF lighting constants on the device")
+    if effect or "volume" in samples[-1]:
+        require(effect is None or effect in EFFECTS, "unknown FF setting")
+        # A late sample must show actual pass executions, including a depth
+        # input. The first AO call can legitimately defer during loading.
+        cfg = [line.split("[FF512] ", 1)[1] for line in log.splitlines() if "[FF512] episode=" in line]
+        require(len(cfg) == 1, "missing or duplicate FF setup")
+        values = dict(pair.split("=", 1) for pair in cfg[0].split() if "=" in pair)
+        expected = {"AA": {"smaa": 2, "fxaa": 1}.get(effect, 0), "AO": int(effect == "ao"),
+                    "fog": int(effect == "fog"), "shafts": int(effect == "sun")}
+        require(all(values.get(k) == str(v) for k, v in expected.items()), "FF setup differs from pack")
+        last = samples[-1]
+        require(int(last["post"]) > 1 and int(last["depth"]) > 1 and
+                float(last.get("volume", "nan")) == expected["fog"], "wrong FF fog switch on device")
+        for field, switch in (("aa", "AA"), ("ao", "AO"), ("rays", "shafts")):
+            count = int(last.get(field, "-1"))
+            require(count > 1 if expected[switch] else count == 0, "wrong FF pass count: "+field)
+        if effect == "sun":
+            require(int(last.get("sky", "0")) > 1, "no FF sky capture")
+        if effect == "fog":
+            density = float(last.get("density", "nan"))
+            require(math.isfinite(density) and density > 0, "no FF fog density")
+
+
+def watch_name(name):
+    require(len(name) <= 23 and re.fullmatch(r"[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.[a-zA-Z0-9]{3}", name),
+            "expected one CE model or texture file name")
+    return name
+
+
+def selection(log, name):
+    """Keep ambiguous selections observable. The stream state says nothing about visibility."""
+    watch_name(name)
+    lines = [line.partition("[FoldSelection] ")[2] for line in log.splitlines() if "[FoldSelection] " in line]
+    require(lines and lines[0] == "watch="+name, "missing or wrong CE member watch")
+    prefix = "name="+name+" state="
+    require(all(line.startswith(prefix) for line in lines[1:]), "mixed CE member watches")
+    samples = [line[len(prefix):] for line in lines[1:]]
+    reports = [s for s in samples if s.split(" ", 1)[0] in ("retained", "unconfirmed", "changed")]
+    stable = re.compile(r"retained id=(\d+) slot=(\d+) bytes=(\d+) img=([^/\\]+\.img) stream=([0-3])", re.I)
+    pair = [stable.fullmatch(s) for s in reports]
+    result = dict(name=name, samples=samples, retained=False)
+    if (len(pair) == 2 and all(pair) and not any(s.startswith("unknown") for s in samples)
+            and pair[0].groups()[:4] == pair[1].groups()[:4]):
+        index, slot, size, image, _ = pair[0].groups()
+        selected = f"accepted id={index} slot={slot} bytes={size} img={image} stream="
+        if any(s.startswith(selected) for s in samples[:samples.index(reports[0])]):
+            result.update(retained=True, image=image, size=int(size), stream=[int(m[5]) for m in pair])
+    return result
 
 
 def receipt(log, pack):
@@ -185,7 +271,7 @@ def receipt(log, pack):
     missing = set(registered) - set(opened)
     require(not missing, f"IMG files not opened: {sorted(missing)}")
     if pack["tier"] == "shaders":
-        check_renderer(log, opened)
+        check_renderer(log, opened, pack.get("effect"))
     else:
         require("[FF512]" not in log and not any(p.lower().endswith(".fxc") for p in opened),
                 "unexpected FF renderer in data-only take")
@@ -200,10 +286,14 @@ def main():
     parser.add_argument("--supplement", type=Path, help="unmodified VF 2.5 interior tables under update/")
     parser.add_argument("--tier", choices=("data", "shaders"), default="data")
     parser.add_argument("--provider", choices=("both", "ff", "vf", "iv27"), default="both")
+    parser.add_argument("--effect", choices=EFFECTS, help="restore just one FF effect in a new private pack")
     parser.add_argument("--verify", action="store_true", help="rehash an existing pack without writing")
     a = parser.parse_args()
     try:
-        result = verify(a.out) if a.verify else build(a.out, a.ff2, a.vf_update, a.tier, a.provider, a.supplement)
+        if a.verify and a.effect:
+            parser.error("--verify reports the actual effect from the index")
+        result = verify(a.out) if a.verify else build(a.out, a.ff2, a.vf_update, a.tier,
+                                                      a.provider, a.supplement, a.effect)
         print(json.dumps(result, indent=2))
     except (OSError, ValueError, subprocess.SubprocessError, configparser.Error) as error:
         parser.error(str(error))
