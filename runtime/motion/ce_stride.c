@@ -623,6 +623,7 @@ void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags) {
     /* A task has to start while observed. A held block, a pre-existing
      * reaction or a repeated tick is not a new impact. */
     const int jab = result == 0xc43ca0e8;
+    const int low_hit = result == 0x93ea53dbu; /* Hit_Lowblow_L */
     uint64_t value = 0;
     flags &= ~GTA4_GUARD_RECEIVE;
     if (!flags || flags & ~(GTA4_GUARD_IMPACT|GTA4_GUARD_SLIP|GTA4_GUARD_ENTRY)) ped = 0;
@@ -633,17 +634,17 @@ void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags) {
         guard.offhand = 0;
         /* The jab starts at zero weight. A visible running stop gets
          * priority over the standing start. Measure it from its last sample. */
-        if ((jab || result == 0xe015df2bu) && (flags & GTA4_GUARD_ENTRY) && ped &&
+        if ((jab || result == 0xe015df2bu || low_hit) && (flags & GTA4_GUARD_ENTRY) && ped &&
                 walking.ped == ped && walking.skel &&
                 ms-walking.ms < 100 && range_ok(ped, 0x7b8, GTA4_PROT_READ) &&
                 rd32(ped+0x398) && render_skeleton(ped) == walking.skel) {
             uint64_t last = __atomic_load_n(&published, __ATOMIC_RELAXED);
             if (walking.standing && (last >> 32) == (walking.skel | ARMS) &&
                     (last & (READY | 3u)) == (READY | OFFHAND)) {
-                /* Jab and Block_High_Intro both start at zero weight
-                 * and blend at 8/s. Give way over that same interval. */
+                /* Hold through the zero-weight entry. Jab and high block
+                 * blend at 8/s. The low hit takes over at 1000/s. */
                 guard.skel = walking.skel;
-                guard.duration = 125;
+                guard.duration = low_hit ? 1 : 125;
                 guard.offhand = READY;
                 guard.x = (((last>>9)&127)-64.f)/220.f;
                 guard.y = (((last>>2)&127)-64.f)/220.f;
