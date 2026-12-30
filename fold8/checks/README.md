@@ -17,6 +17,7 @@ All commands run from the repository root. Start with `python3 -B tools/check.py
 | Rain rendering and footstep ripples | `python3 -B fold8/checks/rain_paths_test.py` and `python3 -B fold8/checks/iv_ripple_draw_test.py` |
 | CE files and archive validation | `python3 -B fold8/checks/assets_test.py` and `python3 -B fold8/checks/ce_test.py` |
 | Can we identify four shadow passes? | `python3 -B fold8/checks/scene_passes_test.py` |
+| Can a queued sprite use a fresh copy after Present? | [Front-Order replay](#front-order) and `python3 -B fold8/checks/copy_order_test.py` |
 | Is the frame complete and comparable? | `python3 -B fold8/checks/frame_diff_test.py` |
 | Can core code stay independent? | `python3 -B tools/audit/boundaries.py --check-core` |
 | Full offline suite on macOS with Apple Clang | `python3 -B fold8/checks/verify.py` |
@@ -68,3 +69,10 @@ An empty `fold-park` requests the daytime control. Stage exactly `rainy` instead
 The Android importer targets `SGTA400` and accepts the known main IV CE structure up to 16 MiB. It leaves unsupported imports, including recognized episode titles, outside the profile. A successful transfer does not verify the game's checksum or a cold load. Export can copy other numbered slots without interpreting the campaign. The JVM test simulates Activity ownership and session state.
 
 Other scripts in this directory include device automation and experimental research tools. They are outside the quick checks. Review inputs and the [device rules](../STATUS.md) before running them. Never point them at your only copy of a profile.
+
+<a id="front-order"></a>
+### Front-Order replay
+
+For the completed, de-identified [two apartment observations](../STATUS.md#lab-front-order), use `python3 -B fold8/checks/copy_order.py "$R/Front-Order/r3front02"` from the repository root. Set `R` to the authorized local research directory. Check each pair of file hashes against the accompanying README before comparing results. The observer is `a045d06`, with the Front-Order export of `actions.csv` and the seven-column `frames.csv`. The reader checks input counts and order, including queue boundaries on the last unfinished frame. It accepts no camera or failed-draw evidence.
+
+Expect 301 target writes without a confirmed sprite in r3front01 and 678 writes with one matching sprite in r3front02. Frame 1303 requested the sprite before the write in queue 832 on frame 1304. The submission followed that write. A test restricted to requests in the current frame would miss it. The synthetic controls exercise both banks, generation reuse and a later request without a scene write. In that last case the write precedes the request, so the signed time difference is negative. A confirmed draw tells us about CPU submission only. Missing observations cannot authorize skipping a write.
