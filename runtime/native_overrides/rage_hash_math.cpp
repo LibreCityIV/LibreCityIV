@@ -817,6 +817,9 @@ extern "C" void gta4_native_grc_frustum_cull_sphere(CPU *c) {
 }
 
 /* 0x01213F30: cdecl(src_va, dst_va, count, rows, p1_va, p2_va) */
+#if defined(GTA4_FOLD8_CE) && defined(GTA4_HAVE_SIMD_VEC) && (defined(__ANDROID__) || defined(FOLD_WAVE_TEST))
+#include "fold8_wave_lab.h"
+#else
 extern "C" void gta4_native_rage_wave_accum(CPU *c) {
 #if defined(__clang__)
     // The CE mixer rounds products before addition and uses ordered operands.
@@ -870,6 +873,7 @@ extern "C" void gta4_native_rage_wave_accum(CPU *c) {
     }
     c->esp += 4u;
 }
+#endif
 
 static inline void ped_bone_xform_common(CPU *c, uint32_t bias) {
     uint32_t out_va = rd32(c->esp + 4u);
