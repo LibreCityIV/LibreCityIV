@@ -5,6 +5,13 @@
 
 void __real_L_0172D6A0(CPU *c);
 
+#ifdef GTA4_MAC_REPLY
+#include "ce_reply.h"
+#include "../host/fold8_trial.h"
+static int adaptive;
+/* Set by the dedicated Mac host before starting any game threads. */
+void gta4_mac_reply_timing(int latest) { adaptive = latest; }
+#else
 static int player_dodge(uint32_t term) {
     const uint32_t action = term - 0x48u;
     if (rd8(term) != 1 || rd32(term + 4) != 6 || rd32(term + 8) != 5 ||
@@ -53,8 +60,22 @@ static int edge_in_window(uint32_t pad, uint32_t older) {
     return (rd8(a) ^ invert) < 128 && (rd8(b) ^ invert) >= 128;
 }
 
+#endif
+
 void __wrap_L_0172D6A0(CPU *c) {
     const uint32_t sp = STACK_BASE(c) + c->esp;
+#ifdef GTA4_MAC_REPLY
+    /* Mac comparison only. Leave dodge and every successful input intact.
+     * The CE function reuses its argument, save the entry values first. */
+    const uint32_t caller = rd32(sp), term = c->ecx, pad = rd32(sp + 4);
+    __real_L_0172D6A0(c);
+    if (!(c->eax & 255) && (adaptive ? gta4_reply_adaptive(caller, term, pad)
+                                  : gta4_reply_same_sample(caller, term, pad))) {
+        c->eax |= 1;
+        GTA4_TRIAL_LOG("duel_reply ms=%u act=%08x adaptive=%d", rd32(GVA(0x01B035B4u)),
+                       rd32(term - 0x60), adaptive);
+    }
+#else
     if (rd32(sp) != 0x0172FBE0u) { /* first term of an AND in L_0172F9F0 */
         __real_L_0172D6A0(c);
         return;
@@ -64,4 +85,5 @@ void __wrap_L_0172D6A0(CPU *c) {
     __real_L_0172D6A0(c);
     if (!(c->eax & 255) && pad && player_dodge(term) && edge_in_window(pad, c->ecx))
         c->eax |= 1; /* caller immediately tests AL */
+#endif
 }

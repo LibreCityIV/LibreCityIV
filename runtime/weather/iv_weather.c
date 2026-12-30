@@ -13,6 +13,16 @@
 enum { RAIN_COPY, REFLECTION_Y, WET_DIRECTIONAL, WET_DIRECTIONAL_ALT, SAMPLE_COUNT };
 static uint32_t next_sample[SAMPLE_COUNT];
 
+/* IV allocates the rain simulation at 00FBAB2B/00FBAB5A. Opening a mod's
+ * visualsettings.dat alone does not establish which grid the city uses. */
+#if defined(GTA4_MAC_CITY) && defined(GTA4_MAC_VISUAL)
+#define RAIN_GRID_FORMAT " grid_w=%u grid_h=%u"
+#define RAIN_GRID_ARGS(base) , rd32((base) - 0x10), rd32((base) - 0x0c)
+#else
+#define RAIN_GRID_FORMAT ""
+#define RAIN_GRID_ARGS(base)
+#endif
+
 /* Bound log traffic independently for each hook. Use the same game clock as
  * the effects, including the stock run, and restart on a save/time reset. */
 static int sample_due(unsigned stream, uint32_t now) {
@@ -39,14 +49,14 @@ typedef struct {
     int valid, wet_pass;
 } WetSurface;
 
-static int reflections_enabled;
+static int reflection_mode;
 #if WEATHER_TRIAL
 /* Only reached from the isolated comparison after car playback. The surface
  * history continues evolving even when diagnostic output A bypasses it. */
 static int comparison = -1;
 static uint32_t trial_origin;
 int gta4_trial_weather(int stage, int dry) {
-    if (stage >= 0 && (stage > 7 || reflections_enabled != !!dry || gusts_enabled != !dry)) return 0;
+    if (stage >= 0 && (stage > 7 || reflection_mode != !!dry || gusts_enabled != !dry)) return 0;
     if (stage >= 6) __atomic_store_n(&trial_origin, rd32(GVA(0x01B035B4u)), __ATOMIC_RELAXED);
     __atomic_store_n(&comparison, stage, __ATOMIC_RELEASE);
     return 1;
@@ -62,7 +72,7 @@ void gta4_weather_start(int wet_reflections, int rain_gusts) {
     gta4_ce_gust_reset();
     gusts_enabled = rain_gusts;
 #if !defined(__ANDROID__) || defined(GTA4_PASS953)
-    reflections_enabled = wet_reflections;
+    reflection_mode = wet_reflections;
     surface = (WetSurface){0};
 #else
     (void)wet_reflections;
@@ -70,7 +80,7 @@ void gta4_weather_start(int wet_reflections, int rain_gusts) {
 #if WEATHER_TRIAL
     gta4_trial_weather(-1, 0);
     for (unsigned i = 0; i < SAMPLE_COUNT; ++i) next_sample[i] = 0;
-    WEATHER_LOG("weather reflections=%d gusts=%d", reflections_enabled, gusts_enabled);
+    WEATHER_LOG("weather reflections=%d gusts=%d", reflection_mode, gusts_enabled);
 #endif
 }
 
@@ -106,7 +116,7 @@ static float reflectivity(WetSurface *s, uint32_t now, float wet) {
  * original first so all other registers, flags and stack writes survive.
  * The slot is shared by the stencil-selected deferred reflection pass. */
 void __wrap_L_0147FBF0(CPU *c) {
-    int adjust = (reflections_enabled || WEATHER_TRIAL) && rd32(c->esp) == 0x0144D6C0u;
+    int adjust = (reflection_mode || WEATHER_TRIAL) && rd32(c->esp) == 0x0144D6C0u;
     __real_L_0147FBF0(c);
     if (!adjust) return;
 
@@ -117,7 +127,7 @@ void __wrap_L_0147FBF0(CPU *c) {
     double original = *out;
     uint32_t ms = game_time_ms();
     int mission = mission_active();
-    if (!reflections_enabled) goto report_reflection;
+    if (!reflection_mode) goto report_reflection;
 #endif
     pthread_mutex_lock(&surface_lock);
     if (mission_active() || !(wet >= 0 && wet <= 1 && strength > 0 && strength <= 1)
@@ -125,9 +135,19 @@ void __wrap_L_0147FBF0(CPU *c) {
         surface.valid = 0;
     } else {
         float level = reflectivity(&surface, game_time_ms(), wet);
-        /* Only extend a real wet period. Never initiate a wet pass from
-         * a dry save, a sub-threshold drizzle or a discarded timeline. */
-        surface.wet_pass = wet > 0.1f || (surface.wet_pass && level - wet > 0.01f);
+        if (reflection_mode == GTA4_WET_FADE) {
+            /* A bright residual would pop when IV switches the pass off.
+             * Fade only the extra light over the last .4 -> .1 of rain. */
+            if (wet <= .1f) level = wet;
+            else if (wet < .4f) {
+                float t = (wet - .1f) / .3f;
+                level = wet + (level - wet) * (t*t*(3 - 2*t));
+            }
+        } else {
+            /* Only extend a real wet period. Never initiate a wet pass from
+             * a dry save, a sub-threshold drizzle or a discarded timeline. */
+            surface.wet_pass = wet > 0.1f || (surface.wet_pass && level - wet > 0.01f);
+        }
         if (level != wet) *out = (double)(strength * level);
     }
     pthread_mutex_unlock(&surface_lock);
@@ -144,13 +164,13 @@ report_reflection:
  * Select IV's wet variant only for the two directional lighting calls.
  * Leave the global wet flag, shader bindings and other passes alone. */
 void __wrap_L_01456AB0(CPU *c) {
-    uint32_t pc = (reflections_enabled || WEATHER_TRIAL) ? rd32(c->esp) : 0;
+    uint32_t pc = (reflection_mode == GTA4_WET_EXTEND || WEATHER_TRIAL) ? rd32(c->esp) : 0;
     __real_L_01456AB0(c);
     if (pc != 0x01463580u && pc != 0x0146359Bu) return;
 #if WEATHER_TRIAL
     uint32_t ms = game_time_ms();
     int mission = mission_active(), original = R8L(c->eax);
-    if (!reflections_enabled || original || mission ||
+    if (reflection_mode != GTA4_WET_EXTEND || original || mission ||
         (trial_stage() >= 0 && !(trial_stage() & 1))) goto report_wet_pass;
 #else
     if (R8L(c->eax) || mission_active()) return;
@@ -216,9 +236,10 @@ void __wrap_L_015B5D20(CPU *c) {
     int tech = gta4_ce_gust(working, ms, gusts_enabled && !mission ? CE_GUST_ON : CE_GUST_OFF);
 #if WEATHER_TRIAL
     if (sample_due(RAIN_COPY, ms))
-        WEATHER_LOG("rain ms=%u mission=%d x=%.7g y=%.7g z=%.7g out_x=%.7g out_y=%.7g out_z=%.7g tech=%d",
+        WEATHER_LOG("rain ms=%u mission=%d x=%.7g y=%.7g z=%.7g out_x=%.7g out_y=%.7g out_z=%.7g tech=%d"
+                    RAIN_GRID_FORMAT,
                     ms, mission, x, y, z, rdf32(working + 0x40), rdf32(working + 0x44),
-                    rdf32(working + 0x48), tech);
+                    rdf32(working + 0x48), tech RAIN_GRID_ARGS(working));
 #else
     (void)tech;
 #endif

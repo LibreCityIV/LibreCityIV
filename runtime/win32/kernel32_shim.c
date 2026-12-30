@@ -406,11 +406,17 @@ void gta4_vfs_clear_virtual_files(void) {
     pthread_mutex_unlock(&g_vfs_lock);
 }
 
+#ifdef GTA4_MAC_MODS
+#include "fold_modpack.h"
+#else
+#define pack_read_only(host) 0
+#endif
+
 static int vfs_try_open_memory(const char *win_path, const char *host_path,
                                uint8_t **out_buf, size_t *out_size, int *out_need_free) {
     char rel_lower[256];
     normalize_rel_lower(win_path, rel_lower, sizeof(rel_lower));
-    if (!rel_lower[0]) return 0;
+    if (!rel_lower[0] || pack_read_only(host_path)) return 0;
 
     pthread_mutex_lock(&g_vfs_lock);
     gta4_vfs_overlay_cb cb = g_vfs_overlay_cb;
@@ -1082,6 +1088,12 @@ int gta4_win32_resolve_path(const char *win_path, char *out_host, size_t cap, in
     if (norm[0] == '/') {
         resolve_case_insensitive("/", norm, out_host, cap, for_write, 1);
     } else {
+#ifdef GTA4_MAC_MODS
+        if (g_pack && !*p) {
+            int found = gta4_win32_modpack_path(norm, out_host, cap);
+            if (found) return found > 0 ? 0 : -1;
+        }
+#endif
         if (!for_write && strcmp(g_game_writable_dir, g_game_dir) != 0) {
             char cand_w[1024];
             resolve_case_insensitive(g_game_writable_dir, norm, cand_w, sizeof(cand_w), 0, 0);
@@ -1534,7 +1546,7 @@ int gta4_import_iv_slot(const char *target_path, const void *data, size_t size) 
 static int recover_claimed_file(const char *target_path) {
     if (!target_path || !target_path[0]) return -1;
     /* Attribute queries on a backup must not consume the slot's .bak.tmp. */
-    if (slot_sidecar(target_path)) return 0;
+    if (slot_sidecar(target_path) || pack_read_only(target_path)) return 0;
 
     char tmp_path[1060];
     char bak_path[1060];
@@ -3267,6 +3279,9 @@ void gta4_win32_shutdown(void) {
     g_mod_count = g_mod_base_count;
     pthread_mutex_unlock(&g_mod_lock);
 
+#ifdef GTA4_MAC_MODS
+    pack_stop();
+#endif
     gta4_vfs_clear_virtual_files();
     gta4_win32_invalidate_path_cache();
     g_cmdline_a_va        = 0u;
@@ -5464,7 +5479,7 @@ static uint32_t open_win32_file(CPU *c, const char *win_path, uint32_t access,
     int want_write = (access & (0x40000000u | 0x10000000u | 0x0002u | 0x0004u)) ||
                      (disp == 1u) || (disp == 2u) || (disp == 4u) || (disp == 5u);
     gta4_win32_resolve_path(win_path, host_path, sizeof(host_path), want_write);
-    if (want_write && slot_sidecar(host_path)) {
+    if (want_write && (slot_sidecar(host_path) || pack_read_only(host_path))) {
         gta4_set_last_error(c, GTA4_ERROR_ACCESS_DENIED);
         return 0xFFFFFFFFu;
     }
@@ -5581,6 +5596,9 @@ static uint32_t open_win32_file(CPU *c, const char *win_path, uint32_t access,
         gta4_set_last_error(c, GTA4_ERROR_NOT_ENOUGH_MEMORY);
         return 0xFFFFFFFFu;
     }
+#ifdef GTA4_MAC_MODS
+    if (!want_write) pack_opened(host_path);
+#endif
     obj->u.file.fd            = fd;
     obj->u.file.writable      = is_writable_open;
     obj->u.file.is_overlapped = (flags_attrs & 0x40000000u) ? 1 : 0;
@@ -6218,8 +6236,8 @@ static uint32_t change_guest_file(const char *src, const char *dst, file_change_
 #endif
     uint32_t error = GTA4_ERROR_SUCCESS;
     struct stat st;
-    if ((dst && slot_sidecar(dst)) ||
-        ((op == FILE_DELETE || op == FILE_MOVE) && slot_sidecar(src))) {
+    if ((dst && (slot_sidecar(dst) || pack_read_only(dst))) ||
+        ((op == FILE_DELETE || op == FILE_MOVE) && (slot_sidecar(src) || pack_read_only(src)))) {
         error = GTA4_ERROR_ACCESS_DENIED;
     } else if (op == FILE_DELETE) {
         if (unlink(src)) error = GTA4_ERROR_FILE_NOT_FOUND;
@@ -6297,7 +6315,7 @@ static void k32_RemoveDirectoryA(CPU *c) {
     if (getenv("GTA4_TRACE_FILES")) {
         fprintf(stderr, "[VFS] GetFileAttributes('%s') -> '%s'\n", wp, hp);
     }
-    int ok = (rmdir(hp) == 0);
+    int ok = !pack_read_only(hp) && (rmdir(hp) == 0);
     if (ok) gta4_win32_invalidate_path_cache();
     GTA4_RET_STDCALL(c, 1, (uint32_t)ok);
 }
@@ -6354,6 +6372,26 @@ static void find_add_item_unique(kobj_t *obj, const char *name, uint32_t attrs, 
     it->mtime = mtime;
 }
 
+#ifdef GTA4_MAC_MODS
+static void pack_find(kobj_t *obj, const char *dir, const char *pattern, int *any) {
+    char mapped[256];
+    dir = pack_normalize_shader(dir, mapped);
+    size_t n = strlen(dir);
+    int update = !strcasecmp(dir, "update") || !strncasecmp(dir, "update/", 7);
+    for (size_t i = 0; i < g_pack->count; ++i) {
+        const fold_asset *asset = &g_pack->assets[i];
+        if (!update && asset->episodes) continue;
+        const char *name = asset->path + (update ? 0 : 7);
+        uint64_t size = asset->size;
+        if (strncasecmp(name, dir, n) || name[n] != '/' || strchr(name + n + 1, '/')) continue;
+        *any = 1;
+        const char *leaf = name + n + 1;
+        if (!fnmatch(pattern, leaf, FNM_CASEFOLD))
+            find_add_item_unique(obj, leaf, 0x80u, size, 1700000000u);
+    }
+}
+#endif
+
 static void find_scan_dir(kobj_t *obj, const char *dir_host, const char *pat_part, int *any_source) {
     DIR *d = opendir(dir_host);
     if (!d) return;
@@ -6406,6 +6444,9 @@ static int find_collect_matches(kobj_t *obj, const char *wp) {
             rel_norm[k] = (rel_p[k] == '\\') ? '/' : rel_p[k];
         }
         rel_norm[k] = '\0';
+#ifdef GTA4_MAC_MODS
+        if (g_pack) pack_find(obj, rel_norm, pat_part, &any_source);
+#endif
         if (is_update_overlay_rel(rel_norm)) {
             char upd_dir[1080], hp_u[1024];
             snprintf(upd_dir, sizeof(upd_dir), "update/%s", rel_norm);
@@ -6415,6 +6456,7 @@ static int find_collect_matches(kobj_t *obj, const char *wp) {
     }
 
     gta4_win32_resolve_path(dir_part, hp, sizeof(hp), 0);
+    if (pack_read_only(hp)) return any_source;
     find_scan_dir(obj, hp, pat_part, &any_source);
     return any_source;
 }

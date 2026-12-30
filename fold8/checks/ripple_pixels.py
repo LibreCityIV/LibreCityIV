@@ -205,8 +205,15 @@ def player_trigger(events, frames):
             contact["active"] == "1" and contact["wheel"] == "0" and
             contact.get("eligible", "1") == "1",
             "player step did not create an active puddle wave")
-    return dict(step=int(step["step"]), material=int(step["material"]), trigger="contact",
-                foot=int(step["foot"]), ms=step["ms"], mode=int(step["mode"]), site=int(walk["site"]))
+    result = dict(step=int(step["step"]), material=int(step["material"]), trigger="contact",
+                  foot=int(step["foot"]), ms=step["ms"], mode=int(step["mode"]), site=int(walk["site"]))
+    if "center_z" in contact:
+        # Both heights are rounded to millimetres. An older log has only the bone.
+        center = [iv_trial.number(contact[k]) for k in ("x", "y", "center_z")]
+        require(round(abs(center[2] - iv_trial.number(contact["z"])), 3) <= .351,
+                "step too far from the support plane")
+        result["center_xyz"] = center
+    return result
 
 
 def player_waves(events, trigger):

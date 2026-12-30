@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 import bench
-from ce_hooks import DIE, DODGE, DUEL, visual_hooks
+from ce_hooks import CITY, DIE, DODGE, DUEL, IMG_LIST, visual_hooks
 import scenes
 
 
@@ -21,6 +21,103 @@ class BenchTest(unittest.TestCase):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
+
+    def test_street_take_matches_its_actor_and_game_camera(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        lines = ["street ms=11 camera=game across=0",
+                 "duel_spawn ms=20 model=2fb107c1 street=1 across=0"]
+        events = scenes.iv_trial.parse("IvTrial: "+s for s in lines)
+        duel.check_view(events, "along", "factory")
+        for view, actor in (("across", "factory"), ("along", "builder"), (None, "factory")):
+            with self.assertRaises(ValueError):
+                duel.check_view(events, view, actor)
+        for wrong in (dict(camera="fixed"), dict(across="1"), dict(ms=21)):
+            with self.assertRaises(ValueError):
+                duel.check_view({**events, "street": [{**events["street"][0], **wrong}]},
+                                "along", "factory")
+
+    def test_combat_take_must_match_player_and_camera_options(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        lines = [
+            "street ms=11 camera=game across=0",
+            "duel_spawn ms=20 model=2fb107c1 street=1 across=0 hold=1 guard=3",
+            "duel_guard ms=1300 live=1 applied=5", "duel_fall ms=2400 t=0",
+            "duel_target ms=2400 held=1 same=0"]
+        events = scenes.iv_trial.parse("IvTrial: "+s for s in lines)
+        duel.check_view(events, "along", "factory", True, 3)
+        with self.assertRaises(ValueError):
+            duel.check_view(events, "along", "factory")
+        for change in (dict(duel_guard=[]), dict(duel_target=[]), dict(duel_target=[dict(held="0")])):
+            with self.assertRaises(ValueError):
+                duel.check_view({**events, **change}, "along", "factory", True, 3)
+
+    def test_street_activity_needs_real_start_end_and_matched_mode(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        lines = [
+            "weather gusts=0 reflections=0", "ripple_start enabled=0", "getup_start enabled=0",
+            "street ms=11 camera=game across=0", "city_start ms=55 name=sign mode=2 across=0",
+            "sign_touch ms=399 phase=1 armed=0", "sign_touch ms=770 phase=2 armed=0",
+            "city_end ms=15080 t=15025 applied=0"]
+        events = scenes.iv_trial.parse("IvTrial: "+s for s in lines)
+        report = duel.city_result(events, "along", "sign", 2)
+        self.assertEqual(report["sign_contacts"], 2)
+        self.assertFalse(report["detached"])
+        for change in (dict(city_start=[]), dict(city_end=[]), dict(duel_spawn=[{}]),
+                       dict(city_end=[dict(ms=15080,t=15025,applied=3)])):
+            with self.assertRaises(ValueError):
+                duel.city_result({**events, **change}, "along", "sign", 2)
+        with self.assertRaises(ValueError):
+            duel.city_result(events, "along", "sign", 3)
+
+    def test_rain_takes_need_a_real_pass_and_yield_to_other_reactions(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        lines = [
+            "weather gusts=1 reflections=1", "ripple_start enabled=1", "getup_start enabled=0",
+            "street ms=11 camera=game across=0", "city_start ms=55 name=rain mode=31 across=0",
+            "rain_ready ms=55 car=39da2754 walker=da0e92d1", "rain_drive ms=4356",
+            "rain_pass ms=5555 speed=8.9", "city_end ms=15080 t=15025 applied=0"]
+        events = scenes.iv_trial.parse("IvTrial: "+s for s in lines)
+        look = dict(ms=5580, free="1", request="1")
+        busy = dict(ms=5580, free="0", request="0")
+
+        def result(**change):
+            return duel.city_result({**events, **change}, "along", "rain", 31)
+
+        self.assertFalse(result()["splash"])
+        self.assertTrue(result(rain_splash=[look])["look_request"])
+        self.assertFalse(result(rain_splash=[busy])["look_request"])
+        for change in (dict(rain_drive=[]), dict(rain_pass=[dict(ms=4888, speed=0)]),
+                       dict(ripple_start=[dict(enabled="0")]), dict(rain_splash=[look, look]),
+                       dict(rain_splash=[dict(look, ms=50)]), dict(rain_splash=[dict(busy, request="1")])):
+            with self.assertRaises(ValueError):
+                result(**change)
+
+    def test_play_preview_has_no_fight_script_or_capture(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        paths = {k:self.root/k for k in ("host", "game", "vk")}
+        def finish(*args, **kw):
+            self.assertEqual(kw["env"]["GTA4_MAC_WATCH"], "1")
+            self.assertNotIn("GTA4_MAC_FD", kw["env"])
+            kw["stdout"].write(b"IvTrial: street ms=1 camera=game across=0\n"
+                               b"IvTrial: duel_spawn ms=2 model=2fb107c1 street=1 across=0\n"
+                               b"IvTrial: duel_play ms=3\n"+extra)
+            (out/"fold-pass953.result").write_text("OK play")
+            from contextlib import nullcontext
+            return nullcontext(SimpleNamespace(poll=lambda:0, returncode=0))
+        with patch.object(duel.subprocess, "Popen", side_effect=finish), \
+                patch.dict(duel.os.environ, GTA4_MAC_FD="4"):
+            out, extra = self.root, b""
+            self.assertEqual(duel.player_preview(paths,out,(960,540),"along","factory"),
+                             dict(status="played",sampled_presses=0))
+            out, extra = self.root/"scripted", b"IvTrial: duel_key ms=4 key=1\n"
+            out.mkdir()
+            with self.assertRaisesRegex(ValueError, "control the fight"):
+                duel.player_preview(paths,out,(960,540),"along","factory")
 
     def test_sparring_observations_do_not_imply_damage(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
@@ -57,7 +154,7 @@ class BenchTest(unittest.TestCase):
             duel.summarize(events,False)
         events["duel"].extend(dict(ms=i+80,moves=m+",00000000",hp="99,99",block="0")
                               for i,m in enumerate(("c43ca0e8","e015df2b","9c896fef","00000000","e015df2b")))
-        for mode, count in (("full",1195), ("guard",1191)):
+        for mode, count in (("full",1195), ("full-control",1195), ("guard",1191)):
             events["duel_spawn"][0]["rules"]=str(count)
             report=duel.summarize(events,*duel.guard.options(mode))
             self.assertEqual(report["straight_to_guard_ms"], [81])
@@ -95,6 +192,24 @@ class BenchTest(unittest.TestCase):
         for key, rows in (("duel_clone", []), ("duel_die", [hit,hit]), ("duel_clone",[dict(clone,anim="475")]),
                           ("duel_next",[dict(dispatch,same="0")]), ("paired_fall",[dict(gate,host_frame="122")])):
             self.assertIsNone(duel.paired_task({**events, key:rows}, 100))
+
+    def test_reply_and_dodge_trials_have_distinct_controls(self):
+        with patch.object(sys, "path", [str(bench.ROOT / "tools/motion"), *sys.path]):
+            import duel
+        dodge = " T ___wrap_L_0172D6A0\n"
+        initial = dodge + " T _gta4_reply_same_sample\n"
+        reply = initial + " T _gta4_mac_reply_timing\n"
+        self.assertEqual(duel.input_hooks("", "stock", False), (False, False))
+        self.assertEqual(duel.input_hooks(dodge, "full", False), (True, False))
+        for mode in ("reply", "both", "full-control"):
+            for adaptive in (False, True):
+                self.assertEqual(duel.input_hooks(reply, mode, adaptive), (False, True))
+        for mode in ("full", "stock", "guard", "feint"):
+            with self.assertRaisesRegex(ValueError, "200 ms"):
+                duel.input_hooks(reply, mode, False)
+        for symbols in ("", initial, dodge):
+            with self.assertRaisesRegex(ValueError, "adaptive"):
+                duel.input_hooks(symbols, "reply", True)
 
     def test_guard_and_punch_must_change_in_one_observed_pad_sample(self):
         with patch.object(sys, "path", [str(bench.ROOT / "tools/motion"), *sys.path]):
@@ -159,10 +274,24 @@ class BenchTest(unittest.TestCase):
             duel.wrist_step(fall,poses)
 
     def test_visual_hooks_follow_the_selected_runtime(self):
+        with self.assertRaises(ValueError):
+            visual_hooks(bench.ROOT, mods=True)
+        default = visual_hooks(bench.ROOT, duel=True, city=True)
+        self.assertNotIn(IMG_LIST, default)
+        self.assertEqual(visual_hooks(bench.ROOT, duel=True, city=True, mods=True),
+                         sorted(default + [IMG_LIST]))
+        self.assertEqual(re.findall(r"void __wrap_(L_[0-9A-F]{8})\(",
+                         (bench.ROOT/"runtime/win32/fold_mod_img.h").read_text()), [IMG_LIST])
         manifest = (bench.ROOT / "cmake/MacVisual.cmake").read_text()
         sources = re.findall(r"runtime/(?:weather|motion)/\w+\.c", manifest)
+        city = {"runtime/motion/ce_stride.c", "runtime/weather/iv_wheel_spray.c"}
+        self.assertTrue(city.issubset(sources))
+        self.assertCountEqual([h for p in city for h in re.findall(
+            r"void __wrap_(L_[0-9A-F]{8})\(", (bench.ROOT / p).read_text())], CITY)
+        with self.assertRaises(ValueError):
+            visual_hooks(bench.ROOT, city=True)
         for enabled in (False, True):
-            actual = sorted(name for src in sources if src != "runtime/motion/ce_fall.c"
+            actual = sorted(name for src in sources if src not in city and src != "runtime/motion/ce_fall.c"
                             if enabled or src != "runtime/motion/ce_dodge.c"
                             for name in re.findall(r"void __wrap_(L_[0-9A-F]{8})\(", (bench.ROOT / src).read_text()))
             self.assertEqual(visual_hooks(bench.ROOT, melee_dodge=enabled), actual)
@@ -178,6 +307,8 @@ class BenchTest(unittest.TestCase):
                              sorted([*actual, *DUEL]))
             self.assertEqual(visual_hooks(bench.ROOT, melee_dodge=enabled, duel=True),
                              sorted([*actual, *DUEL]))
+            self.assertEqual(visual_hooks(bench.ROOT, melee_dodge=enabled, duel=True, city=True),
+                             sorted([*actual, *DUEL, *CITY]))
         android = Path("android/app/src/main/cpp/CMakeLists.txt")
         (self.root / android).parent.mkdir(parents=True)
         raw = (bench.ROOT / android).read_text()

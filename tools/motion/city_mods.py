@@ -1,0 +1,213 @@
+"""Build a read-only IV city pack. Only user-supplied, pinned files may enter a take."""
+import argparse
+import configparser
+import csv
+from hashlib import sha256
+import json
+import math
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+import various
+
+ROOT = Path(__file__).resolve().parents[2]
+FF2 = "9ea29a57c889e2d4cea4bc2a7aa23f50c65d7711b9348f339be6dd71931767ad"
+# SDK6 source packs contain many other mods. Pin each resulting IV selection as
+# well as the individual files. Single providers are only for fault isolation.
+INDICES = {
+    ("data", "both"): "2bd65a343a9e0db8a18c27f43607274d484c207eb6bb2cfd34a74226d9126170",
+    ("shaders", "both"): "b997b581a78d709537ca7cfb220d5979238b9f7824ea43244063ccce346561b7",
+    ("data", "ff"): "0f0c5911a6705c3eccdffab52dd366a7f8001b2dea5703da0c2dd2c3c4928f53",
+    ("shaders", "ff"): "1d9a9a0afe197d17cca2b685195f0a8832f1dc88c76589b068483d38be49d4b6",
+    ("data", "vf"): "6b309cb0ee65a473b49a204ec607e949d69948f6ee119ab795c1bccac6dbf4e6",
+    ("data", "iv27"): "d26d98e266d2eccd6650807dad3a3aa0fc8dea294671ee7af30d8da5c5017e27",
+}
+LAYERS = ("vanilla", "enhanced", "experimental", "remake")
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def regular(path):
+    require(not path.is_symlink() and path.is_file() and path.stat().st_nlink == 1,
+            f"expected a private regular file: {path}")
+    return path
+
+
+def indexed(root, allowed):
+    require(not root.is_symlink() and not (root/"modpack").is_symlink(), "linked pack")
+    marker = regular(root/"fold-modpack")
+    require(marker.stat().st_size == 64, "invalid marker")
+    key = marker.read_bytes().decode("ascii")
+    require(key in allowed, "unknown pack, profile or provider")
+    index = regular(root/"modpack/index.tsv")
+    require(0 < index.stat().st_size < 2**21, "invalid index size")
+    raw = index.read_bytes()
+    require(sha256(raw).hexdigest() == key, "changed index")
+    return key, [line.split("\t") for line in raw.decode("ascii").splitlines()[1:]]
+
+
+def check_profile(pack):
+    cfg = configparser.ConfigParser(interpolation=None)
+    with regular(pack/"plugins/GTAIV.EFLC.FusionFix.cfg").open() as stream:
+        cfg.read_file(stream)
+    with (ROOT/"fold8/mods/profiles.tsv").open() as stream:
+        for row in csv.DictReader(stream, delimiter="\t"):
+            require(cfg.get(row["section"], row["key"], fallback=None) == row["ff2"],
+                    f"unexpected FF2 setting {row['key']}")
+
+
+def verify(root):
+    key, rows = indexed(root, INDICES.values())
+    tier, provider = next(pair for pair, value in INDICES.items() if value == key)
+    pack = root/"modpack"
+    for _, size, expected, name in rows:
+        path = pack/name
+        require(not any(parent.is_symlink() for parent in path.parents if parent.is_relative_to(pack))
+                and regular(path).stat().st_size == int(size), f"invalid pack file {name}")
+        digest = sha256()
+        with path.open("rb") as stream:
+            while chunk := stream.read(1024 * 1024):
+                digest.update(chunk)
+        require(digest.hexdigest() == expected, f"changed mod {name}")
+    if tier == "shaders":
+        check_profile(pack)
+    return dict(index=key, tier=tier, provider=provider, files=len(rows),
+                images=[name for kind, _, _, name in rows if kind == "img"])
+
+
+def select(ff2, update, tier, provider, supplement):
+    require((tier, provider) in INDICES, "shader tier requires FusionFix")
+    items = []
+    if provider != "vf":
+        require(ff2, "provide --ff2")
+        _, rows = indexed(ff2, {FF2})
+        check_profile(ff2/"modpack")
+        for kind, size, digest, name in rows:
+            if {"tlad", "tbogt"} & set(name.lower().split("/")[:-1]):
+                continue
+            if tier == "data" and (kind == "config" or name.startswith("update/common/shaders/")):
+                continue
+            items.append(((kind, size, digest, name), ff2/"modpack"/name))
+    if provider != "ff":
+        require(update, "provide --vf-update")
+        if provider == "iv27":
+            sources = {rel: update/rel for rel in various.select(update, "verified")}
+        else:
+            require(supplement, "provide --supplement with the three VF 2.5 interiors")
+            sources = various.select_full(update, supplement)
+        fingerprints = various.FILES | various.INTERIORS
+        for rel, source in sources.items():
+            size, digest = fingerprints[rel]
+            kind = "img" if rel in various.IMAGES else "file"
+            items.append(((kind, str(size), digest, "update/"+rel), source))
+    # Both pre-sorted IMG lists already have common before IV. Preserve FF
+    # then Various Fixes as in SDK6 modpack.registration and FF imgloader.
+    def order(item):
+        kind, _, _, name = item[0]
+        return ("img", "file", "config").index(kind), name if kind == "file" else ""
+    items.sort(key=order)
+    header = "fold8-mod-1\t" + ("ff512-fxc" if tier == "shaders" else "data")
+    index = ("\n".join([header] + ["\t".join(row) for row, _ in items]) + "\n").encode("ascii")
+    require(sha256(index).hexdigest() == INDICES[tier, provider], "unexpected IV selection or order")
+    return items, index
+
+
+def build(out, ff2, update, tier="data", provider="both", supplement=None):
+    require(not out.is_symlink() and not out.exists() and out.parent.is_dir(), "choose a fresh private path")
+    out = out.resolve()
+    require(not any((p/".git").exists() for p in out.parents), "do not store packs under Git")
+    require(not any(out.is_relative_to(p.resolve()) for p in (ff2, update, supplement) if p), "pack inside input")
+    items, index = select(ff2, update, tier, provider, supplement)
+    out.mkdir(mode=0o700)
+    try:
+        for row, src in items:
+            dst = out/"modpack"/row[3]
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            regular(src)
+            if sys.platform == "darwin":
+                subprocess.run(["/bin/cp", "-c", src.resolve(), dst], check=True)
+            else:
+                shutil.copyfile(src, dst)
+            dst.chmod(0o400)
+        (out/"modpack/index.tsv").write_bytes(index)
+        (out/"fold-modpack").write_bytes(sha256(index).hexdigest().encode("ascii"))
+        return verify(out)
+    except BaseException:
+        shutil.rmtree(out)
+        raise
+
+
+def layer_inputs(layer, pack, changes):
+    """Keep the original-content axis orthogonal to experimental rules."""
+    if layer is None:
+        require(pack is None, "--mod-pack requires an explicit --layer")
+        return None
+    require(layer in LAYERS, "unknown layer")
+    require(bool(changes) == (layer in ("experimental", "remake")),
+            "Vanilla/Enhanced need original rules, Experimental/Remake need a change")
+    require((pack is not None) == (layer in ("enhanced", "remake")),
+            "only Enhanced and Remake take a --mod-pack")
+    return verify(pack) if pack is not None else None
+
+
+def check_renderer(log, opened):
+    root = "update/common/shaders/win32_30/"
+    require({root+"gpuptfx_update.fxc", root+"deferred_lighting.fxc"} <= set(opened),
+            "FF lighting or rain FXC was not opened")
+    require("[FF512] episode=0 shaders=1 " in log and "[FF512] pre-alpha R32F " in log
+            and "[FF512] CE post " in log, "FusionFix did not reach the post pass")
+    samples = [dict(pair.split("=", 1) for pair in line.split("[FF512] ", 1)[1].split() if "=" in pair)
+               for line in log.splitlines() if "[FF512] post=" in line]
+    require(samples and all(row.get("failed") == "0" for row in samples), "FF post pass failed or not measured")
+    # Unmodified FF2. Check the device state after an actual CE post draw.
+    # Initial camera state during loading differs from the street.
+    require(any(int(row["post"]) > 1 and int(row["depth"]) > 1 and
+                math.isfinite(float(row["clip"])) and float(row["clip"]) > 0 and
+                math.isfinite(float(row["ratio"])) and float(row["ratio"]) > 1 and
+                all(float(row[k]) == 1 for k in ("tone", "unclamp", "filter", "tree"))
+                for row in samples), "no verified FF lighting constants on the device")
+
+
+def receipt(log, pack):
+    lines = [line.partition("[FoldPack] ")[2] for line in log.splitlines() if "[FoldPack] " in line]
+    if not pack:
+        require(not lines and "[FF512]" not in log, "unexpected mod access in a stock-content take")
+        return []
+    require(any(line.endswith("index="+pack["index"]) for line in lines), "no matching pack index")
+    registered = [line[9:] for line in lines if line.startswith("register ")]
+    opened = [line[5:] for line in lines if line.startswith("open ")]
+    require(registered == pack["images"], f"wrong IMG registration order: {registered}")
+    missing = set(registered) - set(opened)
+    require(not missing, f"IMG files not opened: {sorted(missing)}")
+    if pack["tier"] == "shaders":
+        check_renderer(log, opened)
+    else:
+        require("[FF512]" not in log and not any(p.lower().endswith(".fxc") for p in opened),
+                "unexpected FF renderer in data-only take")
+    return opened
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("out", type=Path)
+    parser.add_argument("--ff2", type=Path, help="directory with the original FF2 fold-modpack marker")
+    parser.add_argument("--vf-update", type=Path, help="local VF update directory (SDK6)")
+    parser.add_argument("--supplement", type=Path, help="unmodified VF 2.5 interior tables under update/")
+    parser.add_argument("--tier", choices=("data", "shaders"), default="data")
+    parser.add_argument("--provider", choices=("both", "ff", "vf", "iv27"), default="both")
+    parser.add_argument("--verify", action="store_true", help="rehash an existing pack without writing")
+    a = parser.parse_args()
+    try:
+        result = verify(a.out) if a.verify else build(a.out, a.ff2, a.vf_update, a.tier, a.provider, a.supplement)
+        print(json.dumps(result, indent=2))
+    except (OSError, ValueError, subprocess.SubprocessError, configparser.Error) as error:
+        parser.error(str(error))
+
+
+if __name__ == "__main__":
+    main()
