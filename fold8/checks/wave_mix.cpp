@@ -102,6 +102,38 @@ int main() {
         for (int i = 1; i <= 16; ++i) assert(rdss(base + 4 * i) == (i == 9 ? 3 : 2));
     }
 
+    // Even a zero gain must still multiply and accumulate each sample.
+    // The signed zero in lane zero changes after its first increment.
+    for (unsigned i = 0; i < 16; ++i) {
+        wrss(src + i * 4, 1);
+        wrss(dst + i * 4, -0.0f);
+    }
+    wrss(first, -0.0f);
+    wrss(last, 0.0f);
+    mix(src, dst, 16, 1);
+    assert(rd32(dst) == 0x80000000u && rd32(dst + 16) == 0);
+
+    wrss(first, 0.0f);
+    wr32(src, 0x7f800000u);
+    wrss(dst + 4, -0.0f);
+    mix(src, dst, 16, 1);
+    assert((rd32(dst) & 0x7fffffffu) > 0x7f800000u);
+    assert(rd32(dst + 4) == 0);
+
+    // The first row overwrites the next row's start gain before it is read.
+    for (unsigned i = 0; i < 16; ++i) {
+        wrss(src + i * 4, 1);
+        wrss(first + i * 4, 0);
+    }
+    wrss(first, 0.5f);
+    wrss(first + 4, 0.25f);
+    wrss(last, 0.5f);
+    wrss(last + 4, 0.75f);
+    mix(src, first, 8, 2);
+    assert(rdss(first + 4) == 0.75f);
+    for (unsigned i = 8; i < 16; ++i) assert(rdss(first + i * 4) == 0.75f);
+
+
     wrss(first, 0);
     wrss(last, 1);
     wrss(first + 4, 1);
