@@ -225,7 +225,11 @@ footer {padding:26px 0 42px;color:var(--muted);font-size:14px;gap:12px 25px;flex
   .route li:first-child::after {background:linear-gradient(var(--gold),var(--rule))}
 }
 
-/* The Builder diagram and the three steps share the same reading order. */
+/* Builder downloads and setup */
+.downloads {margin-top:22px;gap:14px}
+.downloads .primary {display:flex;align-items:center;justify-content:center;gap:10px}
+.downloads svg {fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.downloads a:not(.primary) {padding:10px;color:var(--light)}
 .build-flow {display:grid;grid-template-columns:1.04fr 1fr;gap:4%;align-items:center;margin-top:24px}
 .build-flow img {width:100%}
 .build-flow ol {margin:0;padding:0;list-style:none;counter-reset:step}
@@ -242,4 +246,7 @@ footer {padding:26px 0 42px;color:var(--muted);font-size:14px;gap:12px 25px;flex
 @media(max-width:870px) {
   .build-flow {grid-template-columns:1fr;gap:21px}
   .build-flow img {max-width:600px}
+}
+@media(max-width:520px) {
+  .downloads {display:grid;gap:10px;text-align:center}
 }

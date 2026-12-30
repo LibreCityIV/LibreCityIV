@@ -13,6 +13,16 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def check_overviews(*, sync=False):
     """Keep both project overviews on Pages in sync with their READMEs."""
+    releases = "https://github.com/LibreCityIV/LibreCityIV/releases/"
+    manifest = json.loads((ROOT / ".recomp.json").read_text(encoding="utf-8"))
+    tags = [row["url"] for row in manifest["links"] if row["url"].startswith(releases + "tag/builder-v")]
+    if len(tags) != 1:
+        sys.exit("Expected one public Builder release in .recomp.json")
+    version = tags[0].rsplit("/", 1)[1]
+    downloads = [tags[0]] + [
+        f"{releases}download/{version}/LibreCity-IV-Builder-{platform}.zip"
+        for platform in ("macOS-arm64", "Windows-x64")
+    ]
     for source, target in (("README.md", "site/index.html"), ("docs/ru.md", "site/ru.html")):
         text = (ROOT / source).read_text(encoding="utf-8")
         page = ROOT / target
@@ -35,6 +45,10 @@ def check_overviews(*, sync=False):
             marker = r"<h3>[^<]+</h3><p>[^<]+</p>"
             if not rows or len(rows) != len(re.findall(marker, block)):
                 sys.exit(f"Check the {section} entries in {source} and {target}")
+            if section == "builder":
+                for url in downloads:
+                    if summary.count(f"]({url})") != 1 or block.count(f'href="{url}"') != 1:
+                        sys.exit(f"Check the Builder download in {source} and {target}: {url}")
             if section == "mods":
                 intro = re.search(r"^## .+\n\n([^\n]+)\n\n- ", summary, re.M)
                 if not intro or not re.search(r"</h2>\s*<p>[^<]+</p>", block):

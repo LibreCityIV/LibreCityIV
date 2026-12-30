@@ -8,6 +8,8 @@ import hashlib
 # No web sessions, credentials, site scraping or third-party mirrors.
 FF = "https://github.com/ThirteenAG/GTAIV.EFLC.FusionFix/releases/"
 VF = "https://github.com/valentyn-l/GTAIV.EFLC.Various.Fixes/releases/"
+CONSOLE = "https://github.com/Tomasak/Console-Visuals/releases/"
+TREES = "https://discord.com/channels/693286101686812722/1551212072711225345/1551212560999522326"
 NEXUS = "https://www.nexusmods.com/gta4/mods/"
 DIRECT = {
     "fusionfix": [
@@ -19,9 +21,19 @@ DIRECT = {
             (1073741824, "2d08c5ebe7487ab15e59c756a9a4bd42049e4a3d1abcd20a53ed1111135bdd7d"),
             (1073741824, "8943c35e5a24ba8f1d0e851a4dff0d60b48279c79d0e46b8995f60d1274dab09"),
             (133733054, "d75187ecb002e5ddab2c6b4f6ccb38e84252727240ecab83f128399f4a18b498")), 1)],
+    "anims": [(CONSOLE + "download/latest/Console.Anims.zip", 25243416,
+                    "98e0df1c643fe87660550fbcd8eb05427c8a879136e98b6f9bc643fddbc973df")],
+    "fences": [(CONSOLE + "download/latest/Console.Fences.zip", 1350249,
+                    "201c1c88987375085a6e1e8ecbc6120983ce19b7894cabba19ad1254ce14b37f")],
+    "peds": [(CONSOLE + "download/latest/Console.Peds.zip", 91869186,
+                    "a16def19ab0b5156ff424ea2887ab78966d47442d02871014d8dbb4a91429c21")],
+    "console-trees": [(CONSOLE + "download/latest/Console.Vegetation.zip", 13290075,
+                    "2b5e59ba09f98b60842ec8ca64a1dd34779e58e4a9e6891d92413de27c39075d")],
 }
 # Author pages that require a browser. Never automate a login or a download gate.
 BROWSER = {
+    "ray": (959, "Ray Boccino Shirt Fix"),
+    "roads": (846, "Vanilla Friendly Roads"),
     "clothing": (1354, "Clothing Props Fix Overhaul"),
     "statue": (1756, "Statue of Happiness LOD Fix"),
     "grass": (1489, "Better Procedural Grass"),
@@ -33,7 +45,7 @@ BROWSER = {
     "vehicles": (282, "Complete Edition Vehicle Pack"),
     "vegetation": (806, "Restored Vegetation"),
 }
-# The packager must explicitly classify new IDs. Only these may enter a bundle.
+# Only the private --modpack mode can copy these files. Public builds use --catalog.
 BUNDLED = {"trees", "ray", "roads",
            "anims", "fences", "peds", "console-trees"}
 
@@ -57,6 +69,12 @@ def request(key, name):
     if key == "fusionfix":
         return dict(name=name, url=FF + "tag/v5.1.2",
                     hint_en="GTAIV.EFLC.FusionFix.zip", hint_ru="GTAIV.EFLC.FusionFix.zip")
+    if key == "trees":
+        return dict(name=name, url=TREES, hint_en="Better Tree LODs · nidzo (Discord)",
+                    hint_ru="Better Tree LODs · nidzo (Discord)")
+    if key in DIRECT:
+        filename = DIRECT[key][0][0].rsplit("/", 1)[1]
+        return dict(name=name, url=CONSOLE + "tag/latest", hint_en=filename, hint_ru=filename)
     return dict(name=name, url=None, hint_ru="Выберите папку с модом", hint_en="Select the mod folder")
 
 

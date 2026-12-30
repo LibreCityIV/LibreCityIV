@@ -4,18 +4,20 @@
 
 LibreCity IV — нативный порт GTA IV для телефонов и планшетов. Перекомпилируем код ПК-версии с x86 под ARM64, графику Direct3D 9 выводим через Vulkan с помощью DXVK.
 
-**Доступны исходники порта и Builder.** Готовых установщиков пока нет. Для сборки нужна своя копия GTA IV PC Complete Edition 1.2.0.59. Тестовая конфигурация использует Turnip для Adreno A8xx.
+Для сборки нужна своя копия **GTA IV PC Complete Edition 1.2.0.59**. Тестируем на Adreno A8xx с драйвером Turnip.
 
 [English](../README.md) · [Сайт](https://librecityiv.github.io/LibreCityIV/ru.html) · [Что изменилось](../CHANGELOG.md#ru) · [Совместимость и сборка](build.md#android-target)
 
 <a id="builder"></a>
 ## LibreCity IV Builder
 
-- **Папка игры** — выберите папку GTA IV на macOS (Apple Silicon) или Windows x64. Builder проверит версию GTAIV.exe.
-- **Моды** — в версии с каталогом выберите нужные моды из 19 доступных или отключите все. Для некоторых архивов понадобится браузер.
-- **APK** — Builder собирает и подписывает приложение на вашем компьютере. Файлы игры нужно перенести на устройство отдельно.
+**Скачать** &nbsp; [**↓ macOS 13+ · Apple silicon**](https://github.com/LibreCityIV/LibreCityIV/releases/download/builder-v0.1.0/LibreCity-IV-Builder-macOS-arm64.zip) &nbsp; [**↓ Windows x64**](https://github.com/LibreCityIV/LibreCityIV/releases/download/builder-v0.1.0/LibreCity-IV-Builder-Windows-x64.zip) &nbsp; [Релиз 0.1.0 · SHA-256](https://github.com/LibreCityIV/LibreCityIV/releases/tag/builder-v0.1.0)
 
-[Исходники и сборка Builder](../builder/README.md) · [Каталог и авторы модов](../builder/MODS.md)
+- **Моды** — распакуйте ZIP и откройте Builder. По умолчанию выбраны 6 из 19 модов. Можно изменить набор или отключить все.
+- **Папка игры** — выберите папку GTA IV. Builder проверит GTAIV.exe и скачает моды. Некоторые архивы нужно получить на странице автора.
+- **APK** — Builder соберёт и подпишет приложение на вашем компьютере. Файлы игры перенесите на Android отдельно.
+
+[Установка и расположение файлов](../builder/README.md) · [Каталог и авторы модов](../builder/MODS.md)
 
 <a id="progress"></a>
 ## Что изменили в движке

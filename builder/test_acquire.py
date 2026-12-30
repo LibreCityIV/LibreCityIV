@@ -40,9 +40,11 @@ class LibraryTests(unittest.TestCase):
         self.lib = acquire.Library(self.base, self.root, noop, noop)
 
     def test_policy_is_exhaustive_and_disjoint(self):
-        classified = [*sources.BUNDLED, *sources.BROWSER, *sources.DIRECT]
+        classified = ["trees", *sources.BROWSER, *sources.DIRECT]
         self.assertCountEqual(classified, mods.IDS)
-        self.assertEqual(set(sources.DIRECT), {"fusionfix", "various"})
+        self.assertEqual(set(sources.DIRECT), {"fusionfix", "various", "peds", "anims", "console-trees", "fences"})
+        for key in mods.IDS:
+            self.assertTrue(sources.request(key, key)["url"].startswith("https://"))
         self.assertTrue({"clothing", "statue", "interiors", "glass", "graffiti"} <= set(sources.BROWSER))
         for key in sources.DIRECT:
             for url, size, digest in sources.DIRECT[key]:
@@ -50,6 +52,22 @@ class LibraryTests(unittest.TestCase):
                 self.assertRegex(digest, r"^[0-9a-f]{64}$")
         for a in mods.assets():
             self.assertTrue(a.owners <= sources.BUNDLED or a.owners.isdisjoint(sources.BUNDLED))
+
+    def test_public_catalog_includes_only_credits(self):
+        bundle.mod_library(self.base)
+        self.assertEqual([p.name for p in (self.base / "mods").iterdir()], ["Credits.txt"])
+        catalog = mods.catalog(self.base)
+        self.assertEqual(len(catalog), 19)
+        self.assertEqual(sum(m["default"] for m in catalog), 6)
+
+    def test_public_sources_match_only_selected_downloads(self):
+        for key, name in [("trees", "Better.Tree.LODs.img"), ("trees", "Better Tree LODs.7z"),
+                          ("roads", "Roads-846-1.zip"), ("ray", "Ray-959-1.zip"),
+                          ("console-trees", "Console.Vegetation.zip")]:
+            with self.subTest(key=key):
+                self.assertTrue(acquire.candidate(Path(name), {key}))
+                self.assertFalse(acquire.candidate(Path(name), {"various"}))
+        self.assertFalse(acquire.candidate(Path("unknown.img"), {"trees"}))
 
     def test_only_bundled_entries_are_copied(self):
         allowed = asset("trees", b"allowed", "tree.img")

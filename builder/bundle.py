@@ -1,4 +1,4 @@
-"""Assemble a private offline desktop folder from a prepared kit and local tools."""
+"""Assemble a desktop application from a prepared kit and local tools."""
 import argparse
 import hashlib
 import json
@@ -52,33 +52,37 @@ def ndk_files(opts, base):
           *(["libwinpthread-1.dll", "lib64/libwinpthread-1.dll"] if win else ["lib64/libc++.dylib"])])
 
 
-def mac_app(dest, opts):
+def mac_launcher(dest):
     contents = dest / "Contents"
     (contents / "MacOS").mkdir(parents=True)
     plist = dict(CFBundleName=TITLE, CFBundleExecutable="Builder", CFBundlePackageType="APPL",
                  CFBundleIdentifier="org.librecityiv.builder", CFBundleVersion="1",
+                 CFBundleShortVersionString="0.1.0",
                  NSHighResolutionCapable=True, LSMinimumSystemVersion="13.0")
     (contents / "Info.plist").write_bytes(plistlib.dumps(plist))
     start = contents / "MacOS/Builder"
-    start.write_text("""#!/bin/sh
-set -eu
-unset TCL_LIBRARY TK_LIBRARY LIBCAPSTONE_PATH PYTHONHOME PYTHONPATH
-cd "$(dirname "$0")/../Resources"
-exec ./python/bin/python3 -I -B -X utf8 ./app/main.py
-""")
-    start.chmod(0o755)
+    subprocess.run(["cc", "-arch", "arm64", "-mmacosx-version-min=13.0", "-Os", "-Wall",
+                    "-Wextra", "-Werror", HERE / "launcher_mac.c", "-o", start], check=True)
     base = contents / "Resources"
     base.mkdir()
+    return base
+
+
+def mac_app(dest, opts):
+    base = mac_launcher(dest)
     subprocess.run([opts.java / "bin/jlink", "--add-modules", "java.base,java.logging,jdk.crypto.ec",
                     "--strip-debug", "--no-header-files", "--no-man-pages", "--output", base / "java"],
                    check=True)
     return base
 
 
-def mod_library(base, pack):
+def mod_library(base, pack=None):
     """Only listed, unmodified files. Artist downloads and local merges stay on the user's PC."""
     dest = base / "mods"
     dest.mkdir()
+    shutil.copyfile(HERE / "MODS.md", dest / "Credits.txt")
+    if pack is None:
+        return
     for item in mods.assets():
         if not item.owners <= sources.BUNDLED:
             continue
@@ -87,7 +91,6 @@ def mod_library(base, pack):
         with target.open("rb") as f:
             if target.stat().st_size != item.size or hashlib.file_digest(f, "sha256").hexdigest() != item.sha:
                 raise ValueError(f"Incorrect mod input: {item.path}")
-    shutil.copyfile(HERE / "MODS.md", dest / "Credits.txt")
 
 
 def assemble(opts, dest):
@@ -99,16 +102,20 @@ def assemble(opts, dest):
         shutil.copytree(opts.java, base / "java")
     ndk_files(opts, base)
     shutil.copytree(opts.python, base / "python")
-    manifest = opts.kit / "kit.json"
+    install_app(base, opts.kit, opts.catalog, opts.modpack)
+
+
+def install_app(base, kit, catalog=False, modpack=None):
+    manifest = kit / "kit.json"
     files = json.loads(manifest.read_bytes())["files"]
     if any(Path(rel).is_absolute() or ".." in Path(rel).parts for rel in files):
         raise ValueError("Unsafe kit paths")
-    copy(opts.kit, base / "kit", ["kit.json", *files])
+    copy(kit, base / "kit", ["kit.json", *files])
     copy(HERE, base / "app", ["engine.py", "main.py", "window.py", "worker.py",
                               "mods.py", "assets.tsv", "inputs.py", "sources.py",
                               "acquire.py", "archives.py"])
-    if opts.modpack:
-        mod_library(base, opts.modpack)
+    if catalog or modpack:
+        mod_library(base, modpack)
     (base / "app/kit.sha256").write_text(hashlib.sha256(manifest.read_bytes()).hexdigest() + "\n")
 
 
@@ -117,7 +124,9 @@ def main():
     parser.add_argument("--target", choices=["mac", "windows"], required=True)
     for name in ("out", "kit", "ndk", "tools", "java", "python"):
         parser.add_argument("--" + name, type=Path, required=True)
-    parser.add_argument("--modpack", type=Path)
+    edition = parser.add_mutually_exclusive_group()
+    edition.add_argument("--catalog", action="store_true", help="Enable mod selection without bundling data")
+    edition.add_argument("--modpack", type=Path, help="Preload local files for a private build")
     opts = parser.parse_args()
     dest = opts.out.resolve()
     if dest.exists() or dest.is_relative_to(HERE.parent):

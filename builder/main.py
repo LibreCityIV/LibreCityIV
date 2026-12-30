@@ -17,7 +17,10 @@ def main():
 
     catalog = mods.catalog(engine.RUNTIME)
     for mod in catalog:
-        mod["browser"] = mod["id"] in sources.BROWSER
+        if mod["id"] in sources.BROWSER:
+            mod["browser"] = "Nexus Mods"
+        elif mod["id"] == "trees":
+            mod["browser"] = "Discord"
 
     def build(folder, report, cancel, selected):
         return engine.Build(engine.RUNTIME, home, report, cancel, selected).execute(folder)

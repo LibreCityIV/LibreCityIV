@@ -88,7 +88,7 @@ def _reveal(view, row, first=False):
         view.yview_scroll(int(top if top < 0 else bottom), "units")
 
 
-_ARCHIVES = (".zip", ".7z", ".rar", ".001", ".002", ".003")
+_ARCHIVES = (".zip", ".7z", ".rar", ".001", ".002", ".003", ".img")
 
 
 def _archives():
@@ -268,7 +268,7 @@ def _pick_mods(root, mods, selected, tr):
         box = ttk.Checkbutton(row, variable=value, command=update, takefocus=True)
         box.grid(row=0, column=0, sticky="nw", padx=(0, unit // 3))
         rows.append((row, box))
-        name = mod["name"] + ("  ·  Nexus Mods" if mod.get("browser") else "")
+        name = mod["name"] + ("  ·  " + mod["browser"] if mod.get("browser") else "")
         for line, label in enumerate((name, tr(mod["en"], mod["ru"]))):
             item = tk.Label(row, text=label, justify="left", bg=bg, fg=dim if line else text,
                             font=(family, 10, "normal" if line else "bold"), wraplength=unit * 27)

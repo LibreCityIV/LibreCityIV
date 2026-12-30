@@ -35,7 +35,7 @@
     <h1>GTA IV<br>на <em>Android</em></h1>
     <p>Нативный порт для телефонов и планшетов. Перекомпилируем код ПК-версии под ARM64. Графику Direct3D 9 выводим через Vulkan с помощью DXVK.</p>
     <div class="actions">
-     <a class="primary" href="#builder">Как собрать APK ↓</a>
+     <a class="primary" href="#builder">Скачать Builder ↓</a>
      <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/CHANGELOG.md#ru">Что изменилось ↗</a>
     </div>
    </div>
@@ -43,21 +43,25 @@
   </div>
  </section>
  <div class="notice"><div class="wrap">
-  <b>Доступны исходники.</b>
-  Нужна GTA IV PC Complete Edition 1.2.0.59. Проверяли с Turnip на Adreno A8xx.
+  Для сборки нужна своя копия <b>GTA IV PC Complete Edition 1.2.0.59</b>. Тестируем на Adreno A8xx с драйвером Turnip.
   <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/docs/build.md#android-target">Совместимость ↗</a>
  </div></div>
  <section class="wrap chapter" id="builder">
   <h2>LibreCity IV Builder</h2>
+  <div class="actions downloads">
+   <a class="primary" href="https://github.com/LibreCityIV/LibreCityIV/releases/download/builder-v0.1.0/LibreCity-IV-Builder-macOS-arm64.zip" aria-label="Скачать Builder для macOS 13+ · Apple silicon (ZIP)"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>macOS 13+ · Apple silicon</a>
+   <a class="primary" href="https://github.com/LibreCityIV/LibreCityIV/releases/download/builder-v0.1.0/LibreCity-IV-Builder-Windows-x64.zip" aria-label="Скачать Builder для Windows x64 (ZIP)"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Windows x64</a>
+   <a href="https://github.com/LibreCityIV/LibreCityIV/releases/tag/builder-v0.1.0">Релиз 0.1.0 · SHA-256 ↗</a>
+  </div>
   <div class="build-flow">
    <img src="builder.svg" width="600" height="222" alt="Папка GTA IV, выбор модов и подписанный APK">
    <ol>
-    <li><h3>Папка игры</h3><p>Выберите папку GTA IV на macOS (Apple Silicon) или Windows x64. Builder проверит версию GTAIV.exe.</p></li>
-    <li><h3>Моды</h3><p>В версии с каталогом выберите нужные моды из 19 доступных или отключите все. Для некоторых архивов понадобится браузер.</p></li>
-    <li><h3>APK</h3><p>Builder собирает и подписывает приложение на вашем компьютере. Файлы игры нужно перенести на устройство отдельно.</p></li>
+    <li><h3>Моды</h3><p>Распакуйте ZIP и откройте Builder. По умолчанию выбраны 6 из 19 модов. Можно изменить набор или отключить все.</p></li>
+    <li><h3>Папка игры</h3><p>Выберите папку GTA IV. Builder проверит GTAIV.exe и скачает моды. Некоторые архивы нужно получить на странице автора.</p></li>
+    <li><h3>APK</h3><p>Builder соберёт и подпишет приложение на вашем компьютере. Файлы игры перенесите на Android отдельно.</p></li>
    </ol>
   </div>
-  <div class="links"><a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/builder/README.md#prepare">Как собрать Builder ↗</a><a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/builder/MODS.md">Каталог и авторы ↗</a></div>
+  <div class="links"><a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/builder/README.md">Установка и расположение файлов ↗</a><a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/builder/MODS.md">Каталог и авторы ↗</a></div>
  </section>
  <section class="wrap chapter" id="progress">
   <h2>Что изменили в движке</h2>

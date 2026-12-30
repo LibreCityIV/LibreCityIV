@@ -27,6 +27,10 @@
       "url": "https://librecityiv.github.io/LibreCityIV/"
     },
     {
+      "label": "Builder for macOS and Windows",
+      "url": "https://github.com/LibreCityIV/LibreCityIV/releases/tag/builder-v0.1.0"
+    },
+    {
       "label": "Project plan",
       "url": "https://github.com/LibreCityIV/LibreCityIV/blob/main/RECOMP-PLAN.md"
     },
@@ -53,5 +57,5 @@
     "Compare repeat drives on one build",
     "Check Android package reproducibility"
   ],
-  "notes": "Bundled Turnip for Adreno A8xx with persistent shader caches. Optional rain gusts and footstep ripples in puddles. Requires your own PC copy. No public APK yet."
+  "notes": "Bundled Turnip for Adreno A8xx with persistent shader caches. Optional rain gusts and footstep ripples in puddles. Builder creates the APK locally from your PC copy with a choice of 19 mods."
 }

@@ -25,11 +25,15 @@ def candidate(path, ids):
         name = name[:-3] + "001"
     if any(name == part[0].rsplit("/", 1)[1].lower() for k in ids for part in sources.DIRECT.get(k, [])):
         return True
+    if "trees" in ids and name == "better.tree.lods.img":
+        return True
     if not name.endswith((".zip", ".7z", ".rar")):
         return False
 
     def plain(text):
         return "".join(c for c in text.lower() if c.isalnum())
+    if "trees" in ids and "bettertreelods" in plain(name):
+        return True
     for key in ids:
         if key in sources.BROWSER:
             number, title = sources.BROWSER[key]

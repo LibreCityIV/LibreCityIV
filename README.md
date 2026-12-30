@@ -4,18 +4,20 @@
 
 LibreCity IV is a native port of GTA IV for Android phones and tablets. We recompile the PC game's x86 code for ARM64 and translate Direct3D 9 to Vulkan through DXVK.
 
-**Source code only.** The APK and desktop Builder are not distributed as binaries. You need your own copy of GTA IV PC Complete Edition 1.2.0.59. The test configuration uses Turnip for Adreno A8xx.
+You need your own copy of **GTA IV PC Complete Edition 1.2.0.59**. We test on Adreno A8xx with Turnip.
 
 [По-русски](docs/ru.md) · [Website](https://librecityiv.github.io/LibreCityIV/) · [What's new](CHANGELOG.md) · [Compatibility and build guide](docs/build.md#android-target)
 
 <a id="builder"></a>
 ## LibreCity IV Builder
 
-- **Game folder** — select your GTA IV folder on macOS (Apple Silicon) or Windows x64. Builder checks the version of GTAIV.exe.
-- **Mods** — choose from 19 mods in the catalog edition or build without mods. Some downloads require a browser.
-- **APK** — Builder compiles and signs the app on your computer. Transfer your game files to the Android device separately.
+**Download** &nbsp; [**↓ macOS 13+ · Apple silicon**](https://github.com/LibreCityIV/LibreCityIV/releases/download/builder-v0.1.0/LibreCity-IV-Builder-macOS-arm64.zip) &nbsp; [**↓ Windows x64**](https://github.com/LibreCityIV/LibreCityIV/releases/download/builder-v0.1.0/LibreCity-IV-Builder-Windows-x64.zip) &nbsp; [Release 0.1.0 · SHA-256](https://github.com/LibreCityIV/LibreCityIV/releases/tag/builder-v0.1.0)
 
-[Builder source and setup](builder/README.md) · [Mod catalog and credits](builder/MODS.md)
+- **Mods** — extract the ZIP and open Builder. Six of 19 mods are selected by default. Change the selection or clear it.
+- **Game folder** — select your GTA IV folder. Builder checks GTAIV.exe and downloads the selected mods. Some require a visit to the author’s page.
+- **APK** — Builder compiles and signs the app on your computer. Transfer your game files to Android separately.
+
+[Setup and file locations](builder/README.md) · [Mod catalog and credits](builder/MODS.md)
 
 <a id="progress"></a>
 ## Engine changes

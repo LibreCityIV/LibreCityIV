@@ -2,9 +2,9 @@
 
 [По-русски](#ru) · [Project overview](README.md) · [Test log](fold8/STATUS.md)
 
-## Desktop Builder
+## Builder 0.1.0
 
-- **macOS and Windows** — added [Builder source and setup](builder/README.md) for Apple Silicon and Windows x64. Builder checks the PC installation, compiles ARM64 code, signs the APK locally and verifies it. Game files stay separate.
+- **macOS and Windows** — released [ready-to-run ZIPs](https://github.com/LibreCityIV/LibreCityIV/releases/tag/builder-v0.1.0) for Apple silicon and Windows x64. Builder checks the PC installation, compiles ARM64 code, signs the APK locally and verifies it. Game files stay separate.
 - **Mod selection** — added [19 optional mods](builder/MODS.md), automatic downloads from author releases, archive checks and a local cache. Changing the selection can reuse the compiled game library.
 - **Compatibility** — combined the three shared object tables when Various Fixes and More Visible Interiors are selected together. Builder uses 29 Various Fixes files, leaving IV’s pedestrian reaction distances intact. FusionFix supplies its shared IMG archive only.
 
@@ -59,9 +59,9 @@
 - **Animation** — Smoothed the switch from a right counterpunch to a physics-driven fall in one tested sequence. Also tried a feint into guard, a manual counter and an opponent’s high block.
 
 <a id="ru"></a>
-## Builder для компьютера
+## Builder 0.1.0 для компьютера
 
-- **macOS и Windows** — добавили [исходники и инструкцию](builder/README.md) для Apple Silicon и Windows x64. Builder проверяет папку игры, компилирует код под ARM64, подписывает и проверяет APK на компьютере. Данные игры переносятся отдельно.
+- **macOS и Windows** — выпустили [готовые сборки](https://github.com/LibreCityIV/LibreCityIV/releases/tag/builder-v0.1.0) для Apple silicon и Windows x64. Builder проверяет папку игры, компилирует код под ARM64, подписывает и проверяет APK на компьютере. Данные игры переносятся отдельно.
 - **Выбор модов** — добавили [19 модов](builder/MODS.md), загрузку из релизов авторов, проверку архивов и локальный кэш. При смене набора можно использовать уже собранную библиотеку игры.
 - **Совместимость** — объединили правки трёх общих таблиц объектов для Various Fixes и More Visible Interiors. Из Various Fixes берём 29 файлов, сохраняя исходные радиусы реакций прохожих. Из FusionFix подключаем только общий IMG-архив.
 
