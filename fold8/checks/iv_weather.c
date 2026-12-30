@@ -1,6 +1,7 @@
 /* Link the three original CE functions on Mac. See RECOMP-PLAN.md#wet-street. */
 #include "cpu.h"
 #include "iv_weather.h"
+#include "iv_weather_assets.h"
 #include <assert.h>
 #include <stdio.h>
 
@@ -10,6 +11,31 @@ void __wrap_L_015B5D20(CPU *);
 uint8_t *g_gta4_mem_base;
 uint32_t g_image_delta;
 static CPU cpu;
+static unsigned opens;
+static bool pack;
+static bool lighting(const char *path, size_t length, uint64_t hash) {
+    ++opens;
+    assert(!strcmp(path, "common/shaders/win32_30_nv8/deferred_lighting.fxc"));
+    if (pack) return length == 111506 && hash == UINT64_C(0xf47d37c7b85ef542);
+    return length == 107962 && hash == UINT64_C(0x02ead8b1096d6d5f);
+}
+
+static void check_lighting(void) {
+    for (int ff = 0; ff < 2; ++ff) {
+        pack = ff;
+        assert(gta4_weather_lighting_asset(ff, false, GTA4_WET_STOCK, false, lighting));
+        assert(!gta4_weather_lighting_asset(ff, true, 3, false, lighting));
+        assert(!opens);
+        assert(gta4_weather_lighting_asset(ff, true, GTA4_WET_FADE, false, lighting));
+        assert(!gta4_weather_lighting_asset(!ff, true, GTA4_WET_FADE, false, lighting));
+        assert(gta4_weather_lighting_asset(ff, false, GTA4_WET_FADE, false, lighting) == !ff);
+        assert(gta4_weather_lighting_asset(ff, true, GTA4_WET_EXTEND, false, lighting) == !ff);
+        assert(gta4_weather_lighting_asset(ff, true, GTA4_WET_STOCK, true, lighting) == !ff);
+        assert(gta4_weather_lighting_asset(ff, true, GTA4_WET_FADE, true, lighting) == !ff);
+        assert(opens == (ff ? 2 : 6));
+        opens = 0;
+    }
+}
 /* No effect directory in this fixture. A missing shader must be a no-op. */
 int gta4_mem_query(uint32_t va, uint32_t *base, uint32_t *size, int *prot) {
     (void)va; (void)base; (void)size; (void)prot;
@@ -131,6 +157,7 @@ static void measure(void) {
 }
 
 int main(void) {
+    check_lighting();
     g_gta4_mem_base = calloc(1, 0x2100000);
     assert(g_gta4_mem_base);
     cpu.esp = 0x10000;
