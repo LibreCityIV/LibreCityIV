@@ -1,6 +1,7 @@
 #pragma once
 /* Mac Visual, offline CE 1.2.0.59. Include inside pass953 after FoldDrive's
- * actor and native checks. Only objects created here are writable.
+ * actor and native checks. All props are private. Only the optional watch
+ * call may ask a designated scene extra to glance at a departing prop.
  * The caller owns the camera, input, world guard, take and unconditional exit.
  * Handler addresses verified against the IV SDK hashes with motion_handoff. */
 enum fold_sign_native {
@@ -23,21 +24,26 @@ enum fold_sign_native {
     FD_SIGN_RECORD = 0x01391EE0,       /* 0CA93513 */
     FD_SIGN_HOLDER = 0x01390EF0,       /* 755D6DF8 GET_PED_OBJECT_IS_ATTACHED_TO */
     FD_SIGN_IMPACT = 0x01391610,       /* 6A2E514F IS_OBJECT_TOUCHING_OBJECT */
-    FD_SIGN_RETURN = 0x013917C0        /* 493B655B MARK_OBJECT_AS_NO_LONGER_NEEDED */
+    FD_SIGN_RETURN = 0x013917C0,       /* 493B655B MARK_OBJECT_AS_NO_LONGER_NEEDED */
+    FD_SIGN_BUSY = 0x0152FCF0,         /* 5DDB09F8 IS_CHAR_RESPONDING_TO_ANY_EVENT */
+    FD_SIGN_COMBAT = 0x01530130,       /* 020106D6 IS_PED_IN_COMBAT */
+    FD_SIGN_MELEE = 0x0152FB80,        /* 68855BE7 IS_CHAR_IN_MELEE_COMBAT */
+    FD_SIGN_LOOK = 0x01549FE0          /* 27C740D0 TASK_LOOK_AT_OBJECT */
 };
 
 struct fold_sign_part { uint32_t model, handle, object; };
 static struct fold_sign_state {
     struct fold_sign_part crate, board, brick;
     uint32_t began, last, impact;
-    float x, y, top;
+    float x, y, floor, top;
     unsigned mode;
     int phase, touched, rearmed, settled;
     uint32_t car, vehicle, sample_ms;
     float car_x, car_y;
     int clipped;
     uint32_t carried_ms;
-    int carried;
+    int carried, departed;
+    uint32_t released_ms;
 } fold_sign;
 
 static uint32_t fold_sign_object(uint32_t handle) {
@@ -84,8 +90,9 @@ static int fold_sign_spawn(struct fold_drive_call *d, struct fold_sign_part *p,
     return !d->failed;
 }
 
-/* The loose lower rear edge remains on the crate. Rotate towards +Y about
- * that edge. One damped swing leaves the board visibly leaning at rest.
+/* The sign includes its own legs. The free take settled with its origin
+ * .680 m above the road, well beyond the panel's IDE half-height .319.
+ * Rock away and sideways about the right foot so the lean reads from -Y.
  * Absolute time avoids integrating a missed frame as an extra impulse. */
 static void fold_sign_swing(struct fold_drive_call *d, uint32_t elapsed) {
     struct fold_sign_state *s=&fold_sign;
@@ -94,11 +101,17 @@ static void fold_sign_swing(struct fold_drive_call *d, uint32_t elapsed) {
     float t=.001f*(float)elapsed;
     float a=.18f;
     if (!s->settled) a+=expf(-3.9f*t)*(.44f*sinf(11.f*t)-.18f*cosf(11.f*t));
-    float y=s->y+.130136f*(1.f-cosf(a))+.319049f*sinf(a);
-    float z=s->top+.130136f*sinf(a)+.319049f*cosf(a);
+    float roll=.8f*a, pitch=.35f*a;
+    float x=s->x+.46f*(1.f-cosf(roll))+.68f*sinf(roll);
+    float height=.46f*sinf(roll)+.68f*cosf(roll);
+    float y=s->y+.130136f*(1.f-cosf(pitch))+height*sinf(pitch);
+    float z=s->top+.130136f*sinf(pitch)+height*cosf(pitch);
     uint32_t h=s->board.handle;
-    FD(SIGN_MOVE,h,FD_F(s->x),FD_F(y),FD_F(z));
-    FD(SIGN_QUATERNION,h,FD_F(-sinf(.5f*a)),0,0,FD_F(cosf(.5f*a)));
+    FD(SIGN_MOVE,h,FD_F(x),FD_F(y),FD_F(z));
+    /* Rx(-pitch) Ry(roll) Rz(pi). The printed side starts facing south. */
+    float sr=sinf(.5f*roll), cr=cosf(.5f*roll);
+    float sp=sinf(.5f*pitch), cp=cosf(.5f*pitch);
+    FD(SIGN_QUATERNION,h,FD_F(cp*sr),FD_F(sp*cr),FD_F(cp*cr),FD_F(sp*sr));
 }
 
 static void fold_sign_unpin(struct fold_drive_call *d, uint32_t h) {
@@ -117,9 +130,14 @@ static int fold_sign_release(struct fold_drive_call *d, float ux, float uy, floa
     float dt=rdf32(GVA(0x01B035BCu));
     if (dt>=.001f && dt<=.25f && fold_sign_has_matrix(p->object)) {
         float w=4.4f/(50.f*dt);
-        FD(SIGN_SPIN,p->handle,FD_F(-uy*w),FD_F(ux*w),0);
+        /* Convert the same world spin to the turned board's local axes. */
+        uint32_t m=rd32(p->object+0x20);
+        FD(SIGN_SPIN,p->handle,FD_F(w*(ux*rdf32(m+4)-uy*rdf32(m))),
+           FD_F(w*(ux*rdf32(m+20)-uy*rdf32(m+16))),
+           FD_F(w*(ux*rdf32(m+36)-uy*rdf32(m+32))));
     }
     if (d->failed || !FD(SIGN_BODY,p->handle)) return -1;
+    fold_sign.released_ms=fold_sign.last;
     PASS953_LOG("sign_release ms=%u",fold_sign.last);
     return fold_sign.phase=3;
 }
@@ -157,8 +175,9 @@ static int fold_visual_sign_step(struct fold_drive_call *d, uint32_t ms, unsigne
         s->began=ms;
         s->x=x;
         s->y=y;
-        s->top=ground_z+.400f;
-        s->crate.model=0x4BCF755Cu; /* cj_crate_2 */
+        s->floor=ground_z;
+        s->top=ground_z+.674f;
+        s->crate.model=0xCF2CAF3Au; /* cj_jojo_box1, single group and child */
         s->board.model=0x2A839A55u; /* caution_sign */
         FD(REQUEST_MODEL,s->crate.model);
         FD(REQUEST_MODEL,s->board.model);
@@ -170,10 +189,13 @@ static int fold_visual_sign_step(struct fold_drive_call *d, uint32_t ms, unsigne
         if (!FD(HAS_MODEL_LOADED,s->crate.model) || !FD(HAS_MODEL_LOADED,s->board.model))
             return d->failed ? -1 : 0;
         if (!fold_drive_vacant(d,s->x,s->y+.65f,s->top,.85f,1.35f)) return -1;
-        /* Support both ends in depth. IDE Y spans [-.296,.284] for
-         * the crate and [-.130,.130] for the sign. */
-        if (!fold_sign_spawn(d,&s->crate,s->x,s->y+.165f,s->top-.230f) ||
-            !fold_sign_spawn(d,&s->board,s->x,s->y,s->top+.319049f)) return -1;
+        /* One .969 x .807 m box, local Z bounds [-.320,+.351].
+         * Keep its near edge just behind the face of the sign. */
+        if (!fold_sign_spawn(d,&s->crate,s->x,s->y+.315f,s->floor+.320f) ||
+            !fold_sign_spawn(d,&s->board,s->x,s->y,s->top+.68f) ||
+            !fold_sign_has_matrix(s->board.object)) return -1;
+        FD(SIGN_QUATERNION,s->board.handle,0,0,FD_F(1.f),0);
+        if (d->failed) return -1;
         if (mode==3) {
             fold_sign_unpin(d,s->board.handle);
             if (d->failed) return -1;
@@ -273,7 +295,7 @@ static inline int fold_visual_sign_throw(struct fold_drive_call *d, uint32_t ms,
     if (!p->object) {
         if (ms-s->began>5000) return -1;
         if (!FD(HAS_MODEL_LOADED,p->model)) return d->failed ? -1 : 0;
-        float bx=s->x+.40f, by=s->y-1.85f, bz=s->top-.39f;
+        float bx=s->x+.40f, by=s->y-1.85f, bz=s->floor+.01f;
         if (!fold_drive_vacant(d,bx,by,bz,.18f,.12f) ||
             !fold_sign_spawn(d,p,bx,by,bz)) return -1;
         fold_sign_unpin(d,p->handle);
@@ -302,4 +324,40 @@ static inline int fold_visual_sign_throw(struct fold_drive_call *d, uint32_t ms,
     if (phase==2) return fold_sign_release(d,0,1,2.15f);
     s->impact=ms;
     return s->phase=2;
+}
+
+/* After a successful step in a clear, open shot. Pass only a scene extra
+ * and its original pointer, or zeroes to observe departure without a look.
+ * A release request alone is insufficient. Leave competing reactions alone. */
+static inline void fold_visual_sign_watch(struct fold_drive_call *d, uint32_t ms,
+                                          uint32_t npc, uint32_t original) {
+    struct fold_sign_state *s=&fold_sign;
+    if (d->failed || s->phase!=3 || s->last!=ms || s->departed ||
+        ms-s->released_ms>750 || !fold_sign_has_matrix(s->board.object)) return;
+    uint32_t b=rd32(s->board.object+0x20);
+    float x=rdf32(b+0x30), y=rdf32(b+0x34), z=rdf32(b+0x38);
+    float dx=x-s->x, dy=y-s->y;
+    /* Even at peak tilt the mounted centre stays within 30 cm in plan. */
+    if (!isfinite(x) || !isfinite(y) || !isfinite(z) ||
+        (dx*dx+dy*dy<.09f && z>s->top+.48f)) return;
+    s->departed=1;
+    PASS953_LOG("sign_departed ms=%u dx=%.2f dy=%.2f z=%.2f",ms,dx,dy,z);
+    if (!npc || npc==fd_state.ped || !original ||
+        pass953_object(rd32(GVA(0x02246F1Cu)),npc)!=original ||
+        !fold_trip_readable(original,0xbf8) || !fold_sign_has_matrix(original) ||
+        !fold_trip_readable(rd32(original+0x224),0x320)) return;
+    /* CE's look manager can replace an equal-priority request. Require
+     * the original owner and an empty slot even for coordinate targets. */
+    if (rd32(original+0xbf0)!=original || rd32(original+0xbf4)) return;
+    uint32_t m=rd32(original+0x20);
+    dx=x-rdf32(m+0x30);
+    dy=y-rdf32(m+0x34);
+    if (!(dx*dx+dy*dy<=36.f && dx*rdf32(m+0x10)+dy*rdf32(m+0x14)>0.f)) return;
+    if (!gta4_dispatch_lookup(FD_SIGN_BUSY) || !gta4_dispatch_lookup(FD_SIGN_COMBAT) ||
+        !gta4_dispatch_lookup(FD_SIGN_MELEE) || !gta4_dispatch_lookup(FD_SIGN_LOOK)) return;
+    if (FD(IS_CHAR_DEAD,npc) || !FD(IS_CHAR_ON_FOOT,npc) || FD(IS_PED_RAGDOLL,npc) ||
+        FD(IS_CHAR_GETTING_UP,npc) || FD(SIGN_BUSY,npc) ||
+        FD(SIGN_COMBAT,npc) || FD(SIGN_MELEE,npc) || d->failed) return;
+    FD(SIGN_LOOK,npc,s->board.handle,1100,0);
+    PASS953_LOG("sign_look_request ms=%u",ms);
 }

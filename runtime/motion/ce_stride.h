@@ -11,7 +11,8 @@ extern "C" {
  * Pass flags=0 at scene exit or whenever another task takes over. */
 enum {
     GTA4_STRIDE_STOP = 1, GTA4_STRIDE_CURB = 2, GTA4_STRIDE_TURN = 4,
-    GTA4_STRIDE_BREATH = 8
+    GTA4_STRIDE_BREATH = 8,
+    GTA4_STRIDE_ARMS = 16  /* Modifier for STOP with empty hands. */
 };
 void gta4_stride_sample(uint32_t ped, uint32_t ms, int flags);
 
@@ -19,6 +20,11 @@ void gta4_stride_sample(uint32_t ped, uint32_t ms, int flags);
  * moving car. Pass the current GET_CAR_SPEED (m/s). Disable at exit,
  * crash, aiming, ragdoll or any loss of IS_CHAR_SITTING_IN_CAR. */
 void gta4_stride_seated(uint32_t ped, uint32_t ms, float speed, int enabled);
+
+/* Instead of the walking sample, once per tick during unarmed melee.
+ * Pass the player's current task result, including zero, never the
+ * selector's candidate. Disable on loss of control or exit. */
+void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int enabled);
 
 /* Count changed render palettes, not stops or simulation ticks. */
 unsigned gta4_stride_applied(void);
