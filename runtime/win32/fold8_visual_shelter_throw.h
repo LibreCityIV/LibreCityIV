@@ -26,11 +26,8 @@ unknown:
     PASS953_LOG("shelter_parts ms=%u event=%s state=unknown",ms,event);
 }
 
-/* Call only when opted in, after the first observation and the on-foot
- * city checks. Supply the surveyed ground at (130.8008 +/- 2.30,895.4729).
- * -1 stop, 0 loading, 1 active, 2 fresh released-prop contact. */
-static inline int fold_shelter_throw(struct fold_drive_call *d, uint32_t ms,
-                                     int from_east, float ground_z) {
+static int fold_shelter_offer(struct fold_drive_call *d, uint32_t ms,
+                              float x, float y, float ground_z) {
     struct fold_sign_state *s=&fold_sign;
     struct fold_sign_part *p=&s->brick;
     uint32_t obj=fold_shelter_seen.object;
@@ -44,11 +41,11 @@ static inline int fold_shelter_throw(struct fold_drive_call *d, uint32_t ms,
         };
         for (unsigned i=0;i<sizeof(handlers)/sizeof(handlers[0]);++i)
             if (!gta4_dispatch_lookup(handlers[i])) return -1;
-        if (!(fabsf(ground_z-13.711f)<.5f)) return -1;
+        if (!(fabsf(ground_z-fold_shelter_seen.site.z)<.5f)) return -1;
         p->model=0xfe520830u; /* cj_proc_brick, stock ThrownWeaponInfo grip */
         s->began=ms;
-        s->x=130.8008f+(from_east ? 2.30f : -2.30f);
-        s->y=895.4729f;
+        s->x=x;
+        s->y=y;
         s->floor=ground_z;
         FD(REQUEST_MODEL,p->model);
         return d->failed ? -1 : 0;
@@ -85,3 +82,64 @@ static inline int fold_shelter_throw(struct fold_drive_call *d, uint32_t ms,
     }
     return 1;
 }
+
+/* Original #119 hand test. Supply the surveyed ground at the brick. */
+static inline int fold_shelter_throw(struct fold_drive_call *d, uint32_t ms,
+                                     int from_east, float ground_z) {
+    if (fold_shelter_seen.site.model!=fold_shelter_119.model) return -1;
+    return fold_shelter_offer(d,ms,fold_shelter_119.x+(from_east ? 2.30f : -2.30f),
+                              fold_shelter_119.y,ground_z);
+}
+
+#ifdef GTA4_MAC_VISUAL
+/* queens_m.wpl #290, bm_busstop5. The 4.09 m frontage has three upper
+ * and three lower window groups. Probe the upper row, never assume that
+ * the ordering in the text file is the live collision ordering. */
+static const struct fold_shelter_site fold_dukes_stop={
+    0x4bca75efu,1817.1581f,638.1862f,27.7458f,1.30f,29.14f
+};
+
+static inline void fold_dukes_stand(float p[3], int east) {
+    p[0]=fold_dukes_stop.x+(east ? 3.f : -3.f);
+    p[1]=fold_dukes_stop.y;
+    p[2]=fold_dukes_stop.z+1.06f;
+}
+
+/* Hands-on only. The caller owns the ordinary on-foot checks, game
+ * input and fold_visual_sign_finish. No island visit or scripted walk.
+ * 0 waiting, 1 active, 2 fresh contact after release, -1 stop. */
+static inline int fold_dukes_step(struct fold_drive_call *d, uint32_t ms, uint32_t elapsed,
+                                  int east, int offer) {
+    const struct fold_shelter_site *site=&fold_dukes_stop;
+    if (!d || d->failed || !fd_state.ped || (offer!=0 && offer!=1)) return -1;
+    if (!elapsed) fold_shelter_observe_at(d,ms,site);
+    if (fold_shelter_seen.site.model!=site->model) return -1;
+    fold_shelter_step(d,ms);
+    if (!fold_shelter_seen.object) return fold_shelter_seen.retried ? -1 : 0;
+    fold_shelter_glass(d,ms);
+    if (d->failed) return -1;
+    if (!offer) return 1;
+
+    /* Put the brick ahead and to the right of the expected approach.
+     * The player still has to pick it up, aim and throw it in IV. */
+    float side=east ? 1.f : -1.f;
+    float x=site->x+side*1.40f, y=site->y+side*.75f;
+    float ground_z=fold_sign.floor;
+    if (!fold_sign.brick.model) {
+        struct fold_survey_site floor;
+        if (!survey_ray(d,x,y,site->z+.50f,x,y,site->z-.75f,&floor) ||
+            !(fabsf(floor.z-site->z)<.5f)) return -1;
+        ground_z=floor.z;
+        PASS953_LOG("dukes_brick ms=%u x=%.4f y=%.4f z=%.4f",ms,x,y,ground_z);
+    }
+    int result=fold_shelter_offer(d,ms,x,y,ground_z);
+    if (result==2) fold_sign.impact=ms;
+    if (result>0 && fold_sign.impact && ms-fold_sign.impact>=250) {
+        fold_sign.impact=0;
+        fold_shelter_parts(ms,"after");
+        fold_shelter_seen.probed=0;
+        fold_shelter_glass(d,ms);
+    }
+    return d->failed ? -1 : result;
+}
+#endif
