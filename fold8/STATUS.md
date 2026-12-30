@@ -11,6 +11,16 @@ The [timed control](#lab-lit-cost) skipped 403,741,100 of 564,081,797 submitted 
 
 Mac ARM64 only. Compared a range test and four-register NEON masks to the original mirror. State, valid and dirty bits and counters matched in 6,000 ASan/UBSan examples including aliases. With about 71% of registers unchanged, four-register calls with scattered changes took 5.40 ns for NEON and 5.31 ns for a range test against 4.25 ns for the original. Sixteen-register calls with whole-range repeats favored NEON at 8.98 vs 14.45 ns. Synthetic inputs do not establish the distribution on the phone. Keep the existing setter until the workload justifies bypassing an entire update or specializing long ranges.
 
+<a id="lab-cascade-share"></a>
+## 30 December 2026 · Shared geometry between cascades
+
+Revisited the two [caster frames](#lab-shadow-objects). Of 807 and 1,428 draws passing the High opaque [batch model](#lab-batch-bound), 710 and 1,199 also had a resolved caster. Matched object, model, position tag, geometry and draw arguments, declaration, shaders, recorded viewport and test state, fade, bucket and alpha. The two exact shader programs reference no texture slots. Including stale vertex texture bindings would hide 413 of the second frame's candidate matches.
+
+* Frame 12,386. At most 268 repeat submissions across views, 124 of them in both C3 and C4. The order of matching occurrences agrees in each adjacent pair.
+* Frame 21,309. 520 repeats, with 311 between C3 and C4 in the same order. No proof of immutable geometry, equal constants or equivalent projections. Each view still needs the correct transformed geometry and depth.
+
+Naive [Vulkan multiview](https://docs.vulkan.org/spec/latest/chapters/renderpass.html#renderpass-multiview) over the union of the four observed lists would submit 381,632 vs 227,374 triangle instances in the first subset and 604,184 vs 369,706 in the second. These counts do not measure vertex work or GPU time. Keep views selective. Look for reusable command preparation at the moment the game emits a shared span. Preserve separate visibility decisions and buffers until actual dependencies justify a change.
+
 <a id="lab-z-abba"></a>
 ## 30 December 2026 · Alternate depth clears with R32 active throughout
 
