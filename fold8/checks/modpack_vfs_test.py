@@ -1,4 +1,4 @@
-"""Synthetic SDK6 data packs through the Builder's native Win32 and IMG hooks."""
+"""Synthetic SDK6 data packs through the Mac and Builder Win32 and IMG hooks."""
 from hashlib import sha256
 from pathlib import Path
 import shutil
@@ -24,11 +24,14 @@ class ModpackVFSTests(unittest.TestCase):
     def setUpClass(cls):
         tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(tmp.cleanup)
-        cls.exe = Path(tmp.name) / "probe"
-        subprocess.run(["clang", "-std=gnu11", "-O1", "-DGTA4_FOLD8_CE=1", "-DGTA4_BUILDER_MODS=1",
-                        "-fvisibility=hidden", "-ffunction-sections", "-fdata-sections", "-Wl,-dead_strip",
-                        "-pthread", "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
-                        PROBE, MEM, "-o", cls.exe], check=True, timeout=60)
+        cls.executables = {}
+        for profile in ("GTA4_BUILDER_MODS", "GTA4_MAC_MODS"):
+            exe = Path(tmp.name) / profile
+            subprocess.run(["clang", "-std=gnu11", "-O1", "-DGTA4_FOLD8_CE=1", f"-D{profile}=1",
+                            "-fvisibility=hidden", "-ffunction-sections", "-fdata-sections", "-Wl,-dead_strip",
+                            "-pthread", "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+                            PROBE, MEM, "-o", exe], check=True, timeout=60)
+            cls.executables[profile] = exe
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -51,9 +54,19 @@ class ModpackVFSTests(unittest.TestCase):
         self.marker.write_bytes(sha256(index).hexdigest().encode())
 
     def check(self, mode="reject"):
-        proc = subprocess.run([self.exe, mode], cwd=self.root, env={"HOME": str(self.root)},
-                              capture_output=True, timeout=15)
-        self.assertEqual(proc.returncode, 0, proc.stderr.decode(errors="replace"))
+        for profile, exe in self.executables.items():
+            with self.subTest(profile=profile):
+                proc = subprocess.run([exe, mode], cwd=self.root, env={"HOME": str(self.root)},
+                                      capture_output=True, timeout=15)
+                log = proc.stderr.decode(errors="replace")
+                self.assertEqual(proc.returncode, 0, log)
+                if mode == "mount" and profile == "GTA4_MAC_MODS":
+                    self.assertIn("index=" + self.marker.read_text(), log)
+                    self.assertIn("[FoldPack] register update/Extras/IV/foo.img", log)
+                    self.assertEqual(log.count("[FoldPack] open update/Extras/IV/foo.img"), 1)
+                else:
+                    self.assertNotIn("[FoldPack] register ", log)
+                    self.assertNotIn("[FoldPack] open ", log)
 
     def test_reads_immutable_data_registers_images_and_unmounts(self):
         stock = self.root / "game/common/data/hud.dat"

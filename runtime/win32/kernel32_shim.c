@@ -406,7 +406,8 @@ void gta4_vfs_clear_virtual_files(void) {
     pthread_mutex_unlock(&g_vfs_lock);
 }
 
-#ifdef GTA4_BUILDER_MODS
+#if defined(GTA4_BUILDER_MODS) || defined(GTA4_MAC_MODS)
+#define GTA4_DATA_MODS 1
 #include "fold_modpack.h"
 #else
 #define pack_read_only(host) 0
@@ -1089,7 +1090,7 @@ int gta4_win32_resolve_path(const char *win_path, char *out_host, size_t cap, in
     if (norm[0] == '/') {
         resolve_case_insensitive("/", norm, out_host, cap, for_write, 1);
     } else {
-#ifdef GTA4_BUILDER_MODS
+#ifdef GTA4_DATA_MODS
         if (g_pack && !*p) {
             int found = pack_path(norm, out_host, cap);
             if (found) return found > 0 ? 0 : -1;
@@ -3280,7 +3281,7 @@ void gta4_win32_shutdown(void) {
     g_mod_count = g_mod_base_count;
     pthread_mutex_unlock(&g_mod_lock);
 
-#ifdef GTA4_BUILDER_MODS
+#ifdef GTA4_DATA_MODS
     pack_stop();
 #endif
     gta4_vfs_clear_virtual_files();
@@ -5597,6 +5598,9 @@ static uint32_t open_win32_file(CPU *c, const char *win_path, uint32_t access,
         gta4_set_last_error(c, GTA4_ERROR_NOT_ENOUGH_MEMORY);
         return 0xFFFFFFFFu;
     }
+#ifdef GTA4_MAC_MODS
+    if (!want_write) pack_opened(host_path);
+#endif
     obj->u.file.fd            = fd;
     obj->u.file.writable      = is_writable_open;
     obj->u.file.is_overlapped = (flags_attrs & 0x40000000u) ? 1 : 0;
@@ -6370,7 +6374,7 @@ static void find_add_item_unique(kobj_t *obj, const char *name, uint32_t attrs, 
     it->mtime = mtime;
 }
 
-#ifdef GTA4_BUILDER_MODS
+#ifdef GTA4_DATA_MODS
 static void pack_find(kobj_t *obj, const char *dir, const char *pattern, int *any) {
     size_t n = strlen(dir);
     int update = !strcasecmp(dir, "update") || !strncasecmp(dir, "update/", 7);
@@ -6440,7 +6444,7 @@ static int find_collect_matches(kobj_t *obj, const char *wp) {
             rel_norm[k] = (rel_p[k] == '\\') ? '/' : rel_p[k];
         }
         rel_norm[k] = '\0';
-#ifdef GTA4_BUILDER_MODS
+#ifdef GTA4_DATA_MODS
         if (g_pack) pack_find(obj, rel_norm, pat_part, &any_source);
 #endif
         if (is_update_overlay_rel(rel_norm)) {

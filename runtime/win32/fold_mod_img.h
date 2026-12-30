@@ -44,10 +44,13 @@ static void gta4_win32_add_imgs(CPU *c) {
         push32(c, 0x0136608Au);
         L_01425AA0(c);
         memcpy(c, saved, sizeof(saved));
+#ifdef GTA4_MAC_MODS
+        fprintf(stderr, "[FoldPack] register %s\n", asset->path);
+#endif
     }
 }
 
-/* This wrapper is only linked into the Builder's game library. */
+/* The Builder and opt-in Mac city profiles register IMG archives in the same order. */
 void __wrap_L_01366080(CPU *c) {
     gta4_win32_add_imgs(c);
     __real_L_01366080(c);

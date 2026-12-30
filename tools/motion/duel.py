@@ -9,11 +9,12 @@ import subprocess
 import sys
 import time
 
+import city_mods
 import guard
 import roster
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "macos"))
 import bench
-from ce_hooks import CITY, DODGE, DUEL
+from ce_hooks import CITY, DODGE, DUEL, IMG_LIST
 from fragment_survey import model_id
 import iv_trial
 
@@ -297,7 +298,7 @@ def player_preview(paths, out, size, street, opponent, guard_motion=0):
 
 def run(config, host, out, trial, drill, after_block=False, profile=None, *, adaptive=False,
         street=None, opponent="factory", wave=False, left_only=False, city_mode=None,
-        hold_lock=False, guard_motion=0):
+        hold_lock=False, guard_motion=0, layer=None, mod_pack=None):
     bench.require("GTA4_MAC_MANUAL" not in os.environ, "unset GTA4_MAC_MANUAL")
     bench.require(not out.is_symlink(), "use a new directory")
     out = out.resolve()
@@ -329,11 +330,20 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         bench.require(all(" T ___wrap_"+h+"\n" in symbols for h in CITY), "build --duel --city")
     else:
         bench.require(city_mode is None, "unexpected street mode")
-    bench.require(not any(k in os.environ for k in ("GTA4_MAC_STREET", "GTA4_MAC_WAVE",
+    bench.require(not any(k in os.environ for k in ("GTA4_MAC_STREET", "GTA4_MAC_WAVE", "GTA4_MAC_MODS",
                                                    "GTA4_MAC_LEFT_ONLY", "GTA4_MAC_DUEL_OPPONENT",
                                                    "GTA4_MAC_CITY", "GTA4_MAC_CITY_MODE",
                                                    "GTA4_MAC_HOLD_LOCK", "GTA4_MAC_GUARD_MOTION")),
                   "choose street options on the command line")
+    if layer:
+        bench.require(street and not any((paths["game"]/name).exists() for name in ("update", "plugins")),
+                      "use an isolated IV street copy without overlays")
+    changes = (city_mode != (3 if drill == "sign" else 0)) if city else (
+        mode != "stock" or dodge or same_sample or left_only or guard_motion)
+    pack = city_mods.layer_inputs(layer, mod_pack, changes)
+    if pack:
+        bench.require(" T ___wrap_"+IMG_LIST+"\n" in symbols, "build --duel --city --mods")
+        bench.require(pack["tier"] == "data", "shader pack needs the FusionFix renderer")
     table = guard.generate(roster.loose(paths["game"]), mode) if mode != "stock" else None
     recipe = bench.stage(paths,out,"getup","A")
     if table is not None:
@@ -344,6 +354,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     inputs.update(mode=mode,dodge=dodge,same_sample=same_sample,drill=drill)
     inputs.update(street=street, opponent=opponent, wave=wave, left_only=left_only)
     inputs.update(hold_lock=hold_lock, guard_motion=guard_motion)
+    if layer:
+        inputs.update(layer=layer, pack=pack)
     if city:
         inputs["city_mode"] = city_mode
     if same_sample:
@@ -351,6 +363,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     meta = dict(status="started", inputs=inputs)
     bench.write(out/"duel.json", meta)
     environment = {"GTA4_MAC_DUEL": mode, "GTA4_MAC_DUEL_INPUT": drill}
+    if pack:
+        environment["GTA4_MAC_MODS"] = str(mod_pack.resolve())
     environment["GTA4_MAC_DUEL_OPPONENT"] = opponent
     if hold_lock:
         environment["GTA4_MAC_HOLD_LOCK"] = "1"
@@ -371,11 +385,16 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         os.environ.update(environment)
         if drill == "play":
             result = player_preview(paths,out,size,street,opponent,guard_motion)
+            if layer and result["status"] == "played":
+                meta["opened"] = city_mods.receipt((out/"main.log").read_text(errors="replace"), pack)
             meta.update(result)
             return result
         bench.record(paths,out,size,325,False)
         frames = bench.recorded_frames(out, inputs["size"])
-        events = iv_trial.parse((out/"main.log").read_text(errors="replace").splitlines())
+        log = (out/"main.log").read_text(errors="replace")
+        if layer:
+            meta["opened"] = city_mods.receipt(log, pack)
+        events = iv_trial.parse(log.splitlines())
         if city:
             summary = city_result(events, street, drill, city_mode)
             first = int(events["city_start"][0]["host_frame"])
@@ -419,6 +438,8 @@ if __name__ == "__main__":
     p.add_argument("--config", type=Path, default=bench.CONFIG)
     p.add_argument("--host", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--layer", choices=city_mods.LAYERS, help="content and gameplay comparison")
+    p.add_argument("--mod-pack", type=Path, help="verified city_mods.py pack for Enhanced or Remake")
     p.add_argument("--guard", action="store_true")
     p.add_argument("--after-block", action="store_true", help="enable player replies in the action table")
     p.add_argument("--profile", choices=["stock", *guard.TABLES], help="one table, replaces --guard/--after-block")
@@ -441,7 +462,8 @@ if __name__ == "__main__":
         observed = run(json.loads(args.config.read_text()), args.host, args.out,
                        args.guard, args.input, args.after_block, args.profile, adaptive=args.adaptive,
                        street=args.street, opponent=args.opponent, wave=args.wave, left_only=args.left_only,
-                       city_mode=args.city_mode, hold_lock=args.hold_lock, guard_motion=args.guard_motion)
+                       city_mode=args.city_mode, hold_lock=args.hold_lock, guard_motion=args.guard_motion,
+                       layer=args.layer, mod_pack=args.mod_pack)
         print(json.dumps(observed, indent=2))
     except (OSError, ValueError, RuntimeError, KeyError, TypeError, IndexError, subprocess.SubprocessError) as error:
         p.error(str(error))

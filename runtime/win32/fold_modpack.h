@@ -14,6 +14,9 @@ typedef struct {
     const char *path; /* update/... in the pinned index */
     uint64_t size;
     unsigned episodes; /* nonzero only for IMG registered via addImgFile */
+#ifdef GTA4_MAC_MODS
+    int opened;
+#endif
 } fold_asset;
 
 typedef struct {
@@ -220,7 +223,11 @@ int gta4_win32_start_modpack(const char *dir, int required) {
     if (!p) return -1;
     if (!pack_load(p, dir, digest)) { pack_free(p); return -1; }
     g_pack = p;
+#ifdef GTA4_MAC_MODS
+    fprintf(stderr, "[FoldPack] episode=0 FF=0 index=%.64s\n", digest);
+#else
     fprintf(stderr, "[FoldPack] files=%zu images=%zu\n", p->count, p->images);
+#endif
     return 0;
 }
 
@@ -249,3 +256,14 @@ static int pack_read_only(const char *host) {
     size_t n = strlen(g_pack->root);
     return !strncmp(host, g_pack->root, n) && (!host[n] || host[n] == '/');
 }
+
+#ifdef GTA4_MAC_MODS
+static void pack_opened(const char *host) {
+    if (!pack_read_only(host)) return;
+    const char *rel = host + strlen(g_pack->root);
+    if (strncmp(rel, "/update/", 8)) return;
+    fold_asset *asset = pack_lookup(rel + 8);
+    if (asset && !__atomic_exchange_n(&asset->opened, 1, __ATOMIC_RELAXED))
+        fprintf(stderr, "[FoldPack] open %s\n", asset->path);
+}
+#endif

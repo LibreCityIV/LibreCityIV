@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 import bench
-from ce_hooks import CITY, DIE, DODGE, DUEL, visual_hooks
+from ce_hooks import CITY, DIE, DODGE, DUEL, IMG_LIST, visual_hooks
 import scenes
 
 
@@ -274,6 +274,14 @@ class BenchTest(unittest.TestCase):
             duel.wrist_step(fall,poses)
 
     def test_visual_hooks_follow_the_selected_runtime(self):
+        with self.assertRaises(ValueError):
+            visual_hooks(bench.ROOT, mods=True)
+        default = visual_hooks(bench.ROOT, duel=True, city=True)
+        self.assertNotIn(IMG_LIST, default)
+        self.assertEqual(visual_hooks(bench.ROOT, duel=True, city=True, mods=True),
+                         sorted(default + [IMG_LIST]))
+        self.assertEqual(re.findall(r"void __wrap_(L_[0-9A-F]{8})\(",
+                         (bench.ROOT/"runtime/win32/fold_mod_img.h").read_text()), [IMG_LIST])
         manifest = (bench.ROOT / "cmake/MacVisual.cmake").read_text()
         sources = re.findall(r"runtime/(?:weather|motion)/\w+\.c", manifest)
         city = {"runtime/motion/ce_stride.c", "runtime/weather/iv_wheel_spray.c"}
@@ -304,7 +312,8 @@ class BenchTest(unittest.TestCase):
         android = Path("android/app/src/main/cpp/CMakeLists.txt")
         (self.root / android).parent.mkdir(parents=True)
         raw = (bench.ROOT / android).read_text()
-        for bad in (raw.replace(DODGE, "absent"), raw.replace(DIE, "missing"), raw + " --wrap=L_00123456"):
+        for bad in (raw.replace(DODGE, "absent"), raw.replace(DIE, "missing"),
+                    raw.replace(IMG_LIST, "absent"), raw + " --wrap=L_00123456"):
             (self.root / android).write_text(bad)
             with self.assertRaises(ValueError):
                 visual_hooks(self.root)
