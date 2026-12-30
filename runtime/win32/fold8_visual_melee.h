@@ -38,9 +38,10 @@ static struct fold_duel_state {
 static uint32_t duel_participants[2];
 #ifdef GTA4_MAC_CITY
 static uint32_t duel_receive_npc;
-enum { DUEL_TRADE = 16, DUEL_INTERRUPTED = 32, DUEL_EDGES = DUEL_TRADE | DUEL_INTERRUPTED };
+enum { DUEL_TRADE = 16, DUEL_INTERRUPTED = 32, DUEL_FIRST = 64,
+       DUEL_EDGES = DUEL_TRADE | DUEL_INTERRUPTED | DUEL_FIRST };
 /* The next pair of CE tasks may start in either order. The high word is
- * the one health sample authorizing both, never a persistent modifier. */
+ * the single live sample authorizing the transition. A shove can be harmless. */
 static uint64_t duel_trade;
 #endif
 
@@ -368,8 +369,8 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
         const char *guard=getenv("GTA4_MAC_GUARD_MOTION");
         if (guard) {
 #ifdef GTA4_MAC_CITY
-            if (!duel.street || !*guard || strlen(guard)>2 ||
-                strspn(guard,"0123456789")!=strlen(guard) || *guard=='0' || atoi(guard)>63) {
+            if (!duel.street || !*guard || strlen(guard)>3 ||
+                strspn(guard,"0123456789")!=strlen(guard) || *guard=='0' || atoi(guard)>127) {
                 fold_drive_fail("guard-motion");return;
             }
             duel.guard_motion=atoi(guard);
@@ -478,19 +479,24 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
          * including a hit the player takes without locking on. */
         if (own) duel.entered=1;
         int approach=(duel.guard_motion & GTA4_GUARD_ENTRY) && !duel.entered;
-        int live=(approach || (lock && a && b && distance<3.f)) && h && k && !dead && !duel.fallen &&
+        int engaged=lock && a && b && distance<3.f;
+        uint32_t first=(duel.guard_motion & DUEL_FIRST) && b && distance<3.f && h>99 && k>99 ?
+                       gta4_stride_entry_hit(own,other,a,lock) : 0;
+        int safe=(approach || engaged || first) && h && k && !dead && !duel.fallen &&
                  !FD0(GET_MISSION_FLAG) && FD(IS_PLAYER_CONTROL_ON,s->id) &&
                  FD(IS_CHAR_ON_FOOT,ped) && !FD(IS_PED_RAGDOLL,ped) && !FD(IS_PED_RAGDOLL,npc) &&
                  !fold_drive_out(d,FD_GET_CURRENT_CHAR_WEAPON,ped) &&
                  !fold_drive_out(d,FD_GET_CURRENT_CHAR_WEAPON,npc);
         uint32_t player=duel_object(ped);
+        int live=(approach || engaged) && safe;
+        if (!safe || d->failed || !player || !duel.object) first=0;
         if (duel.guard_motion & GTA4_GUARD_RECEIVE)
             __atomic_store_n(&duel_receive_npc,live && !d->failed && !approach ?
                              duel.object : 0,__ATOMIC_RELEASE);
         if (duel.guard_motion & DUEL_EDGES) {
             int ready=live && !d->failed && !approach && player && duel.object;
-            uint32_t pair=0;
-            if (ready && duel.health_ms && ms>duel.health_ms && ms-duel.health_ms<=100 &&
+            uint32_t pair=first;
+            if (!first && ready && duel.health_ms && ms>duel.health_ms && ms-duel.health_ms<=100 &&
                 player==duel.previous_player && duel.object==duel.previous_target &&
                 (duel.guard_motion & (k==duel.previous_k ? DUEL_INTERRUPTED : DUEL_TRADE)))
                 pair=gta4_stride_trade(own,other,h,k,duel.previous_h,duel.previous_k);
@@ -503,7 +509,8 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
         }
         if (approach && live && !d->failed) gta4_stride_approach(player,ms,lock);
         else gta4_stride_guard(player,ms,own,live && !d->failed ? duel.guard_motion & ~DUEL_EDGES : 0);
-        PASS953_LOG("duel_guard ms=%u live=%d applied=%u approach=%d",ms,live,gta4_stride_applied(),approach);
+        PASS953_LOG("duel_guard ms=%u live=%d applied=%u approach=%d entry=%d",
+                    ms,live,gta4_stride_applied(),approach,!!first);
     }
 #endif
     PASS953_LOG("duel ms=%u t=%u d=%.3f lock=%d fight=%d%d hp=%u,%u moves=%08x,%08x block=%d",

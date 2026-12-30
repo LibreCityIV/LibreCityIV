@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 import bench
-from ce_hooks import CITY, DIE, DODGE, DUEL, IMG_LIST, IMG_MEMBER, RECEIVE, visual_hooks
+from ce_hooks import ANDROID_LINKS, CITY, DIE, DODGE, DUEL, IMG_LIST, IMG_MEMBER, RECEIVE, visual_hooks
 import scenes
 
 
@@ -92,6 +92,28 @@ class BenchTest(unittest.TestCase):
         for hp in ("176,183", "169,192", "99,183", "169,0"):
             with self.assertRaises(ValueError):
                 duel.check_trades(dict(take, duel=[rows[0],dict(rows[1],hp=hp),rows[2]]), 16)
+
+    def test_first_hit_respects_lock_stance_and_the_incoming_player_task(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        guards = [dict(ms=210,live="0",entry="1"),dict(ms=243,live="1")]
+        for own,other,fight,lock,result in (("00000000","34d37bbd","01","0","5ce748e1"),
+                                             ("00000000","fb079a68","01","0","320c2c27"),
+                                             ("00000000","f8ca225d","01","0","027479ca"),
+                                             ("00000000","14134882","01","1","93ea53db"),
+                                             ("5f7c662e","34d37bbd","11","1","5ce748e1")):
+            hit = dict(ms=210,hp="192,200",d=".565",fight=fight,lock=lock,moves=own+","+other)
+            task = dict(ms=243,hit="210",npc="0",result=result,changed="1",rate="16")
+            def sample(h, row):
+                return dict(duel=[h,dict(ms=243)],duel_guard=guards,duel_trade=[row])
+            duel.check_trades(sample(hit,task), 64)
+            duel.check_trades(sample(hit,task), 127)
+            for mode,h,row in ((63,hit,task), (64,dict(hit,lock=str(1-int(lock))),task),
+                               (64,dict(hit,fight="10"),task), (64,dict(hit,hp="99,200"),task),
+                               (64,dict(hit,d="3.1"),task), (64,hit,dict(task,npc="1")),
+                               (64,hit,dict(task,ms=244)), (64,hit,dict(task,result="00000000"))):
+                with self.assertRaises(ValueError):
+                    duel.check_trades(sample(h,row), mode)
 
     def test_interrupted_moves_only_blend_the_player_when_the_other_health_is_unchanged(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
@@ -656,6 +678,9 @@ class BenchTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             visual_hooks(bench.ROOT, mods=True)
         default = visual_hooks(bench.ROOT, duel=True, city=True)
+        android_links = (bench.ROOT/"runtime/native_overrides/ce_entity_links.c").read_text()
+        self.assertEqual(set(re.findall(r"void __wrap_(L_[0-9A-F]{8})\(", android_links)), ANDROID_LINKS)
+        self.assertTrue(ANDROID_LINKS.isdisjoint(default))
         self.assertNotIn(IMG_LIST, default)
         self.assertNotIn(IMG_MEMBER, default)
         self.assertEqual(visual_hooks(bench.ROOT, duel=True, city=True, mods=True),
@@ -694,7 +719,8 @@ class BenchTest(unittest.TestCase):
         android = Path("android/app/src/main/cpp/CMakeLists.txt")
         (self.root / android).parent.mkdir(parents=True)
         raw = (bench.ROOT / android).read_text()
-        for bad in (raw.replace(DODGE, "absent"), raw.replace(DIE, "missing"), raw + " --wrap=L_00123456"):
+        for bad in (raw.replace(DODGE, "absent"), raw.replace(DIE, "missing"), raw + " --wrap=L_00123456",
+                    *(raw.replace(link, "missing") for link in ANDROID_LINKS)):
             (self.root / android).write_text(bad)
             with self.assertRaises(ValueError):
                 visual_hooks(self.root)
