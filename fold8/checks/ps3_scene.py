@@ -2,8 +2,9 @@
 
 python3 -B fold8/checks/ps3_scene.py OUT --dxvk DXVK --nv8 NV8
 ANDROID_NDK_HOME points at NDK r28c. --host builds for a local Vulkan ICD.
---jni builds libfoldscene.so for one guarded Lab3 call per process.
-Use the private Android HAL launcher from gpu_local. Never publish the binary.
+--jni builds libfoldscene.so for one guarded Lab3 call after runDriverInit().
+Only the standalone Android executable uses the private HAL launcher.
+Never publish the binary.
 """
 import argparse
 import hashlib

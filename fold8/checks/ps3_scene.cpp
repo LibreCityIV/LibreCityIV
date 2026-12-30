@@ -5,7 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "scene_shaders.h"
-#ifdef HOST_ICD
+#if defined(FOLD_SCENE_JNI) || defined(HOST_ICD)
 #include <dlfcn.h>
 #else
 #include "fragcoord_hal.h"
@@ -65,12 +65,25 @@ static int hasKill(const char *text, bool assembly) {
 }
 
 static int runScene(bool smoke,const char *driverPath) {
-#ifdef HOST_ICD
+#if defined(FOLD_SCENE_JNI) || defined(HOST_ICD)
+#ifdef FOLD_SCENE_JNI
+    // Lab3 initializes its bundled driver first. Borrow that dispatch for the
+    // process lifetime, without opening a new driver or a system Vulkan loader.
+    constexpr U host=0;
+    void *bridge=dlopen(driverPath,RTLD_NOLOAD|RTLD_NOW|RTLD_LOCAL);
+    REQUIRE(bridge);
+    auto usingTurnip=reinterpret_cast<int(*)()>(dlsym(bridge,"gta4_android_is_using_turnip"));
+    auto getProc=reinterpret_cast<void*(*)()>(dlsym(bridge,"gta4_android_get_vk_instance_proc_addr"));
+    REQUIRE(usingTurnip && usingTurnip()==1);
+    REQUIRE(getProc);
+    auto get=reinterpret_cast<PFN_vkGetInstanceProcAddr>(getProc());
+#else
     constexpr U host=1;
     void *lib=dlopen(driverPath,RTLD_NOW|RTLD_LOCAL);
     REQUIRE(lib);
-    struct { PFN_vkGetInstanceProcAddr get; } icd{
-        reinterpret_cast<PFN_vkGetInstanceProcAddr>(dlsym(lib,"vkGetInstanceProcAddr"))};
+    auto get=reinterpret_cast<PFN_vkGetInstanceProcAddr>(dlsym(lib,"vkGetInstanceProcAddr"));
+#endif
+    struct { PFN_vkGetInstanceProcAddr get; } icd{get};
     auto *hal=&icd;
     REQUIRE(hal->get);
     auto vkCreateInstance=PFN_vkCreateInstance(hal->get(nullptr,"vkCreateInstance"));
@@ -556,7 +569,7 @@ static int runScene(bool smoke,const char *driverPath) {
     }
     vkDestroyDevice(dev,nullptr);
     vkDestroyInstance(inst,nullptr);
-#if !defined(HOST_ICD)
+#if !defined(HOST_ICD) && !defined(FOLD_SCENE_JNI)
     hal->common.close(&hal->common);
 #endif
     sceneLog(stdout,"PASS\n");
@@ -570,7 +583,7 @@ extern "C" JNIEXPORT jint JNICALL Java_com_gta4recomp_FoldScene_run(JNIEnv*,jobj
     static bool claimed=false;
     if (__atomic_exchange_n(&claimed,true,__ATOMIC_ACQ_REL)) return 2;
     try {
-        return runScene(smoke==JNI_TRUE,"libvulkan_freedreno.so");
+        return runScene(smoke==JNI_TRUE,"libgta4recomp.so");
     } catch (...) {
         return 2;
     }
