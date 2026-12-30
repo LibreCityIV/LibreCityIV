@@ -1563,7 +1563,7 @@ For the next moving comparison, use this APK, absolute sleep and the same route.
 <a id="lab-post"></a>
 ## 26 December 2026 · IV post-processing in a parked car
 
-The [offline Lab](#lab-control) used the same copied slot, Clip Capture off, [targeted exit wake](#lab-join) on and a private GPU-post DXVK build, SHA-256 `8335e84c52a1d3af599b4dea4f2c5445741d4c09ef60087f0e2006270a58ea8f`. For the identified PS12 and `c79.w` exactly +1, the center variant executes 3 texture samples in place of 25 including repeats. The driver may eliminate work. Measure the effect on the entire frame.
+The [offline Lab](#lab-initial-control) used the same copied slot, Clip Capture off, [targeted exit wake](#lab-join) on and a private GPU-post DXVK build, SHA-256 `8335e84c52a1d3af599b4dea4f2c5445741d4c09ef60087f0e2006270a58ea8f`. For the identified PS12 and `c79.w` exactly +1, the center variant executes 3 texture samples in place of 25 including repeats. The driver may eliminate work. Measure the effect on the entire frame.
 
 * **Excluded.** On `92571e7`, APK SHA-256 `8b7712b7ad373b59ca634641eca87b955fc2b4b8fd11e5061280697f14e780ad`, frame 1,913 matched but FoldBatch rejected the frame for missing shadow passes. A Mac probe also showed that replay could double an active occlusion count or cover only a partial scissor. Added a post-only check and [guards](../runtime/d3d9_bridge/fold8_post_check.h) for replay. Kept the original shadow check.
 * **Readback.** On `1a2cca2`, APK SHA-256 `ce6cdf41c70b8e746ed18011e38553af34b2ec221a521fa948782f2f344c96da`, frames 1,865, 1,953 and 2,033 matched on all channels of 3,141,600 A8R8G8B8 pixels each. The check compares both draws from the same inputs immediately after PS12. Other scenes and later passes remain open. Both attempts closed with protected files unchanged.
@@ -1582,7 +1582,7 @@ Both orders show fewer whole-run busy cycles on B (−9.39% and −8.63%) and **
 <a id="lab-join"></a>
 ## 26 December 2026 · CE queue retirement during a street transition
 
-The [third exit](#lab-off) timed out after two serial idle waits. Tested `28b37ed` on the [same offline Fold8](#lab-control) with the [new DXVK control](#lab-fences), Lab APK SHA-256 `d835ffaac081da9d11bc45c971ab1cdc1ac346aec21d8f7aeeec913b6f3e8721`. Four fresh processes, IV, clips off, F10 at the loaded stage of FoldDrive. In B, `fold-stop-wake` lets Main wake the worker whose stop bit CE has already set. Empty work queues can then return to the game's stop check. Peers keep waiting and real permits take priority.
+The [third exit](#lab-off) timed out after two serial idle waits. Tested `28b37ed` on the [same offline Fold8](#lab-initial-control) with the [new DXVK control](#lab-fences), Lab APK SHA-256 `d835ffaac081da9d11bc45c971ab1cdc1ac346aec21d8f7aeeec913b6f3e8721`. Four fresh processes, IV, clips off, F10 at the loaded stage of FoldDrive. In B, `fold-stop-wake` lets Main wake the worker whose stop bit CE has already set. Empty work queues can then return to the game's stop check. Peers keep waiting and real permits take priority.
 
 | Run | Wake | Main blocked until 2000 / 2001 woke it, ms | F10 to WM_CLOSE dispatch / guest return / stop, ms |
 | --- | --- | --- | --- |
@@ -1598,7 +1598,7 @@ Switch samples at the CE retirement wait and scheduler wakeups, no reported loss
 <a id="lab-fences"></a>
 ## 26 December 2026 · what actually reached the display
 
-**IV, clips off, [same Fold8 setup](#lab-control).** Drive 11 on `d5a63d8` completed 190 s. Its [170 s display sample](evidence/lab-drive.csv) had zero long intervals out of 5,100 and a peak of 39.3 °C, status 0. The separate freeze below remains unresolved.
+**IV, clips off, [same Fold8 setup](#lab-initial-control).** Drive 11 on `d5a63d8` completed 190 s. Its [170 s display sample](evidence/lab-drive.csv) had zero long intervals out of 5,100 and a peak of 39.3 °C, status 0. The separate freeze below remains unresolved.
 
 Park 1 and 2 used `3b6ce5b`, Lab APK SHA-256 `933dc25d326c42605b945df568555ec8bba6457fb0603dbbb0821b40afb69408`, DXVK `5d7772c6970f`, the same Turnip, settings and copied slot. The [parked protocol](#parked) matched 1,700/1,700 observations at 10 Hz. Maximum camera difference 2.1 cm and 0.233°, same car position, time, FOV and weather. Median other loaded vehicles differed, 19 vs 7. Both completed 5,700 samples in 190 s and closed cleanly. The third attempt without Perfetto lost focus during setup. The guard stopped the Lab app before measurement at 37.7 °C, status 0. Once idle, verified the package and slot, recovered only known test outputs and restored the Lab preset. Protected fingerprints matched.
 
@@ -1614,7 +1614,7 @@ In all 7,476 Queue substitutions the acquire fence signaled after latch, by a me
 <a id="lab-off"></a>
 ## 26 December 2026 · IV baseline with Clip Capture off
 
-The [Lab control](#lab-control) keeps its original installation, copied slot and settings separate. Use the recording-off setting for all further IV tests. Earlier recording-on conditions remain in the evidence. No further replay investigation is planned.
+The [Lab control](#lab-initial-control) keeps its original installation, copied slot and settings separate. Use the recording-off setting for all further IV tests. Earlier recording-on conditions remain in the evidence. No further replay investigation is planned.
 
 * **Foreground freeze.** In drive 10 FoldDrive failed its driver/car check 26.666 s after starting, frame 2,406 at a traffic light. The next 69 Presents succeeded. Frame 2,475 was the last. SurfaceFlinger stopped advancing for over 150 s while audio callbacks continued. SKIN peaked at 37.7 °C, status 0. Scheduler tracing recorded 2,989 sleeps of 48–52 ms on Main and repeated four-second sleeps on Render. No later submissions, Vulkan errors or loss of app focus were observed. F10 posted WM_CLOSE without a recorded dispatch. The timeout woke the guest. The app closed with the copied slot and protected installations intact. Count this as a failed trial. Do not compute a tail percentile from just the completed frames.
 * **Exit controls.** Two fresh processes at the apartment and just after the same drive marker as run 9 both exited cleanly. [Perfetto switch samples](https://perfetto.dev/docs/case-studies/scheduling-blockages) and scheduling records show Main waiting on a Win32 handle. Worker 2000 woke it after 582 and 175 ms respectively. In the second run it also waited 1,000 ms for worker 2001. The first loss counter summed to 19, the second to zero with a larger buffer. These waits do not identify the cause of the freeze. Test the actual blocked callers before changing wait semantics or the stop timeout.
@@ -1627,7 +1627,7 @@ The [Lab control](#lab-control) keeps its original installation, copied slot and
 <a id="lab-replay"></a>
 ## 26 December 2026 · separating periodic waits from display jitter
 
-The [Lab control](#lab-control) ran FoldDrive from the same copied slot with a warm shader cache. Each drive covers 190 s, including traffic stops. The [display samples](evidence/lab-drive.csv) cover about 170 s from second 5, using 101 overlapping histories. The initial setting was Clip Capture on. Changing just that setting in the disposable profile left one byte different. The game retained it through exit. Restored the Lab preset and checked the original fingerprints after each test.
+The [Lab control](#lab-initial-control) ran FoldDrive from the same copied slot with a warm shader cache. Each drive covers 190 s, including traffic stops. The [display samples](evidence/lab-drive.csv) cover about 170 s from second 5, using 101 overlapping histories. The initial setting was Clip Capture on. Changing just that setting in the disposable profile left one byte different. The game retained it through exit. Restored the Lab preset and checked the original fingerprints after each test.
 
 * With clips on, the first two runs had 19 and 41 gaps over 49.9 ms in 5,101 intervals each. In the first, the 133.106 ms maximum coincided with 109.638 ms between return from Present (after diagnostics) and the next entry, of which the render thread consumed 11.915 ms of CPU time. In the second, the late bursts recurred about every three seconds.
 * In the separate third run with [scheduler tracing](https://perfetto.dev/docs/data-sources/cpu-scheduling), the main thread woke Render in all 50 Present intervals over 49.9 ms covered by the trace. In 49 cases Main spent at least 30 ms on CPU without sleeping. Median CPU time was 46.60 ms. In the remaining case (#5201), Render slept for 91.86 ms while Main itself waited, including 40.71 ms before a worker wakeup. Its role remains unknown.
@@ -1643,7 +1643,7 @@ The parked control in `cecd46e` passed the 64 CE registration checks, five thunk
 
 The launcher now logs window generation, wait for borrowers, D3D9 query outcome and release time separately (`4b80a33`). A signaled event covers only GPU work before the query. A failed query is a warning. A timed-out borrower still triggers the existing forced stop and blocks release until the borrower returns. Seven Present tests, ASan/UBSan and TSan guest stop tests and the Android fixture passed. 72 portable checks and 725 of 728 Mac checks passed, with the same three private skips as below.
 
-<a id="lab-control"></a>
+<a id="lab-initial-control"></a>
 ## 26 December 2026 · first isolated Fold8 control
 
 **Setup.** Offline Galaxy Z Fold8, unfolded, USB power, fixed brightness setting 1, natural cooling. Lab package `com.gta4recomp.fold8.lab`, commit `d5a63d8`, APK SHA-256 `e5ea2ab996f35a8f624e8547302f921f39b15abd928ed746037cc146979c1c07`. Verified 5,017 IV files and one copied slot. The old guest archive did not match the generator, so this build uses a fresh lift from the verified CE input, ThinLTO, PGO off. Turnip `bea4a64ad6bf`, DXVK `c269ca36fb38`, FIFO 30, 1540×2040, 60 Hz, FoldStream and FoldProfiler on. Installed alongside the original trial and Winlator reference 150.
