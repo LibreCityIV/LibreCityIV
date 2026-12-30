@@ -11,6 +11,15 @@ The [timed control](#lab-lit-cost) skipped 403,741,100 of 564,081,797 submitted 
 
 Mac ARM64 only. Compared a range test and four-register NEON masks to the original mirror. State, valid and dirty bits and counters matched in 6,000 ASan/UBSan examples including aliases. With about 71% of registers unchanged, four-register calls with scattered changes took 5.40 ns for NEON and 5.31 ns for a range test against 4.25 ns for the original. Sixteen-register calls with whole-range repeats favored NEON at 8.98 vs 14.45 ns. Synthetic inputs do not establish the distribution on the phone. Keep the existing setter until the workload justifies bypassing an entire update or specializing long ranges.
 
+<a id="host-shadow-depth"></a>
+## 30 December 2026 · A shadow color value cannot be recovered from hardware depth alone
+
+Host only. The dominant shader pair on the [two High frames](#lab-sun-axis) covered 2,277 of 2,576 post-initialization cascade draws. It clamps transformed Z for position and passes a different component to R32F. Reducing the color attachment to a depth sample would lose information even before the D24 conversion.
+
+A synthetic sweep used the same vertex program and the 16 different cascade matrices in four earlier [road captures](evidence/scene-passes.csv). Along a light ray near a texel center, step height from 12 by 0.00001 in FP32, 10,000 positions. Every matrix gave neighboring points with the same FP32 depth and texel but different FP16-rounded color values, with separate and fused operations. Example, frame 1812 cascade 1, heights 12.0013304 and 12.0013399, depth 0.40952319, colors −3.8515625 and −3.849609375 after rounding. This rules out a lossless depth-only reconstruction. It does not show a visible regression on a rendered frame.
+
+Turnip in `r3trace38` advertised [sample locations](https://docs.vulkan.org/refpages/latest/refpages/source/VK_EXT_sample_locations.html). A conventional [multisample resolve](https://docs.vulkan.org/refpages/latest/refpages/source/VkSubpassDescription.html) requires matching formats. High converts R32F to R16F after averaging. Keep the four values and reduction order in any tile-local experiment and require a working tile path first.
+
 <a id="lab-store-end"></a>
 ## 30 December 2026 · Keep the depth stores and retire the old support shortcut
 
