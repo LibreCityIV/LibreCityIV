@@ -154,10 +154,12 @@ class BenchTest(unittest.TestCase):
             duel.summarize(events,False)
         events["duel"].extend(dict(ms=i+80,moves=m+",00000000",hp="99,99",block="0")
                               for i,m in enumerate(("c43ca0e8","e015df2b","9c896fef","00000000","e015df2b")))
-        for mode, count in (("full",1195), ("full-control",1195), ("guard",1191)):
+        for mode, count in (("full",1195), ("full-control",1195), ("guard",1191), ("contact",1196)):
             events["duel_spawn"][0]["rules"]=str(count)
-            report=duel.summarize(events,*duel.guard.options(mode))
+            report=duel.summarize(events,*duel.guard.options(mode),contact=mode=="contact")
             self.assertEqual(report["straight_to_guard_ms"], [81])
+        with self.assertRaisesRegex(ValueError, "action count"):
+            duel.summarize(events, *duel.guard.options("full"))
 
     def test_passive_knockout_observations(self):
         with patch.object(sys, "path", [str(bench.ROOT / "tools/motion"), *sys.path]):

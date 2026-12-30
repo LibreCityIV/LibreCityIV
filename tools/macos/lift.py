@@ -71,13 +71,22 @@ def compile_library(src, out, jobs, opt, manifest, hooks, *, counter_fall=False,
     if fusion:
         import ff_stage
         folder, ff_key = ff_stage.stage(fusion, chunks, out)
+        if fall:
+            from fold8.checks import counter_fall as cf
+            owners_ff = {row[3] for row in json.loads((folder/"bindings.json").read_text())["sites"]}
+            if owners_ff.intersection({cf.TASK, *cf.PROVENANCE}):
+                raise ValueError("FF modifies a reviewed fall function")
         for unit in units:
             path = folder/unit.name
             if not path.is_file():
                 continue
             if unit == fall:
-                raise ValueError("overlapping FF and fall translations")
-            inputs[unit.name] = sha(path)
+                # Unit 254 also contains the FF shader at 010332E0. The CE
+                # function hash must still match after applying that change.
+                replacement = cf.with_fall(path.read_text()).encode()
+                inputs[unit.name] = hashlib.sha256(replacement).hexdigest()
+            else:
+                inputs[unit.name] = sha(path)
             remapped[unit] = path
         if len(remapped) != 32:
             raise ValueError("unexpected number of FusionFix translations")
@@ -114,7 +123,9 @@ def compile_library(src, out, jobs, opt, manifest, hooks, *, counter_fall=False,
             if unit == fall:
                 unit = Path(tmp) / unit.name
                 unit.write_bytes(replacement)
-            subprocess.run([*args, "-c", remapped.get(unit, unit), "-o", staged], check=True, env=environment)
+            else:
+                unit = remapped.get(unit, unit)
+            subprocess.run([*args, "-c", unit, "-o", staged], check=True, env=environment)
             staged.replace(dest)
             stamp.write_text(key + sha(dest))
         return dest

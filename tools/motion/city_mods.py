@@ -157,8 +157,8 @@ def layer_inputs(layer, pack, changes):
 
 def check_renderer(log, opened):
     root = "update/common/shaders/win32_30/"
-    require({root+"gpuptfx_update.fxc", root+"deferred_lighting.fxc"} <= set(opened),
-            "FF lighting or rain FXC was not opened")
+    require({root+"gpuptfx_update.fxc", root+"gta_rmptfx_gpurender.fxc",
+             root+"deferred_lighting.fxc"} <= set(opened), "FF lighting or rain FXC was not opened")
     require("[FF512] episode=0 shaders=1 " in log and "[FF512] pre-alpha R32F " in log
             and "[FF512] CE post " in log, "FusionFix did not reach the post pass")
     samples = [dict(pair.split("=", 1) for pair in line.split("[FF512] ", 1)[1].split() if "=" in pair)

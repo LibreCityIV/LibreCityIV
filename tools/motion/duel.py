@@ -126,11 +126,11 @@ def fall_summary(events):
                 wrist_step=wrist_step(fall, events["duel_pose"]))
 
 
-def summarize(events, trial, after_block=False, feint=False):
+def summarize(events, trial, after_block=False, feint=False, *, contact=False):
     iv_trial.startup(events, "stock")
     bench.require(len(events["duel_spawn"]) == 1, "expected one scripted opponent")
     spawn = events["duel_spawn"][0]
-    extra = 5*trial + int(after_block or feint) + 2*after_block + int(feint)
+    extra = 5*trial + int(after_block or feint) + 2*after_block + int(feint) + int(contact)
     bench.require(int(spawn["rules"]) == 1186 + extra, "wrong live action count")
     rows = events["duel"]
     bench.require(rows and any(r["lock"] == "1" for r in rows), "no lock on the scripted opponent")
@@ -403,7 +403,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
             first = int(events["city_start"][0]["host_frame"])
             last = int(events["city_end"][0]["host_frame"])
         else:
-            summary = summarize(events, *guard.options(mode))
+            summary = summarize(events, *guard.options(mode), contact=mode == "contact")
             check_view(events, street, opponent, hold_lock, guard_motion)
             if guard_motion:
                 summary["guard_palettes"] = int(events["duel_guard"][-1]["applied"])
@@ -445,7 +445,7 @@ if __name__ == "__main__":
     p.add_argument("--mod-pack", type=Path, help="verified city_mods.py pack for Enhanced or Remake")
     p.add_argument("--guard", action="store_true")
     p.add_argument("--after-block", action="store_true", help="enable player replies in the action table")
-    p.add_argument("--profile", choices=["stock", *guard.TABLES], help="one table, replaces --guard/--after-block")
+    p.add_argument("--profile", choices=["stock", *guard.TABLES, "contact"], help="one table, replaces --guard/--after-block")
     p.add_argument("--input", choices=("early", "close", "counter", "read", "read-jab",
                                        "read-right", "reply", "release", "release-y", "feint", "exchange",
                                        "play", *CITY_LIMITS), default="close", help="play gives control to the player in a visible window")
