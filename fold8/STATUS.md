@@ -4,6 +4,25 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-shadow-box"></a>
+## 30 December 2026 · Native bounds removed complete shadow draws on both views
+
+Fold8 Lab3 High `r4gate51`, private `44070b2` with Graphics `2cf5e07`, APK SHA-256 `d407a9ecd9ee3120e624765cddb6726f36d05ae6970c0fcaa076019023259dde`. Same trained archive and two road ranges as [the indexed comparison](#lab-shadow-span). Turnip, PS12, navigation, reserve, absolute timing, profiler and `boxcheck`. Both special clears off. Original game draws unchanged. In a separate replay DXVK retained state preparation and removed flagged indexed commands before submission. One local box per native vertex buffer for the first verified prefix, with a matching index range. Any further lock invalidates it. Unknown state keeps the original.
+
+| Present and distance | Indexed | Program / layout / ready | Triangles ready / total | Commands removed / CS confirmation | Triangles removed | Cold scans / bytes charged |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 3433 · 324.74 m | 1,668 | 1,479 / 1,147 / 1,145 | 560,649 / 769,942 | 371 / 371 | 218,550 (28.39%) | 798 / 12,617,058 |
+| 3729 · 406.95 m | 1,669 | 1,364 / 1,096 / 1,096 | 492,695 / 752,720 | 298 / 298 | 153,749 (20.43%) | 352 / 5,400,402 |
+
+No scan cap hit. R32F, depth, stencil and reduced atlas matched in all eight cascades. Coverage was smallest in the fourth cascade (12.04/6.22% of its triangles). Readback coincided with the two longest display intervals, 454.01 and 398.86 ms. Adjacent Present starts at those probes were 440.69 and 397.96 ms apart. Across the 100 measured windows, 5,080 displays, nine gaps over 49.9 ms and three replacements. Keep the readback trial out of timing.
+
+`r4gate50` stopped after installation at 35.3 °C before starting IV. The settings copy was restored. The next preflight verified the installation, protected copies, profile, slots and both sets of settings. `r4gate51` started at 34.0 °C, peaked at 40.0 °C and status 1. DMA queue 8–10 with the same five stale pulls in all 122 reports. Clean F10, unchanged slots, isolated settings restored and lease released. This qualifies a timed experiment only. Restore the unpatched bridge and DXVK for the original cost.
+
+<a id="r4-effect-cost"></a>
+## 30 December 2026 · Separate effect binding from constant writes
+
+Revisited the same [six 251 Hz High profiles](#r4-role-cost). Demangled ARM64 C++ symbols with the LLVM tool's `--no-strip-underscore` option on Mac, matching the Android libraries by build ID. Reconciled all 56,188 native game-library leaves with a visible guest frame by profile, role and nearest guest. This includes the D3D9 bridge. Of these leaves 2,553 landed in `grc_effect_bind_common`, 1,881 in `gta4_native_grc_effect_apply_pass` and 1,778 in `grc_set_texture_and_samplers_impl`. Together they represent about 0.809 CPU ms per display over 30,597 display intervals. The separate float setter and dirty-bank flush had 4,062 and 1,800. These are disjoint sampled locations on earlier builds. RAGE is testing whether entire binding operations can be avoided while preserving texture calls, state and publication.
+
 <a id="lab-high-combined"></a>
 ## 30 December 2026 · The combined CPU package reached 44 °C at 17:17
 
@@ -34,6 +53,8 @@ Both sides gave 2,907 distinct displays in 96.9 s, no replacements, no interval 
 Core and RAGE matched earlier PS3 draws in the same four-target pass on four [High captures](#lab-alpha-samples) from `r4gate11/12`. Require the same VB, IB, offsets, stride, base, minimum, start, vertex and primitive counts and shader identities. Of 1,502 late draws, 361 matched. Of those, 199 passed samples and 162 had zero. The latter account for 22,757 of 397,222 zero-result triangles, at most 0.49% of frame primitives using only the MRT and cascades as denominator. Of the zero-result triangles, 360,390 had c39.x = 1 and no earlier PS3 mesh match. In that group 141 of 999 draws passed samples. All use depth tests and writes with LESS_EQUAL. The four live views lack VS c0–3.
 
 RAGE identified the same 676-byte tree program in group 3 on Mac. In one native sequence all 860 later mesh matches belonged to groups 7/8 and differed in VS c0–3. Groups 4/6 accounted for 6,794 late draws with c39.x = 1 and no mesh match even across programs. The engine already issued no geometry for 4,214 entity commands, 3,698 without the selected material group and 516 after sphere checks. Synthetic CE showed state changes even with an empty packet. Keep the lists. RAGE is testing whether live indexed positions can independently exclude a meaningful share in groups 4/6. These scenes cannot identify a Fold8 clip or its cost.
+
+**Clip test.** On two later Mac transition runs RAGE checked 21 and 22 sampled intervals respectively. Setting W = 1 in the projection falsely excluded 17,475 triangles per interval. With the actual XYZW projection, one box plus the behind-camera check agreed with individual vertices for groups 4 and 6 on the second view, 5 of 79 draws or 5,213 of 39,827 triangles. Across four PS3 programs one box covered 7.61% of all MRT triangles. Four sub-boxes with a common plane covered 13.74% versus a per-vertex check at 15.05%. Most of this opportunity preceded the first tree. Keep the original until the cost of the shadow test is known. A separate MRT trial needs exact outputs including depth and stencil. The Mac scene cannot establish High coverage.
 
 <a id="r4-return-view"></a>
 ## 30 December 2026 · A junction during the return chase
