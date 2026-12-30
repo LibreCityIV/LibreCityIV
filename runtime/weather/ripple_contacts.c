@@ -11,6 +11,8 @@ void __real_L_012EE720(CPU *);
 void __real_L_012F0310(CPU *);
 void __real_L_015DDBC0(CPU *);
 #ifdef GTA4_PASS953
+#include "iv_street_splash.h"
+#include <pthread.h>
 #include <stdio.h>
 int gta4_pass953_wet(uint32_t vehicle, float x, float y, float z);
 
@@ -21,6 +23,59 @@ int gta4_pass953_wet(uint32_t vehicle, float x, float y, float z);
 #define WHEEL_DISP_GRAVEL_W   0x3F751CDBu
 #define WHEEL_DISP_LEAVES_W   0x4F03554Fu
 #define WHEEL_DISP_HARD_W     0xE82A4583u
+
+/* The replay callback can run outside the pump. Observe an actual
+ * emitter update without dispatching natives or holding the FX matrix. */
+static pthread_mutex_t splash_lock = PTHREAD_MUTEX_INITIALIZER;
+static uint32_t watched;
+static struct {
+    uint32_t armed, hit;
+    float x, y, z;
+    int pending;
+} splash;
+
+int gta4_street_splash(uint32_t vehicle, uint32_t ms, float x, float y, float z) {
+    if (!isfinite(x) || !isfinite(y) || !isfinite(z)) vehicle = 0;
+    pthread_mutex_lock(&splash_lock);
+    int hit = vehicle && vehicle == __atomic_load_n(&watched, __ATOMIC_RELAXED) &&
+              splash.pending && ms - splash.hit <= 120;
+    splash.pending = 0;
+    splash.armed = ms;
+    splash.x = x; splash.y = y; splash.z = z;
+    __atomic_store_n(&watched, hit ? 0 : vehicle, __ATOMIC_RELEASE);
+    pthread_mutex_unlock(&splash_lock);
+    return hit;
+}
+
+static void near_splash(CPU *c, uint32_t matrix, uint32_t effect) {
+    uint32_t car = __atomic_load_n(&watched, __ATOMIC_ACQUIRE);
+    if (!car || car != rd32(c->esp+8) || rd8(GVA(0x01B6923Cu))) return;
+    if (effect == WHEEL_FRICTION_WATER) {
+        unsigned material = rd8(c->edi+0xd8);
+        if (material != 96 && material != 97) return;
+    } else if (effect != WHEEL_DISP_HARD_W) return;
+
+    /* Replay carries normalized speed, load/friction and local wetness.
+     * A slowly rolling tyre can produce the same event as a fast pass. */
+    float speed = rdf32(c->esp+0x14), wet = rdf32(c->esp+0x1c);
+    if (!(speed <= 1 && speed * (effect == WHEEL_DISP_HARD_W ? 12 : 8) >= 5 &&
+          wet >= .25f && wet <= 1 && rdf32(c->esp+0x18) > 0)) return;
+    uint32_t body = rd32(car+0x20), ms = rd32(GVA(0x01B035B4u));
+    if (!body) return;
+    float x = rdf32(matrix+0x30), y = rdf32(matrix+0x34), z = rdf32(matrix+0x38);
+    float ax = rdf32(matrix), ay = rdf32(matrix+4);
+    float side = ax*(x-rdf32(body+0x30)) + ay*(y-rdf32(body+0x34));
+
+    pthread_mutex_lock(&splash_lock);
+    float dx = splash.x-x, dy = splash.y-y, dz = splash.z-z;
+    if (car == __atomic_load_n(&watched, __ATOMIC_RELAXED) && ms-splash.armed <= 120 &&
+        dx*dx + dy*dy <= 2.2f*2.2f && fabsf(dz) <= 1.4f &&
+        fabsf(side) > .25f && side*(ax*dx + ay*dy) > 0) {
+        splash.hit = ms;
+        splash.pending = 1;
+    }
+    pthread_mutex_unlock(&splash_lock);
+}
 
 #endif
 
@@ -200,9 +255,11 @@ void __wrap_L_012F0310(CPU *c) {
         /* Both callers copy [edi+90h] to the world matrix on the stack
          * (015E44C3, 015E4B03). EDI is the wheel, argument two the car.
          * Keep the vehicle gate in both arms. Material zero is unknown. */
-        if (wet && matrix == sp + 0x78 && c->edi &&
-            gta4_pass953_wet(rd32(sp+8), rdf32(matrix+0x30), rdf32(matrix+0x34), rdf32(matrix+0x38)))
-            observed(c->edi, 1, matrix + 0x30, NULL, 0, effect, 0);
+        if (wet && matrix == sp + 0x78 && c->edi) {
+            near_splash(c, matrix, effect);
+            if (gta4_pass953_wet(rd32(sp+8), rdf32(matrix+0x30), rdf32(matrix+0x34), rdf32(matrix+0x38)))
+                observed(c->edi, 1, matrix + 0x30, NULL, 0, effect, 0);
+        }
     }
 #endif
     __real_L_012F0310(c);

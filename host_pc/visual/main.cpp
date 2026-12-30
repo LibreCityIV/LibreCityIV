@@ -5,6 +5,9 @@
 #include "sdl_rp6_input.h"
 #include "iv_weather.h"
 #include "iv_ripples.h"
+#ifdef GTA4_MAC_CITY
+#include "iv_wheel_spray.h"
+#endif
 #include "ce_getup.h"
 #include <SDL.h>
 #include <SDL_vulkan.h>
@@ -171,8 +174,22 @@ int main(int argc, char **argv) try {
         hooks.load = [&](gta4_pe_info_t &pe) {
             if (gta4_pe_load_from_memory(data.data(), data.size(), &pe)) return -1;
             auto has = [&](const char *name) { return fs::is_regular_file(files / name); };
-            const bool wet = has("iv-wet-reflections"), gust = has("iv-rain-gusts");
-            const bool wave = has("iv-contact-ripples");
+            unsigned rain = 0;
+#ifdef GTA4_MAC_CITY
+            const char *place = getenv("GTA4_MAC_CITY");
+            if (place && !strcmp(place, "rain")) {
+                const char *value = getenv("GTA4_MAC_CITY_MODE");
+                if (!trial || !getenv("GTA4_MAC_STREET") || !value || !*value ||
+                    strlen(value)>2 || strspn(value,"0123456789")!=strlen(value) ||
+                    (rain=unsigned(atoi(value)))>31) return -1;
+            }
+            gta4_street_gust_start(!!(rain & 1));
+            gta4_wheel_spray_start(!!(rain & 2));
+            gta4_street_wake_start(!!(rain & 4));
+#endif
+            const bool wet = has("iv-wet-reflections") || (rain & 16);
+            const bool gust = has("iv-rain-gusts") || (rain & 1);
+            const bool wave = has("iv-contact-ripples") || (rain & 16);
             if (has("iv-obstacle-getup")) return -1;
 #ifdef GTA4_MAC_DUEL_PROBE
             if (trial && !visual_asset("common/data/action_table.csv", selected->length, selected->hash))

@@ -14,11 +14,29 @@ static Vec sub(Vec a, Vec b) {
     return (Vec){a.x-b.x, a.y-b.y, a.z-b.z};
 }
 
-static int range_ok(uint32_t p, uint32_t n, int access) {
-    uint32_t base, size;
+/* Keep a single readable span for one traversal only. A CE query scans
+ * up to 64 MiB in each direction while holding the guest map lock. */
+typedef struct { uint32_t base, size; } Span;
+static int contains(Span span, uint32_t p, uint32_t n) {
+    return p >= span.base && p-span.base < span.size && n <= span.size-(p-span.base);
+}
+
+static Span region(uint32_t p, int access) {
     int prot;
-    return p && gta4_mem_query(p, &base, &size, &prot) == 1 && (prot & access) == access
-        && p >= base && p-base < size && n <= size-(p-base);
+    Span span;
+    if (p && gta4_mem_query(p, &span.base, &span.size, &prot) == 1
+            && (prot & access) == access) return span;
+    return (Span){0};
+}
+
+static int range_ok(uint32_t p, uint32_t n, int access) {
+    return contains(region(p, access), p, n);
+}
+
+static int readable(Span *span, uint32_t p, uint32_t n) {
+    if (p && contains(*span, p, n)) return 1;
+    *span = region(p, GTA4_PROT_READ);
+    return contains(*span, p, n);
 }
 
 /* Only the game thread owns history. A render job sees the skeleton
@@ -69,7 +87,8 @@ typedef struct {
     Vec pos;
     float dx, dy, speed, braking, lean_x, lean_y;
     int flags, free_arms;
-    uint32_t level_ms;
+    uint32_t level_ms, step_ms;
+    float step_x, step_y;
     float fx, fy, rest;
     Spring bank;
 } Stride;
@@ -78,28 +97,44 @@ typedef struct {
  * and pelvis together. Only respond to a new one-sided descent. */
 static void down_step(Stride *s, Vec delta, float length, float speed) {
     uint32_t ik = s->ped+0xbb0;
-    if (rd32(ik+0x40) != s->ped || !(rdf32(ik+0x120) > .5f)
-            || !(rdf32(ik+0x108) > .93f && rdf32(ik+0x118) > .93f)) {
-        s->level_ms = 0;
+    if (rd32(ik+0x40) != s->ped || !(rdf32(ik+0x120) > .5f)) {
+        s->level_ms = s->step_ms = 0;
+        return;
+    }
+    /* A sweep crossing the lip can briefly report an oblique normal.
+     * Wait for flat support on both sides before deciding. */
+    if (!(rdf32(ik+0x108) > .93f && rdf32(ik+0x118) > .93f)) {
+        s->step_ms = 0;
         return;
     }
     float pelvis = rdf32(ik+0x12c), floor = rdf32(ik+0x134);
     float l = rdf32(ik+0x138), r = rdf32(ik+0x13c);
-    if (fabsf(l) < .035f && fabsf(r) < .035f && fabsf(pelvis) < .035f)
+    if (fabsf(l) < .035f && fabsf(r) < .035f && fabsf(pelvis) < .035f) {
         s->level_ms = s->ms;
+        s->step_ms = 0;
+    }
+    /* The foot starts down before the pelvis. Keep just that stride
+     * when the player stops translating on the first lower contact. */
+    if (floor < -.015f && speed > .4f && speed < 2.6f) {
+        s->step_ms = s->ms;
+        s->step_x = delta.x/length;
+        s->step_y = delta.y/length;
+    }
     if (!s->level_ms || s->ms-s->level_ms > 200 ||
             !(pelvis < -.035f && floor < -.075f && floor > -.23f)) return;
     if (!(l < -.065f || r < -.065f)) return;
     s->level_ms = 0;
     if ((s->lean_x || s->lean_y) && s->ms-s->stop_ms < 600) return;
-    if (!(speed > .4f && speed < 2.6f && fabsf(l < r ? r : l) < .04f)) return;
+    if (!s->step_ms || s->ms-s->step_ms > 80 || !(speed < 2.6f && fabsf(l < r ? r : l) < .04f)) return;
     /* Project the separation of the two probes onto the lateral axis.
      * The front foot alone cannot establish the side of the transfer. */
     Vec feet = sub(point(ik+0x160), point(ik+0x150));
-    float dx = delta.x/length, dy = delta.y/length;
+    float dx = s->step_x, dy = s->step_y;
     float side = dy*feet.x - dx*feet.y;
     if (!(fabsf(side) > .045f && fabsf(side) < .55f)) return;
-    float roll = copysignf(fminf(.09f, -.58f*floor), l < r ? -side : side);
+    /* At onset the filtered height varies with the simulation tick even
+     * on one identical curb. Use it for qualification, not amplitude. */
+    float roll = copysignf(.077f, l < r ? -side : side);
     s->lean_x = dx*.035f + dy*roll;
     s->lean_y = dy*.035f - dx*roll;
     s->free_arms = 0;
@@ -232,13 +267,14 @@ static uint64_t advance(Stride *s, Vec delta, uint32_t dt, float length, uint32_
 typedef struct {
     uint32_t ped, car, skel, ms;
     float dx, dy, speed;
-    int driver;
-    Spring pitch, roll;
+    int driver, flags;
+    Spring pitch, roll, grade, bank;
 } Seat;
 static Stride walking;
 static Seat seated;
 static struct {
-    uint32_t ped, ms, result, start, skel;
+    uint32_t ped, ms, result, start, skel, duration;
+    int flags;
     float x, y;
 } guard;
 
@@ -290,7 +326,34 @@ void gta4_stride_sample(uint32_t ped, uint32_t ms, int flags) {
     __atomic_store_n(&published, value, __ATOMIC_RELEASE);
 }
 
-static uint64_t ride(uint32_t ped, uint32_t car, uint32_t skel, uint32_t ms, float speed) {
+/* Follow the active players like 014E5E40 without touching its iterator.
+ * The 52 CE vehicle registrations share the same clip numbers. */
+static float seat_room(uint32_t ped) {
+    Span span = {0};
+    uint32_t mixer = rd32(ped+0x78);
+    if (!readable(&span, mixer, 0x1a2c)) return 0;
+    uint32_t node = rd32(mixer+0x1a28);
+    float room = 1;
+    for (unsigned i = 0; node && room > 0; ++i) {
+        if (i >= 16 || !readable(&span, node, 0x90)) return 0;
+        if (rd16(node+0x48) == 1 && rd32(node+0x44)) {
+            uint32_t group = rd32(node+0x14), clip = rd32(node+0x10);
+            if (group >= 81 && group <= 132 &&
+                    ((clip >= 0x189 && clip <= 0x18f) || /* lean, hard braking, jump */
+                     (clip >= 0x179 && clip <= 0x17b) || /* shunt */
+                     (clip >= 0x12d && clip <= 0x133 && (clip&1)))) {
+                float weight = rdf32(node+0x5c);
+                if (!(weight >= 0 && weight <= 1)) return 0;
+                room -= weight;
+            }
+        }
+        node = rd32(node+0x8c);
+    }
+    return fmaxf(0, room);
+}
+
+static uint64_t ride(uint32_t ped, uint32_t car, uint32_t skel, uint32_t ms,
+                     float speed, int flags) {
     const uint32_t mat = rd32(car+0x20);
     if (!range_ok(mat, 64, GTA4_PROT_READ) || !(rdf32(mat+0x28) > .94f)) {
         seated = (Seat){0};
@@ -298,7 +361,8 @@ static uint64_t ride(uint32_t ped, uint32_t car, uint32_t skel, uint32_t ms, flo
     }
     Vec f = point(mat+16);
     float norm = hypotf(f.x, f.y);
-    if (!(norm > .94f && norm < 1.01f)) {
+    float right_z = rdf32(mat+8);
+    if (!(norm > .94f && norm < 1.01f && fabsf(right_z) < .35f && fabsf(f.z) < .35f)) {
         seated = (Seat){0};
         return 0;
     }
@@ -306,9 +370,10 @@ static uint64_t ride(uint32_t ped, uint32_t car, uint32_t skel, uint32_t ms, flo
     const int driver = rd32(car+0xf50) == ped;
     const uint32_t elapsed = ms-seated.ms;
     if (seated.ped != ped || seated.skel != skel || seated.car != car
-            || seated.driver != driver || elapsed > 100) {
+            || seated.driver != driver || seated.flags != flags || elapsed > 100) {
         seated = (Seat){.ped=ped, .car=car, .skel=skel, .ms=ms, .speed=speed,
-                        .dx=dx, .dy=dy, .driver=driver};
+                        .dx=dx, .dy=dy, .driver=driver, .flags=flags,
+                        .grade.angle=f.z, .bank.angle=right_z};
         return 0;
     }
     if (!elapsed) return __atomic_load_n(&published, __ATOMIC_RELAXED);
@@ -321,69 +386,99 @@ static uint64_t ride(uint32_t ped, uint32_t car, uint32_t skel, uint32_t ms, flo
         return 0;
     }
     float decay = expf(-16.f*dt);
-    float gain = driver ? .032f : .018f;
-    float pitch = settle(&seated.pitch, gain*fminf(7.f, fmaxf(0, brake-.5f)), dt, decay);
-    float roll = settle(&seated.roll, gain*fminf(5.f, fmaxf(-5.f, outer)), dt, decay);
+    float pitch = 0, roll = 0;
+    if (flags & GTA4_SEAT_ACCEL) {
+        float gain = driver ? .032f : .018f;
+        pitch = settle(&seated.pitch, gain*fminf(7.f, fmaxf(0, brake-.5f)), dt, decay);
+        roll = settle(&seated.roll, gain*fminf(5.f, fmaxf(-5.f, outer)), dt, decay);
+    }
+    if (flags & GTA4_SEAT_BUMP) {
+        /* When the front rises, the cabin tips back. Counter only the
+         * part that has not settled into the new road grade yet. */
+        float gain = (driver ? 1.f : .8f)*fminf(speed, 1.f);
+        pitch += gain*(f.z-settle(&seated.grade, f.z, dt, decay));
+        roll += gain*(right_z-settle(&seated.bank, right_z, dt, decay));
+        float scale = .28f/fmaxf(.28f, hypotf(pitch,roll));
+        pitch *= scale;
+        roll *= scale;
+    }
     seated.ms = ms;
     seated.dx = dx;
     seated.dy = dy;
     seated.speed = speed;
-    return pack(skel, driver ? NECK : NORMAL, dx*pitch+dy*roll, dy*pitch-dx*roll);
+    if (pitch*pitch+roll*roll < .002f*.002f) return 0;
+    float room = seat_room(ped);
+    return pack(skel, driver ? NECK : NORMAL, room*(dx*pitch+dy*roll), room*(dy*pitch-dx*roll));
 }
 
-void gta4_stride_seated(uint32_t ped, uint32_t ms, float speed, int enabled) {
+void gta4_stride_seated(uint32_t ped, uint32_t ms, float speed, int flags) {
     /* Seat association from IS_CHAR_SITTING_IN_CAR. The caller also
      * checks the actual task. GET_DRIVER_OF_CAR reads car+0xf50. */
     walking = (Stride){0};
     guard.ped = 0;
     uint32_t car = 0, skel = 0;
-    if (enabled && speed >= 0 && speed < 65 && range_ok(ped, 0xb34, GTA4_PROT_READ)
+    if ((flags & (GTA4_SEAT_ACCEL | GTA4_SEAT_BUMP)) && speed >= 0 && speed < 65
+            && range_ok(ped, 0xb34, GTA4_PROT_READ)
             && (rd8(ped+0x26c)&4) && rdf32(ped+0x1f0) > 0) {
         car = rd32(ped+0xb30);
         skel = render_skeleton(ped);
     }
     uint64_t value = 0;
     if (skel && range_ok(car, 0xf54, GTA4_PROT_READ))
-        value = ride(ped, car, skel, ms, speed);
+        value = ride(ped, car, skel, ms, speed, flags);
     else
         seated = (Seat){0};
     __atomic_store_n(&published, value, __ATOMIC_RELEASE);
 }
 
-static uint32_t start_guard(uint32_t ped, uint32_t result) {
+static uint32_t start_guard(uint32_t ped, uint32_t result, int flags) {
     /* DAM_Block_Left_Res and DAM_Block_Right_Res, away from the contact. */
     int side = result == 0x2a8b556e ? 1 : result == 0x167cd08f ? -1 : 0;
-    if (!side || !range_ok(ped, 0x7b8, GTA4_PROT_READ)
+    float back = .118f, across = .095f;
+    guard.duration = 225;
+    if (side) {
+        if (!(flags & GTA4_GUARD_IMPACT)) return 0;
+    } else {
+        /* Dodge_L_Res and Dodge_R_Res. Lead with the upper body only
+         * during the initial blend, before IV's full lateral excursion. */
+        side = result == 0x08244132 ? -1 : result == 0x4b84d107 ? 1 : 0;
+        if (!side || !(flags & GTA4_GUARD_SLIP)) return 0;
+        back = 0;
+        across = .108f;
+        guard.duration = 165;
+    }
+    if (!range_ok(ped, 0x7b8, GTA4_PROT_READ)
             || !rd8(ped+0x219) || (rd8(ped+0x26c)&4) || !(rdf32(ped+0x1f0) > 0)) return 0;
     uint32_t mat = rd32(ped+0x20);
     if (!range_ok(mat, 64, GTA4_PROT_READ)) return 0;
     Vec f = point(mat+16);
     float len = hypotf(f.x,f.y);
     if (!(len > .96f && len < 1.01f)) return 0;
-    guard.x = (-.118f*f.x + side*.095f*f.y)/len;
-    guard.y = (-.118f*f.y - side*.095f*f.x)/len;
+    guard.x = (-back*f.x + side*across*f.y)/len;
+    guard.y = (-back*f.y - side*across*f.x)/len;
     return render_skeleton(ped);
 }
 
-void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int enabled) {
+void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags) {
     /* A task has to start while observed. A held block, a pre-existing
      * reaction or a repeated tick is not a new impact. */
     walking.ped = seated.ped = 0;
     uint64_t value = 0;
-    if (!enabled) ped = 0;
-    int fresh = !ped || ped != guard.ped || ms-guard.ms > 100;
+    if (!flags || flags & ~(GTA4_GUARD_IMPACT|GTA4_GUARD_SLIP)) ped = 0;
+    int fresh = !ped || ped != guard.ped || ms-guard.ms > 100 || flags != guard.flags;
     if (fresh || result != guard.result) {
-        guard.skel = fresh ? 0 : start_guard(ped, result);
+        guard.skel = fresh ? 0 : start_guard(ped, result, flags);
         guard.start = ms;
     }
     /* Keep the contact frame intact, release before the manual reply. */
     uint32_t age = ms-guard.start;
-    if (guard.skel && age < 225) {
-        float t = age/225.f;
+    if (guard.skel && age < guard.duration) {
+        float t = (float)age/guard.duration;
         float weight = 4.f*t*(1.f-t);
         value = pack(guard.skel, TURN, guard.x*weight*weight, guard.y*weight*weight);
     }
     guard.ped = ped;
+    guard.flags = flags;
     guard.ms = ms;
     guard.result = result;
     __atomic_store_n(&published, value, __ATOMIC_RELEASE);
@@ -408,7 +503,7 @@ static void tilt(float m[12], Tilt t) {
     }
 }
 
-static int palette(uint32_t skel, uint32_t dst, uint64_t value) {
+static int palette(uint32_t skel, uint32_t dst, uint64_t value, const uint32_t *props) {
     int mode = (value >> 32) & 3;
     const int arms = mode == ARMS;
     float x, y;
@@ -421,18 +516,23 @@ static int palette(uint32_t skel, uint32_t dst, uint64_t value) {
         y = (int16_t)value*1e-5f;
     }
     const int driver = mode == NECK;
-    if (!range_ok(skel, 0x24, GTA4_PROT_READ)) return 0;
+    Span span = {0};
+    if (!readable(&span, skel, 0x24)) return 0;
     const uint32_t data = rd32(skel+4), slots = rd32(skel+0x18);
     const unsigned slot = rd16(skel+0x22);
-    if (!range_ok(data, 0x26, GTA4_PROT_READ) || !(rd32(data+0x1c)&2)
-            || !range_ok(slots, slot*8+4, GTA4_PROT_READ)) return 0;
+    if (!readable(&span, data, 0x26) || !(rd32(data+0x1c)&2)
+            || !readable(&span, slots, slot*8+4)) return 0;
     const unsigned count = rd16(data+0x14), entries = rd16(data+0x24);
-    const uint32_t tags = rd32(data+0x20), parent = rd32(data+4), bones = rd32(slots+8*slot);
+    const uint32_t tags = rd32(data+0x20), parent = rd32(data+4);
+    const uint32_t bones = props ? rd32(skel+0x14) : rd32(slots+8*slot);
     if ((count != 80 && count != 90) || entries > count
-            || !range_ok(tags, entries*4, GTA4_PROT_READ)
-            || !range_ok(parent, count*4, GTA4_PROT_READ)
-            || !range_ok(bones, count*64, GTA4_PROT_READ)
-            || !range_ok(dst, 32+count*48, GTA4_PROT_RW) || rd32(dst) != count) return 0;
+            || !readable(&span, tags, entries*4)
+            || !readable(&span, parent, count*4)
+            || !readable(&span, bones, count*64)) return 0;
+    if (props) {
+        unsigned rows = (props[0] != UINT32_MAX) + (props[1] != UINT32_MAX);
+        if (!rows || !range_ok(dst, rows*64, GTA4_PROT_RW)) return 0;
+    } else if (!range_ok(dst, 32+count*48, GTA4_PROT_RW) || rd32(dst) != count) return 0;
 
     unsigned spine = 0, neck = 0, head = 0, left = 0, right = 0;
     unsigned shoulder[2] = {0}, hand[2] = {0};
@@ -467,7 +567,8 @@ static int palette(uint32_t skel, uint32_t dst, uint64_t value) {
 
     /* CE subtracts the translation after applying inverse bind. A raw
      * skeleton root may differ from the origin stored in this palette. */
-    Vec root = point(dst+16), waist = sub(point(bones+64*spine+48), root);
+    Vec root = point(props ? bones+48 : dst+16);
+    Vec waist = sub(point(bones+64*spine+48), root);
     Vec skull = sub(point(bones+64*head+48), root);
     Vec back = sub(skull, waist);
     if (!(fabsf(waist.x)+fabsf(waist.y)+fabsf(waist.z) < 2.f
@@ -481,8 +582,9 @@ static int palette(uint32_t skel, uint32_t dst, uint64_t value) {
     if (angle < .002f) return 0;
     if (driver) {
         waist = sub(point(bones+64*neck+48), root);
-        Vec span = sub(skull, waist);
-        if (!(span.z > .02f && span.z < .3f && hypotf(span.x, span.y) < .25f)) return 0;
+        Vec neck_to_head = sub(skull, waist);
+        if (!(neck_to_head.z > .02f && neck_to_head.z < .3f &&
+              hypotf(neck_to_head.x, neck_to_head.y) < .25f)) return 0;
     }
     float counter = (driver ? -.2f : -.65f)*angle;
     Tilt chest = {dx,dy,sinf(angle),cosf(angle),waist};
@@ -502,15 +604,36 @@ static int palette(uint32_t skel, uint32_t dst, uint64_t value) {
             swing[j] = (Tilt){ax/strength, ay/strength, sinf(a), cosf(a), socket};
         }
     }
-    for (unsigned i = 1; i < count; ++i) {
-        if (!group[i]) continue;
+    for (unsigned j = props ? 0 : 1; j < (props ? 2 : count); ++j) {
+        unsigned i = props ? props[j] : j;
+        if (i == UINT32_MAX) continue;
+        uint32_t target = props ? dst : dst+32+48*i;
+        if (props) dst += 64;
+        if (i >= count || !group[i]) continue;
         float m[12];
-        uint32_t target = dst+32+48*i;
-        memcpy(m, GTA4_PTR(target), sizeof(m));
+        if (props) {
+            /* Rigid props carry four world-space vectors, each with a
+             * padding lane. Leave that lane untouched, including NaNs. */
+            for (unsigned k = 0; k < 4; ++k) {
+                Vec v = point(target+16*k);
+                if (k == 3) v = sub(v, root);
+                m[k] = v.x;
+                m[k+4] = v.y;
+                m[k+8] = v.z;
+            }
+        } else memcpy(m, GTA4_PTR(target), sizeof(m));
         if (group[i] == 2) tilt(m, gaze);
         if (group[i] >= 3 && swing[group[i]-3].sn) tilt(m, swing[group[i]-3]);
         tilt(m, chest);
-        memcpy(GTA4_PTR(target), m, sizeof(m));
+        if (props) {
+            m[3] += root.x;
+            m[7] += root.y;
+            m[11] += root.z;
+            for (unsigned k = 0; k < 4; ++k) {
+                float v[3] = {m[k],m[k+4],m[k+8]};
+                memcpy(GTA4_PTR(target+16*k), v, sizeof(v));
+            }
+        } else memcpy(GTA4_PTR(target), m, sizeof(m));
     }
     return 1;
 }
@@ -519,9 +642,29 @@ void __wrap_L_00DE93E0(CPU *c) {
     const uint64_t value = __atomic_load_n(&published, __ATOMIC_ACQUIRE);
     const uint32_t dst = c->ecx;
     const uint32_t sp = STACK_BASE(c)+c->esp;
-    const uint32_t skel = value && rd8(sp+12) ? rd32(sp+4) : 0;
+    /* Skip the alternate submission at 016F92B8 together with its props. */
+    const uint32_t skel = value && rd32(sp) != 0x016f92bd && rd8(sp+12) ? rd32(sp+4) : 0;
     __real_L_00DE93E0(c);
     uint32_t key = (uint32_t)(value >> 32);
-    if (value && skel == (key & ~3u) && palette(skel, dst, value))
+    if (value && skel == (key & ~3u) && palette(skel, dst, value, NULL))
         __atomic_add_fetch(&applied, 1, __ATOMIC_RELAXED);
 }
+
+#ifdef GTA4_STRIDE_PROPS
+void __real_L_01449BC0(CPU *c);
+
+/* CDrawPedPropsDC submits up to two attachments outside the skin palette.
+ * Only the draw-command caller, never the alternate 016F9318 path. */
+void __wrap_L_01449BC0(CPU *c) {
+    uint64_t value = __atomic_load_n(&published, __ATOMIC_ACQUIRE);
+    uint32_t sp = STACK_BASE(c)+c->esp;
+    if (!value || rd32(sp) != 0x0126b2c9 || rd32(sp+8) != ((value>>32) & ~3u)) {
+        __real_L_01449BC0(c);
+        return;
+    }
+    uint32_t dst = rd32(sp+4), skel = rd32(sp+8), indices = rd32(sp+12);
+    uint32_t props[2] = {rd32(indices),rd32(indices+4)};
+    __real_L_01449BC0(c);
+    palette(skel, dst, value, props);
+}
+#endif

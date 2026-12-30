@@ -12,6 +12,9 @@ uint8_t *g_gta4_mem_base;
 uint32_t g_image_delta;
 static CPU cpu;
 enum { VIEW=0x20000, FX=0x21000, RULE=0x22000, CLOCK=0x1B035B4, RAIN=0x1C6DEAC };
+#ifdef GTA4_MAC_CITY
+static int missing_wind;
+#endif
 
 void L_013E23F0(CPU *c) { wr8(rd32(c->esp+16), 1); fpush(c, 0); c->esp += 4; }
 void gta4_native_atStringHash(CPU *c) { c->eax = 1; c->esp += 4; }
@@ -20,6 +23,9 @@ void L_00F96F50(CPU *c) { c->esp += 8; }
 void L_00F97870(CPU *c) { assert(0); } /* An existing instance needs no play. */
 void L_00FE96B0(CPU *c) {
     uint32_t name = rd32(c->esp+4);
+#ifdef GTA4_MAC_CITY
+    if (missing_wind && name == 0x1870F64) { c->eax = UINT32_MAX; c->esp += 8; return; }
+#endif
     if (name == 0x1878718 || name == 0x1878738 || name == 0x1870F64) c->eax = 0;
     else if (name == 0x1878720 || name == 0x1878740) c->eax = 1;
     else { assert(name == 0x1878710); c->eax = 2; }
@@ -67,10 +73,24 @@ int main(void) {
     wrf32(VIEW+0x14, 1); wrf32(0x19788e8, 1);
     wrf32(RAIN, 1);
     assert(camera(1, 2560, .5f) == .5f && camera(0, 2820, .5f) == .5f);
+#ifdef GTA4_MAC_CITY
+    gta4_street_fx_probe(1);
+#endif
     gta4_street_gust_start(1);
     assert(camera(1, 0, .5f) == .25f && camera(0, 0, .5f) == .25f);
     assert(camera(1, 2560, .5f) == .75f && camera(0, 2820, .5f) == .75f);
     assert(prop(0x3FBF47D4, 2700) == .75f && prop(0x431A6FA3, 2820) == .75f);
+#ifdef GTA4_MAC_CITY
+    /* A stale .75 in the slot cannot prove that the setter wrote .75. */
+    missing_wind = 1;
+    assert(prop(0x3FBF47D4, 2700) == .75f);
+    missing_wind = 0;
+    wr32(0x23100, 0);
+    assert(prop(0x3FBF47D4, 2700) == .75f);
+    wr32(0x23100, 0x24000);
+    gta4_street_fx_report(2820); /* mist=2 debris=2 steam=1 litter=1 wake=0 vent=1 */
+    gta4_street_fx_probe(1);
+#endif
     assert(prop(0x3FBF47D4, 2560) < .75f && prop(0x12345678, 2700) == .5f);
     assert(camera(0, 2820, 0) == 0 && camera(0, 2820, 1) == 1);
     assert(camera(1, 2560, 1.5f) == 1.5f);
@@ -82,6 +102,11 @@ int main(void) {
     gta4_street_gust_start(0);
     wrf32(RAIN, 1);
     assert(prop(0x3FBF47D4, 2700) == .5f);
+#ifdef GTA4_MAC_CITY
+    gta4_street_fx_report(3000); /* Only one manhole after reset. */
+    gta4_street_fx_probe(0);
+    gta4_street_fx_report(3100); /* Off. */
+#endif
     free(g_gta4_mem_base);
     puts("IV street gust: mist, steam and debris peak at 2560, 2700 and 2820 ms");
 }

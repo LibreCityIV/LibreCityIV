@@ -4,7 +4,7 @@ import re
 DODGE = "L_0172D6A0"
 DIE = "L_01659FB0"
 DUEL = ("L_01664590", "L_01665A30", "L_01732050", DIE, "L_0165BE90")
-CITY = ("L_00DE93E0", "L_00F97490")
+CITY = ("L_00DE93E0", "L_00F97490", "L_01449BC0")
 
 
 def visual_hooks(root, *, melee_dodge=False, duel=False, counter_fall=False, city=False):
