@@ -1,0 +1,74 @@
+#pragma once
+/* Mac Visual, CE 1.2.0.59. Two read-only samples on the street thread.
+ * No script handle requests, model loads, promotion of dummies or rays. */
+
+/* The on-foot branch of IS_CHAR_TOUCHING_OBJECT (015393C0, 014B4EF0).
+ * -1 means unavailable, including disabled contact recording. A zero is
+ * only a miss in this sample. Never walk the pointers in the contact list. */
+static int fold_shelter_touch(uint32_t object) {
+    uint32_t h=fd_state.ped;
+    if (!h || (h&0x80u)) return -1;
+    uint32_t p=pass953_object(rd32(GVA(0x02246F1Cu)),h);
+    if (!fold_trip_readable(p,0xab8) || (rd8(p+0x26c)&4)) return -1;
+    if (rd32(p+0xab4)==object) return 1;
+    unsigned n=rd8(p+0x150);
+    if (!(rd8(p+0x118)&16) || n>6) return -1;
+    for (unsigned i=0;i<n;++i)
+        if (rd32(p+0x154+4*i)==object) return 1;
+    return 0;
+}
+
+static void fold_shelter_observe(struct fold_drive_call *d, uint32_t ms) {
+    /* Same type, radius and model as the CE nearest-object query, restricted
+     * to live CObject slots. Reacquire on both calls. Model indices can move. */
+    const uint32_t model=0xd52508a6u; /* bm_busstop7 */
+    uint32_t pool=d && !d->failed ? rd32(GVA(0x01FC2C60u)) : 0;
+    if (!fold_trip_readable(pool,16)) goto unavailable;
+    uint32_t base=rd32(pool), tags=rd32(pool+4), n=rd32(pool+8), step=rd32(pool+12);
+    if (!base || !n || n>65536 || step<0x30 || !fold_trip_readable(tags,n) ||
+        (uint64_t)n*step>UINT32_MAX-base || !fold_trip_readable(base,n*step)) goto unavailable;
+    uint32_t chosen=0, handle=0, index=0, matrix=0;
+    uint32_t page=0, size=0;
+    float x=0,y=0,z=0;
+    for (uint32_t i=0;i<n;++i) {
+        uint32_t tag=rd8(tags+i), obj=base+i*step;
+        if ((tag&0x80) || (rd32(obj+0x28)&0x3c0)!=0x100) continue;
+        uint32_t id=rd16(obj+0x2e);
+        if (id>=0x8000) continue;
+        /* GET_OBJECT_MODEL, 013947F0. */
+        uint32_t info=rd32(GVA(0x01C25CD8u)+4*id);
+        if (!info || info>UINT32_MAX-0x40) continue;
+        /* mem_query also scans neighbouring pages. Reuse its readable
+         * range for adjacent model infos during this one walk. */
+        if (info<page || size<0x40 || info-page>size-0x40) {
+            int prot;
+            if (gta4_mem_query(info,&page,&size,&prot)!=1 || !(prot&GTA4_PROT_READ) ||
+                info<page || size<0x40 || info-page>size-0x40) {
+                size=0;
+                continue;
+            }
+        }
+        if (rd32(info+0x3c)!=model) continue;
+        uint32_t m=rd32(obj+0x20);
+        if (m && !fold_trip_readable(m,0x40)) continue;
+        uint32_t pos=m ? m+0x30 : obj+0x10;
+        float px=rdf32(pos), py=rdf32(pos+4), pz=rdf32(pos+8);
+        float dx=px-130.8008f, dy=py-895.4729f, dz=pz-13.711f;
+        if (!(dx*dx+dy*dy+dz*dz<1.f)) continue;
+        if (chosen) {
+            PASS953_LOG("shelter_instance ms=%u state=ambiguous model=%08x",ms,model);
+            return;
+        }
+        chosen=obj; handle=(i<<8)|tag; index=id; matrix=m;
+        x=px; y=py; z=pz;
+    }
+    if (!chosen || pass953_object(pool,handle)!=chosen) goto unavailable;
+    float side=matrix ? rdf32(matrix+0x10) : 0.f;
+    int valid=matrix && isfinite(side) && fabsf(side)<=1.001f;
+    PASS953_LOG("shelter_instance ms=%u state=found model=%08x index=%u handle=%u "
+                "x=%.5f y=%.5f z=%.5f matrix=%d m10=%.6f touch=%d",
+                ms,model,index,handle,x,y,z,valid,valid ? side : 0.f,fold_shelter_touch(chosen));
+    return;
+unavailable:
+    PASS953_LOG("shelter_instance ms=%u state=unavailable model=%08x",ms,model);
+}
