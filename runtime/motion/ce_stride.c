@@ -565,11 +565,9 @@ int gta4_stride_receive(uint32_t player, uint32_t actor, uint32_t result,
     return 1;
 }
 
-int gta4_stride_receive_start(uint32_t player, uint32_t actor, uint32_t task,
-                              uint32_t opponent, uint32_t opponent_result) {
-    if (!opponent || player == opponent || !receiving_jab(player, actor, opponent_result)) return 0;
+static int blend_jab(uint32_t task, uint32_t attacker) {
     if (!range_ok(task, 0x50, GTA4_PROT_RW) || rd32(task) != GVA(0x0186a96cu)
-            || rd32(task+0x1c) != opponent || !rd8(task+0x21) || rd32(task+0x24)
+            || rd32(task+0x1c) != attacker || !rd8(task+0x21) || rd32(task+0x24)
             || rd32(task+0x34) == UINT32_MAX || rd32(task+0x38) == UINT32_MAX
             || rd32(task+0x3c) || rdf32(task+0x40) != 0 || rdf32(task+0x44) != 1
             || rdf32(task+0x4c) != 1000.f) return 0;
@@ -579,6 +577,26 @@ int gta4_stride_receive_start(uint32_t player, uint32_t actor, uint32_t task,
      * incoming clip afterwards would still drop the outgoing pose at 1000. */
     wrf32(task+0x4c, 16.f); /* Hit_stun's blend-in. */
     return 1;
+}
+
+int gta4_stride_receive_start(uint32_t player, uint32_t actor, uint32_t task,
+                              uint32_t opponent, uint32_t opponent_result) {
+    return opponent && player != opponent && receiving_jab(player, actor, opponent_result)
+        && blend_jab(task, opponent);
+}
+
+int gta4_stride_jab_target(uint32_t player, uint32_t actor, uint32_t task,
+                           uint32_t opponent, uint32_t player_result) {
+    /* At the handoff the player's ordinary Jab may already be Jab_recoil.
+     * The same recoil on a successful block has a different receiver. */
+    if (!opponent || actor != opponent || !player || player == actor ||
+            (player_result != 0xc43ca0e8u && player_result != 0x9f660a0bu)) return 0;
+    Span span = {0};
+    return readable(&span, player, 0x270) && rd8(player+0x219)
+        && !(rd8(player+0x26c)&4) && rdf32(player+0x1f0) > 0
+        && readable(&span, actor, 0x270) && !rd8(actor+0x219)
+        && !(rd8(actor+0x26c)&4) && rdf32(actor+0x1f0) > 99.f
+        && blend_jab(task, player);
 }
 
 void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags) {
