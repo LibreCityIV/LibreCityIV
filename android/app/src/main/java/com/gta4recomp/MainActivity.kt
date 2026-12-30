@@ -329,6 +329,12 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
         observeExistingSession(savedInstanceState?.getLong("launcherPausedSession") ?: 0L)
 
         launchButton.requestFocus()
+        if (packageName == Fold8Ce.LAB_PACKAGE && intent.getBooleanExtra("foldScene", false)) {
+            check(!autoLaunch && !gameRunning && savedInstanceState == null)
+            launchButton.isEnabled = false
+            FoldScene.prepare(this)
+            return
+        }
         if (autoLaunch) {
             surfaceView.post {
                 if (!gameRunning && !stoppingInProgress) onLaunchClicked()
@@ -607,6 +613,10 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
         val action = event.action
         val keyCode = event.keyCode
         if (keyCode == KeyEvent.KEYCODE_F10) {
+            if (FoldScene.selected && action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                FoldScene.close()
+                return true
+            }
             if (action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
                 gameRunning && !stoppingInProgress) {
                 Log.i(Fold8Ce.TAG, "F10 stop requested")
@@ -1400,6 +1410,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
     }
 
     private fun onLaunchClicked() {
+        if (FoldScene.selected) return
         if (verifyingExe || transferringSlot || isFinishing || isDestroyed || nativeSessionId() < 0L) return
         if (stoppingInProgress || (!gameRunning && nativeIsGameRunning())) {
             statusText.text = "Please wait: previous session is stopping..."
