@@ -27,6 +27,15 @@ In [A38](#lab-selected-cost), three 58.31 ms intervals followed two displaced di
 
 Only A38 had the 16.67 → 50 ms pair within ten requests (±0.1 ms) in 183,595 intervals of 36 short histories. None in 163,294 intervals across sz02, sz05, scene01, joint03 and lap01. These include unsuccessful drives for event detection only. Performance replayed the [clock](../tools/android/fold8_clock.h) on the host. A third off-phase report before reset prevented the three shifts in the reconstruction. A real −4.167 ms phase change and 7.5 ms preparation gave a counterexample, changing a 29.167 ms step to 16.667 → 45.833. Keep the existing behavior. Revisit only if the pattern recurs with internal decision timestamps. The inferred submissions preceded Queue by 125–270 µs.
 
+<a id="lab-story-return"></a>
+## 30 December 2026 · Roman got back in, mission evidence ended on the way home
+
+Fold8 USB Lab `r3save39`, private `ba416e1` with Benchmarks `4314598` following [the unconfirmed approach](#lab-story-seat). SHA-256 `cbf01442e849b21abce505d3497e7e0bc4095f0fd02adb0be2bd03aefcb23f6e`. Same IV High, 2040×1540, Clip Capture off, PS12, Turnip, 60 Hz layer, sleep, reserve, separate training and isolated single-mission copy. 72 quick, 757/760 extended plus native passed. The two Lab-only boarding changes reached Core in `6398a0f` after 74 quick, 764/767 extended and native checks. Three private skips each. The combined Core APK was not used for this trip.
+
+* 307.42 m on foot and 721.16 m by IV's driver outbound. Both phone calls, the parked Willard and the four alternating warning events repeated. No listening test. At +361.5 s the mission returned control. The original rider 8453 had a retired tag (5 → 139). A single eligible Roman 6680 under the original owner 135 approached and then occupied the same taxi 3589. The vehicle link remained compatible during the entry task. The new destination opened at +361.7 s with one mission passed and zero failed.
+* **Failed return.** 401 return samples, 228.21 m. Last observed mission flag and instance count both 1 at +403.4 s, 372.56 m from the destination. The next check stopped with `cab-script` (mission flag clear or instance count no longer one). It did not record which. Do not infer the cause or count a pass. No new slot or two-mission cold load. Check the actual pursuit and mission termination before another attempt.
+* Live start 34.0 °C, peak 39.5, maximum status 0. Clean F10, copied slot unchanged, template restored, settings, older Lab and reference 150 checked.
+
 <a id="lab-mini-layout"></a>
 ## 30 December 2026 · The layout transition repeats, the road comparison lost coverage
 
