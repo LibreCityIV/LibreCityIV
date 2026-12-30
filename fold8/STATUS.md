@@ -4,6 +4,16 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-story-depot"></a>
+## 30 December 2026 · IV starts Roman2 through the depot trigger
+
+Fold8 USB Lab, IV High, Clip Capture off, PS12, Turnip, 60 Hz, reserve, absolute sleep, fresh processes, copied manual slot, no IVPilot or physical pad. `af5acee` (`ef0507e` on [the second attempt](#lab-story-retry)), APK `21f2e415df1ca38fc6809a8fb40d290ce8ab4b2f493006011e0ecbe38d91a275`. Short steps through two observed points and pavement returned by IV. Query the actual task and target, keep control, distance, gap and time checks. No change to the mission flag or position. 72 portable checks, 754 of 757 extended tests (three skips), native checks and CE handler replay on Mac.
+
+* `r3street01` reached the withheld control. Six requested, accepted and reported goals matched to the logged precision. No retries. 317.82 m sampled path, 253.84 m displacement. Arrival at 78.767 s within 0.24 m of the east point. Stayed there for 3.033 s. 802 samples, maximum gap 133 ms. Control on, stick neutral, no mission, Roman2 or cutscene. The expected `FAIL story-withheld` proves that approaching without entering was insufficient. Live SKIN 34.8 to 39.5 °C, status 0.
+* `r3street02` crossed the same six checkpoints. 308.06 m to the east point in 74.133 s, 0.13 m from the target. An automatic camera-relative P1 input approached the trigger from +74.233 to +79.333 s. All 38 intro samples had neutral stick. Mission flag and exactly one Roman2 coexisted over 24 samples. The cutscene clock advanced from 1 to 1,115 ms. 801 rows, largest gap 336 ms. **Real intro, no completion claim.** Live SKIN 35.0 to 39.5 °C, status 0.
+
+Both exits clean, identical profile hashes, user installation and reference 150 unchanged. Test the same live script after the intro. Require the mission cab, Roman as passenger, player driving, then a later mission event. Test gamepad handling and save progression separately.
+
 <a id="lab-story-retry"></a>
 ## 30 December 2026 · Resuming a partial IV route to Roman
 
