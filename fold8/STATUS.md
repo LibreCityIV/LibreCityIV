@@ -11,6 +11,13 @@ The [timed control](#lab-lit-cost) skipped 403,741,100 of 564,081,797 submitted 
 
 Mac ARM64 only. Compared a range test and four-register NEON masks to the original mirror. State, valid and dirty bits and counters matched in 6,000 ASan/UBSan examples including aliases. With about 71% of registers unchanged, four-register calls with scattered changes took 5.40 ns for NEON and 5.31 ns for a range test against 4.25 ns for the original. Sixteen-register calls with whole-range repeats favored NEON at 8.98 vs 14.45 ns. Synthetic inputs do not establish the distribution on the phone. Keep the existing setter until the workload justifies bypassing an entire update or specializing long ranges.
 
+<a id="lab-clear-proof"></a>
+## 30 December 2026 · Compare shadows and atlas after geometry in two live frames
+
+Fold8 USB Lab `r3proof01`, Graphics `c9a1aa6`, SHA-256 `1d75f8a24c04d929d4f8ad37ae77c0253a152cc771dc86ba91c8a81ad76e078a`. Main IV, High, Clip Capture off, Turnip, 60 Hz layer, PS12, sleep, reserve, copied slot. The [typed clear](#lab-high-clear) runs on the real surface. Replay the original negative fill, geometry and conversion on private targets. No readback before the first caster. Host 72 quick, 754/757 extended with three private skips and native checks passed.
+
+On the stationary daytime street, frames 1825 and 1826 each completed all four cascades, 242 / 301 / 538 / 671 geometry draws. Exactly one clear per pass. **Zero differing R32F, Z24 or stencil values** across the eight non-empty 2048² comparisons. Both 4096×1024 R16F atlases matched exactly, with variation in all four stripes. This checks the downstream result beyond [the initial fill](#lab-high-init) for this view. The extra draws and readbacks invalidate timing comparisons. Verify motion and memory independently. Live SKIN 36.8 → 38.4 °C, status 0. Normal exit, isolated profile restored, user files and reference 150 unchanged.
+
 <a id="lab-shadow-objects"></a>
 ## 30 December 2026 · A repeat descent adds ready casters as well as new objects
 
