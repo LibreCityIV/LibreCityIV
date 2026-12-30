@@ -23,7 +23,7 @@ def bindings(chunks, work):
              "01555CF0 0155C230 01556660 01536B90 0152EF50 0155A830 01555BA0 "
              "0155AE70 01555E50 013D9450 0155B2F0 01556000 00E1F9E0 01539200 0152FDD0 "
              "01538E10 0152FC80 01536740 0152ED70 0172EFC0 01336720 0135CFD0 "
-             "0135BE20 0135CD60 0135BBE0").split()
+             "0135BE20 0135CD60 0135BBE0 00F772C0").split()
     bodies = {}
     for path in chunks.glob("gta4_chunk_*.c"):
         src = path.read_text()
@@ -31,10 +31,10 @@ def bindings(chunks, work):
             start = src.find(f"void L_{va}(")
             if start >= 0:
                 bodies[va] = src[start:src.index("\n}", start)+2]
-        if "L_011FE820(c);" in src:
+        if "L_011FE820(c);" in src or "L_011FFD40(c);" in src:
             for m in re.finditer(r"push32\(c, GVA\(0x(\w+)\)\);.*\n"
                                  r"\s*push32\(c, 0x(\w+)u\);.*\n"
-                                 r"[^\n]*L_011FE820\(c\);", src):
+                                 r"[^\n]*L_(?:011FE820|011FFD40)\(c\);", src):
                 if expected.get(m[1]) == m[2].zfill(8):
                     del expected[m[1]]
     if expected or set(bodies) != set(order):
