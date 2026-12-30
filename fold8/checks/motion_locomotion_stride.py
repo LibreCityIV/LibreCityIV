@@ -695,7 +695,7 @@ def check(image, dll, memory, n, bind):
                 raise ValueError(f"unexpected carry through deceleration {head}")
     # First city stop, segment speeds interpolated on the 33 ms tick.
     # Change direction during the same interval for the negative control.
-    for turn in (False, True):
+    for turn, opening in ((False, 0xC43CA0E8), (False, 0xE015DF2B), (True, 0xC43CA0E8)):
         dll.gta4_stride_guard(0, 0, 0, 0)
         x = y = 0.
         for i, speed in enumerate([3.83]*9 + [3.91]*4 + [2.44]*4 + [1.33]*4):
@@ -712,15 +712,16 @@ def check(image, dll, memory, n, bind):
             raise ValueError(f"unexpected braking into lock {head}")
         if not turn:
             for t in (33, 33, 66, 99, 132, 231):
-                dll.gta4_stride_guard(PED, 3300+t, 0xC43CA0E8, 7)
+                dll.gta4_stride_guard(PED, 3300+t, opening, 7)
                 now = struct.unpack_from("<f", draw(t < 99), 32+4*48+28)[0]
                 if abs(now - head*max(0., 1-t/100)) > .001:
-                    raise ValueError(f"last step carried into jab at {t} ms: {now}")
+                    raise ValueError(f"last step into {opening:08x} at {t} ms: {now}")
     # Never carry a running correction into a hit, loss of target or
     # another skeleton. Guard flags 0 and 3 still clear the jab immediately.
     for move, flags, target, skel in ((0x320C2C27, 7, C, SKEL), (0xC43CA0E8, 7, 0, SKEL),
                                       (0xC43CA0E8, 7, C, SKEL+512), (0xC43CA0E8, 0, C, SKEL),
-                                      (0xC43CA0E8, 4, C, SKEL)):
+                                      (0xC43CA0E8, 4, C, SKEL), (0xE015DF2B, 4, C, SKEL),
+                                      (0xE015DF2B, 3, C, SKEL)):
         dll.gta4_stride_sample(0, 0, 0)
         for i in range(-10, 5):
             memory[MAT:MAT+64] = matrix(0, min(i, 0)*.12, 0)
@@ -734,7 +735,7 @@ def check(image, dll, memory, n, bind):
         memory[PED+0x100:PED+0x104] = words(SKEL)
         dll.gta4_stride_guard(PED, 1198, 0x320C2C27, flags)
         draw(False)
-    print("opening jab, repeated tick, interruption, target and skeleton change passed")
+    print("opening jab and block, repeated tick, interruption, target and skeleton change passed")
     memory[PED+0x398:PED+0x39C] = words(C)  # Keep the target for guard and dodge.
     for step in (16, 33, 50):
         for reaction, side in ((0x2A8B556E, 1), (0x167CD08F, -1), (0x98C68CB2, 0),
