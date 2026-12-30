@@ -108,10 +108,10 @@ static void fold_sign_swing(struct fold_drive_call *d, uint32_t elapsed) {
     float z=s->top+.130136f*sinf(pitch)+height*cosf(pitch);
     uint32_t h=s->board.handle;
     FD(SIGN_MOVE,h,FD_F(x),FD_F(y),FD_F(z));
-    /* Rx(-pitch) Ry(roll) Rz(pi). The printed side starts facing south. */
+    /* Rx(-pitch) Ry(roll). The lettering faces -Y in the spawn pose. */
     float sr=sinf(.5f*roll), cr=cosf(.5f*roll);
     float sp=sinf(.5f*pitch), cp=cosf(.5f*pitch);
-    FD(SIGN_QUATERNION,h,FD_F(cp*sr),FD_F(sp*cr),FD_F(cp*cr),FD_F(sp*sr));
+    FD(SIGN_QUATERNION,h,FD_F(-sp*cr),FD_F(cp*sr),FD_F(-sp*sr),FD_F(cp*cr));
 }
 
 static void fold_sign_unpin(struct fold_drive_call *d, uint32_t h) {
@@ -130,7 +130,7 @@ static int fold_sign_release(struct fold_drive_call *d, float ux, float uy, floa
     float dt=rdf32(GVA(0x01B035BCu));
     if (dt>=.001f && dt<=.25f && fold_sign_has_matrix(p->object)) {
         float w=4.4f/(50.f*dt);
-        /* Convert the same world spin to the turned board's local axes. */
+        /* Convert the same world spin to the leaning board's local axes. */
         uint32_t m=rd32(p->object+0x20);
         FD(SIGN_SPIN,p->handle,FD_F(w*(ux*rdf32(m+4)-uy*rdf32(m))),
            FD_F(w*(ux*rdf32(m+20)-uy*rdf32(m+16))),
@@ -192,10 +192,7 @@ static int fold_visual_sign_step(struct fold_drive_call *d, uint32_t ms, unsigne
         /* One .969 x .807 m box, local Z bounds [-.320,+.351].
          * Keep its near edge just behind the face of the sign. */
         if (!fold_sign_spawn(d,&s->crate,s->x,s->y+.315f,s->floor+.320f) ||
-            !fold_sign_spawn(d,&s->board,s->x,s->y,s->top+.68f) ||
-            !fold_sign_has_matrix(s->board.object)) return -1;
-        FD(SIGN_QUATERNION,s->board.handle,0,0,FD_F(1.f),0);
-        if (d->failed) return -1;
+            !fold_sign_spawn(d,&s->board,s->x,s->y,s->top+.68f)) return -1;
         if (mode==3) {
             fold_sign_unpin(d,s->board.handle);
             if (d->failed) return -1;
