@@ -220,16 +220,18 @@ def receive(image, dll, memory):
             or trade(cross, right, 169, 99, 176, 192) or trade(hook, upper, 99, 192, 186, 200)
             or trade(hook, right, 169, 183, 176, 192) or trade(cross, upper, 169, 183, 176, 192)):
         raise ValueError("unrelated swing, opponent-only hit or fall accepted")
-    # Street idle at 2475 ms and J2 at 7557. C1 is already in stance.
-    shove = dll.gta4_stride_shove
-    shove.restype = ctypes.c_uint32
+    # Idle at 2277, 10164 and 2475 ms. C1 is in stance, J2 bent over.
+    entry = dll.gta4_stride_entry_hit
+    entry.restype = ctypes.c_uint32
     push, front, low = 0x34D37BBD, 0x5CE748E1, 0x5F7C662E
-    idle, bent = shove(0, push, 0, 0), shove(low, push, 1, 1)
-    if (not idle or not bent or idle == bent or trade(low, push, 192, 189, 192, 189)
-            or shove(0, push, 1, 1) or shove(0, push, 0, 1) or shove(0, push, 1, 0)
-            or shove(low, push, 0, 0) or shove(low, push, 1, 0) or shove(low, right, 1, 1)
-            or shove(cross, push, 1, 1) or shove(front, push, 1, 1)):
-        raise ValueError("wrong pre-shove stance")
+    for swing in (push, jab, right):
+        if (entry(0, swing, 1, 1) or entry(0, swing, 0, 1) or entry(0, swing, 1, 0)
+                or entry(low, swing, 0, 0) or entry(low, swing, 1, 0)
+                or entry(cross, swing, 1, 1) or entry(hurt, swing, 0, 0)):
+            raise ValueError("wrong pre-hit stance")
+    if (entry(low, right, 1, 1) or entry(low, jab, 1, 1) or entry(0, recoil, 0, 0)
+            or entry(0, 0x80FFEF3E, 0, 0) or entry(0, tough_hook_l, 0, 0) or entry(0, upper, 0, 0)):
+        raise ValueError("wrong attack at entry")
     trades = []
     for own, other, hp, previous, reactions in (
             (cross, right, (169, 183), (176, 192), (hurt, hurt)),
@@ -238,14 +240,16 @@ def receive(image, dll, memory):
             (hurt, tough_hook_l, (178, 189), (185, 189), (hook_l, None)),  # Builder C2
             (hook_l, upper, (181, 200), (189, 200), (0x94A590B3, None)),
             (hook_r, left, (169, 200), (179, 200), (0xC9A8D740, None)),
+            (0, jab, (193, 200), None, (hit, None)),
+            (0, right, (162, 200), None, (hurt, None)),
             (0, push, (200, 200), None, (front, None)),
             (low, push, (192, 189), None, (front, None))):
-        token = trade(own, other, *hp, *previous) if previous else (bent if own else idle)
+        token = trade(own, other, *hp, *previous) if previous else entry(own, other, bool(own), bool(own))
         if not token or trade(own, other, *hp, *hp):
             raise ValueError("missed or repeated exchange")
         for actor, state, reaction in zip((player, npc), (stock, reverse), reactions):
             memory[A:A+len(arena)] = state
-            memory[player+0x398:player+0x39C] = words(0 if token == idle else npc)
+            memory[player+0x398:player+0x39C] = words(npc if own else 0)
             memory[player+0x1F0:player+0x1F4] = floats(hp[0])
             memory[npc+0x1F0:npc+0x1F4] = floats(hp[1])
             memory[result:result+4] = words(reaction or reactions[0])
@@ -260,11 +264,12 @@ def receive(image, dll, memory):
             for who, kind, at, patch in (
                     (C, token, 0, b""), (actor, 0, 0, b""), (actor, token, task+0x1C, words(C)),
                     (actor, token, task+0x44, floats(1. if playback != 1. else 1.2)),
-                    (actor, token, player+0x398, words(npc if token == idle else 0)),
+                    (actor, token, player+0x398, words(0 if own else npc)),
                     (actor, token, player+0x398, words(C)), (actor, token, actor+0x1F0, floats(99)),
                     (actor, token, actor+0x26C, b"\4"), (actor, token, result, words(0x2A8B556E)),
                     (actor, token, result, words(0xA99E277F)),  # hook-blend profile
-                    (actor, token, result, words(hit)), (actor, token, result, words(0x0EF75F3D))):
+                    (actor, token, result, words(hurt if reaction == hit else hit)),
+                    (actor, token, result, words(0x0EF75F3D))):
                 memory[at:at+len(patch)] = patch
                 initial = memory[A:A+len(arena)]
                 if enter(player, who, task, npc, kind) or memory[A:A+len(arena)] != initial:
