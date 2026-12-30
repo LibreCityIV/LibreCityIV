@@ -682,8 +682,19 @@ static void pass953_after(struct fold_drive_call *d, uint64_t now) {
 
 static void fold_pass953_step(struct fold_drive_call *d, uint64_t now, const float *home) {
     struct fold_drive_state *s=&fd_state;
-    const float stand[]={919,-563,14.55f};
+    float stand[]={919,-563,14.55f};
     const float *p=pass953_origin;
+    int hour=14;
+#ifdef GTA4_MAC_CITY
+    const char *route=getenv("GTA4_MAC_CITY");
+    int rain=pass953.actors && route && !strcmp(route,"rain") &&
+             getenv("GTA4_MAC_DUEL") && getenv("GTA4_MAC_STREET");
+    if (rain) {
+        rain_stand(stand);
+        p=stand;
+        hour=19;
+    }
+#endif
     const uint32_t ped=s->ped, car=s->car, out=d->ctx+96;
     if (pass953.traffic) FD(SET_CAR_DENSITY_MULTIPLIER,FD_F(0.f));
     if (pass953.activated) FD0(HIDE_HUD_AND_RADAR_THIS_FRAME);
@@ -736,7 +747,7 @@ static void fold_pass953_step(struct fold_drive_call *d, uint64_t now, const flo
         if (s->model!=0x39DA2754u) {fold_drive_fail("model");return;}
         FD(REQUEST_MODEL,s->model); s->model_requested=1;
         FD(REQUEST_CAR_RECORDING,953); pass953.requested=1;
-        FD(FORCE_TIME_OF_DAY,14,49); FD(FORCE_WEATHER_NOW,4); s->forced=1;
+        FD(FORCE_TIME_OF_DAY,hour,49); FD(FORCE_WEATHER_NOW,4); s->forced=1;
         s->stage=FD_MODEL; s->deadline=now+12000; return;
     case FD_MODEL:
         if (!FD(HAS_MODEL_LOADED,s->model) || !FD(HAS_CAR_RECORDING_BEEN_LOADED,953)) return;
@@ -764,7 +775,12 @@ static void fold_pass953_step(struct fold_drive_call *d, uint64_t now, const flo
             const char *axis=getenv("GTA4_MAC_STREET");
             if (strcmp(axis,"along") && strcmp(axis,"across")) {fold_drive_fail("street-axis");return;}
             duel.street=1; duel.across=!strcmp(axis,"across");
-            FD(SET_CHAR_HEADING,ped,FD_F(duel.across ? 90.f : 0.f));
+            float heading=duel.across ? 90.f : 0.f;
+#ifdef GTA4_MAC_CITY
+            if (duel.across && route && !strcmp(route,"sign")) heading=26.f;
+            if (rain) heading=10.f;
+#endif
+            FD(SET_CHAR_HEADING,ped,FD_F(heading));
             FD(SET_CAM_BEHIND_PED,ped);
             FD(DO_SCREEN_FADE_IN_UNHACKED,500);
             pass953.since=rd32(GVA(0x01B035B4u));

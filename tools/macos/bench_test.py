@@ -56,6 +56,30 @@ class BenchTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             duel.city_result(events, "along", "sign", 3)
 
+    def test_rain_takes_need_a_real_pass_and_yield_to_other_reactions(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        lines = [
+            "weather gusts=1 reflections=1", "ripple_start enabled=1", "getup_start enabled=0",
+            "street ms=11 camera=game across=0", "city_start ms=55 name=rain mode=31 across=0",
+            "rain_ready ms=55 car=39da2754 walker=da0e92d1", "rain_drive ms=4356",
+            "rain_pass ms=5555 speed=8.9", "city_end ms=15080 t=15025 applied=0"]
+        events = scenes.iv_trial.parse("IvTrial: "+s for s in lines)
+        look = dict(ms=5580, free="1", request="1")
+        busy = dict(ms=5580, free="0", request="0")
+
+        def result(**change):
+            return duel.city_result({**events, **change}, "along", "rain", 31)
+
+        self.assertFalse(result()["splash"])
+        self.assertTrue(result(rain_splash=[look])["look_request"])
+        self.assertFalse(result(rain_splash=[busy])["look_request"])
+        for change in (dict(rain_drive=[]), dict(rain_pass=[dict(ms=4888, speed=0)]),
+                       dict(ripple_start=[dict(enabled="0")]), dict(rain_splash=[look, look]),
+                       dict(rain_splash=[dict(look, ms=50)]), dict(rain_splash=[dict(busy, request="1")])):
+            with self.assertRaises(ValueError):
+                result(**change)
+
     def test_play_preview_has_no_fight_script_or_capture(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
             import duel

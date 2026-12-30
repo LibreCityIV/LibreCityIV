@@ -195,11 +195,23 @@ def input_hooks(symbols, mode, adaptive):
 
 
 OPPONENTS = {"factory": "M_M_FACTORY_01", "bouncer": "M_Y_BOUNCER_01", "builder": "M_Y_CONSTRUCT_01"}
-CITY_LIMITS = {"stride": 15, "sign": 4}
+CITY_LIMITS = {"stride": 31, "sign": 4, "rain": 31}
 
 
 def city_result(events, street, name, mode):
-    iv_trial.startup(events, "stock")
+    if name == "rain":
+        weather, = events["weather"]
+        ripple, = events["ripple_start"]
+        motion, = events["getup_start"]
+        actual = [weather["gusts"], weather["reflections"], ripple["enabled"], motion["enabled"]]
+        bench.require(actual == [str(int(bool(mode & bit))) for bit in (1, 16, 16, 0)],
+                      "rain profile mismatch")
+        ready, = events["rain_ready"]
+        drive, = events["rain_drive"]
+        bench.require(ready["ms"] < drive["ms"] and ready["car"] == "39da2754" and
+                      ready["walker"] == f"{model_id('M_M_BUSINESS_02'):08x}", "wrong rain actors")
+    else:
+        iv_trial.startup(events, "stock")
     camera, = events["street"]
     start, = events["city_start"]
     end, = events["city_end"]
@@ -212,8 +224,20 @@ def city_result(events, street, name, mode):
     bench.require(duration == int(end["t"]) and duration >= 15000, "incomplete street take")
     moves = int(end["applied"])
     bench.require((name == "stride" and mode) or not moves, "unexpected skin changes")
-    return dict(elapsed_ms=duration, palettes=moves, sign_contacts=len(events.get("sign_touch", [])),
-                detached=bool(events.get("sign_release")))
+    summary = dict(elapsed_ms=duration, palettes=moves, sign_contacts=len(events.get("sign_touch", [])),
+                   detached=bool(events.get("sign_release")), departed=bool(events.get("sign_departed")))
+    if name == "rain":
+        hits = events.get("rain_splash", [])
+        passage = events["rain_pass"]
+        bench.require(ready["ms"] == start["ms"] < drive["ms"] < end["ms"] and
+                      any(drive["ms"] < r["ms"] <= end["ms"] and float(r["speed"]) >= 5
+                          for r in passage), "missing moving car")
+        bench.require(len(hits) <= 1 and all(drive["ms"] <= r["ms"] < end["ms"] and
+                      r["free"] in ("0", "1") and
+                      r["request"] == str(int(bool(mode & 8) and r["free"] == "1"))
+                      for r in hits), "bad look request")
+        summary.update(splash=bool(hits), look_request=bool(hits and hits[0]["request"] == "1"))
+    return summary
 
 
 def check_view(events, street, opponent):
@@ -285,7 +309,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     city = drill in CITY_LIMITS
     if city:
         bench.require(street and mode == "stock" and not (dodge or same_sample or left_only)
-                      and opponent == "factory" and (street == "along" or drill == "stride")
+                      and opponent == "factory"
                       and city_mode is not None and 0 <= city_mode <= CITY_LIMITS[drill],
                       "use --street with stock melee and an explicit street mode")
         bench.require(all(" T ___wrap_"+h+"\n" in symbols for h in CITY), "build --duel --city")
@@ -379,7 +403,9 @@ if __name__ == "__main__":
     p.add_argument("--input", choices=("early", "close", "counter", "read", "read-jab",
                                        "read-right", "reply", "release", "release-y", "feint", "exchange",
                                        "play", *CITY_LIMITS), default="close", help="play gives control to the player in a visible window")
-    p.add_argument("--city-mode", type=int, help="stride bits 1 stop, 2 curb, 4 turn, 8 breathing. Sign 0 off, 1 fixed, 2 mounted, 3 free, 4 miss")
+    p.add_argument("--city-mode", type=int, help="stride bits 1 stop, 2 curb, 4 turn, 8 breathing, 16 arms. "
+                   "Sign 0 off, 1 fixed, 2 mounted, 3 free, 4 miss. Rain bits 1 gust, 2 spray, 4 wake, "
+                   "8 look, 16 wet reflections and contact ripples")
     p.add_argument("--street", choices=("along", "across"), help="IV camera and normal targeting at 960 x 540")
     p.add_argument("--opponent", choices=OPPONENTS, default="factory")
     p.add_argument("--wave", action="store_true", help="save the game's OpenAL mix in the private take")
