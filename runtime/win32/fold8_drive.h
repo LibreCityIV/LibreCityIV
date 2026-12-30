@@ -148,12 +148,22 @@ static void fold_drive_reset(void) {
 static void fold_drive_fail(const char *error) {
     if (!fd_state.error) fd_state.error = error;
 }
+#if defined(__ANDROID__) && defined(GTA4_FOLD8_CE) && defined(__aarch64__)
+#include "fold8_wvp_route.h"
+static int fold_drive_lab_files(void);
+#endif
 static void fold_drive_note(const char *phase, uint64_t now) {
     struct fold_drive_state *s = &fd_state;
     if (s->park || s->story) return; /* Separate observation formats. */
 #if defined(__ANDROID__)
     /* Sample the existing pool counters at the route boundaries only. */
     if (s->start && (strcmp(phase,"start")==0 || strcmp(phase,"done")==0 || strcmp(phase,"fail")==0)) {
+#if defined(FOLD_WVP_LAB)
+        int original_errno=errno;
+        int edge=fold_wvp_edge(s->dir,!strcmp(phase,"start"),fold_drive_lab_files());
+        if (edge) __android_log_print(ANDROID_LOG_INFO,"FoldWvp","edge=%d",edge);
+        errno=original_errno;
+#endif
         gta4_stream_stats_t pool;
         gta4_stream_get_stats(&pool);
         __android_log_print(ANDROID_LOG_INFO, "FoldDrive",
