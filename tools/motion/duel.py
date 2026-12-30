@@ -1082,7 +1082,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         else:
             summary = summarize(events, *guard.options(mode), contact=mode in guard.SLIP_HOOK)
             check_view(events, street, opponent, hold_lock, guard_motion)
-            if drill == "exchange":
+            if drill in ("exchange","read-left"):
                 summary["watch"] = exchange_watch(events, hold_lock)
             if arm_frames:
                 summary["arm_frames"] = len({r["host_frame"] for r in events.get("duel_arm", [])})
@@ -1141,7 +1141,7 @@ if __name__ == "__main__":
     p.add_argument("--after-block", action="store_true", help="enable player replies in the action table")
     p.add_argument("--profile", choices=["stock", *guard.TABLES, "contact", "early-cover", "hook-blend", "long-hook"],
                    help="one table, replaces --guard/--after-block")
-    p.add_argument("--input", choices=("early", "close", "counter", "read", "read-jab",
+    p.add_argument("--input", choices=("early", "close", "counter", "read", "read-jab", "read-left",
                                        "read-right", "reply", "release", "release-y", "feint", "exchange",
                                        "play", *CITY_LIMITS), default="close", help="play gives control to the player in a visible window")
     p.add_argument("--city-mode", type=int, help="stride bits 1 stop, 2 curb, 4 turn, 8 breathing, 16 arms. "

@@ -28,7 +28,7 @@ static struct fold_duel_state {
     uint32_t health_ms, previous_player, previous_target;
     unsigned previous_h, previous_k;
     unsigned presses;
-    int pad, button, counter, early, delayed, jab, right, reply, feint, transfer;
+    int pad, button, counter, early, delayed, jab, opening_left, right, reply, feint, transfer;
     int street, across, exchange, play, hold_lock, guard_motion, run_in, entered, arm_frames;
 } duel;
 
@@ -305,7 +305,7 @@ static void duel_counter(uint32_t ms, uint32_t player, uint32_t npc, int ready) 
     uint32_t old=duel.last;
     duel.last=npc;
     if (npc!=old || player || !ready || duel.release) duel.react=0;
-    int dodge=player==0x08244132u || player==0x4B84D107u;
+    int dodge=player==0x08244132u || (!duel.opening_left && player==0x4B84D107u);
     int blocked=player==0x2A8B556Eu || player==0x167CD08Fu;
     if (duel.transfer && duel.release && !duel.presses) {
         /* Hold A through a real block. Ask for exactly one change on the
@@ -336,9 +336,9 @@ static void duel_counter(uint32_t ms, uint32_t player, uint32_t npc, int ready) 
             duel.answer=UINT32_MAX;
         }
     } else if (!player) {
-        /* Optionally wait for a jab or a right swing in the second
-         * exchange. Other attacks may land. Never steer the NPC. */
-        if (duel.jab && duel.presses && npc!=0xFB079A68u) return;
+        /* read-left waits for a jab even before the first reply.
+         * Other attacks may land. Never steer the NPC. */
+        if (duel.jab && (duel.opening_left || duel.presses) && npc!=0xFB079A68u) return;
         if (duel.right && duel.presses && npc!=0xF8CA225Du && npc!=0x80FFEF3Eu) return;
         if (npc!=old && (npc==0xFB079A68u || npc==0xF8CA225Du ||
             npc==0xE7ED0493u || npc==0x80FFEF3Eu))
@@ -406,7 +406,8 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
             fold_drive_fail("guard-host");return;
 #endif
         }
-        duel.jab=input && !strcmp(input,"read-jab");
+        duel.opening_left=input && !strcmp(input,"read-left");
+        duel.jab=duel.opening_left || (input && !strcmp(input,"read-jab"));
         duel.right=input && !strcmp(input,"read-right");
         duel.delayed=duel.jab || duel.right || (input && !strcmp(input,"read"));
         duel.transfer=input && !strcmp(input,"release") ? 1 :
@@ -586,7 +587,7 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
     /* A head hit can leave a living opponent below 100 HP and out
      * of melee. Watch IV's response without sending a follow-up at
      * the floor. This is a recording cue, not a verdict on a KO. */
-    if (duel.exchange && (duel.watch || (!b && k<100))) {
+    if ((duel.exchange || duel.opening_left) && (duel.watch || (!b && k<100))) {
         if (!duel.watch) {
             duel.watch=ms;
             if (!duel.hold_lock) duel_release_input();
