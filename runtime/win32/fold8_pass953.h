@@ -692,7 +692,7 @@ static void fold_pass953_step(struct fold_drive_call *d, uint64_t now, const flo
     if (rain) {
         rain_stand(stand);
         p=stand;
-        hour=19;
+        hour=21;
     }
 #endif
     const uint32_t ped=s->ped, car=s->car, out=d->ctx+96;
@@ -778,7 +778,7 @@ static void fold_pass953_step(struct fold_drive_call *d, uint64_t now, const flo
             float heading=duel.across ? 90.f : 0.f;
 #ifdef GTA4_MAC_CITY
             if (duel.across && route && !strcmp(route,"sign")) heading=26.f;
-            if (rain) heading=10.f;
+            if (rain) heading=31.f;
 #endif
             FD(SET_CHAR_HEADING,ped,FD_F(heading));
             FD(SET_CAM_BEHIND_PED,ped);

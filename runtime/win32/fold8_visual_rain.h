@@ -1,8 +1,9 @@
 #pragma once
-/* Private Mac take. Walk down the block while a driver passes two original
- * manholes. Only the spawned passenger-side pedestrian may look at the car.
- * No contact, avoidance, water, sound or particle event is synthesized. */
+/* Private Mac take. Walk down the block as a driver passes on a wet street.
+ * Only the spawned pedestrian may follow the car with their eyes.
+ * IV supplies the contact, avoidance, sound and particle events. */
 #include "../weather/iv_street_splash.h"
+#include "../weather/iv_wheel_spray.h"
 
 enum rain_native {
     FD_GET_CAR_MODEL = 0x01555BA0,          /* 5FF84497 */
@@ -10,6 +11,7 @@ enum rain_native {
     FD_SET_CAR_FORWARD_SPEED = 0x01557580,  /* 65BB0060 */
     FD_FORCE_CAR_LIGHTS = 0x01555870,       /* 71B81DE7 */
     FD_TASK_LOOK_AT_VEHICLE = 0x0154A000,  /* 4A2C5544 */
+    FD_TASK_CAR_TEMP_ACTION = 0x01549310,   /* 11612815 */
 };
 
 static struct rain_state {
@@ -17,11 +19,12 @@ static struct rain_state {
     int driving, splash;
 } rain_take;
 
-/* Local axes from the two AMB_STEAM_MANHOLE placements in nj03road33. */
+/* First island, Road_BkN_20. Original vent placements by the straight
+ * section of route 208. The second vent is 18 m further south. */
 static void rain_at(float *v,float along,float side) {
-    v[0]=-1474.520f+.5185f*along+.855f*side;
-    v[1]=603.727f+.855f*along-.5185f*side;
-    v[2]=19.233f;
+    v[0]=1266.f+side;
+    v[1]=39.5f+along;
+    v[2]=35.69f;
 }
 
 static void rain_stand(float *v) {
@@ -44,6 +47,7 @@ static int rain_driver(struct fold_drive_call *d) {
 
 static void rain_release(struct fold_drive_call *d) {
     gta4_street_splash(0,0,0,0,0);
+    gta4_street_fx_probe(0);
     if (rain_driver(d)) {
         wr32(d->ctx+96,rain_take.driver);
         FD(DELETE_CHAR,d->ctx+96);
@@ -80,7 +84,7 @@ static int rain_spawn(struct fold_drive_call *d) {
     if (!rain_car(d) || fold_drive_out(d,FD_GET_DRIVER_OF_CAR,s->car)) {
         fold_drive_fail("rain-car");return 0;
     }
-    FD(SET_CAR_HEADING,s->car,FD_F(148.77f));
+    FD(SET_CAR_HEADING,s->car,FD_F(180.f));
     FD(SET_CAR_ON_GROUND_PROPERLY,s->car);
     FD(CHANGE_CAR_COLOUR,s->car,27,27);
     wr32(out,0);
@@ -97,7 +101,7 @@ static int rain_spawn(struct fold_drive_call *d) {
     }
     duel.object=duel_object(duel.npc);
     if (!duel_owns(d)) {fold_drive_fail("rain-walker-model");return 0;}
-    FD(SET_CHAR_HEADING,duel.npc,FD_F(148.77f));
+    FD(SET_CHAR_HEADING,duel.npc,FD_F(180.f));
     return 0;
 }
 
@@ -120,7 +124,8 @@ static int rain_scene(struct fold_drive_call *d,uint32_t ms) {
     const uint32_t out=d->ctx+96;
     if (!duel.model) {
         const uint32_t handlers[]={FD_CREATE_CHAR_INSIDE_CAR,FD_GET_CAR_MODEL,FD_FORCE_CAR_LIGHTS,
-            FD_SET_CAR_FORWARD_SPEED,FD_TASK_LOOK_AT_VEHICLE,FD_SIGN_BUSY,FD_SIGN_COMBAT,FD_SIGN_MELEE};
+            FD_SET_CAR_FORWARD_SPEED,FD_TASK_CAR_TEMP_ACTION,FD_TASK_LOOK_AT_VEHICLE,
+            FD_SIGN_BUSY,FD_SIGN_COMBAT,FD_SIGN_MELEE};
         for (unsigned i=0;i<sizeof(handlers)/sizeof(handlers[0]);++i)
             if (!gta4_dispatch_lookup(handlers[i])) {fold_drive_fail("rain-handler");return 0;}
         duel.model=0xDA0E92D1u; /* M_M_BUSINESS_02 */
@@ -139,6 +144,7 @@ static int rain_scene(struct fold_drive_call *d,uint32_t ms) {
     if (!city.began) {
         if (FD(IS_CHAR_WAITING_FOR_WORLD_COLLISION,duel.npc) ||
             FD(IS_CAR_WAITING_FOR_WORLD_COLLISION,s->car) || !FD(IS_VEHICLE_ON_ALL_WHEELS,s->car)) return 0;
+        gta4_street_fx_probe(1);
         PASS953_LOG("rain_ready ms=%u car=%08x walker=%08x",ms,s->model,duel.model);
         return 1;
     }
@@ -149,13 +155,20 @@ static int rain_scene(struct fold_drive_call *d,uint32_t ms) {
         city.task=1;
     }
     if (!rain_take.driving && t>=4300) {
-        float v[3];
-        rain_at(v,-33,-.82f);
-        FD(TASK_CAR_DRIVE_TO_COORD_NOT_AGAINST_TRAFFIC,rain_take.driver,s->car,
-           FD_F(v[0]),FD_F(v[1]),FD_F(v[2]),FD_F(10.f),0,s->model,1,FD_F(4.f),0);
-        FD(SET_CAR_FORWARD_SPEED,s->car,FD_F(10.f));
+        /* One speed cue, as in Core's paired impact. IV's idle driver
+         * brakes to a stop. Its GoForward task holds a straight line
+         * across the junction without a fresh path request per frame. */
+        FD(SET_CAR_FORWARD_SPEED,s->car,FD_F(7.f));
+        FD(TASK_CAR_TEMP_ACTION,rain_take.driver,s->car,9,2700);
         rain_take.driving=1;
         PASS953_LOG("rain_drive ms=%u",ms);
+    }
+    if (rain_take.driving==1 && t>=7170) {
+        float v[3];
+        rain_at(v,-64,-.82f);
+        FD(TASK_CAR_DRIVE_TO_COORD_NOT_AGAINST_TRAFFIC,rain_take.driver,s->car,
+           FD_F(v[0]),FD_F(v[1]),FD_F(v[2]),FD_F(10.f),0,s->model,1,FD_F(4.f),0);
+        rain_take.driving=2;
     }
     FD(GET_CHAR_COORDINATES,duel.npc,out,out+4,out+8);
     float x=rdf32(out), y=rdf32(out+4), z=rdf32(out+8);
@@ -167,6 +180,7 @@ static int rain_scene(struct fold_drive_call *d,uint32_t ms) {
         PASS953_LOG("rain_splash ms=%u free=%d request=%d",ms,free,ask);
     }
     if (!city.previous || ms-city.previous>=100) {
+        gta4_street_fx_report(ms);
         FD(GET_CAR_COORDINATES,s->car,out,out+4,out+8);
         PASS953_LOG("rain_pass ms=%u x=%.2f y=%.2f z=%.2f speed=%.2f angle=%.1f "
                     "walk_x=%.2f walk_y=%.2f walk_z=%.2f wet=%.3f",
