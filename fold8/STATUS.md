@@ -11,6 +11,24 @@ The [timed control](#lab-lit-cost) skipped 403,741,100 of 564,081,797 submitted 
 
 Mac ARM64 only. Compared a range test and four-register NEON masks to the original mirror. State, valid and dirty bits and counters matched in 6,000 ASan/UBSan examples including aliases. With about 71% of registers unchanged, four-register calls with scattered changes took 5.40 ns for NEON and 5.31 ns for a range test against 4.25 ns for the original. Sixteen-register calls with whole-range repeats favored NEON at 8.98 vs 14.45 ns. Synthetic inputs do not establish the distribution on the phone. Keep the existing setter until the workload justifies bypassing an entire update or specializing long ranges.
 
+<a id="lab-clear-abba"></a>
+## 30 December 2026 · Alternate the High fill inside one drive
+
+Fold8 USB Lab `r3trace29`, Performance `faadcbf` on [the High comparison](#lab-high-clear), APK SHA-256 `60bb884da502e1e97951036a5bacfed87f0921545ff9e82d9aeda29ebab8e163`. Main IV, High, Clip Capture off, PS12, Turnip, 60 Hz layer, absolute sleep, reserve, copied slot. A checks coverage and draws. B checks the same coverage and uses the typed clear. Switch only after 255 successful swapchain Presents. This is the earlier trained CPU control. 72 quick, 755/758 extended with three private skips and native checks passed.
+
+After the initial boundary, 22 of 24 blocks were complete. Exclude the two transition blocks with 0 and 205 eligible frames. Of 100 display windows, 80 lay inside a single phase with both display and meter endpoints at least 150 ms from either boundary. Each B block used 1,020 clears. No observed gap over 33.34 ms in the first six displays at the ten real and ten sham switches in the measured interval.
+
+| Subset | A / B intervals | A / B GPU Mcycles per display | A / B active ms | A / B GPU MHz | A / B process CPU ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Contained windows | 2,043 / 2,040 | 8.339 / 7.729 | 25.38 / 25.58 | 328.6 / 302.2 | 55.07 / 55.29 |
+| Four complete A–B–B–A groups | 1,635 / 1,633 | 8.356 / 7.797 | 25.42 / 25.57 | 328.7 / 305.0 | 55.23 / 55.37 |
+
+The four group changes were −10.27%, −8.13%, −5.26% and −2.50%. The pooled estimate is **−6.69%** with 0.3% more draws. The same phase on the four earlier fixed-mode drives gave −1.34% to +2.21%. These groups share one session. Most of the difference comes from clock selection. No direct energy or thermal claim.
+
+* Over those four complete groups (68 s each), direct reclaim on `dxvk-cs` took 3.46 / 13.79 ms. Counts of positive 128 or 256 KiB steps were 50 / 91. The corresponding portions also had more reclaim and more steps on **all four fixed-mode controls**. Route phase confounds the attribution.
+* Full route 941 m. 5,100 intervals at 30.000 FPS, p99 37.50 ms, one over 49.9 ms, none over 66.5 ms. On #5647, inside B, 27.79 ms elapsed from the previous Present return to entry. Queue at +20.58 ms relative to the previous display, Latch +25.27, request +27.08, true Acquire +42.27, display +50.00. The third SurfaceFlinger column reported Queue. No direct reclaim overlap. The next two display intervals were 25 ms each. The same 50 / 25 / 25 rhythm can occur even when the request is on time. This does not identify the fence status in [the sustained run](#lab-joint-heat).
+* SKIN live 35.4 → 40.8 °C, status 1. Audio counter six throughout. Clean exit, settings, copied slot and protected originals verified. Retain the clear in integrated trials. Keep the display phase unchanged. Recheck motion, image and sustained headroom before any default change.
+
 <a id="lab-joint-heat"></a>
 ## 30 December 2026 · The combined CPU and shadow changes still reach the heat stop
 
