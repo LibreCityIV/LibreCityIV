@@ -501,6 +501,31 @@ def check(image, dll, memory, n, bind):
             draw(False)
             print("driver" if driver else "passenger", step, "ms brake %.1f mm" % (travel*1000))
 
+            memory[PED+0x26C] = 4
+            for lateral, flags, side in ((False, 1, 1), (False, 2, 1), (True, 3, -1)):
+                def slope(t, angle):
+                    c, s = math.cos(angle), side*math.sin(angle)
+                    axes = (((c, 0, s), (0, 1, 0), (-s, 0, c)) if lateral else
+                            ((1, 0, 0), (0, c, s), (0, -s, c)))
+                    memory[MAT:MAT+64] = matrix(0, 0, 0, axes)
+                    dll.gta4_stride_seated(PED, t, ctypes.c_float(8), flags)
+
+                slope(0, -.10)
+                slope(step, -.10)
+                draw(False)  # Enable while already on a constant grade.
+                for i in range(1, round(100/step)+1):
+                    slope((i+1)*step, -.10+i*.001*step)
+                result = draw(flags != 1, driver)
+                offset = 32+48*4+(12 if lateral else 28)
+                displacement = side*struct.unpack_from("<f", result, offset)[0]
+                limits = (.008, .015) if driver else (.025, .045)
+                if flags != 1 and not limits[0] < displacement < limits[1]:
+                    raise ValueError(f"unexpected seat correction {displacement}")
+                for j in range(1, round(600/step)+1):
+                    slope((i+1+j)*step, -.10+i*.001*step)
+                draw(False)
+            print("driver" if driver else "passenger", step, "ms bank %.1f mm" % (displacement*1000))
+
     memory[PED+0x26C] = 4
     memory[car+0xF50:car+0xF54] = words(PED+1024)
     memory[mixer+0x1A28:mixer+0x1A2C] = words(node)

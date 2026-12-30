@@ -249,8 +249,8 @@ static uint64_t advance(Stride *s, Vec delta, uint32_t dt, float length, uint32_
 typedef struct {
     uint32_t ped, car, skel, ms;
     float dx, dy, speed;
-    int driver;
-    Spring pitch, roll;
+    int driver, flags;
+    Spring pitch, roll, grade, bank;
 } Seat;
 static Stride walking;
 static Seat seated;
@@ -333,7 +333,8 @@ static float seat_room(uint32_t ped) {
     return fmaxf(0, room);
 }
 
-static uint64_t ride(uint32_t ped, uint32_t car, uint32_t skel, uint32_t ms, float speed) {
+static uint64_t ride(uint32_t ped, uint32_t car, uint32_t skel, uint32_t ms,
+                     float speed, int flags) {
     const uint32_t mat = rd32(car+0x20);
     if (!range_ok(mat, 64, GTA4_PROT_READ) || !(rdf32(mat+0x28) > .94f)) {
         seated = (Seat){0};
@@ -341,7 +342,8 @@ static uint64_t ride(uint32_t ped, uint32_t car, uint32_t skel, uint32_t ms, flo
     }
     Vec f = point(mat+16);
     float norm = hypotf(f.x, f.y);
-    if (!(norm > .94f && norm < 1.01f)) {
+    float right_z = rdf32(mat+8);
+    if (!(norm > .94f && norm < 1.01f && fabsf(right_z) < .35f && fabsf(f.z) < .35f)) {
         seated = (Seat){0};
         return 0;
     }
@@ -349,9 +351,10 @@ static uint64_t ride(uint32_t ped, uint32_t car, uint32_t skel, uint32_t ms, flo
     const int driver = rd32(car+0xf50) == ped;
     const uint32_t elapsed = ms-seated.ms;
     if (seated.ped != ped || seated.skel != skel || seated.car != car
-            || seated.driver != driver || elapsed > 100) {
+            || seated.driver != driver || seated.flags != flags || elapsed > 100) {
         seated = (Seat){.ped=ped, .car=car, .skel=skel, .ms=ms, .speed=speed,
-                        .dx=dx, .dy=dy, .driver=driver};
+                        .dx=dx, .dy=dy, .driver=driver, .flags=flags,
+                        .grade.angle=f.z, .bank.angle=right_z};
         return 0;
     }
     if (!elapsed) return __atomic_load_n(&published, __ATOMIC_RELAXED);
@@ -364,9 +367,22 @@ static uint64_t ride(uint32_t ped, uint32_t car, uint32_t skel, uint32_t ms, flo
         return 0;
     }
     float decay = expf(-16.f*dt);
-    float gain = driver ? .032f : .018f;
-    float pitch = settle(&seated.pitch, gain*fminf(7.f, fmaxf(0, brake-.5f)), dt, decay);
-    float roll = settle(&seated.roll, gain*fminf(5.f, fmaxf(-5.f, outer)), dt, decay);
+    float pitch = 0, roll = 0;
+    if (flags & GTA4_SEAT_ACCEL) {
+        float gain = driver ? .032f : .018f;
+        pitch = settle(&seated.pitch, gain*fminf(7.f, fmaxf(0, brake-.5f)), dt, decay);
+        roll = settle(&seated.roll, gain*fminf(5.f, fmaxf(-5.f, outer)), dt, decay);
+    }
+    if (flags & GTA4_SEAT_BUMP) {
+        /* When the front rises, the cabin tips back. Counter only the
+         * part that has not settled into the new road grade yet. */
+        float gain = (driver ? 1.f : .8f)*fminf(speed, 1.f);
+        pitch += gain*(f.z-settle(&seated.grade, f.z, dt, decay));
+        roll += gain*(right_z-settle(&seated.bank, right_z, dt, decay));
+        float scale = .28f/fmaxf(.28f, hypotf(pitch,roll));
+        pitch *= scale;
+        roll *= scale;
+    }
     seated.ms = ms;
     seated.dx = dx;
     seated.dy = dy;
@@ -376,20 +392,21 @@ static uint64_t ride(uint32_t ped, uint32_t car, uint32_t skel, uint32_t ms, flo
     return pack(skel, driver ? NECK : NORMAL, room*(dx*pitch+dy*roll), room*(dy*pitch-dx*roll));
 }
 
-void gta4_stride_seated(uint32_t ped, uint32_t ms, float speed, int enabled) {
+void gta4_stride_seated(uint32_t ped, uint32_t ms, float speed, int flags) {
     /* Seat association from IS_CHAR_SITTING_IN_CAR. The caller also
      * checks the actual task. GET_DRIVER_OF_CAR reads car+0xf50. */
     walking = (Stride){0};
     guard.ped = 0;
     uint32_t car = 0, skel = 0;
-    if (enabled && speed >= 0 && speed < 65 && range_ok(ped, 0xb34, GTA4_PROT_READ)
+    if ((flags & (GTA4_SEAT_ACCEL | GTA4_SEAT_BUMP)) && speed >= 0 && speed < 65
+            && range_ok(ped, 0xb34, GTA4_PROT_READ)
             && (rd8(ped+0x26c)&4) && rdf32(ped+0x1f0) > 0) {
         car = rd32(ped+0xb30);
         skel = render_skeleton(ped);
     }
     uint64_t value = 0;
     if (skel && range_ok(car, 0xf54, GTA4_PROT_READ))
-        value = ride(ped, car, skel, ms, speed);
+        value = ride(ped, car, skel, ms, speed, flags);
     else
         seated = (Seat){0};
     __atomic_store_n(&published, value, __ATOMIC_RELEASE);
