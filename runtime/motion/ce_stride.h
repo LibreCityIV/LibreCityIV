@@ -37,8 +37,11 @@ enum {
 };
 void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags);
 
-/* Optional unarmed duel only. Before L_01665730 with actor at sp+4 and
- * the task in ecx. Returns one if the pending Hit_Jab blend changed. */
+/* Choose one site per unarmed duel comparison. The existing L_01664590
+ * site edits the incoming clip. Before L_01665730, actor at sp+4 and
+ * task in ecx, the mixer can still set both rates. Return one on edit. */
+int gta4_stride_receive(uint32_t player, uint32_t actor, uint32_t result,
+                        uint32_t clip, uint32_t opponent_result);
 int gta4_stride_receive_start(uint32_t player, uint32_t actor, uint32_t task,
                               uint32_t opponent, uint32_t opponent_result);
 

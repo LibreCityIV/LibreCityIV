@@ -174,9 +174,19 @@ def receive(image, dll, memory):
         new = anim.u32(pair, task+0x24)
         if new != old+0x100 or anim.u32(pair, new) != 0x185B7CC:
             raise ValueError("missing second animation player")
-        if fade_in != fade_out:  # At 01664590 only the new track saw 16.
+        if fade_in == 16:
+            late = dll.gta4_stride_receive
+            memory[A:A+len(pair)] = pair
+            if (late(player, npc, hit, new, jab) or late(player, player, hit, new, 0x8F6D27BF)
+                    or late(player, player, 0x2A8B556E, new, jab) or late(player, player, hit, old, jab)
+                    or memory[A:A+len(pair)] != pair):
+                raise ValueError("unrelated track changed in the late jab trial")
+            if late(player, player, hit, new, recoil) != (fade_in != fade_out):
+                raise ValueError("late trial failed or overwrote the earlier task edit")
             k = new+0x60-A
             pair = pair[:k]+floats(16)+pair[k+4:]
+            if late(player, player, hit, new, recoil) or memory[A:A+len(pair)] != pair:
+                raise ValueError("late edit changed more than one incoming rate")
         # The first Hit_Jab update in street-factory-b1 spans two 30 Hz
         # intervals. Even the slower blend reaches full weight in one tick.
         for hz in (15, 20, 30, 60):
