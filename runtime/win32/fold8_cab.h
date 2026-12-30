@@ -155,10 +155,7 @@ static void fold_cab_phone(struct fold_drive_call *d, uint64_t now, uint32_t pla
     } else if (story.phase==RING) {
         if (call || !ring) {fold_drive_fail("phone-missed");return;}
         if (!control || now-story.since<500) return;
-        story.button=gta4_input_get_effective_swap() ? 1 : 0;
-        gta4_input_inject_pad_button(0,story.button,1);
-        ++story.packet;
-        story.held=HOLD_A;
+        fold_story_press_a();
         story.phase=ANSWER;
         s->deadline=now+8000;
     } else if (call) {
@@ -268,7 +265,7 @@ static void fold_cab_drop(struct fold_drive_call *d, uint64_t now, uint32_t v,
             "drop2 exit range=%.2f gap=%.2f control=%d",range,gap,control);
 #endif
         story.phase=CAB_LEFT;
-        if (s->story==STORY_PICK) {
+        if (s->story>=STORY_PICK) {
             memcpy(story.anchor,s->pos,12);
             s->stable=0;
             s->deadline=now+90000;
@@ -276,7 +273,7 @@ static void fold_cab_drop(struct fold_drive_call *d, uint64_t now, uint32_t v,
     }
 }
 
-/* No input during the cinematic. CSV positions after "board" are of
+/* Wait for player control before boarding. CSV positions after "board" are of
  * the tagged mission vehicle, including the stationary boarding period. */
 static int fold_cab_step(struct fold_drive_call *d, uint64_t now, int playing) {
     struct fold_drive_state *s=&fd_state;

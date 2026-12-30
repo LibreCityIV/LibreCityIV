@@ -2,7 +2,7 @@
 /* One unmodified base IV mission entrance. No script launch or checkpoint.
  * The current player walks to the east side of the depot on IV's navmesh.
  * Only near2 withholds P1 for the last few metres. Taxi trials
- * continue past the observed intro. No skips or script writes. */
+ * continue past the observed intro. Only fast2 requests a normal P1 skip. */
 #include "../input/sdl_rp6_input.h"
 
 enum fold_story_native {
@@ -12,13 +12,15 @@ enum fold_story_native {
     FD_STORY_INSTANCES = 0x01545FD0, /* 5A1C52C7 */
     FD_STORY_CUT_DONE = 0x0151AB30, /* 4ECE1AD2 */
     FD_STORY_CUT_MS = 0x0151AB20, /* 7DF26C8C */
+    FD_STORY_SKIPPED = 0x0151AC50, /* 18F01E80 */
     FD_STORY_PHONE = 0x0135BE20, /* 698F6172 */
     FD_STORY_LINE = 0x0135BBE0, /* 0DE30821 */
 };
-enum { STORY_NEAR=1, STORY_CALL, STORY_RIDE, STORY_DROP, STORY_PICK };
+enum { STORY_NEAR=1, STORY_CALL, STORY_RIDE, STORY_DROP, STORY_PICK, STORY_FAST };
 enum { HOME, WALK, EAST, STICK, WAIT_INTRO, CAB_CUT, CAB_FIND, CAB_BOARD,
        CAB_PAIR, CAB_DRIVE, CAB_MOVED, CAB_STOP, CAB_LEFT, RING, ANSWER, TALK, ENDED };
 enum { HOLD_STICK=1, HOLD_A };
+enum { SKIP_WAIT, SKIP_SENT, SKIP_OBSERVED, SKIP_UNCONFIRMED };
 static struct fold_story {
     int phase, held, added;
     uint32_t packet, intro, last, key, owner, roman, drive_task, boarding, rider;
@@ -27,14 +29,14 @@ static struct fold_story {
     float anchor[3];
     float requested, target[3];
     unsigned leg, final_leg, inspected, other_target;
-    int button;
+    int button, skip;
     unsigned line, lines, voices;
 } story;
 
 static int fold_story_marker(int dir, const char *bytes) {
     int mode=!memcmp(bytes,"near2",5) ? STORY_NEAR : !memcmp(bytes,"call2",5) ? STORY_CALL :
              !memcmp(bytes,"ride2",5) ? STORY_RIDE : !memcmp(bytes,"drop2",5) ? STORY_DROP :
-             !memcmp(bytes,"pick2",5) ? STORY_PICK : 0;
+             !memcmp(bytes,"pick2",5) ? STORY_PICK : !memcmp(bytes,"fast2",5) ? STORY_FAST : 0;
     const char *path=getenv("GTA4_FOLD_FILES");
     static const char suffix[]="/com.gta4recomp.fold8.lab3/files";
     size_t n=path ? strlen(path) : 0;
@@ -45,6 +47,13 @@ static int fold_story_marker(int dir, const char *bytes) {
     for (unsigned i=0;i<sizeof(conflicts)/sizeof(*conflicts);i++)
         if (!fstatat(dir,conflicts[i],&st,AT_SYMLINK_NOFOLLOW) || errno!=ENOENT) return 0;
     return mode;
+}
+
+static void fold_story_press_a(void) {
+    story.button=gta4_input_get_effective_swap() ? 1 : 0;
+    gta4_input_inject_pad_button(0,story.button,1);
+    ++story.packet;
+    story.held=HOLD_A;
 }
 
 static void fold_story_neutral(void) {
@@ -242,7 +251,8 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
         return;
     }
     int gap=s->start && now-s->sample>=500;
-    if (gap && (story.phase!=CAB_CUT || story.held || !story.owner || !story.plateau)) {
+    if (gap && (story.phase!=CAB_CUT || story.held || !story.owner || !story.plateau ||
+                (s->story==STORY_FAST && story.skip<=SKIP_SENT))) {
         fold_drive_fail("story-gap");return;
     }
     gta4_xinput_state_t pad={0};
@@ -255,7 +265,8 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
         (story.held!=HOLD_STICK && (pad.thumb_lx || pad.thumb_ly))) {
         fold_drive_fail("story-pad-busy");return;
     }
-    if (story.held==HOLD_A) fold_story_neutral();
+    int release=story.held==HOLD_A;
+    if (release) fold_story_neutral();
     if (FD0(GET_CURRENT_EPISODE) || FD0(IS_PAUSE_MENU_ACTIVE)) {
         fold_drive_fail("story-world");return;
     }
@@ -267,8 +278,34 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
         fold_drive_fail("story-unexpected");return;
     }
     int control=-1;
+    const char *skip_note=NULL;
     if (story.phase>=CAB_CUT) {
         if (!mission || count!=1) {fold_drive_fail("cab-script");return;}
+        /* One edge during the first confirmed intro. 0151AE60 reads
+         * the game's skip latch. A quick fade alone proves nothing. */
+        if (s->story==STORY_FAST && story.phase==CAB_CUT && story.skip<=SKIP_SENT) {
+            uint32_t skipped=FD0(STORY_SKIPPED);
+            if (s->error) return;
+            if (story.skip==SKIP_WAIT) {
+                if (skipped || !playing || cut<story.last || cut-story.last>=500 ||
+                    now-story.since>=2500) {
+                    fold_drive_fail("skip-window");return;
+                }
+                if (cut-story.intro>=1500 && cut>story.last) {
+                    fold_story_press_a();
+                    story.skip=SKIP_SENT;
+                    story.since=now;
+                    skip_note="skip-a";
+                }
+            } else if (skipped) {
+                story.skip=SKIP_OBSERVED;
+                skip_note="skip-ok";
+            } else if (!playing || now-story.since>=2000) {
+                story.skip=SKIP_UNCONFIRMED;
+                skip_note="skip-unconfirmed";
+            }
+            if (story.skip==SKIP_SENT) s->next=now;
+        }
         /* Script polls can pause while IV loads the street. Require two
          * equal positive cut times before the gap, the same Roman2 owner
          * above, neutral P1 and continued 30 Hz frame counts. A gap is
@@ -298,13 +335,14 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
 #if defined(__ANDROID__)
         int before=story.phase;
 #endif
-        if (!gap) control=fold_cab_step(d,now,playing);
+        if (!gap && !skip_note) control=fold_cab_step(d,now,playing);
         if (s->error) return;
 #if defined(__ANDROID__)
         if (story.phase!=before && story.phase>=CAB_BOARD)
             __android_log_print(ANDROID_LOG_INFO,"FoldDrive",
                 "%s %s owner=%u car=%u roman=%u goal=%u speed=%.2f boarding=%u",
-                s->story==STORY_PICK ? "pick2" : s->story==STORY_DROP ? "drop2" : "ride2",names[story.phase],
+                s->story==STORY_FAST ? "fast2" : s->story==STORY_PICK ? "pick2" :
+                s->story==STORY_DROP ? "drop2" : "ride2",names[story.phase],
                 story.owner,s->car,story.roman,s->goal,s->speed,story.boarding);
 #endif
     } else if (story.phase!=WAIT_INTRO && !(mission || count || playing)) {
@@ -424,6 +462,7 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
             if (cut-story.intro>=1000) {
                 if (s->story>=STORY_RIDE) {
                     story.phase=CAB_CUT;
+                    story.since=now;
                     s->deadline=now+300000;
                 } else s->story_started=1;
             }
@@ -432,7 +471,7 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
     if (d->failed) return;
     s->sample=now;
     memcpy(s->previous,s->pos,12);
-    if (story.held || story.phase==WAIT_INTRO || story.phase>=ANSWER) {
+    if (story.held || release || story.phase==WAIT_INTRO || story.phase>=ANSWER) {
         if (!gta4_sdl_get_xinput_state(0,&pad) || pad.packet_number!=story.packet ||
             pad.buttons!=(story.held==HOLD_A ? GTA4_XINPUT_A : 0) ||
             !!(pad.thumb_lx || pad.thumb_ly)!=(story.held==HOLD_STICK)) {
@@ -444,7 +483,7 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
     char line[180], pos[64]=",,";
     if (control>=0) snprintf(pos,sizeof(pos),"%.3f,%.3f,%.3f",s->pos[0],s->pos[1],s->pos[2]);
     int n=snprintf(line,sizeof(line),"%s,%llu,%u,%s,%d,%u,%u,%u,%d,%d\n",
-                   gap ? "load-gap" : renewed ? "renew" : names[story.phase],
+                   skip_note ? skip_note : gap ? "load-gap" : renewed ? "renew" : names[story.phase],
                    (unsigned long long)(now-s->start),s->frame,
                    pos,control,mission,count,cut,pad.thumb_lx,pad.thumb_ly);
     if (n<=0 || n>=(int)sizeof(line) || write(s->csv,line,n)!=n) fold_drive_fail("csv-write");
