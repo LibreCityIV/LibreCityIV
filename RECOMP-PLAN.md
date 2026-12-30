@@ -45,11 +45,11 @@ Before another local fix, ask **what creates this failure mode and what would ch
 
 **Look for a working solution first.** For a substantial change or a review of existing work, check if the mechanism is needed at all. Look at platform features, upstream code, related projects, forks, issues, PRs, experimental branches and research, including failed attempts. Reuse an implementation or adapt the idea when the license, compatibility, cost and game behavior fit. Keep local code only for a specific gap. Test any simplification against the same control and explain the choice in the existing change or log.
 
-Spend most effort on confirmed problems. As a guide, allow roughly 60% for those, 25% for architectural experiments and 15% for overlooked opportunities. No quotas, time sheets or extra reports. Change direction when the evidence warrants it.
+Prioritize confirmed problems and keep room for architectural alternatives. Judge each by what it changes for the player. No quotas, activity targets or extra reports.
 
-- **Routine fix.** A focused change, its test and one handoff suffice.
+- **Routine fix.** Keep the change and its regression test together.
 - **Experiment.** When a reversible trial beats debate, run it. Pick the cheapest comparison that could disprove the idea. Estimates can come from the trial. Keep the control and comparison criteria fixed. Core records each series once in the [log](fold8/STATUS.md). For an abandoned idea, keep the reason and what would reopen it.
-- **Surprise or stalled work.** Pause the affected task. Compare the simplest explanation, keeping stock and one alternative outside the current approach. Run the cheapest check that separates them. If none can change the decision, stop and say what would reopen it.
+- **Surprise or stalled work.** Challenge the explanation against stock and an independent alternative. Drop a weak approach and follow the most informative lead within the goal. If further checks cannot change the decision, record what would reopen it.
 - **High stakes.** For saves, safety, gameplay changes and promotion to defaults, have another person or agent independently check the decisive evidence. Keep the [promotion criteria](#promotion) and [device rules](fold8/STATUS.md#device-rules).
 
 At a milestone or when stuck, ask a fresh reviewer how they would solve the player problem without seeing the proposed solution first. One useful counterexample is enough. Core changes this plan **only when the next action, priority or constraint changes**. Link the evidence and tell affected workers what to stop. A retry needs new information, a corrected method or a planned replication. Wait only for a named event with a deadline.
@@ -305,7 +305,7 @@ Resolve [permissions](notices/README.md) per component before redistribution. Ke
 <a id="team"></a>
 ## Working in parallel
 
-One decision at a time for the phone. Five independent chat histories and worktrees. Activate the specialties that can change the decision. Read finished, authorized data directly. Anyone can challenge a priority, disprove a candidate or suggest a simpler replacement.
+Five independent chats and worktrees. Core selects one device experiment at a time. While it runs, owners can prepare the next decision on the host. A brief gives the goal, new evidence, write boundary and what would change the decision. Reuse existing permissions within their scope.
 
 | Owner | Decision and write boundary |
 | --- | --- |
@@ -315,17 +315,17 @@ One decision at a time for the phone. Five independent chat histories and worktr
 | Runtime | Remove CPU work, copies and wakeups. Own the lift, guest ABI, native execution, Win32, allocation, streaming and audio. Validate state, lifetimes and fallback. |
 | Performance | Independently assess comparability and player impact. Own clocks, frame timing, limiter, Perfetto and system analysis. Separate thermal trends, stalls and observer cost. Challenge findings on held-out data. |
 
-Agree one writer before touching a shared path. RAGE supplies object, phase and generation to Graphics. Runtime owns guest lifetime, Graphics owns resource lifetime in the bridge. Performance matches displays and conditions. Core decides whether the next test can change the build. Preserve independent evidence before combining variants. Keep [existing frame sources](#measure) and [clock mapping](fold8/STATUS.md#lab-road-clock).
+Agree one writer per file. Owners choose methods, run related checks, try independent alternatives and challenge priorities. They can replace or remove their own ineffective work. RAGE identifies the material, object and list at the source. Runtime tracks guest lifetime and Graphics tracks resource lifetime. Performance checks in advance whether a useful effect is distinguishable. Keep the [frame sources](#measure) and [clock mapping](fold8/STATUS.md#lab-road-clock).
 
-A worker returns one finding or a tested SHA with checks, skips, limits and rollback. Give blocked work an independent path or let that chat finish. Core reads the result and reopens a finished chat with a concrete next question when useful. Avoid accumulating untested variants. Compare each parent and the combination. Only Core schedules the single heavy build, timing session or device run.
+Use finished, authorized evidence directly. Core supplies a minimal snapshot when needed. Hand off once with the conclusion, tested revisions, checks, skips, limits and rollback. Core reads the result, verifies decisive claims and resumes a chat when a new decision warrants it. Avoid a backlog of untested changes. Preserve independent evidence and compare each parent with the combination. Core alone schedules heavy builds, timing sessions and device tests.
 
 <a id="team-start"></a>
 ### Start, resume and integrate
 
-Start independent chats from the same clean Core commit. Check `git worktree list`, `git status -sb`, the shared base and the last accepted change. A stale checkout may have a stale plan. Read the current decision from Core before resuming. Keep separate branches, private work folders, temporary outputs and profiles. Share only immutable verified inputs. Never transfer live reservations, processes or signing secrets in a message.
+Start independent chats from the same clean Core commit. Check `git worktree list`, `git status -sb`, the shared base and the last accepted change. A stale checkout may have a stale plan. Read the latest Core decision with `python3 -B tools/team.py brief --at <commit>` without changing the working base. Keep separate branches, private work folders, temporary outputs and profiles. Share only immutable verified inputs. Never transfer live reservations, processes or signing secrets in a message.
 
-Use a single branch per change. Review the exact clean commit and staged files, checks, skips and rollback. Merge one result from a clean integration tree with `git merge --no-ff --no-commit <sha>`, inspect and test the combined diff, then commit or abort the pending merge. Revert a bad integration with its verified mainline parent or disable its switch. Keep worktrees until their results and edits are accounted for.
+Use a single branch per change. Review the exact clean commit and staged files, checks, skips and rollback. Integrate reviewed changes separately from a clean integration tree with `git merge --no-ff --no-commit <sha>`, inspect and test the combined diff, then commit or abort the pending merge. Revert a bad integration with its verified mainline parent or disable its switch. Keep worktrees until their results and edits are accounted for.
 
-For manually provisioned rounds only, preview `python3 -B tools/team.py start <unused-folder> --agents 5` outside all checkouts. Add `--apply` to create the trees. The helper does not launch chats. In these trees use `status` for ownership and overlaps, and optionally `note --submit` for the tested SHA. Resolve CHECK warnings before merging. REVIEW is a handoff, ANCESTOR describes history including reverted commits. In smaller teams Core absorbs uncovered decisions.
+To provision a helper-managed round, preview `python3 -B tools/team.py start <unused-folder> --agents 5` outside all checkouts. Add `--apply` to create the trees. The helper does not launch chats. In these trees use `status` for ownership and overlaps, and optionally `note --submit` for the tested SHA. Resolve CHECK warnings before merging. REVIEW is a handoff, ANCESTOR describes history including reverted commits. In smaller teams Core absorbs uncovered decisions.
 
 Core alone builds signed comparisons sequentially with the same private identity. Preserve each APK hash, actual features, driver and recovery path privately. The [packager](fold8/checks/apk.py) can generate a different key in a fresh output. Never install a fixture. Freeze criteria, manifests, workload and analysis for a series. A control change requires a fresh comparison. Reprocess both sides when analysis changes. A chat name, old note or Git branch grants no device reservation. Read [device rules](fold8/STATUS.md#device-rules) and [USB guard requirements](fold8/STATUS.md#lab-guard) before any device action. Retain the stricter Lab early stop (44 °C for the recent High series) and every independent guard. A failed protection or ownership check ends that trial.
