@@ -2,7 +2,7 @@
 
 The VF 2.5 Overloader release ZIP and the source tag disagree. These are
 local SHA-256 fingerprints after a path, size and ZIP CRC check against the
-release. Omit the three mixed interior tables, both episodes and all extras.
+release. Use a separate source for the three original interior tables.
 See docs/immersion-various.ru.md for the evidence and limits.
 """
 import argparse
@@ -67,6 +67,14 @@ FILES = {
     "Various Fixes/IV/IVWPL.img": (82147328,
         "b56695c4f1875060ec0959231075280536f9d9169b72b826978fd9b79531f1ca"),
 }
+INTERIORS = {
+    "pc/data/maps/interiors/generic/bars_1.ide": (102925,
+        "8af4cfdb079d53a91681d81e276cac0d0490b476d1f6d92c8eee14ad043e1866"),
+    "pc/data/maps/interiors/generic/indust_1.ide": (127868,
+        "d2664977a431949f2794ad231ed86bb2e5661c12cd448084651ad3606f1baa30"),
+    "pc/data/maps/interiors/mission/level_1.ide": (98158,
+        "dadfc4d12a6ba1444d5dc8f7d093ebebafea334c760349957482f1b024286b28"),
+}
 LOOSE = tuple(name for name in FILES if not name.endswith(".img"))
 IMAGES = tuple(name for name in FILES if name.endswith(".img"))
 PARTS = {
@@ -80,12 +88,8 @@ PARTS = {
 }
 
 
-def select(update, part):
-    """Return all relative paths for one probe, or fail before emitting any."""
-    if part not in PARTS:
-        raise ValueError(f"unknown VF selection: {part}")
-    for name in PARTS[part]:
-        size, expected = FILES[name]
+def _check(update, fingerprints):
+    for name, (size, expected) in fingerprints.items():
         path = Path(update)
         for component in Path(name).parts:
             matches = [f for f in path.iterdir() if f.name.casefold() == component.casefold()]
@@ -100,17 +104,39 @@ def select(update, part):
                 digest.update(chunk)
         if digest.hexdigest() != expected:
             raise ValueError(f"wrong VF SHA-256: {name}")
+
+
+def select(update, part):
+    """Return all relative paths for one probe, or fail before emitting any."""
+    if part not in PARTS:
+        raise ValueError(f"unknown VF selection: {part}")
+    _check(update, {name: FILES[name] for name in PARTS[part]})
     return PARTS[part]
+
+
+def select_full(update, supplement):
+    """Map all 30 destinations to checked sources. Never fall back to mixed IDEs."""
+    _check(supplement, INTERIORS)
+    select(update, "verified")
+    return {name: Path(supplement if name in INTERIORS else update) / name
+            for name in (*LOOSE, *INTERIORS, *IMAGES)}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("update", type=Path, help="directory containing pc/, common/ and Various Fixes/")
-    parser.add_argument("part", choices=PARTS)
+    parser.add_argument("part", choices=(*PARTS, "full"))
+    parser.add_argument("--supplement", type=Path, help="update directory with the three release IDEs")
     args = parser.parse_args()
+    if (args.part == "full") != (args.supplement is not None):
+        parser.error("full requires --supplement, other selections use only update")
     try:
-        for name in select(args.update, args.part):
-            print(name)
+        if args.part == "full":
+            for name in select_full(args.update, args.supplement):
+                print("supplement" if name in INTERIORS else "update", name, sep="\t")
+        else:
+            for name in select(args.update, args.part):
+                print(name)
     except (OSError, ValueError) as error:
         parser.error(str(error))
 
