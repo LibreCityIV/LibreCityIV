@@ -213,6 +213,19 @@ def dukes_body(rows, first, last):
                   "different or delayed brick body")
 
 
+def dukes_removed(parts, part):
+    """Only one child may disappear, at contact or during its follow-up."""
+    i = int(part)
+    bench.require(0 <= i < 64 and len(parts) >= 3, "invalid collision child")
+    masks = [int(p["live"],16) for p in parts]
+    bench.require(all(0 <= bits < 1<<64 for bits in masks), "invalid collision mask")
+    start = masks[0]
+    target = 1 << i
+    expected = start ^ target
+    return bool(start & target and all(bits == start for bits in masks[:-2])
+                and masks[-2] in (start,expected) and masks[-1] == expected)
+
+
 def dukes_probe(events, mode, start, end, across, physical):
     """Keep a staged velocity probe separate from a real pickup and throw."""
     events_test = events["dukes_test"]
@@ -246,8 +259,9 @@ def dukes_probe(events, mode, start, end, across, physical):
     bench.require(set(after) == {"-1","0","1"}, "missing final pane samples")
     # Loss of a contact or a changed part number alone does not prove a hole.
     return dict(test_contact=confirmed, test_parts_changed=parts[0]["live"] != parts[-1]["live"],
-                test_opening=confirmed and after["-1"]["state"] == "miss" and
-                after["0"].get("mat") == "55" and after["1"].get("tag") == "6143")
+                test_opening=confirmed and dukes_removed(parts, launch["part"]) and
+                after["-1"]["state"] == "miss" and after["0"].get("mat") == "55" and
+                after["1"].get("tag") == "6143" and after["1"].get("mat") == "74")
 
 
 def dukes_replay(pad, parts, start, end):
@@ -288,8 +302,9 @@ def dukes_glass(parts, panes, end):
                   all(r["0"].get("mat") == "55" and r["1"].get("tag") == "6143" and
                       r["1"].get("mat") == "74" for r in (original,*samples)), "wrong neighbour")
     # A missing collision shape by itself does not identify a broken pane.
-    lost = int(parts[0]["live"],16) & ~int(after["live"],16)
-    opening = bool(lost and all(r["-1"]["state"] == "miss" for r in samples))
+    opening = (dukes_removed(parts, base["part"]) and
+               all(r["-1"]["state"] == "miss" and r["1"].get("hp") == original["1"]["base_hp"]
+                   and r["1"]["base_hp"] == original["1"]["base_hp"] for r in samples))
     result = dict(brick_opening=opening)
     for bay, key in (("-1","pane"), ("1","neighbour")):
         final = samples[-1][bay]
@@ -302,7 +317,33 @@ def dukes_glass(parts, panes, end):
     return result
 
 
-def city_result(events, street, name, mode, *, hands_on=False, sunset=False):
+def dukes_display(events, parts, physical):
+    """Confirm both initial definitions from independent rays before a pickup or launch."""
+    setting, = events["dukes_display"]
+    bench.require(parts and physical and setting["handle"] == parts[0]["handle"] == physical[0]["handle"]
+                  and physical[0]["ms"] <= setting["ms"] <= parts[0]["ms"]
+                  and physical[0]["index"] == "1628" and setting["old_gate"] == "100"
+                  and setting["old_base"] == "5250" and setting["gate"] == "180" and setting["base_hp"] == "100",
+                  "late or unexpected shop-window setting")
+    panes = [p for p in events["shelter_pane"] if p["ms"] == setting["ms"] and p["east"] == "1"
+             and p["handle"] == setting["handle"]]
+    bench.require(len(panes) == 3 and {p["bay"] for p in panes} == {"-1","0","1"}
+                  and setting["right"] != setting["left"], "ambiguous shop-window setting")
+    for r in panes:
+        if r["bay"] == "0":
+            bench.require(r["mat"] == "55" and r["group"] == "0", "wrong post")
+            continue
+        key, tag, group = ("right", "6512", "3") if r["bay"] == "-1" else ("left", "6143", "1")
+        bench.require(r["part"] == setting[key] and r["group"] == group and r["tag"] == tag
+                      and r["mat"] == "74" and r["gate"] == setting["gate"] and
+                      r["base_hp"] == setting["base_hp"] and "hp" not in r, "wrong initial pane")
+    return [int(setting["right"]), int(setting["left"])]
+
+
+def city_result(events, street, name, mode, *, hands_on=False, sunset=False, display_glass=False):
+    bench.require(display_glass == bool(events.get("dukes_display")) and
+                  (not display_glass or name == "dukes" and mode in (1,3,4,8,16)),
+                  "missing or unexpected shop-window setting")
     rain = name in WET_STREETS
     if sunset or hands_on or events.get("city_light"):
         light, = events["city_light"]
@@ -426,6 +467,8 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False):
         physical = [p for p in samples if p["state"] == "found"]
         parts = events.get("shelter_parts", [])
         brick = events.get("dukes_brick", [])
+        if display_glass:
+            summary["display_parts"] = dukes_display(events, parts, physical)
         if testing:
             bench.require(not hands_on and not brick, "no manual test launch")
             summary.update(dukes_probe(events, mode, start["ms"], end["ms"], across, physical))
@@ -634,7 +677,7 @@ def check_view(events, street, opponent, hold_lock=False, guard_motion=0, run_in
 
 
 def player_preview(paths, out, size, street, opponent, guard_motion=0, *, city=None, mode=None, sunset=False,
-                   run_in=False):
+                   run_in=False, display_glass=False):
     """Keep SDL input. No video, mix recording or scheduled player actions."""
     env = dict(os.environ, GTA4_MAC_WATCH="1")
     for k in ("GTA4_MAC_FD", "DXVK_CONFIG", "DXVK_CONFIG_FILE", "DXVK_HUD", "DXVK_FILTER_DEVICE_NAME"):
@@ -660,7 +703,7 @@ def player_preview(paths, out, size, street, opponent, guard_motion=0, *, city=N
     events = iv_trial.parse((out/"main.log").read_text(errors="replace").splitlines())
     if city:
         return dict(status="played", observed=city_result(events, street, city, mode,
-                                                         hands_on=True, sunset=sunset))
+                                                         hands_on=True, sunset=sunset, display_glass=display_glass))
     check_view(events, street, opponent, guard_motion=guard_motion, run_in=run_in)
     bench.require(len(events["duel_play"]) == 1 and not events["duel_key"],
                   "expected the player to control the fight")
@@ -670,7 +713,8 @@ def player_preview(paths, out, size, street, opponent, guard_motion=0, *, city=N
 def run(config, host, out, trial, drill, after_block=False, profile=None, *, adaptive=False,
         street=None, opponent="factory", wave=False, left_only=False, city_mode=None,
         hold_lock=False, guard_motion=0, layer=None, mod_pack=None, watch=None, sunset=False,
-        hands_on=False, run_in=False, scene_clock=False, high_shadows=False, foot_frames=False):
+        hands_on=False, run_in=False, scene_clock=False, high_shadows=False, foot_frames=False,
+        display_glass=False):
     bench.require("GTA4_MAC_MANUAL" not in os.environ, "unset GTA4_MAC_MANUAL")
     bench.require(not out.is_symlink(), "use a new directory")
     out = out.resolve()
@@ -691,6 +735,10 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     bench.require(not run_in or drill == "play", "use --run-in only with --input play")
     city = drill in CITY_LIMITS
     bench.require(not foot_frames or drill == "puddle", "foot frames require the puddle walk")
+    if display_glass:
+        bench.require(drill == "dukes" and city_mode in (1,3,4,8,16) and layer in ("experimental","remake"),
+                      "shop-window glass requires a Dukes brick and an experimental layer")
+        bench.require(hands_on or watch == "bm_busstop5.wft", "record with --watch-member bm_busstop5.wft")
     bench.require(not (hands_on and drill == "shelter"), "shelter is a scripted map comparison")
     bench.require(not hands_on or (city and street and not wave and not watch),
                   "use --hands-on only on a street without --wave or --watch-member")
@@ -730,7 +778,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
                                                    "GTA4_MAC_HOLD_LOCK", "GTA4_MAC_GUARD_MOTION",
                                                    "GTA4_MAC_SUNSET", "GTA4_MAC_RUN_IN", "FOLD_MOD_WATCH",
                                                    "GTA4_MAC_FF_SCENE_CLOCK", "GTA4_MAC_FF_HIGH_SHADOWS",
-                                                   "GTA4_MAC_FOOT_TRACE")),
+                                                   "GTA4_MAC_FOOT_TRACE", "GTA4_MAC_DISPLAY_GLASS")),
                   "choose street options on the command line")
     if watch is not None:
         city_mods.watch_name(watch)
@@ -742,7 +790,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     changes = (city_mode != (3 if drill == "sign" else 0)) if city else (
         mode != "stock" or dodge or same_sample or left_only or guard_motion)
     if drill == "dukes" and city_mode in (4,8,16):
-        changes = False  # same staged input tests the native solver with or without the mod assets
+        changes = display_glass  # otherwise only the input is staged
     pack = city_mods.layer_inputs(layer, mod_pack, changes)
     if pack:
         bench.require(" T ___wrap_"+IMG_LIST+"\n" in symbols, "build --duel --city --mods")
@@ -772,6 +820,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         inputs["city_mode"] = city_mode
         if drill == "puddle":
             inputs["foot_frames"] = foot_frames
+        if drill == "dukes":
+            inputs["display_glass"] = display_glass
         inputs["sunset"] = sunset
         inputs["hands_on"] = hands_on
         inputs.update(settings)
@@ -794,6 +844,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         environment["GTA4_MAC_FF_SCENE_CLOCK"] = "1"
     if foot_frames:
         environment["GTA4_MAC_FOOT_TRACE"] = "1"
+    if display_glass:
+        environment["GTA4_MAC_DISPLAY_GLASS"] = "1"
     environment["GTA4_MAC_DUEL_OPPONENT"] = opponent
     if hold_lock:
         environment["GTA4_MAC_HOLD_LOCK"] = "1"
@@ -816,7 +868,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         os.environ.update(environment)
         if drill == "play" or hands_on:
             result = player_preview(paths,out,size,street,opponent,guard_motion,
-                                    city=drill if city else None, mode=city_mode, sunset=sunset, run_in=run_in)
+                                    city=drill if city else None, mode=city_mode, sunset=sunset, run_in=run_in,
+                                    display_glass=display_glass)
             if layer and result["status"] == "played":
                 meta["opened"] = city_mods.receipt((out/"main.log").read_text(errors="replace"), pack, **settings)
             meta.update(result)
@@ -830,7 +883,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
             meta["member"] = city_mods.selection(log, watch)
         events = iv_trial.parse(log.splitlines())
         if city:
-            summary = city_result(events, street, drill, city_mode, sunset=sunset)
+            summary = city_result(events, street, drill, city_mode, sunset=sunset, display_glass=display_glass)
             if drill == "puddle":
                 if not foot_frames:
                     bench.require(not events.get("foot_capture") and not events.get("ripple_pixels")
@@ -890,6 +943,8 @@ if __name__ == "__main__":
     p.add_argument("--sunset", action="store_true", help="sunny 17:49 control for a dry street")
     p.add_argument("--scene-clock", action="store_true", help="use CE forced time for FF weather too")
     p.add_argument("--foot-frames", action="store_true", help="capture the first valid puddle step, may stall")
+    p.add_argument("--display-glass", action="store_true",
+                   help="try IV shop-window strength on two upper panels in a private Dukes brick scene")
     p.add_argument("--high-shadows", action="store_true", help="request and verify CE Very High shadows")
     p.add_argument("--hands-on", action="store_true", help="control the player for a minute in a city scene")
     p.add_argument("--guard", action="store_true")
@@ -923,7 +978,7 @@ if __name__ == "__main__":
                        city_mode=args.city_mode, hold_lock=args.hold_lock, guard_motion=args.guard_motion,
                        layer=args.layer, mod_pack=args.mod_pack, watch=args.watch_member, sunset=args.sunset,
                        hands_on=args.hands_on, run_in=args.run_in, scene_clock=args.scene_clock,
-                       high_shadows=args.high_shadows, foot_frames=args.foot_frames)
+                       high_shadows=args.high_shadows, foot_frames=args.foot_frames, display_glass=args.display_glass)
         print(json.dumps(observed, indent=2))
     except (OSError, ValueError, RuntimeError, KeyError, TypeError, IndexError, subprocess.SubprocessError) as error:
         p.error(str(error))

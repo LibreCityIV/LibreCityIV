@@ -283,6 +283,7 @@ class BenchTest(unittest.TestCase):
             return duel.dukes_probe({**events, **change}, 4, 100, 15100, "0", [dict(handle="516")])
 
         self.assertTrue(replay()["test_opening"])
+        self.assertFalse(replay(shelter_parts=[*parts[:-1],dict(parts[-1],live="1fffe")])["test_opening"])
         pending = dict(ms=5267,event="body_pending",handle="501",elapsed="40")
         ready = dict(ms=5300,event="body_ready",handle="501",elapsed="73")
         delayed = dict(dukes_test=[pending,ready,launch,hit], shelter_parts=[dict(parts[0],ms=5267),*parts[1:]])
@@ -317,7 +318,7 @@ class BenchTest(unittest.TestCase):
             import duel
         parts = [dict(ms=t,handle="18",event=e,live="fffff")
                  for t,e in ((10,"ready"),(900,"contact"),(1200,"after"))]
-        sample = dict(handle="18",east="1",state="hit",mat="74",base_hp="5250")
+        sample = dict(handle="18",east="1",state="hit",mat="74",base_hp="5250",part="16")
         rays = [dict(sample,ms=t,bay=k,tag=tag,mat=mat) for t in (0,1200,1550)
                 for k,tag,mat in (("-1","6512","74"),("0","0","55"),("1","6143","74"))]
         for r in rays[3:]:
@@ -331,11 +332,41 @@ class BenchTest(unittest.TestCase):
         self.assertFalse(duel.dukes_glass(parts,removed,1550)["brick_opening"])
         other = [*parts[:-1],dict(parts[-1],live="effff")]
         self.assertTrue(duel.dukes_glass(other,removed,1550)["brick_opening"])
+        for mask in ("dffff", "efffe"):
+            off = [*other[:-1],dict(other[-1],live=mask)]
+            self.assertFalse(duel.dukes_glass(off,removed,1550)["brick_opening"])
+        self.assertFalse(duel.dukes_glass(other,removed[:-1]+[dict(removed[-1],hp="5249")],
+                                          1550)["brick_opening"])
+        early = [parts[0],dict(parts[0],ms=700,event="released",live="effff"),*other[-2:]]
+        self.assertFalse(duel.dukes_glass(early,removed,1550)["brick_opening"])
         self.assertFalse(duel.dukes_glass(other,removed[:-3]+rays[-3:],1550)["brick_opening"])
         for broken in (rays[:-1],rays+[rays[2]],rays[:-1]+[dict(rays[-1],hp="nan")],
                        rays[:-1]+[dict(rays[-1],tag="6512")]):
             with self.assertRaises(ValueError):
                 duel.dukes_glass(parts,broken,1550)
+
+    def test_display_glass_requires_the_pristine_pair_on_the_actual_loaded_model(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        physical = [dict(ms=90,handle="18",index="1628")]
+        parts = [dict(ms=110,handle="18")]
+        for target in (15, 16):
+            change = dict(ms=100,handle="18",old_gate="100",old_base="5250",gate="180",base_hp="100",
+                          right=str(target),left=str(target-2))
+            right = dict(ms=100,handle="18",east="1",bay="-1",part=change["right"],group="3",
+                         tag="6512",gate="180",base_hp="100",mat="74")
+            post = dict(right,bay="0",group="0",mat="55")
+            left = dict(right,bay="1",part=change["left"],group="1",tag="6143")
+            def sample(row=right, setting=change):
+                return duel.dukes_display(dict(dukes_display=[setting],shelter_pane=[row,post,left]),
+                                          parts,physical)
+            self.assertEqual(sample(),[target,target-2])
+            for bad in (dict(right,part="1"),dict(right,gate="100"),dict(right,base_hp="5250"),
+                        dict(right,hp="100"),dict(right,tag="6143"),dict(right,bay="1")):
+                with self.assertRaises(ValueError):
+                    sample(bad)
+            with self.assertRaises(ValueError):
+                sample(setting=dict(change,ms=120))
 
     def test_avenue_has_live_traffic_and_no_staged_driver(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):

@@ -294,6 +294,12 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
         if (city.scene==CITY_DUKES && ((city.mode&1 && !city.play) || (city.mode>=4 && city.play))) {
             fold_drive_fail("dukes-input");return;
         }
+        const char *display=getenv("GTA4_MAC_DISPLAY_GLASS");
+        if (display && (strcmp(display,"1") || city.scene!=CITY_DUKES ||
+                        (city.mode<4 && !(city.mode&1)))) {
+            fold_drive_fail("dukes-display");return;
+        }
+        fold_dukes_display_pending=!!display;
         s->deadline=now+(city.play ? 90000 : 36000);
         duel.weapon=fold_drive_out(d,FD_GET_CURRENT_CHAR_WEAPON,s->ped);
         if (duel.weapon) FD(SET_CURRENT_CHAR_WEAPON,s->ped,0,1);
