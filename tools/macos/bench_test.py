@@ -391,6 +391,18 @@ class BenchTest(unittest.TestCase):
         no_hit = observed(hydrant_touch=[],hydrant_probe=[probes[0],*probes[2:]],
                           shelter_parts=[parts[0],*parts[2:]])
         self.assertFalse(no_hit["listed_contact"])
+        source = [dict(ms=t,active=v) for t,v in [(1500,"0"),(4500,"1"),(13420,"1")]]
+        self.assertEqual(observed(hydrant_source=source)["source"],[[1490,0],[4490,1],[13410,1]])
+        off = observed(hydrant_source=[source[0],dict(source[2],active="0")])
+        self.assertEqual(off["source"],[[1490,0],[13410,0]])
+        self.assertTrue(off["clear_ray"])
+        self.assertTrue(observed(hydrant_site=[dict(ms=0,gap="0.95",heading="270")])["clear_ray"])
+        with self.assertRaises(ValueError):
+            observed(hydrant_site=[dict(ms=0,gap="0.65",heading="270")])
+        for invalid in ([],source[1:],source[:-1],source[:1]+[dict(source[1],ms=1500),source[2]],
+                        [source[0],dict(source[1],active="0"),source[2]]):
+            with self.assertRaises(ValueError):
+                observed(hydrant_source=invalid)
         for bad in (dict(hydrant_touch=[dict(ms=4410,handle="19")]),dict(hydrant_walk=[dict(ms=7650)]),
                     dict(shelter_parts=parts[:-1]+[dict(parts[-1],live="10")]),
                     dict(shelter_instance=[dict(events["shelter_instance"][0],state="dummy")])):

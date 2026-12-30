@@ -502,10 +502,17 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
     int block=!dead && FD(IS_CHAR_PLAYING_ANIM,npc,out,out+20);
     uint32_t own=duel_result(duel_object(ped)), other=duel_result(duel.object);
 #ifdef GTA4_MAC_CITY
-    /* Read the target's actual draw on the short left and its follow-through,
-     * even if all optional animation edits are off. */
-    if (duel.arm_frames)
-        gta4_stride_probe_arm(own==0x72f4ac31u || own==0x695f51e9u ? duel.object : 0,ms);
+    /* A sleeve can separate for one draw even if the target stays up.
+     * Keep observing after the action clears, through the low-health exit
+     * and the first recovery. No tracking in hands-on or ordinary clips. */
+    if (duel.arm_frames) {
+        int observe=!dead && k && (own || k<=140);
+        gta4_stride_probe_arm(observe ? duel.object : 0,ms);
+        if (observe) {
+            int down=!!FD(IS_PED_RAGDOLL,npc);
+            PASS953_LOG("duel_body ms=%u ragdoll=%d",ms,down);
+        }
+    }
     if (duel.guard_motion) {
         /* Use only the first unarmed approach. A reaction also ends it,
          * including a hit the player takes without locking on. */

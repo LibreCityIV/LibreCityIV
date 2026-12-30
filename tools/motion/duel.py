@@ -418,7 +418,9 @@ def hydrant_result(events, start, end, across, manual):
     drive, = events["hydrant_drive"]
     touches = events.get("hydrant_touch", [])
     walk = events.get("hydrant_walk", [])
-    bench.require(site["gap"] == ("2.75" if across == "1" else "0.65") and
+    lanes = {"285": ("0.65","2.75"), "60": ("0.65","2.75"), "270": ("0.95","3.05")}
+    heading = site.get("heading","285")
+    bench.require(heading in lanes and across in ("0","1") and site["gap"] == lanes[heading][int(across)] and
                   site["ms"] <= start["ms"] < fixture["ms"] < drive["ms"] < end["ms"] and
                   fixture["state"] == "found" and fixture["model"] == "57f336ca" and
                   fixture["index"] == "1031" and math.dist([float(fixture[k]) for k in ("x","y","z")],
@@ -453,9 +455,20 @@ def hydrant_result(events, start, end, across, manual):
                   for k in ("x","y","z","speed","heading")) for r in cars) and
                   any(drive["ms"] <= r["ms"] < probes[-2]["ms"] and float(r["speed"]) >= 5
                       for r in cars), "no moving car")
-    return dict(listed_contact=bool(touches), lost_slots=lost, walk=bool(walk),
-                clear_ray=[probes[i]["ray"] for i in (0,-2,-1)] == ["1","0","0"],
-                ragdoll=any(r["fall"] == "1" for r in cars))
+    result = dict(listed_contact=bool(touches), lost_slots=lost, walk=bool(walk),
+                  clear_ray=[probes[i]["ray"] for i in (0,-2,-1)] == ["1","0","0"],
+                  ragdoll=any(r["fall"] == "1" for r in cars))
+    if "hydrant_source" in events:
+        # Older recordings have no query. Keep "absent" distinct from an inactive source.
+        source = events["hydrant_source"]
+        bench.require(source and source[0]["ms"] == probes[0]["ms"] and
+                      source[-1]["ms"] == probes[-1]["ms"] and
+                      all(r["active"] in ("0","1") for r in source) and
+                      all(a["ms"] < b["ms"] for a,b in zip(source,source[1:])) and
+                      all(a["active"] != b["active"] for a,b in zip(source,source[1:-1])),
+                      "incomplete hydrant source observation")
+        result["source"] = [[r["ms"]-start["ms"],int(r["active"])] for r in source]
+    return result
 
 
 def city_result(events, street, name, mode, *, hands_on=False, sunset=False, display_glass=False):
@@ -1107,7 +1120,7 @@ if __name__ == "__main__":
     p.add_argument("--sunset", action="store_true", help="sunny 17:49 control for a dry street")
     p.add_argument("--scene-clock", action="store_true", help="use CE forced time for FF weather too")
     p.add_argument("--foot-frames", action="store_true", help="capture the first valid puddle step, may stall")
-    p.add_argument("--arm-frames", action="store_true", help="trace NPC arm matrices during a short left, may stall")
+    p.add_argument("--arm-frames", action="store_true", help="trace NPC arms during contact and low-health exits, may stall")
     p.add_argument("--display-glass", action="store_true",
                    help="try IV shop-window strength on two upper panels in a private Dukes brick scene")
     p.add_argument("--high-shadows", action="store_true", help="request and verify CE Very High shadows")
