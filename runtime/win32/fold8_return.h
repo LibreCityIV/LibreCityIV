@@ -222,6 +222,8 @@ static int fold_story_outcome(struct fold_drive_call *d, uint64_t now, uint32_t 
             fold_drive_fail("back-distant");return -1;
         }
     }
+    /* foot2 keeps checking the cold state through the walk. */
+    if (s->story==STORY_FOOT) return 1;
     if (!s->stable++) story.since=now;
     if (now-story.since>=1000 && s->stable>=6 && !s->error) {
         snprintf(story.outcome,sizeof(story.outcome),"%s 253=%u 254=%u",

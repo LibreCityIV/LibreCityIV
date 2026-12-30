@@ -21,7 +21,7 @@ enum fold_story_native {
 };
 enum { STORY_NEAR=1, STORY_CALL, STORY_RIDE, STORY_DROP, STORY_PICK, STORY_FAST, STORY_WARN,
        STORY_BACK, STORY_STAT, STORY_DASH, STORY_TURN, STORY_LINE, STORY_SELF, STORY_STOP,
-       STORY_WEST };
+       STORY_WEST, STORY_FOOT };
 static int fold_story_stop(void) {
     return fd_state.story==STORY_STOP || fd_state.story==STORY_WEST;
 }
@@ -66,6 +66,10 @@ static struct fold_story {
     uint32_t failed;
     char outcome[56];
     struct {
+        int ready, started, outside_stick;
+        float outside_m, last_stick[3];
+    } foot;
+    struct {
         uint64_t start, brake_at;
         float east, north, path;
         float brake_x, brake_y, brake_speed;
@@ -96,7 +100,7 @@ static int fold_story_marker(int dir, const char *bytes) {
              !memcmp(bytes,"stat2",5) ? STORY_STAT : !memcmp(bytes,"dash2",5) ? STORY_DASH :
              !memcmp(bytes,"turn2",5) ? STORY_TURN : !memcmp(bytes,"line2",5) ? STORY_LINE :
              !memcmp(bytes,"self2",5) ? STORY_SELF : !memcmp(bytes,"stop2",5) ? STORY_STOP :
-             !memcmp(bytes,"west2",5) ? STORY_WEST : 0;
+             !memcmp(bytes,"west2",5) ? STORY_WEST : !memcmp(bytes,"foot2",5) ? STORY_FOOT : 0;
     if (!mode || !fold_story_lab()) return 0;
     struct stat st;
     const char *conflicts[]={"fold-drive.csv","fold-drive.result","fold-drive.result.tmp",
@@ -324,6 +328,7 @@ static uint32_t fold_story_instances(struct fold_drive_call *d) {
 /* CE 0154E480 assigns task 0x1b. Do not clear tasks after script takeover. */
 static void fold_story_release(struct fold_drive_call *d) {
     struct fold_drive_state *s=&fd_state;
+    if (s->story==STORY_FOOT) return; /* All input belongs to the player. */
     fold_story_neutral();
     if (story.phase>=CAB_BOARD) {fold_cab_release(d);return;}
     uint32_t ped;
@@ -355,6 +360,69 @@ static void fold_story_push(struct fold_drive_call *d, float x, float y) {
     ++story.packet;
 }
 
+/* Passive witness for the two-mission apartment copy. The external P1
+ * supplies all motion. Check the first known pavement from the earlier walk
+ * without assigning a task or treating a camera transition as arrival. */
+static const char *fold_story_foot(struct fold_drive_call *d, uint64_t now, const float *home,
+                                  const gta4_xinput_state_t *pad, int connected) {
+    struct fold_drive_state *s=&fd_state;
+    const float street[]={898.f,-493.f,15.3f};
+    int stick=pad->thumb_lx || pad->thumb_ly;
+    if (gta4_win32_is_shutting_down() || (story.foot.started && !connected) ||
+        pad->buttons || pad->left_trigger || pad->right_trigger || pad->thumb_rx || pad->thumb_ry) {
+        fold_drive_fail("foot-pad");return NULL;
+    }
+    uint32_t task=fold_story_status(d,UINT32_MAX);
+    if (story.failed || !FD(IS_CHAR_ON_FOOT,s->ped) || FD(IS_WANTED_LEVEL_GREATER,s->id,0) ||
+        (task!=3 && task!=7)) {
+        fold_drive_fail("foot-state");return NULL;
+    }
+    int inside=FD0(IS_INTERIOR_SCENE);
+    fold_drive_position(d,0);
+    if (s->error || d->failed) return NULL;
+    if (!s->observations) {
+        memcpy(story.anchor,s->pos,12);
+        s->deadline=now+45000;
+    }
+    float step=s->observations ? fold_drive_distance(s->previous,s->pos) : 0;
+    if (step>1.5f+.009f*(now-s->sample)) {fold_drive_fail("story-jump");return NULL;}
+    if (!story.foot.started) {
+        if (!inside || fold_drive_distance(s->pos,home)>3.f ||
+            fold_drive_distance(s->pos,story.anchor)>.5f) {
+            fold_drive_fail("foot-origin");return NULL;
+        }
+        if (!story.foot.ready) {
+            if (stick) {fold_drive_fail("foot-early");return NULL;}
+            if (++s->stable>=6 && now-s->start>=1000) {
+                story.foot.ready=1;
+                s->stable=0;
+            }
+        }
+        if (!stick) return story.foot.ready ? "foot-ready" : "foot-home";
+        story.foot.started=1;
+    }
+    /* A tap in the room cannot qualify an unobserved trip down the stairs. */
+    if (stick) memcpy(story.foot.last_stick,s->pos,12);
+    else if (fold_drive_distance(story.foot.last_stick,s->pos)>1.f) {
+        fold_drive_fail("foot-drift");return NULL;
+    }
+    if (story.foot.outside_stick && !inside && stick) story.foot.outside_m+=step;
+    story.foot.outside_stick=!inside && stick;
+    if (inside || stick || story.foot.outside_m<1.f || story.anchor[2]-s->pos[2]<2.f ||
+        fold_drive_distance(street,s->pos)>3.f || step>=.06f) {
+        s->stable=0;
+        return inside ? "foot-in" : "foot-out";
+    }
+    if (!s->stable || fold_drive_distance(s->stop_pos,s->pos)>.1f) {
+        s->stable=0;
+        story.since=now;
+        memcpy(s->stop_pos,s->pos,12);
+    }
+    ++s->stable;
+    if (s->stable>=6 && now-story.since>=1000) s->story_result="street 253=2 254=0";
+    return "foot-stop";
+}
+
 static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
     struct fold_drive_state *s=&fd_state;
     const float home[]={892.438f,-499.805f,19.429f}, east[]={825.6f,-255.2f,15.4f};
@@ -364,10 +432,11 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
                                      "ring","answer","talk","ended","lookout","willard","parked",
                                      "phone-up","menu","book","select","dial","reply","wait-return","return",
                                      "back","driving-back","depot","stats"};
-    if (s->story==STORY_STAT) story.phase=STATS;
+    int foot=s->story==STORY_FOOT;
+    if (s->story==STORY_STAT || foot) story.phase=STATS;
     s->next=now+100;
     if (now>=s->deadline) {
-        fold_drive_fail(story.phase==STATS ? "stats-timeout" :
+        fold_drive_fail(foot ? "foot-timeout" : story.phase==STATS ? "stats-timeout" :
                         story.phase==DEPOT ? "back-no-pass" :
                         story.phase==RETURNED ? "back-no-goal" :
                         story.phase>=BACK_DRIVE ? "back-stalled" :
@@ -394,7 +463,7 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
     if (s->start && story.phase!=STATS && (!connected || !fold_story_packet(&pad))) {
         fold_drive_fail("story-pad-change");return;
     }
-    if (!fold_story_pad(&pad,0)) {
+    if (!foot && !fold_story_pad(&pad,0)) {
         fold_drive_fail("story-pad-busy");return;
     }
     int release=story.held==HOLD_A || story.held==HOLD_UP;
@@ -417,6 +486,10 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
     if (story.phase==DEPOT || story.phase==STATS) {
         control=fold_story_outcome(d,now,mission,count,playing);
         if (s->error) return;
+        if (foot) {
+            skip_note=fold_story_foot(d,now,home,&pad,connected);
+            if (!skip_note) return;
+        }
     } else if (story.phase>=CAB_CUT) {
         if (!mission || count!=1) {fold_drive_fail("cab-script");return;}
         /* One edge during the first confirmed intro. 0151AE60 reads
@@ -637,7 +710,7 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
     /* A cutscene can take ownership of the player. Never report the last
      * walk position as a fresh observation during the intro. */
     char line[180], pos[64]=",,";
-    if (control>=0 && story.phase!=STATS)
+    if (control>=0 && (story.phase!=STATS || foot))
         snprintf(pos,sizeof(pos),"%.3f,%.3f,%.3f",s->pos[0],s->pos[1],s->pos[2]);
     int n=snprintf(line,sizeof(line),"%s,%llu,%u,%s,%d,%u,%u,%u,%d,%d\n",
                    skip_note ? skip_note : gap ? "load-gap" : renewed ? "renew" : names[story.phase],

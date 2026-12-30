@@ -88,6 +88,11 @@ enum { PASSED_STAT=0x1c479c8, FAILED_STAT=0x1c479cc, BACK_ICON=0x30003 };
 static const float destination[]={824,-249,15};
 enum { NOT_COLD, COLD, FIRST_SLOT, STAT_CHANGE, ACTIVE_ROMAN, NO_CONTROL, DEAD };
 static unsigned cold;
+enum { FOOT_OK=1, FOOT_WAIT, FOOT_EARLY, FOOT_DRAG, FOOT_INSIDE, FOOT_JUMP,
+       FOOT_BUTTON, FOOT_DISCONNECT, FOOT_FAIL_COUNT, FOOT_STAT, FOOT_TASK,
+       FOOT_CONTROL, FOOT_GAP, FOOT_DOOR, FOOT_EXIT, FOOT_NO_STOP, FOOT_MISSION,
+       FOOT_COAST, FOOT_OTHER_TASK, FOOT_SLIDE, FOOT_LATE_CAMERA };
+static unsigned foot, outside;
 enum { WILLARD=0x505, SEDAN=VEHICLE+0x1400, FIRST=0x420000, SECOND=0x421000,
        PHONE_SCRIPT=0x422000, PHONE_THREAD=0x422100, DICT=0x423000, RETURN_TASK=0x41d000 };
 
@@ -448,7 +453,7 @@ void dispatch(CPU *c,uint32_t va) {
 #else
         wr32(ret,rd8(0x01c2576f));break;
 #endif
-    case FD_IS_INTERIOR_SCENE: wr32(ret,!nav);break;
+    case FD_IS_INTERIOR_SCENE: wr32(ret,foot ? !outside : !nav);break;
 #ifdef PROBE_STORY
     case FD_IS_PLAYER_PLAYING: L_01542530(c);return;
 #else
@@ -1459,8 +1464,84 @@ static void witness(unsigned test, const char *result) {
     cold=0;
 }
 
+/* Drive a synthetic walk from the external XInput sample. No task, save or
+ * real profile. A camera change alone and an externally moved actor both fail. */
+static void on_foot(unsigned test, const char *expected) {
+    fold_teleport_reset();
+    foot=test;
+    nav=entered=tasks=cleared=arrived=flag=instances=playing=outside=0;
+    cold=COLD;
+    wr32(MISSION_THREAD+12,2);wr8(0x01b6923c,0);wr32(0x01c2475c,0);
+    wr16(BRAIN+0x2ec,7);wr8(BRAIN+0x2ee,7);
+    wr32(PASSED_STAT,2);wr32(FAILED_STAT,test==FOOT_FAIL_COUNT);
+    gta4_input_set_pad_connected(0,0);
+    memcpy(at,home,sizeof(home));
+    unlink("fold-drive.csv");unlink("fold-drive.result");
+    FILE *f=fopen("fold-drive","w");
+    assert(f && fputs("foot2",f)>=0 && !fclose(f));
+    const float street[]={898,-493,15.3f};
+    unsigned steps=0;
+    now_ms=300;
+    for (unsigned n=0;n<480 && !fold_trip.done;n++,now_ms+=100) {
+        ++frames;
+        if (n==(test==FOOT_EARLY ? 5 : 12) && test!=FOOT_WAIT && test!=FOOT_DRAG)
+            gta4_input_inject_pad_motion(0,(const float[6]){0,-1},0,0,-1);
+        if (n==(test==FOOT_COAST ? 18 : 53) && test!=FOOT_NO_STOP && test!=FOOT_WAIT && test!=FOOT_DRAG)
+            gta4_input_inject_pad_motion(0,(const float[6]){0},0,0,-1);
+        if (n==32) {
+            if (test==FOOT_BUTTON) gta4_input_inject_pad_button(0,0,1);
+            if (test==FOOT_DISCONNECT) gta4_input_set_pad_connected(0,0);
+            if (test==FOOT_TASK) {wr16(BRAIN+0x2ec,0x1b);wr8(BRAIN+0x2ee,1);}
+            if (test==FOOT_OTHER_TASK) {wr16(BRAIN+0x2ec,0xc);wr8(BRAIN+0x2ee,1);}
+            if (test==FOOT_GAP) now_ms+=400;
+            if (test==FOOT_EXIT) shutdown_started=1;
+        }
+        if (n==60) {
+            if (test==FOOT_STAT) wr32(FAILED_STAT,1);
+            if (test==FOOT_CONTROL) cold=NO_CONTROL;
+            if (test==FOOT_MISSION) {flag=1;wr8(0x01b6923c,1);}
+        }
+        gta4_xinput_state_t pad={0};
+        int connected=gta4_sdl_get_xinput_state(0,&pad);
+        uint64_t serial=gta4_input_p1_serial();
+        if (n>12 && (pad.thumb_ly || test==FOOT_DRAG || test==FOOT_COAST) && steps<40) {
+            if (test!=FOOT_DOOR || steps<5) ++steps;
+            if (test==FOOT_JUMP) steps=40;
+            for (int i=0;i<3;i++) at[i]=home[i]+(street[i]-home[i])*steps/40.f;
+            outside=test==FOOT_DOOR || (test!=FOOT_INSIDE && steps>=25);
+        }
+        if (test==FOOT_SLIDE && n>=53 && at[0]<street[0]+2.f) at[0]+=.05f;
+        if (test==FOOT_LATE_CAMERA) outside=n>=53;
+        fold_teleport_poll(&cpu,now_ms);
+        assert(!nav && !entered && !tasks && !cleared && !story.held && !story.added);
+        assert(gta4_input_p1_serial()==serial && gta4_sdl_is_gamepad_connected(0)==connected);
+        assert(!memcmp(&cpu,&original,sizeof(cpu)) && !rd32(0x025454dc));
+    }
+    char line[256];
+    f=fopen("fold-drive.result","r");
+    assert(fold_trip.done && f && fgets(line,sizeof(line),f) && !fclose(f));
+    if (strcmp(line,expected)) fprintf(stderr,"foot2 %u expected %s got %s",test,expected,line);
+    assert(!strcmp(line,expected));
+    printf("foot2 trial %u %s",test,line);
+    if (test==FOOT_OK) {
+        f=fopen("fold-drive.csv","r");
+        assert(f && fgets(line,sizeof(line),f));
+        unsigned n=0;
+        while (fgets(line,sizeof(line),f)) {
+            ++n;
+            const char *phase=n<11 ? "foot-home," : n==11 ? "foot-ready," :
+                              n<37 ? "foot-in," : n<53 ? "foot-out," : "foot-stop,";
+            assert(!strncmp(line,phase,strlen(phase)));
+            assert(strstr(line,n>=12 && n<53 ? ",1,0,0,0,0,32767\n" : ",1,0,0,0,0,0\n"));
+        }
+        assert(!fclose(f) && n==63);
+    }
+    shutdown_started=foot=outside=cold=0;
+    gta4_input_set_pad_connected(0,0);
+}
+
 static void reject(void) {
-    const char *markers[]={"call2","back2","dash2","turn2","line2","self2","stop2","west2"};
+    const char *markers[]={"call2","back2","dash2","turn2","line2","self2","stop2","west2","foot2"};
     for (unsigned i=0;i<sizeof(markers)/sizeof(*markers);i++) {
         FILE *f=fopen("fold-drive","w");
         assert(f && fputs(markers[i],f)>=0 && !fclose(f));
@@ -1767,6 +1848,27 @@ int main(void) {
     witness(ACTIVE_ROMAN,"FAIL stats-world\n");
     witness(NO_CONTROL,"FAIL stats-control\n");
     witness(DEAD,"FAIL stats-player\n");
+    on_foot(FOOT_OK,"OK Roman2 street 253=2 254=0 63\n");
+    on_foot(FOOT_WAIT,"FAIL foot-timeout\n");
+    on_foot(FOOT_EARLY,"FAIL foot-early\n");
+    on_foot(FOOT_DRAG,"FAIL foot-origin\n");
+    on_foot(FOOT_INSIDE,"FAIL foot-timeout\n");
+    on_foot(FOOT_JUMP,"FAIL story-jump\n");
+    on_foot(FOOT_BUTTON,"FAIL foot-pad\n");
+    on_foot(FOOT_DISCONNECT,"FAIL foot-pad\n");
+    on_foot(FOOT_FAIL_COUNT,"FAIL foot-state\n");
+    on_foot(FOOT_STAT,"FAIL stats-changed\n");
+    on_foot(FOOT_TASK,"FAIL foot-state\n");
+    on_foot(FOOT_CONTROL,"FAIL stats-control\n");
+    on_foot(FOOT_GAP,"FAIL story-gap\n");
+    on_foot(FOOT_DOOR,"FAIL foot-timeout\n");
+    on_foot(FOOT_EXIT,"FAIL foot-pad\n");
+    on_foot(FOOT_NO_STOP,"FAIL foot-timeout\n");
+    on_foot(FOOT_MISSION,"FAIL stats-world\n");
+    on_foot(FOOT_COAST,"FAIL foot-drift\n");
+    on_foot(FOOT_OTHER_TASK,"FAIL foot-state\n");
+    on_foot(FOOT_SLIDE,"FAIL foot-drift\n");
+    on_foot(FOOT_LATE_CAMERA,"FAIL foot-timeout\n");
     attempt(LOST_PROGRAM,"FAIL story-program\n");
     attempt(NO_PROGRAM,"FAIL story-program\n");
 }
