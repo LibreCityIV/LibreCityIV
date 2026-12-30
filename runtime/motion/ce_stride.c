@@ -393,14 +393,12 @@ static uint64_t advance(Stride *s, Vec delta, uint32_t dt, float length, uint32_
             }
         }
     }
-    if (ax || ay) {
-        uint64_t value = pack_arms(s->skel, mode, x, y, ax, ay);
-        /* Taking a target just after a free stop fades it early. Use
-         * the same 280 ms as a stop under LT, keeping any visible tail. */
-        if (!value && s->standing && age >= 280) s->lean_x = s->lean_y = 0;
-        return value;
-    }
-    return pack(s->skel, mode, x, y);
+    uint64_t value = ax || ay ? pack_arms(s->skel, mode, x, y, ax, ay)
+                              : pack(s->skel, mode, x, y);
+    /* A free stop may have begun without arm swing. Release either
+     * once invisible, using the same 280 ms floor as a stop under LT. */
+    if (!value && s->standing && age >= 280) s->lean_x = s->lean_y = 0;
+    return value;
 }
 
 typedef struct {
@@ -461,6 +459,11 @@ static void sample(uint32_t ped, uint32_t ms, int flags, int rival) {
     } else {
         const Vec pos = point(mat+48);
         const uint32_t dt = ms-s.ms;
+        /* In free play the opponent becomes known only on lock. Keep
+         * the run or its decaying stop when the caller switches from
+         * sample to approach. A generic LT target may be a prop. */
+        if (rival && s.flags != flags && (s.flags & GTA4_STRIDE_STOP) && rd32(ped+0x398))
+            s.flags = flags;
         if (s.ped == ped && s.skel == skel && s.flags == flags && !dt) return;
         Vec delta = sub(pos, s.pos);
         float length = hypotf(delta.x, delta.y);

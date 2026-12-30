@@ -923,15 +923,22 @@ def check(image, dll, memory, n, bind):
                     draw(False)
         # A one-tick delay in LT used to hold the arm down for an extra
         # 440 ms, even though the free stop had already faded from view.
-        for at in (0, step, 100):
+        # Also enter from city gait 15, with no known opponent before LT.
+        for at, city in ((0, False), (step, False), (100, False),
+                         (0, True), (step, True), (100, True)):
             dll.gta4_stride_sample(0, 0, 0)
             for t in range(-12*step, 1100, step):
                 memory[MAT:MAT+64] = matrix(0, min(t, 0)*.0036, 0)
                 lock = t > at
                 memory[PED+0x398:PED+0x39C] = words(C if lock else 0)
-                dll.gta4_stride_approach(PED, 1000+t, lock)
+                if city and not lock:
+                    dll.gta4_stride_sample(PED, 1000+t, 15)
+                else:
+                    dll.gta4_stride_approach(PED, 1000+t, lock)
                 if 0 < t <= 150:
-                    draw(True)
+                    result = draw(True)
+                    if city and not at and t == round(140/step)*step:
+                        assert .08 < struct.unpack_from("<f", result, 32+4*48+28)[0] < .085
                 if 400 <= t <= 530:
                     draw(False)
                 if 800 <= t < 800+step:
