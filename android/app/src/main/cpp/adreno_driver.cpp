@@ -13,6 +13,9 @@
 #include <android/log.h>
 #include <fcntl.h>
 #include <sys/system_properties.h>
+#ifdef __ANDROID__
+#include "fold8_ps3_driver.h"
+#endif
 #endif
 #endif
 
@@ -160,6 +163,15 @@ std::string gta4::android::LoadBundledTurnip(const std::string &native_lib_dir,
         dlclose(handle);
         return "Turnip missing vkGetInstanceProcAddr";
     }
+#if defined(GTA4_FOLD8_CE) && defined(__ANDROID__)
+    struct stat probe{};
+    if (data_dir.ends_with("/com.gta4recomp.fold8.lab3/files") &&
+        !lstat((data_dir+"/fold-ps3-driver").c_str(),&probe) &&
+        S_ISREG(probe.st_mode) && probe.st_uid==getuid() && probe.st_nlink==1 && !probe.st_size) {
+        fold_ps3::gpa=reinterpret_cast<PFN_vkGetInstanceProcAddr>(get_proc);
+        get_proc=reinterpret_cast<void*>(fold_ps3::instanceProc);
+    }
+#endif
     vulkan_handle = handle;
     return {};
 #else
