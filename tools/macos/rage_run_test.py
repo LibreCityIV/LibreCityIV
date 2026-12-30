@@ -79,6 +79,33 @@ class RageTest(unittest.TestCase):
             rage.run(self.paths, "wheel", 1, 5)
         self.assert_failed()
 
+    def test_require_session_receipt(self):
+        stub = self.paths["game"]
+        text = stub.read_text().replace("sys.argv[3:]", "sys.argv[3:5]")
+        audit = dict(case="wheel", order="A", triggered=True, cuts=[dict(observed=True, first=2, last=9)])
+        with patch.object(reader.scenes, "audit", return_value=audit):
+            for line in ("", "MacVisual admitted limit=2 slot=2 pad=off",
+                         "MacVisual admitted limit=1 slot=0 pad=off", "MacVisual admitted limit=2 slot=0 pad=on"):
+                stub.write_text(f"print({line!r})\n"+text)
+                with self.assertRaisesRegex(ValueError, "session admission"):
+                    rage.run(self.paths, "wheel", 1, 5, sessions=2)
+            stub.write_text(text+"\nprint('MacVisual admitted limit='+sys.argv[5]+' slot=1 pad=off')\n")
+            rage.run(self.paths, "wheel", 1, 5, sessions=2)
+            path = Path(self.output.getvalue().splitlines()[-1])
+            self.assertEqual(json.loads((path/"take.json").read_text())["inputs"]["sessions"], 2)
+            self.assertEqual(reader.finish(path, "wheel", 1, replay=True, sessions=2)[-1], 1)
+            with self.assertRaisesRegex(ValueError, "session admission"):
+                reader.finish(path, "wheel", 1, replay=True)
+
+    def test_queue_timeout(self):
+        with patch.object(rage.subprocess, "Popen") as start, patch.object(rage.time, "monotonic", side_effect=[0, 3]):
+            child = start.return_value.__enter__.return_value
+            child.poll.return_value = None
+            with self.assertRaisesRegex(ValueError, "queue timeout"):
+                rage.run(self.paths, "wheel", 1, 30, sessions=2, wait=2)
+            child.wait.assert_called_once()
+        self.assert_failed()
+
     def test_timeout_reaps_child(self):
         with patch.object(rage.subprocess, "Popen") as start, patch.object(rage.time, "monotonic", side_effect=[0, 6]):
             child = start.return_value.__enter__.return_value

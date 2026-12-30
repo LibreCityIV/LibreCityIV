@@ -626,6 +626,8 @@ typedef enum {
 static pthread_mutex_t    g_sdl_lock = PTHREAD_MUTEX_INITIALIZER;
 static int                g_sdl_video_inited = 0;
 static int                g_sdl_pad_inited   = 0;
+/* Set by Mac Visual before starting guest threads. Injected pads are separate. */
+static int                g_no_physical_pads = 0;
 static int                g_quit_requested   = 0;
 static sdl_win_slot_t     g_windows[GTA4_MAX_SDL_WINDOWS];
 static sdl_pad_slot_t     g_pads[GTA4_MAX_SDL_PADS];
@@ -1119,7 +1121,7 @@ static void cache_display_sizes_thread0(void) {
 }
 
 static void open_controller_index_locked(int joy_index) {
-    if (!SDL_IsGameController(joy_index)) return;
+    if (g_no_physical_pads || !SDL_IsGameController(joy_index)) return;
     SDL_GameController *ctrl = SDL_GameControllerOpen(joy_index);
     if (!ctrl) return;
     SDL_Joystick *joy = SDL_GameControllerGetJoystick(ctrl);
@@ -1159,6 +1161,7 @@ static void close_controller_id_locked(SDL_JoystickID id) {
 
 static void ensure_sdl_pads_thread0_cb(void *ctx) {
     (void)ctx;
+    if (g_no_physical_pads) return;
     pthread_mutex_lock(&g_sdl_lock);
     int already = g_sdl_pad_inited;
     pthread_mutex_unlock(&g_sdl_lock);
@@ -1175,6 +1178,7 @@ static void ensure_sdl_pads_thread0_cb(void *ctx) {
 }
 
 static void ensure_sdl_pads_safe(void) {
+    if (g_no_physical_pads) return;
     pthread_mutex_lock(&g_sdl_lock);
     int inited = g_sdl_pad_inited;
     pthread_mutex_unlock(&g_sdl_lock);
@@ -1212,7 +1216,7 @@ static void ensure_sdl_video_thread0_cb(void *ctx) {
 
 void gta4_sdl_ensure_video(void) {
     pthread_mutex_lock(&g_sdl_lock);
-    int ok = (g_sdl_video_inited && g_sdl_pad_inited);
+    int ok = g_sdl_video_inited && (g_sdl_pad_inited || g_no_physical_pads);
     pthread_mutex_unlock(&g_sdl_lock);
     if (!ok) {
         gta4_mac_run_on_main_thread(ensure_sdl_video_thread0_cb, NULL);
@@ -1222,6 +1226,10 @@ void gta4_sdl_ensure_video(void) {
 #ifdef __APPLE__
 void gta4_mac_init_main_thread_sdl(int headless) {
     g_mac_sdl_headless = headless ? 1 : 0;
+#ifdef GTA4_MAC_VISUAL
+    const char *no_pad = getenv("GTA4_MAC_NO_PAD");
+    g_no_physical_pads = no_pad && !strcmp(no_pad, "1");
+#endif
     SDL_SetMainReady();
     SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_SCALING, "0");
     SDL_SetHint(SDL_HINT_MAC_CTRL_CLICK_EMULATE_RIGHT_CLICK, "1");
@@ -1232,14 +1240,14 @@ void gta4_mac_init_main_thread_sdl(int headless) {
 #endif
     }
 
-    Uint32 flags = headless
-        ? (SDL_INIT_EVENTS | SDL_INIT_GAMECONTROLLER)
-        : (SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMECONTROLLER);
+    Uint32 flags = SDL_INIT_EVENTS;
+    if (!headless) flags |= SDL_INIT_VIDEO;
+    if (!g_no_physical_pads) flags |= SDL_INIT_GAMECONTROLLER;
     if (SDL_Init(flags) == 0) {
-        int n = SDL_NumJoysticks();
+        int n = g_no_physical_pads ? 0 : SDL_NumJoysticks();
         pthread_mutex_lock(&g_sdl_lock);
         if (!headless) g_sdl_video_inited = 1;
-        g_sdl_pad_inited = 1;
+        g_sdl_pad_inited = !g_no_physical_pads;
         for (int i = 0; i < n; ++i) open_controller_index_locked(i);
         pthread_mutex_unlock(&g_sdl_lock);
         if (!headless) {

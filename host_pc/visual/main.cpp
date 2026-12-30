@@ -6,6 +6,7 @@
 #include "iv_weather.h"
 #include "iv_ripples.h"
 #include "ce_getup.h"
+#include "session_lock.h"
 #include <SDL.h>
 #include <SDL_vulkan.h>
 #include <CommonCrypto/CommonDigest.h>
@@ -54,7 +55,17 @@ static std::vector<uint8_t> image(const fs::path &path) {
 }
 
 int main(int argc, char **argv) try {
-    if (argc != 6) {
+    int limit = 0;
+#ifdef GTA4_MAC_VISIBILITY
+    if (argc == 7) {
+        std::string mode(argv[6]);
+        if (mode.size() != 1 || mode[0] < '1' || mode[0] > '0' + visual_session::maximum ||
+            getenv("GTA4_MAC_WATCH") || getenv("GTA4_MAC_FD") || getenv("GTA4_MAC_MANUAL"))
+            throw std::runtime_error("invalid unattended session");
+        limit = mode[0] - '0';
+    }
+#endif
+    if (!limit && argc != 6) {
         fprintf(stderr, "usage: mac_visual GAME FILES VULKAN_DIR WIDTH HEIGHT\n");
         return 2;
     }
@@ -63,11 +74,19 @@ int main(int argc, char **argv) try {
     char temp[PATH_MAX];
     const auto len = confstr(_CS_DARWIN_USER_TEMP_DIR, temp, sizeof temp);
     if (!len || len > sizeof temp) throw std::runtime_error("private temporary directory unavailable");
-    const auto lockfile = fs::path(temp) / "gta4-visual-session.lock";
-    const int guard = open(lockfile.c_str(), O_CREAT|O_RDWR|O_CLOEXEC|O_NOFOLLOW, 0600);
-    if (guard < 0 || flock(guard, LOCK_EX|LOCK_NB))
-        throw std::runtime_error("another visual take is running or cannot lock the session");
     const fs::path game = fs::canonical(argv[1]), files = fs::canonical(argv[2]);
+    static visual_session::Admission session_guard;
+    int slot;
+    while ((slot = session_guard.attempt(temp, limit)) < 0) {
+        if (!limit) throw std::runtime_error("another visual take is running or cannot lock the session");
+        if (fs::exists(files / "stop")) return 2;
+        usleep(100000);
+    }
+    if (limit) {
+        if (fs::exists(files / "stop")) return 2;
+        if (setenv("GTA4_MAC_NO_PAD", "1", 1)) throw std::runtime_error("cannot isolate input");
+        fprintf(stderr, "MacVisual admitted limit=%d slot=%d pad=off\n", limit, slot);
+    }
     const fs::path vk = fs::canonical(argv[3]);
     const auto docs = files / "documents", write = files / "gta4_writable";
     const auto slots = docs / "Rockstar Games/GTA IV/Profiles/F0000001";
