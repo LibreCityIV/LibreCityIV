@@ -197,8 +197,8 @@ def contact_surfaces(events):
 
 
 def slip_commands(profile):
-    """One cloned follow-up per ordinary dodge side in the selected table."""
-    return 2 if profile == "contact-both" else int(profile in guard.SLIP_HOOK)
+    """Count only the added commands, including the optional low-health Y."""
+    return sum(profile in modes for modes in (guard.SLIP_HOOK, guard.RIGHT_HOOK, guard.LATE_LEFT))
 
 
 def summarize(events, trial, after_block=False, feint=False, *, contact=0):
