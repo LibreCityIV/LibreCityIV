@@ -5,6 +5,37 @@ and check the [decisions on the existing fixtures](../../docs/motion-reuse.ru.md
 Start with native IV behavior, working implementations and one observation
 that would distinguish them. Limit new work to the remaining gap.
 
+### Reviewing matched street clips
+
+Use the [local comparison page](view/compare.html) *after* collecting the
+first impression. It uses the browser's video player, stepping by 1/30 s
+on the paused 30 fps exports. Keys 1 and 2 keep the same clip time when
+switching sides. Align the exported clips to an event first. Derive each
+cue from the captured frame times and the trim, since the guest clock and
+the delivered video do not start together. Keep the original questionnaire
+and anonymous takes unchanged. This page embeds the key even when hidden.
+
+For private exports outside the clone, use the following Python fragment
+from the repository root. Replace the sample cues with observed events.
+Use adjacent local MP4 files and an optional sibling questionnaire.
+
+```python
+import json
+from pathlib import Path
+
+clip = dict(seconds=14, points=[[3.4, "Start of turn"], [4.1, "Foot planted"]])
+pair = dict(title="Turn", question="When does the foot stop moving?",
+            note="The traffic varies between runs.", clips=[
+                dict(clip, src="take-a.mp4", label="IV", details="Original movement"),
+                dict(clip, src="take-b.mp4", label="Trial", details="Stride enabled")])
+deck = dict(edition="Motion", title="Street", intro="Compare two takes.",
+            foot="30 fps", open=False, blind="index.html", pairs=[pair])
+template = Path("tools/motion/view/compare.html").read_text()
+manifest = json.dumps(deck, allow_nan=False).replace("<", r"\u003c")
+with (export_dir / "guide.html").open("x") as page:
+    page.write(template.replace("__LIBERTY_REVIEW__", manifest))
+```
+
 Isolated experiments on original stand-ins and optional read-only checks of
 private files. See [the opt-in Android comparison](#dodge) for the separate
 runtime feature. Do not copy game inputs, translated code or recordings into Git.
