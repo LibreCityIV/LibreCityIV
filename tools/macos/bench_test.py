@@ -454,7 +454,7 @@ class BenchTest(unittest.TestCase):
         events["duel"].extend(dict(ms=i+80,moves=m+",00000000",hp="99,99",block="0")
                               for i,m in enumerate(("c43ca0e8","e015df2b","9c896fef","00000000","e015df2b")))
         for mode, count in (("full",1195), ("full-control",1195), ("guard",1191),
-                            ("contact",1196), ("early-cover",1196), ("hook-blend",1196)):
+                            ("contact",1196), ("early-cover",1196), ("hook-blend",1196), ("long-hook",1196)):
             events["duel_spawn"][0]["rules"]=str(count)
             report=duel.summarize(events,*duel.guard.options(mode),contact=mode in duel.guard.SLIP_HOOK)
             self.assertEqual(report["straight_to_guard_ms"], [81])

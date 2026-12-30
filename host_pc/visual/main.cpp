@@ -112,6 +112,7 @@ int main(int argc, char **argv) try {
         {"contact", 473080, 0xb9ad48ffa047016dull},
         {"early-cover", 473082, 0x25f3d608f176ff4dull},
         {"hook-blend", 473317, 0x41157e00a0d0a509ull},
+        {"long-hook", 473078, 0x59a04254cf18c7bfull},
     };
     auto *selected = &rules[0];
     if (trial) {
