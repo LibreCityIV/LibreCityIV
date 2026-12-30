@@ -1,8 +1,11 @@
 #pragma once
-/* Mac Visual, CE 1.2.0.59. Two read-only samples on the street thread.
+/* Mac Visual, CE 1.2.0.59. Read-only samples on the street thread.
  * No script handle requests, model loads, promotion of dummies or rays. */
 
-static struct { uint32_t object, handle; } fold_shelter_seen;
+static struct {
+    uint32_t object, handle;
+    int retried, last_list, last_ref;
+} fold_shelter_seen;
 
 /* CE 014B4EF0. -1 means unavailable, including disabled recording.
  * A zero is only a miss in this sample. Never follow contact pointers. */
@@ -15,12 +18,26 @@ static int fold_shelter_contact(uint32_t p, uint32_t object) {
 }
 
 /* On-foot branch of IS_CHAR_TOUCHING_OBJECT (015393C0). */
-static int fold_shelter_touch(uint32_t object) {
+static int fold_shelter_touch(uint32_t object, int *reference) {
+    *reference=-1;
     uint32_t h=fd_state.ped;
     if (!h || (h&0x80u)) return -1;
     uint32_t p=pass953_object(rd32(GVA(0x02246F1Cu)),h);
     if (!fold_trip_readable(p,0xab8) || (rd8(p+0x26c)&4)) return -1;
-    return rd32(p+0xab4)==object ? 1 : fold_shelter_contact(p,object);
+    *reference=rd32(p+0xab4)==object;
+    return fold_shelter_contact(p,object);
+}
+
+/* CE 010F5910 rejects candidates before the narrow phase. Report the two
+ * actual archetype masks so a rejected road query isn't taken for an opening. */
+static void fold_shelter_filter(uint32_t obj, uint32_t ms) {
+    if (!fold_trip_readable(obj,0x3c)) return;
+    uint32_t body=rd32(obj+0x38);
+    if (!fold_trip_readable(body,16) || rd32(body+12)!=obj) return;
+    uint32_t a=rd32(body+4);
+    if (!fold_trip_readable(a,0x18)) return;
+    PASS953_LOG("shelter_filter ms=%u type=%08x accepts=%08x",
+                ms,rd32(a+0x10),rd32(a+0x14));
 }
 
 static int fold_shelter_pool(uint32_t ms, uint32_t pool, int dummy) {
@@ -73,11 +90,13 @@ static int fold_shelter_pool(uint32_t ms, uint32_t pool, int dummy) {
         fold_shelter_seen.handle=handle;
     }
     float yaw=matrix ? 0.f : rdf32(chosen+0x1c);
+    int ref=-1, list=dummy ? -1 : fold_shelter_touch(chosen,&ref);
     PASS953_LOG("shelter_instance ms=%u state=%s model=%08x index=%u handle=%u "
                 "x=%.5f y=%.5f z=%.5f matrix=%d m10=%.6f touch=%d simple=%d yaw_rad=%.6f",
                 ms,dummy ? "dummy" : "found",model,index,handle,x,y,z,valid,valid ? side : 0.f,
-                dummy ? -1 : fold_shelter_touch(chosen),!matrix && isfinite(yaw),
+                ref==1 ? 1 : list,!matrix && isfinite(yaw),
                 isfinite(yaw) ? yaw : 0.f);
+    if (!dummy) fold_shelter_filter(chosen,ms);
     return 1;
 }
 
@@ -86,8 +105,43 @@ static void fold_shelter_observe(struct fold_drive_call *d, uint32_t ms) {
      * same tag rule. Its CDummyObject key is local to that pool and must
      * never reach any object native, contact probe or throw. */
     fold_shelter_seen.object=0;
+    fold_shelter_seen.retried=0;
+    fold_shelter_seen.last_list=-2;
     if (d && !d->failed &&
         (fold_shelter_pool(ms,rd32(GVA(0x01FC2C60u)),0) ||
          fold_shelter_pool(ms,rd32(GVA(0x01FFD9ECu)),1))) return;
     PASS953_LOG("shelter_instance ms=%u state=unavailable model=d52508a6",ms);
+}
+
+/* Optional between the two observations, just after shelter_walk. Sample
+ * only around the footprint. A dummy may become physical during approach.
+ * The collision list and the extra CE reference are separate evidence. */
+static inline void fold_shelter_step(struct fold_drive_call *d, uint32_t ms) {
+    const float *p=fd_state.pos;
+    if (!d || d->failed) return;
+    if (!(fabsf(p[0]-130.8008f)<1.8f && fabsf(p[1]-895.4729f)<4.6f &&
+          fabsf(p[2]-14.71f)<1.5f)) {
+        fold_shelter_seen.last_list=-2;
+        return;
+    }
+    uint32_t pool=rd32(GVA(0x01FC2C60u));
+    if (!fold_shelter_seen.object && !fold_shelter_seen.retried) {
+        fold_shelter_seen.retried=1;
+        if (!fold_shelter_pool(ms,pool,0))
+            PASS953_LOG("shelter_contact ms=%u state=unavailable",ms);
+    }
+    uint32_t obj=fold_shelter_seen.object;
+    if (!obj) return;
+    if (pass953_object(pool,fold_shelter_seen.handle)!=obj) {
+        PASS953_LOG("shelter_contact ms=%u state=lost",ms);
+        fold_shelter_seen.object=0;
+        fold_shelter_seen.retried=1;
+        return;
+    }
+    int ref, list=fold_shelter_touch(obj,&ref);
+    if (list==fold_shelter_seen.last_list && ref==fold_shelter_seen.last_ref) return;
+    fold_shelter_seen.last_list=list;
+    fold_shelter_seen.last_ref=ref;
+    PASS953_LOG("shelter_contact ms=%u handle=%u list=%d ref=%d x=%.4f y=%.4f z=%.4f",
+                ms,fold_shelter_seen.handle,list,ref,p[0],p[1],p[2]);
 }
