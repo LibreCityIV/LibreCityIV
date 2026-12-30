@@ -1,5 +1,6 @@
 """Run the public checks from a fresh clone. No network, compiler or game required."""
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -81,10 +82,27 @@ def run(folder, *args):
     subprocess.run([sys.executable, "-B", *args], cwd=ROOT / folder, check=True)
 
 
+def check_staged_tools():
+    # A fresh Actions checkout has an empty diff. Run all three groups there.
+    names = subprocess.check_output(["git", "diff", "--cached", "--no-renames", "--name-only", "-z"],
+                                    cwd=ROOT)
+    staged = set(os.fsdecode(names).split("\0"))
+    all_groups = os.environ.get("GITHUB_ACTIONS") == "true" or "tools/check.py" in staged
+    if all_groups or staged.intersection({"tools/team.py", "tools/team_test.py"}):
+        run("tools", "team_test.py")
+    checks = {name.removeprefix("fold8/checks/") for name in staged if name.startswith("fold8/checks/")}
+    if (all_groups or checks.intersection({"build_record.py", "drive_series.py"})
+            or any(name.startswith("native_") for name in checks)):
+        run("fold8/checks", "-m", "unittest", "native_identity_test", "native_series_test")
+    if all_groups or checks.intersection({"copy_order.py", "copy_order_test.py", "playground_perfetto.py"}):
+        run("fold8/checks", "copy_order_test.py")
+
+
 if __name__ == "__main__":
     check_tree()
     run("tools/audit", "boundaries.py", "--check-core")
     run("fold8/checks", "-m", "unittest", "cadence_test", "iv_save_test", "batch_perf_test",
         "scene_passes_test", "frame_diff_test", "rain_paths_test", "iv_ripple_draw_test",
         "rain_xml_test", "assets_test", "ce_test")
+    check_staged_tools()
     run("fold8/evidence", "report.py")
