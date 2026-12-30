@@ -27,6 +27,15 @@ In [A38](#lab-selected-cost), three 58.31 ms intervals followed two displaced di
 
 Only A38 had the 16.67 → 50 ms pair within ten requests (±0.1 ms) in 183,595 intervals of 36 short histories. None in 163,294 intervals across sz02, sz05, scene01, joint03 and lap01. These include unsuccessful drives for event detection only. Performance replayed the [clock](../tools/android/fold8_clock.h) on the host. A third off-phase report before reset prevented the three shifts in the reconstruction. A real −4.167 ms phase change and 7.5 ms preparation gave a counterexample, changing a 29.167 ms step to 16.667 → 45.833. Keep the existing behavior. Revisit only if the pattern recurs with internal decision timestamps. The inferred submissions preceded Queue by 125–270 µs.
 
+<a id="lab-gmem-sun"></a>
+## 30 December 2026 · Tile rendering alone made the sunset shadow pass more expensive
+
+Fold8 USB Lab `r3dusk05`, [same signed build and scene as 03](#lab-dusk-edge), original shadow draws, PREFER_GMEM confirmed. 13,413 of 50,404 passes tiled. Aligned 420/420 nearby frames. The time threshold was frame 2,037. Of the same two 55-frame windows 55 and 47 frames matched the 3,205 shadow commands from 03. All 440 shadow-geometry passes used GMEM. All 440 atlas reductions still used system memory. The two large targets already reported UBWC. The geometry groups reported clear/load/store sizes of 4/8/8 bytes per pixel.
+
+* On the matched frames median shadow geometry time 9.35 → 10.49 ms before the switch and 8.28 → 9.86 after it. Geometry plus reduction 10.41 → 11.42 and 9.24 → 10.79 ms. Both increases exceed the entire median tiled-run reduction time. Medians of the sum use each frame's own timings. Total 24.48 → 25.91 and 24.44 → 26.21 ms even with higher GPU frequencies. Keep the existing mode. Test the [integrated clears](#lab-shadow-merge) separately if they eliminate attachment loads.
+* 711 display intervals, three over 49.9 ms, max 99.84 ms including two readbacks. Live start 34.9 °C, guard peak 38.3, status 0. No claim for gameplay cadence. F10, copy, settings and protected versions verified.
+* Graphics tested a smaller multisampled target on the host. A synthetic edge changed coverage from two samples to one under narrower viewport quantization. Every one of 56 archived cascades also used implicit texture derivatives for cutouts. A separate [local read](https://docs.vulkan.org/samples/latest/samples/extensions/dynamic_rendering_local_read/README.html) shader model matched 4,194,304 inputs with aligned quads. Changing addition order produced 934 mismatches. Neither trial establishes a viable on-device replacement.
+
 <a id="lab-observe-lite"></a>
 ## 30 December 2026 · Fewer helper processes under the same device guard
 
