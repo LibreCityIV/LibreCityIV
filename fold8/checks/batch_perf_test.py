@@ -78,6 +78,8 @@ class BatchPerf(unittest.TestCase):
                                admit_cpu_ns=100, sources_cpu_ns=200, pack_cpu_ns=300,
                                upload_cpu_ns=400, send_cpu_ns=500)
 
+        run.batch[30]["send_cpu_ns"] = 9000  # Sampled during warm-up.
+        run.batch[41].update(focused=88, saved_draws=80)  # Retained without a CPU sample.
         profile = run.header + csv_text(present.FIELDS, run.profile) + run.footer
 
         def result():
@@ -92,6 +94,11 @@ class BatchPerf(unittest.TestCase):
         self.assertEqual([r["window_sample"] for r in rows], ["3", "3", "3", "3", "6", "6"])
         self.assertEqual(rows[-1]["cascades_cpu_ns_mean"], "2000100.0")
         self.assertEqual(report["paired_mean_deltas_ns"]["cascades_cpu_ns"]["median"], 100)
+        cost = report["B"]["cpu_ns_per_saved_draw"]
+        self.assertIsNone(report["A"]["cpu_ns_per_saved_draw"])
+        self.assertEqual(cost["total"], 6000 / 48)
+        for i, stage in enumerate(batch_perf.CPU_STAGES, 1):
+            self.assertEqual(cost[stage], 400 * i / 48)
         with self.assertRaisesRegex(ValueError, "no retained FoldBatch CPU"):
             batch_perf.report(io.StringIO(csv_text(run.batch[0], run.batch)),
                               io.StringIO(profile), 30, 26, 1)
@@ -104,6 +111,10 @@ class BatchPerf(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "FoldBatch CPU"):
                 result()
             row[key] = old
+        # Leave savings on the warm-up and unsampled frames only.
+        for i in (40, 50, 70, 80):
+            run.batch[i].update(focused=0, groups=0, saved_draws=0, cache_hits=0, cache_carried=0)
+        self.assertIsNone(result()["B"]["cpu_ns_per_saved_draw"])
         for row in run.batch:
             del row["send_cpu_ns"]
         with self.assertRaisesRegex(ValueError, "incomplete FoldBatch CPU"):
