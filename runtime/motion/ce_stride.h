@@ -32,7 +32,7 @@ void gta4_stride_seated(uint32_t ped, uint32_t ms, float speed, int flags);
  * selector's candidate. Disable on loss of control or exit. */
 enum {
     GTA4_GUARD_IMPACT = 1, GTA4_GUARD_SLIP = 2,
-    GTA4_GUARD_ENTRY = 4,  /* Release a running stop into the opening jab. */
+    GTA4_GUARD_ENTRY = 4,  /* Opening jab from a running stop or a low guard. */
     GTA4_GUARD_RECEIVE = 8 /* Separate live task call below. */
 };
 void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags);
