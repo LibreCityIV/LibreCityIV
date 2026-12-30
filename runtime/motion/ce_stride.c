@@ -453,7 +453,10 @@ static void sample(uint32_t ped, uint32_t ms, int flags, int rival) {
             skel = render_skeleton(ped);
         }
     }
-    if (!skel || (rd8(ped+0x26c)&4) || !range_ok(mat, 64, GTA4_PROT_READ)) {
+    /* A jump can stop against a wall while still ON_FOOT. Give IV the
+     * flight (016D1680) and landing (016D1740), including slow frames
+     * near the apex that pass the ordinary vertical displacement check. */
+    if (!skel || (rd16(ped+0x26c)&0x6004) || !range_ok(mat, 64, GTA4_PROT_READ)) {
         s = (Stride){0};
     } else {
         const Vec pos = point(mat+48);
