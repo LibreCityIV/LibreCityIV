@@ -13,8 +13,8 @@ import re
 import sys
 
 PACKAGE = "com.gta4recomp.fold8"
-LAB_PACKAGE = PACKAGE + ".lab"
-LAYER = re.compile(r"(?:[\da-fA-F]+ +)?SurfaceView\[(?P<package>com\.gta4recomp\.fold8(?:\.lab)?)/"
+LAB_PACKAGE = PACKAGE + ".lab3"
+LAYER = re.compile(r"(?:[\da-fA-F]+ +)?SurfaceView\[(?P<package>com\.gta4recomp\.fold8(?:\.lab3)?)/"
                    r"com\.gta4recomp\.MainActivity\]@\d+\(BLAST\)#\d+")
 XLAYER = re.compile(r"X\+\+ window#\d+")
 FIELDS = ("run i phase overlap duplicates intervals duration_s p95_ms max_ms "

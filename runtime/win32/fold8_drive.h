@@ -221,7 +221,7 @@ static int fold_drive_lab_files(void) {
     /* Same internal files directory check as the IV Lab shader probe.
      * The launcher supplies it only for the base campaign. */
     const char *path=getenv("GTA4_FOLD_FILES");
-    static const char suffix[]="/com.gta4recomp.fold8.lab/files";
+    static const char suffix[]="/com.gta4recomp.fold8.lab3/files";
     size_t n=path ? strlen(path) : 0;
     return n>=sizeof(suffix)-1 && !strcmp(path+n-(sizeof(suffix)-1),suffix);
 }

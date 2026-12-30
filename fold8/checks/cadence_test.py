@@ -127,15 +127,15 @@ class CadenceTest(unittest.TestCase):
             cadence.analyze(self.root)
 
     def test_collector_unwraps_only_one_matching_layer(self):
-        lab = LAYER.replace("fold8/", "fold8.lab/")
+        lab = LAYER.replace("fold8/", "fold8.lab3/")
         wrapped = "RequestedLayerState{" + lab + " parentId=17}"
         for suffix in ("", "\n", "\r\n"):
             self.assertEqual(cadence.canonical_layer(wrapped+suffix, cadence.LAB_PACKAGE), lab)
-        stock = wrapped.replace("fold8.lab/", "fold8/")
+        stock = wrapped.replace("fold8.lab3/", "fold8/")
         self.assertEqual(cadence.canonical_layer(stock, cadence.PACKAGE), LAYER)
         for invalid in ("", lab, stock, wrapped+"\n"+wrapped, stock+"\n"+wrapped, wrapped+" extra",
                         wrapped.replace("parentId=17", "parentId=-1"), wrapped.replace(" parentId=17", ""),
-                        wrapped.replace("fold8.lab/", "fold8.lab2/"), wrapped.replace("#42", ""),
+                        wrapped.replace("fold8.lab3/", "fold8.lab2/"), wrapped.replace("#42", ""),
                         wrapped.replace("MainActivity", "OtherActivity"), "RequestedLayerState{X++ window#2 parentId=1}"):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 cadence.canonical_layer(invalid, cadence.LAB_PACKAGE)
