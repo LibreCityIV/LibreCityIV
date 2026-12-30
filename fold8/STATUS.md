@@ -27,6 +27,13 @@ In [A38](#lab-selected-cost), three 58.31 ms intervals followed two displaced di
 
 Only A38 had the 16.67 → 50 ms pair within ten requests (±0.1 ms) in 183,595 intervals of 36 short histories. None in 163,294 intervals across sz02, sz05, scene01, joint03 and lap01. These include unsuccessful drives for event detection only. Performance replayed the [clock](../tools/android/fold8_clock.h) on the host. A third off-phase report before reset prevented the three shifts in the reconstruction. A real −4.167 ms phase change and 7.5 ms preparation gave a counterexample, changing a 29.167 ms step to 16.667 → 45.833. Keep the existing behavior. Revisit only if the pattern recurs with internal decision timestamps. The inferred submissions preceded Queue by 125–270 µs.
 
+<a id="lab-zlight-stop"></a>
+## 30 December 2026 · Daylight depth substitution stopped at the first check
+
+Fold8 USB Lab `r3zlight01`, Graphics `b0841f3`, SHA-256 `3dd0343d158dcb7139e984a73bc5f3fb1d42f6d3c8c2418bd4c9fca406ad7ae9`. Main IV, 2040×1540 High, Clip Capture off, PS12, Turnip, 60 Hz layer, sleep, reserve and copied slot. Stock shadows and the earlier training profile. The host mock needed `672ce82` for its template and buffer size. 72 quick, 746/749 extended with three private skips and native checks passed on that test fix.
+
+At frame 2,545 the first verification stopped at `depth_history` before the private replay. An INTZ read after the copy and another after the intervening local lights disagreed on depth or stencil. The current code conflates these counters. Preserve the existing passes and check if the surface really changed or if the read path explains it. No equivalence, cost or image claim. The controller ended the route before the second comparison, 74.9 s sampled, live start 33.9 °C, peak guard 39.0, status 0. F10 closed cleanly. Verified exact High/off, original slot, trial, older Lab and reference 150.
+
 <a id="lab-cs-blocks"></a>
 ## 30 December 2026 · Larger DXVK command blocks on High
 
