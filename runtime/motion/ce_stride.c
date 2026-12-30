@@ -604,6 +604,7 @@ static uint32_t start_guard(uint32_t ped, uint32_t result, int flags) {
 }
 
 static const uint32_t tough_jab = 0xfb079a68u, tough_cross_r = 0xf8ca225du;
+static const uint32_t tough_lowblow_l = 0x14134882u;
 static const uint32_t shove_tough = 0x34d37bbdu;
 
 static int receiving_jab(uint32_t player, uint32_t actor, uint32_t opponent_result) {
@@ -633,7 +634,7 @@ static const uint32_t hit_hook_l = 0xbfeb0ffbu, hit_hook_r = 0x41b7e5cdu;
 static const uint32_t hit_upper_l = 0xc9a8d740u, hit_upper_r = 0x94a590b3u;
 static const uint32_t cross_r = 0x9c896fefu, lowblow_l = 0xe6068078u, lowblow_r = 0x5f7c662eu;
 static const uint32_t hit_shove_front = 0x5ce748e1u;
-static const uint32_t hit_lowblow_l = 0x93ea53dbu;
+static const uint32_t hit_lowblow_l = 0x93ea53dbu, hit_lowblow_r = 0x861cc089u;
 
 static int blend_hit(uint32_t task, uint32_t attacker, uint32_t expected) {
     /* Preserve IV's authored speed, including the faster shove and hook. */
@@ -690,6 +691,16 @@ uint32_t gta4_stride_trade(uint32_t own, uint32_t other, unsigned h, unsigned k,
     return 0;
 }
 
+/* The same reaction can also play on the player before combat. Keep
+ * these opponent-only tokens distinct from all result hashes. */
+enum { BODY_LEFT = 1, BODY_RIGHT = 2 };
+uint32_t gta4_stride_body_hit(uint32_t own, uint32_t other, unsigned h, unsigned k,
+                              unsigned previous_h, unsigned previous_k) {
+    if (other != tough_lowblow_l || h <= 99 || h != previous_h || k <= 99 || k >= previous_k)
+        return 0;
+    return own == lowblow_l ? BODY_LEFT : own == lowblow_r ? BODY_RIGHT : 0;
+}
+
 uint32_t gta4_stride_entry_hit(uint32_t own, uint32_t other, int fighting, int lock) {
     /* Outside combat the hands can go from rest to a full reaction
      * in one tick. Keep the raised guard, even when own is zero. */
@@ -697,7 +708,7 @@ uint32_t gta4_stride_entry_hit(uint32_t own, uint32_t other, int fighting, int l
             (other == shove_tough || other == tough_jab || other == tough_cross_r)) return other;
     /* Builder C2: LT is down but the player has not entered melee yet.
      * A gap between reactions in a live fight must keep its stock rate. */
-    if (!own && !fighting && lock && other == 0x14134882u) return hit_lowblow_l;
+    if (!own && !fighting && lock && other == tough_lowblow_l) return hit_lowblow_l;
     return own == lowblow_r && other == shove_tough && fighting && lock ? lowblow_r : 0;
 }
 
@@ -710,6 +721,8 @@ int gta4_stride_trade_start(uint32_t player, uint32_t actor, uint32_t task,
         hit = trade == shove_tough ? hit_shove_front : trade == tough_jab ? 0x320c2c27u : hit_cross_r;
     } else if (trade == cross_r) hit = hit_cross_r;
     else if (trade == 0x31f6bfedu) hit = actor == player ? hit_upper_r : hit_hook_r;
+    else if (actor == opponent && trade == BODY_LEFT) hit = hit_lowblow_l;
+    else if (actor == opponent && trade == BODY_RIGHT) hit = hit_lowblow_r;
     else if (actor == player && trade == lowblow_r) hit = hit_shove_front;
     else if (actor == player && (trade == hit_upper_r || trade == hit_upper_l ||
                                  trade == hit_cross_r || trade == hit_hook_l ||
