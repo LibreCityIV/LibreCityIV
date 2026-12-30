@@ -127,6 +127,35 @@ static void clearing(void) {
     assert(!extra[0] && extra[1] > 400 && !extra[2]);
 }
 
+/* CE starts with 2000 ms per minute. Compare a weather hour from the
+ * first 4 -> 1 blend, not from the earlier FORCE_WEATHER request. */
+static float weather_hour(unsigned hz) {
+    gta4_weather_start(GTA4_WET_FADE, 0);
+    float half = 0, last = .5f, peak = 0;
+    unsigned peak_ms = 0;
+    for (unsigned i = 0; i <= 120*hz; ++i) {
+        unsigned ms = 1000*i/hz;
+        unsigned minute = ms/2000, second = ms%2000*60/2000;
+        float wet = minute < 60 ? 1.f - (minute + second*(1.f/60))*(1.f/60) : 0.f;
+        int native = wet > .1f;
+        wr8(0x01EDE041, native);
+        float y = reflection(ms, wet);
+        assert(y >= wet*.5f && y <= last && wet_pass() == native);
+        if (!native) assert(y == wet*.5f);
+        if (ms == 60000) half = y;
+        if (y - wet*.5f > peak) {
+            peak = y - wet*.5f;
+            peak_ms = ms;
+        }
+        last = y;
+    }
+    printf("clearing at %u Hz peak=%.6f ms=%u\n", hz, peak, peak_ms);
+    assert(peak_ms >= 71000 && peak_ms < 73000);
+    gta4_weather_start(GTA4_WET_FADE, 0);
+    assert(reflection(0, 1) == .5f && reflection(1000/hz, 0) == 0 && !wet_pass());
+    return half;
+}
+
 static void rain_grids(void) {
     /* Hold the weather option constant across the two data profiles. */
     gta4_weather_start(0, 1);
@@ -214,6 +243,9 @@ int main(void) {
     wr8(0x01B6923C, 0);
     measure();
     clearing();
+    float slow = weather_hour(30), fast = weather_hour(60);
+    printf("clearing at 60 s: IV .25 fade 30 Hz %.6f 60 Hz %.6f\n", slow, fast);
+    assert(slow > .30f && slow < .31f && fabsf(slow-fast) < .0001f);
     rain_grids();
     free(g_gta4_mem_base);
     puts("IV weather: original CE calls, drying, gusts and fallback passed");
