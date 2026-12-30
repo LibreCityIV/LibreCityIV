@@ -22,8 +22,8 @@ PED, SKEL, WORLD, BANK, MAT, OUT = A, B, D, E, G, H
 SP = DATA + 0x30000
 
 
-def pose(image, n, bind, width=.4, reach=0., lean=0.):
-    # No game assets. One free arm, one raised, in world space.
+def pose(image, n, bind, width=.4, reach=0., lean=0., both_low=False):
+    # No game assets. One free arm, one raised by default, in world space.
     tags = {0x4B2: 2, 0x4B4: 3, 0x4B5: 4, 0x1A4: 5, 0x1A9: 6,
             0x4C8: 7, 0x4C9: 8, 0x4D0: 9, 0x4C1: 10, 0x4C2: 11, 0x4C3: 12}
     parents = [0, 0, 1, 2, 3, 1, 1, 2, 7, 8, 2, 10, 11] + [1]*(n-13)
@@ -32,6 +32,8 @@ def pose(image, n, bind, width=.4, reach=0., lean=0.):
               (-width/2, 0, .1), (width/2, .3, .1), (.3, 0, 1.4),
               (.3+reach/2, -.10, 1.15), (.3+reach, 0, .86), (-.3, 0, 1.4),
               (-.3, .15, 1.18), (-.3, .38, 1.38)]
+    if both_low:
+        points[10:13] = [(-x, y, z) for x, y, z in points[7:10]]
     world = b"".join(matrix(x+12, y+5, z+3) for x, y, z in points)
     mem = {PED+0x100: words(SKEL), PED+0x20: words(MAT), PED+0x219: b"\1", PED+0x1F0: floats(200),
            SKEL+4: words(C), SKEL+16: words(n, WORLD, BANK), BANK: words(WORLD),
@@ -563,8 +565,35 @@ def check(image, dll, memory, n, bind):
             if abs(head[0]) < .005:
                 raise ValueError("missed the turn on exit")
 
+    # In J2 and H2 both hands are still by the thighs under LT. A hand
+    # already up (tested above) or a forward lean needs no extra pitch.
+    original = mem
+    for lean in (0., .32):
+        mem = pose(image, n, bind, lean=lean, both_low=True)
+        for address, data in mem.items():
+            memory[address:address+len(data)] = data
+        memory[MAT:MAT+64] = matrix(0, 0, 0)
+        memory[PED+0x398:PED+0x39C] = words(C)
+        for step in (16, 33, 50):
+            dll.gta4_stride_sample(0, 0, 0)
+            for t in range(-48*step, 0, step):
+                dll.gta4_stride_approach(PED, 2000+t, 1)
+            held = draw(True)
+            for age in range(0, 126+step, step):
+                dll.gta4_stride_guard(PED, 2000+age, 0xE015DF2B, 4)
+                raw = draw(None)
+                head = struct.unpack_from("<12f", raw, 32+4*48)
+                forward = head[7]+(.5*head[6] if bind else 0)-.65*math.sin(lean)
+                expected = 0 if lean else .052*max(0., 1-age/125)
+                if abs(forward-expected) > .003 or (not age and raw != held):
+                    raise ValueError(f"unexpected prepared lean at {age} ms: {forward}")
+    memory[PED+0x398:PED+0x39C] = words(0)
+    print("low hands, stance before high block and existing pitch passed")
     if n != 80 or bind:
         return
+    mem = original
+    for address, data in mem.items():
+        memory[address:address+len(data)] = data
     # CDrawPedPropsDC compresses out absent slots. Compare world-space
     # transforms against the body with padding and a foot as controls.
     props = DATA+0x20000

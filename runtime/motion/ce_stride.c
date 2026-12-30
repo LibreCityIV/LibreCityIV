@@ -765,10 +765,12 @@ static void tilt(float m[12], Tilt t) {
 static int palette(uint32_t skel, uint32_t dst, uint64_t value, const uint32_t *props) {
     int mode = (value >> 32) & 3;
     const int arms = mode == ARMS;
-    float x, y;
+    float x, y, ax = 0, ay = 0;
     if (arms) {
         x = (int8_t)(value >> 24)/700.f;
         y = (int8_t)(value >> 16)/700.f;
+        ax = (((value>>9)&127)-64.f)/220.f;
+        ay = (((value>>2)&127)-64.f)/220.f;
         mode = value & 3;
     } else {
         x = (int16_t)(value >> 16)*1e-5f;
@@ -839,6 +841,17 @@ static int palette(uint32_t skel, uint32_t dst, uint64_t value, const uint32_t *
     Vec back = sub(skull, waist);
     if (!(fabsf(waist.x)+fabsf(waist.y)+fabsf(waist.z) < 2.f
             && back.z > .30f && back.z < .95f && hypotf(back.x, back.y) < .65f)) return 0;
+    /* A long lock from rest with both hands still down. Ease into the
+     * stance with the prepared forearm, yielding as either hand rises. */
+    if (ready && group[hand[0]] == 3 && group[hand[1]] == 6) {
+        float l = rdf32(bones+64*shoulder[0]+56) - rdf32(bones+64*hand[0]+56);
+        float r = rdf32(bones+64*shoulder[1]+56) - rdf32(bones+64*hand[1]+56);
+        if (l > .28f && r > .28f && l < .85f && r < .85f) {
+            float shift = .33f*fminf(1, (fminf(l, r)-.28f)*5.f);
+            x += shift*ax;
+            y += shift*ay;
+        }
+    }
     float angle = hypotf(x,y);
     float requested = fmaxf(.002f, angle), dx = x/requested, dy = y/requested;
     /* Leave the authored lean alone if IV is already well forward. */
@@ -859,8 +872,6 @@ static int palette(uint32_t skel, uint32_t dst, uint64_t value, const uint32_t *
     Tilt gaze = {dx,dy,sinf(counter),cosf(counter),skull};
     Tilt swing[2] = {0}, bend[2] = {0};
     if (arms) {
-        float ax = (((value>>9)&127)-64.f)/220.f;
-        float ay = (((value>>2)&127)-64.f)/220.f;
         float strength = hypotf(ax, ay);
         /* The delayed swing points back along the braking axis. Use that
          * line for balance even when the chest is banking into a turn. */
@@ -883,8 +894,8 @@ static int palette(uint32_t skel, uint32_t dst, uint64_t value, const uint32_t *
                 if (!(hinge.z < socket.z && socket.z-hinge.z < .5f &&
                       hypotf(hinge.x,hinge.y) < 1.f)) continue;
                 if (ready) {
-                    /* Flex a hanging forearm only. The shoulder, other
-                     * hand, spine and live collision pose stay with IV. */
+                    /* Flex the hanging forearm around its own elbow.
+                     * The collision pose stays with IV. */
                     float a = -2.6f*strength*fminf(1, fmaxf(0, (hinge.z-wrist.z-.08f)*7.f));
                     if (a < -.002f) bend[j] = (Tilt){-bx, -by, sinf(a), cosf(a), hinge};
                     continue;
