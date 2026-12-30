@@ -27,6 +27,17 @@ In [A38](#lab-selected-cost), three 58.31 ms intervals followed two displaced di
 
 Only A38 had the 16.67 → 50 ms pair within ten requests (±0.1 ms) in 183,595 intervals of 36 short histories. None in 163,294 intervals across sz02, sz05, scene01, joint03 and lap01. These include unsuccessful drives for event detection only. Performance replayed the [clock](../tools/android/fold8_clock.h) on the host. A third off-phase report before reset prevented the three shifts in the reconstruction. A real −4.167 ms phase change and 7.5 ms preparation gave a counterexample, changing a 29.167 ms step to 16.667 → 45.833. Keep the existing behavior. Revisit only if the pattern recurs with internal decision timestamps. The inferred submissions preceded Queue by 125–270 µs.
 
+<a id="lab-mini-road"></a>
+## 30 December 2026 · About four percent of road GPU cycles in the small composite
+
+Fold8 USB Lab `r3rect01/02/03`, private `db1238d`, SHA-256 `ee8de2d01da24f23a863c317569c2a0a593661d59548a38eb9b83bc30fecabc3`. Main IV, High, 2040×1540, Clip Capture off, Turnip, 60 Hz layer, PS12, R32, known stencil, navigation, reserve, sleep and [profiled collection](#lab-observe-lite). Only the exact full scissor added to [the previous diagnostic](#lab-mini-layout). 74 quick, 764/767 extended tests with three private skips, native and 15 shader tests passed. ASan/UBSan covered 20,400 decisions, 83 refusals and nested and concurrent calls. **Cost ceiling only.** A keeps the 256² draw, B omits it after CPU preparation. A later unknown read could see stale output.
+
+* **01 ABBA.** 34.4 → 39.6 °C, 1,133.79 m, 5,099 intervals at 30 FPS, p99 33.33 ms. Four 50.00 ms gaps, two on each side and none within six displays of a switch. Four complete groups, estimated GPU 7.307 → 6.899 Mcycles per display, active 25.09 → 24.27 ms, 291.2 → 284.3 MHz, draws −2.78%, CPU −0.84%.
+* **02 BAAB interrupted.** Live start 34.3 °C, peak 39.5, max status 0. Guard detected activity at +134 s of driving. Last motion record +134.367 s (762.51 m from start along sampled positions). 76 intact display windows, 3,876 intervals at 30 FPS, p99 37.50 ms, max 41.67 ms, no replacements. No F10, complete profiler output or Perfetto trace. Exclude from paired results. After idle, verified the copies. One owner timestamp changed before cleanup. Checked again after a stable idle period and removed only the ten verified trial files.
+* **03 BAAB.** 31.0 → 38.7 °C, 824.06 m, 5,100 intervals at 30 FPS, max 33.334 ms. Four complete groups, 7.453 → 7.228 Mcycles, active 25.54 → 25.24 ms, 291.8 → 286.4 MHz, draws +7.01%, CPU +2.12%. All three had status 0, no display substitutions and unchanged slots, settings, older Lab and reference 150. Clean F10 on 01 and 03.
+
+Both full runs had 24 block starts, no detected consumption or fallback. Required 255 consecutive eligible Presents per measured block after warm-up, at least three whole meter windows and 150 ms away from switches. B took fewer estimated cycles in eight of eight groups. Equal weight across orders gives −0.316 Mcycles (4.3%) and −0.56 ms GPU active per display. Performance found −0.351 in six matched moving pairs and −0.283 in the four within 6 MHz. On eight unchanged controls the largest apparent paired saving was 0.199. Comparisons overlap. No CPU, thermal or energy claim. Seek a cheap proof of no demand. Extra copies, a wait or a missed first consumer could outweigh this saving.
+
 <a id="lab-idle-shared"></a>
 ## 30 December 2026 · Short audio and dispatcher wakes frequently end a shared CPU idle interval
 
