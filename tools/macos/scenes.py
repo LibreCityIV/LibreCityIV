@@ -87,15 +87,20 @@ def window(start, end):
     return dict(first=lo, last=hi, start_ms=start["ms"], end_ms=end["ms"])
 
 
-def water(events, left, right, arm, foot, straight=False):
+def water(events, left, right, arm, foot, straight=False, *, free_walk=False):
     def within(kind):
         return [r for r in events[kind] if left["ms"] <= r["ms"] < right["ms"]]
 
     contacts = [r for r in within("ripple_contact") if r["wheel"] == str(int(not foot))]
     if foot:
-        require(left["site"] == right["site"] and right["crossed"] == "1"
-                and left["material"] in ("96", "97") and left["material"] == right["material"],
-                "walk missed the selected puddle")
+        require(left["site"] == right["site"] and left["material"] in ("96", "97"),
+                "wrong puddle site")
+        if free_walk:
+            require(right.get("manual") == "1" and right["crossed"] in ("0","1"),
+                    "expected manual puddle walk")
+        else:
+            require("manual" not in right and right["crossed"] == "1"
+                    and left["material"] == right["material"], "walk missed the selected puddle")
         contacts = [r for r in contacts if r["player"] == "1" and r["material"] in ("96", "97")]
     else:
         low, high = (2280, 3100) if straight else (5110, 5400)

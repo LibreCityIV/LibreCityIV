@@ -1535,7 +1535,13 @@ class GTA4Lifter(Lifter):
         out.append(f"void {fn_name}(CPU * __restrict c)")
         out.append("{")
         out.append("    uint8_t * const _gta4_m = g_gta4_mem_base;")
-        out.append("    (void)_gta4_m;")
+        if self.promote_registers == "precise-separate":
+            # Main and the worker trampolines allocate CPU on the host stack.
+            # The guest window is a distinct mapping. Keep guest operands
+            # and ESP commits volatile even when LLVM can prove no alias.
+            out.append("    __builtin_assume_separate_storage(c, _gta4_m);")
+        else:
+            out.append("    (void)_gta4_m;")
 
         n = len(insns)
         # Don't expand tiny wrappers. Compute both the register set and the
@@ -1631,7 +1637,7 @@ class GTA4Lifter(Lifter):
             init, save, load = plan.transfers()
             out.extend(init)
             if precise:
-                if self.promote_registers == "precise-chain":
+                if self.promote_registers in lift_inputs.SCALAR_CHAINS:
                     self.register_stats["merged_nan_checks"] += _ordered_sse.lower_scalar_chains(body)
                 # Never share an address base across a label or a CPU barrier.
                 first = 0
@@ -2625,6 +2631,7 @@ def selftest():
     registers_test.run("precise")
     registers_test.run("precise-ordered")
     registers_test.run("precise-chain")
+    registers_test.run("precise-separate")
 
     # 5. Inter-procedural two-pass EFLAGS DCE + 12,000 randomized execution equivalence checks
     _run_dce_fuzz_equivalence(lf)
@@ -2875,7 +2882,8 @@ def main():
     modes.add_argument("--promote-registers", nargs="?", const="on", choices=lift_inputs.PROMOTIONS[1:],
                        help="Local registers. precise includes ordered SSE and local flags. Experimental "
                             "precise-ordered orders guest accesses and precise-chain also shares scalar NaN "
-                            "checks. experimental-fp may change NaNs")
+                            "checks. precise-separate also requires disjoint CPU and guest allocations "
+                            "and Clang's separate storage builtin. experimental-fp may change NaNs")
     args = ap.parse_args()
 
     lift(args, pefile.PE(args.pe, fast_load=True))

@@ -254,6 +254,12 @@ static int city_board(struct fold_drive_call *d, uint32_t ms) {
  * after the walk so the dock comparison can use the same event audit. */
 static int city_puddle(struct fold_drive_call *d,uint32_t ms,int end) {
     const struct dock_lane *p=&dock_lanes[0];
+    if (end && city.play) {
+        /* The original point can be out of streaming range after a minute.
+         * Keep the actual crossing flag. Never steer a player into the water. */
+        PASS953_LOG("puddle_end ms=%u site=%u manual=1 crossed=%d",ms,p->id,docks.crossed);
+        return 1;
+    }
     struct fold_survey_site h;
     if (!survey_ray(d,p->x,p->y,p->z+1.85f,p->x,p->y,p->z-.3f,&h) ||
         !(fabsf(h.z-p->z)<=.09f) || (h.material!=96 && h.material!=97)) return 0;
@@ -290,7 +296,7 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
         else {fold_drive_fail("city-name");return;}
         const char *input=getenv("GTA4_MAC_DUEL_INPUT");
         city.play=input && !strcmp(input,"play");
-        if (city.scene==CITY_PUDDLE && city.play) {fold_drive_fail("puddle-input");return;}
+        if (city.play && getenv("GTA4_MAC_FOOT_TRACE")) {fold_drive_fail("puddle-input");return;}
         if (city.scene==CITY_DUKES && ((city.mode&1 && !city.play) || (city.mode>=4 && city.play))) {
             fold_drive_fail("dukes-input");return;
         }
@@ -365,7 +371,7 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
     if (city.scene==CITY_PUDDLE) {
         const struct dock_lane *p=&dock_lanes[0];
         if (fabsf(s->pos[0]-p->x)<.4f && fabsf(s->pos[1]-p->y)<.35f) docks.crossed=1;
-        city_input(0,t>=850 && t<7100 ? -.70f : 0,0);
+        if (!city.play) city_input(0,t>=850 && t<7100 ? -.70f : 0,0);
         if (t>=limit && !city_puddle(d,ms,1)) {fold_drive_fail("puddle-changed");return;}
     }
     if (city.scene==CITY_SHELTER) {

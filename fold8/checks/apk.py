@@ -108,6 +108,7 @@ def build_inputs(args, ndk, sdk, tools, bt):
             **({"pass953": True} if args.pass953 else {}),
             **({"melee_dodge": True} if args.melee_dodge else {}),
             **({"counter_fall": True, "paired_fall": True} if args.counter_fall else {}),
+            **({"entity_links": True} if args.entity_links else {}),
             "turnip_sha256": TURNIP_SHA256 if args.archive else None,
             "android": {"abi": "arm64-v8a", "min_sdk": 29, "target_sdk": 34},
             "dependencies": deps, "toolchain": tool_versions}
@@ -143,10 +144,36 @@ def check_linked_game(symbols, linked, imports):
             "ADPF must remain optional on API 29")
 
 
-def check_iv_hooks(linked, pass953, melee_dodge=False, *, paired_fall=False):
+def check_link_callers(nm):
+    """Keep both pool operations behind --wrap, including direct calls and the dispatch table."""
+    # Checking wrapper exports alone misses calls inlined within a chunk.
+    callers = {"L_01484710": ("L_013C0930", "L_014EA760", "L_014EA660"),
+               "L_01484820": ("L_013C0AF0", "L_014EA0A0", "L_014EA0F0")}
+    owners = {}
+    imports = {key: set() for key in callers}
+    for row in nm.splitlines():
+        member, _, column = row.rpartition(": ")
+        fields = column.split()
+        if not member or len(fields) < 2:
+            continue
+        name, kind = fields[:2]
+        if kind == "U":
+            if name in imports:
+                imports[name].add(member)
+        elif kind in ("T", "D", "R"):
+            owners[name] = member
+    for key, direct in callers.items():
+        users = {owners.get(name) for name in (*direct, "g_gta4_lifted_funcs")}
+        require(key in owners and None not in users and owners[key] not in users and imports[key] == users,
+                f"Unverified CE entity-link callers for {key}")
+
+
+def check_iv_hooks(linked, pass953, melee_dodge=False, *, paired_fall=False, entity_links=False):
     # The ordinary Android game must leave the particle, motion and wet
     # lighting callbacks alone. Only the diagnostic build may observe them.
     expected = {"0144F670", "015B5D20", "015DDBC0"}
+    if entity_links:
+        expected.update(("01484710", "01484820"))
     if pass953:
         expected.update(("012EE720", "012F0310", "0147FBF0", "01456AB0",
                          "01206EB0", "01206D30", "016013E0"))
@@ -222,12 +249,16 @@ def native(args, ndk, tools, build):
     if args.counter_fall:
         import counter_fall
         fall = counter_fall.android_object(args.counter_fall, archive, tools, build)
+    if args.entity_links:
+        check_link_callers(subprocess.check_output(
+            [tools / "llvm-nm", "-A", "-g", "--format=posix", archive], text=True))
     run("cmake", "-S", MAIN / "cpp", "-B", build, "-G", "Ninja",
         f"-DCMAKE_TOOLCHAIN_FILE={ndk}/build/cmake/android.toolchain.cmake",
         "-DANDROID_ABI=arm64-v8a", "-DANDROID_PLATFORM=android-29", "-DANDROID_STL=c++_shared",
         "-DCMAKE_BUILD_TYPE=Release", "-DGTA4_LINK_RUNTIME=ON",
         f"-DGTA4_ENABLE_THINLTO={'ON' if args.thinlto else 'OFF'}",
         "-DGTA4_IV_WEATHER=" + ("OFF" if args.fixture else "ON"),
+        "-DGTA4_IV_ENTITY_LINKS=" + ("ON" if args.entity_links else "OFF"),
         "-DGTA4_IV_GETUP=" + ("ON" if args.pass953 and not args.fixture else "OFF"),
         "-DGTA4_IV_DODGE=" + ("ON" if args.melee_dodge else "OFF"),
         f"-DGTA4_IV_FALL_OBJECT={fall}",
@@ -248,7 +279,8 @@ def native(args, ndk, tools, build):
                                            text=True).splitlines()
         linked = nm("--defined-only")
         check_linked_game(symbols, linked, nm("-D", "--undefined-only"))
-        check_iv_hooks(linked, args.pass953, args.melee_dodge, paired_fall=bool(args.counter_fall))
+        check_iv_hooks(linked, args.pass953, args.melee_dodge, paired_fall=bool(args.counter_fall),
+                       entity_links=args.entity_links)
     hooks = build / "libadrenotools/src/hook"
     libs = [build / "libgta4recomp.so"]
     # Package the dependencies actually given to CMake. Check its staging
@@ -449,6 +481,10 @@ def package_tag(args):
     if getattr(args, "pass953", False):
         require(args.diagnostic and args.dxvk_variant == "game", "Pass953 needs the game DXVK recipe")
         tag += "-pass953"
+    if getattr(args, "entity_links", False):
+        require(args.lab and not (args.fixture or args.legacy_archive or getattr(args, "motion_lab", False)),
+                "Entity links require a current CE archive and --lab")
+        tag += "-links"
     motion = getattr(args, "motion_lab", False)
     if getattr(args, "melee_dodge", False):
         require(motion, "Player dodge trials require Motion Lab")
@@ -477,6 +513,7 @@ def parse_args(argv=None):
     parser.add_argument("--lab", action="store_true", help="Separate offline package and storage for device trials")
     parser.add_argument("--motion-lab", action="store_true",
                         help="Motion comparison package, isolated from Core Lab (implies --diagnostic)")
+    parser.add_argument("--entity-links", action="store_true", help="Test recursive CE drawable cleanup in Lab")
     parser.add_argument("--legacy-archive", action="store_true", help="Separate control APK with a pre-manifest archive")
     parser.add_argument("--diagnostic", action="store_true", help="Separate diagnostic APK; allow experimental lift modes")
     parser.add_argument("--pass953", action="store_true", help="Diagnostic carrec953 overpass scene with FoldInputs")

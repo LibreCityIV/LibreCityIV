@@ -350,8 +350,8 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False, dis
         expected = ("17", "49", "1") if sunset else ("21" if rain else "14", "49", "4")
         bench.require((light["hour"], light["minute"], light["weather"]) == expected, "wrong city light")
     if name == "puddle":
-        bench.require(not hands_on and not sunset and street == "along" and mode in (0,1,2),
-                      "record the puddle walk along the lane")
+        bench.require(not sunset and street == "along" and mode in (0,1,2),
+                      "walk along the puddle lane")
         iv_trial.startup(events, "ripples" if mode else "stock")
         bench.require(events["ripple_start"][0].get("contrast", "0") == str(int(mode == 2)),
                       "wrong ripple contrast")
@@ -399,7 +399,12 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False, dis
         bench.require(left["site"] == "21" and left["ms"] == start["ms"] and right["ms"] == end["ms"]
                       and not events.get("rain_ready") and not events.get("rain_drive"),
                       "unexpected puddle lane or actors")
-        summary["foot"] = water(events, left, right, "ripples" if mode else "stock", True)
+        if hands_on:
+            bench.require(not events.get("ripple_pixels") and not events.get("foot_capture"),
+                          "unexpected readback on a free walk")
+            summary["crossed"] = right["crossed"] == "1"
+        summary["foot"] = water(events, left, right, "ripples" if mode else "stock", True,
+                                free_walk=hands_on)
     if name == "shelter":
         entry, = events["shelter_visit"]
         leave, = events["shelter_leave"]
@@ -600,7 +605,8 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False, dis
     return summary
 
 
-MUTUAL, INTERRUPTED = 16, 32
+MUTUAL, INTERRUPTED, FIRST_HIT = 16, 32, 64
+EDGES = MUTUAL | INTERRUPTED | FIRST_HIT
 
 
 def check_trades(events, guard_motion):
@@ -608,7 +614,7 @@ def check_trades(events, guard_motion):
     starts = events.get("duel_trade", [])
     if not starts:
         return
-    bench.require(guard_motion & (MUTUAL | INTERRUPTED), "unexpected hit transition")
+    bench.require(guard_motion & EDGES, "unexpected hit transition")
     moves = {"9c896fef,f8ca225d": ("027479ca", "027479ca"),
              "31f6bfed,ec7d2427": ("94a590b3", "41b7e5cd")}
     interrupted = {"9c896fef,f8ca225d": "027479ca", "027479ca,e7ed0493": "bfeb0ffb",
@@ -616,6 +622,22 @@ def check_trades(events, guard_motion):
     live = {r["ms"] for r in events["duel_guard"] if r["live"] == "1" and r.get("approach","0") == "0"}
     samples = events["duel"]
     eligible = {}
+    # A shove before lock need not cost any health. Require IV's exact
+    # pair of actions and the next incoming player task on this tick.
+    entry = {("01","0","00000000,34d37bbd"): "5ce748e1",
+             ("01","0","00000000,fb079a68"): "320c2c27",
+             ("01","0","00000000,f8ca225d"): "027479ca",
+             ("01","1","00000000,14134882"): "93ea53db",
+             ("11","1","5f7c662e,34d37bbd"): "5ce748e1"}
+    pending = {r["ms"] for r in events["duel_guard"] if r.get("entry") == "1"}
+    if guard_motion & FIRST_HIT:
+        for hit, after in zip(samples,samples[1:]):
+            if hit["ms"] not in pending:
+                continue
+            expected = entry.get((hit["fight"],hit["lock"],hit["moves"]))
+            bench.require(expected and min(map(int,hit["hp"].split(","))) > 99
+                          and 0 <= float(hit["d"]) <= 3, "unexpected first hit")
+            eligible[hit["ms"]] = (after["ms"],(expected,None))
     for before, hit, after in zip(samples, samples[1:], samples[2:]):
         t = hit["ms"]
         if before["ms"] not in live or t not in live or not 0 < t-before["ms"] <= 100:
@@ -734,7 +756,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     bench.require(drill != "play" or (street and not wave), "use --input play with --street and no --wave")
     bench.require(not run_in or drill == "play", "use --run-in only with --input play")
     city = drill in CITY_LIMITS
-    bench.require(not foot_frames or drill == "puddle", "foot frames require the puddle walk")
+    bench.require(not foot_frames or (drill == "puddle" and not hands_on),
+                  "foot frames require a recorded puddle walk")
     if display_glass:
         bench.require(drill == "dukes" and city_mode in (1,3,4,8,16) and layer in ("experimental","remake"),
                       "shop-window glass requires a Dukes brick and an experimental layer")
@@ -745,8 +768,9 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     bench.require(not sunset or drill in ("sign", "stride", "shelter", "dukes"), "use --sunset for a dry street")
     bench.require(not hold_lock or (street and drill != "play" and not city),
                   "hold LT only in a scripted street fight")
-    bench.require(not guard_motion or (guard_motion in range(1,64) and street and not city and
-                  (not guard_motion & (MUTUAL | INTERRUPTED) or (" T _gta4_stride_trade_start\n" in symbols and
+    bench.require(not guard_motion or (guard_motion in range(1,128) and street and not city and
+                  (not guard_motion & FIRST_HIT or " T _gta4_stride_entry_hit\n" in symbols) and
+                  (not guard_motion & EDGES or (" T _gta4_stride_trade_start\n" in symbols and
                                              " T ___wrap_"+RECEIVE+"\n" in symbols)) and
                   (not guard_motion & 8 or (" T _gta4_stride_receive_start\n" in symbols and
                                             " T _gta4_stride_jab_target\n" in symbols and
@@ -763,8 +787,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         else:
             bench.require(mode == "stock" and not (dodge or same_sample or left_only), "use stock melee")
         bench.require(all(" T ___wrap_"+h+"\n" in symbols for h in CITY), "build --duel --city")
-        bench.require(drill != "puddle" or (not hands_on and street == "along"),
-                      "puddle requires a recorded walk along the lane")
+        bench.require(drill != "puddle" or street == "along", "puddle requires a walk along the lane")
         bench.require(drill != "dukes" or not city_mode & 1 or hands_on, "use --hands-on for the loose brick")
         bench.require(drill != "dukes" or city_mode <= 3 or (city_mode in (4,8,16) and not hands_on),
                       "Dukes 4, 8 and 16 only support separate recorded tests")
@@ -789,8 +812,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
                       "use an isolated IV street copy without overlays")
     changes = (city_mode != (3 if drill == "sign" else 0)) if city else (
         mode != "stock" or dodge or same_sample or left_only or guard_motion)
-    if drill == "dukes" and city_mode in (4,8,16):
-        changes = display_glass  # otherwise only the input is staged
+    if drill == "dukes" and city_mode in (1,4,8,16):
+        changes = display_glass  # same loose brick or recorded input in the controls
     pack = city_mods.layer_inputs(layer, mod_pack, changes)
     if pack:
         bench.require(" T ___wrap_"+IMG_LIST+"\n" in symbols, "build --duel --city --mods")
@@ -903,7 +926,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
             check_view(events, street, opponent, hold_lock, guard_motion)
             if guard_motion:
                 summary["guard_palettes"] = int(events["duel_guard"][-1]["applied"])
-            if guard_motion & (MUTUAL | INTERRUPTED):
+            if guard_motion & EDGES:
                 summary["trade_blends"] = sum(r["changed"] == "1" for r in events.get("duel_trade", []))
             first, last = (int(events["duel"][i]["host_frame"]) for i in (0,-1))
         if wave:
@@ -962,15 +985,17 @@ if __name__ == "__main__":
                    "Shelter 0 original, 1 roof drips. Dukes bits 1 loose brick with --hands-on, 2 roof drips, "
                    "or a recorded IV collision test (4 slow, 8 fast, 16 controller replay). "
                    "Crossing 0 original, 47 rain plus gait and contact melee. Both use a free sign. "
-                   "Avenue with native traffic and no staged actors: 0 original, 39 enhanced")
+                   "Avenue with native traffic and no staged actors: 0 original, 39 enhanced. "
+                   "Puddle 0 original, 1 foot rings, 2 stronger rings, recorded or hands-on")
     p.add_argument("--street", choices=("along", "across"), help="IV camera and normal targeting at 960 x 540")
     p.add_argument("--opponent", choices=OPPONENTS, default="factory")
     p.add_argument("--wave", action="store_true", help="save the game's OpenAL mix in the private take")
     p.add_argument("--left-only", action="store_true", help="keep stock physics for the right KO B")
     p.add_argument("--hold-lock", action="store_true", help="keep the scripted LT down during the fall")
     p.add_argument("--run-in", action="store_true", help="start a playable duel 5.2 metres apart")
-    p.add_argument("--guard-motion", type=int, choices=range(64), default=0,
-                   help="recoil (1), dodge (2), approach (4), jab (8), mutual hits (16), interruptions (32) or their sum")
+    p.add_argument("--guard-motion", type=int, choices=range(128), default=0, metavar="0..127",
+                   help="recoil (1), dodge (2), approach (4), jab (8), mutual hits (16), "
+                        "interruptions (32), first hit or shove (64) or their sum")
     p.add_argument("--adaptive", action="store_true", help="use recent intervals in the Mac reply trial")
     args = p.parse_args()
     try:

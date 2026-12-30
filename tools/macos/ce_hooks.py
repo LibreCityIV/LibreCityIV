@@ -8,15 +8,18 @@ CITY = ("L_00DE93E0", "L_00F97490", "L_01449BC0")
 RECEIVE = "L_01665730"
 IMG_LIST = "L_01366080"
 IMG_MEMBER = "L_01425090"
+ANDROID_LINKS = {"L_01484710", "L_01484820"}
 
 
 def visual_hooks(root, *, melee_dodge=False, duel=False, counter_fall=False, city=False, mods=False):
     cmake = (root / "android/app/src/main/cpp/CMakeLists.txt").read_text()
     hooks = set(re.findall(r"--wrap=(L_[0-9A-F]{8})", cmake))
-    # Android lists conditional features too. Keep existing ten-hook Mac
-    # archives valid and reject mixing them with a dodge-enabled executable.
-    if not {DODGE, DIE} <= hooks or len(hooks - {DODGE, DIE}) != 10:
+    # Core's optional, paired entity-pool operations are Android Lab only.
+    # Keep validating the complete inventory before selecting the Mac subset.
+    optional = ANDROID_LINKS | {DODGE, DIE}
+    if not optional <= hooks or len(hooks - optional) != 10:
         raise ValueError("check Android CE hook inventory")
+    hooks -= ANDROID_LINKS
     if not counter_fall:
         hooks.remove(DIE)
     if duel:

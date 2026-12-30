@@ -372,6 +372,7 @@ typedef struct {
     uint32_t        dma_ring_count;
     ds_notify_pos_t dma_ring_notifies[GTA4_DS_MAX_NOTIFIES];
     int             dma_need_fadein;
+    int             dma_start_when_ready;
     int16_t         dma_last_frame[2];
     int             dma_fade_rem;
     int             dma_startup_cleared;
@@ -420,6 +421,7 @@ static pthread_t      g_dma_thread;
 static pthread_cond_t g_dma_cond = PTHREAD_COND_INITIALIZER;
 static int            g_dma_started = 0;
 static int            g_dma_stop = 0;
+static int            g_resume_wanted, g_resume_busy; /* protected by g_al_lock */
 static uint64_t       g_dma_underruns = 0ull;
 static uint64_t       g_dma_out_of_order = 0ull;
 static uint64_t       g_dma_deadlocks = 0ull;
@@ -575,8 +577,32 @@ int gta4_al_ensure_initialized(void) {
     return rc;
 }
 
+/* Let the existing idle DMA thread start the output device. Keep the
+ * DMA cursor and notifications paused until the device is ready.
+ * Video has its own clock. Keep synchronous starts for active streams. */
+int gta4_audio_resume_on_dma(void) {
+    pthread_mutex_lock(&g_al_lock);
+    int queued = g_al_paused && g_al_inited && g_al_device && g_dma_started &&
+        !g_dma_stop && !g_notify_active_streams && p_alcDevicePauseSOFT && p_alcDeviceResumeSOFT;
+    for (uint32_t i = 0; queued && i < GTA4_DS_MAX_SECONDARY; ++i) {
+        ds_buffer_t *b = &g_ds_sec[i];
+        if (b->used && b->playing && !b->is_dma_ring) queued = 0;
+    }
+    if (queued) {
+        g_resume_wanted = 1;
+        pthread_cond_signal(&g_dma_cond);
+    }
+    pthread_mutex_unlock(&g_al_lock);
+    return queued;
+}
+
 void gta4_audio_set_paused(int paused) {
     pthread_mutex_lock(&g_al_lock);
+    if (g_resume_busy || g_resume_wanted) {
+        g_resume_wanted = !paused;
+        pthread_mutex_unlock(&g_al_lock);
+        return;
+    }
     g_al_paused = paused ? 1 : 0;
     if (g_al_inited && g_al_device) {
         alListenerf(AL_GAIN, g_al_paused ? 0.0f : 1.0f);
@@ -819,12 +845,13 @@ static uint32_t convert_guest_pcm_to_s16(const uint8_t *src, uint32_t src_bytes,
 }
 
 /* ---- Buffer Queue Reclamation & Mode Transitions ---- */
-static void reclaim_stream_buffers_locked(ds_buffer_t *b) {
+static void reclaim_stream_prefix_locked(ds_buffer_t *b, uint32_t limit) {
     if (!b->al_source || b->al_q_count == 0u) return;
     ALint processed = 0;
     alGetSourcei(b->al_source, AL_BUFFERS_PROCESSED, &processed);
     record_al_err_locked();
     if (processed <= 0) return; /* NEVER unqueue when AL_BUFFERS_PROCESSED == 0 */
+    if (processed > (ALint)limit) processed = (ALint)limit;
     while (processed > 0 && b->al_q_count > 0u) {
         ALuint unq = 0;
         alSourceUnqueueBuffers(b->al_source, 1, &unq);
@@ -834,6 +861,10 @@ static void reclaim_stream_buffers_locked(ds_buffer_t *b) {
         b->al_q_count--;
         processed--;
     }
+}
+
+static void reclaim_stream_buffers_locked(ds_buffer_t *b) {
+    reclaim_stream_prefix_locked(b, b->al_q_count);
 }
 
 static void switch_to_streaming_locked(ds_buffer_t *b) {
@@ -1049,6 +1080,71 @@ static void dma_dispatch_notification(const dma_fire_cand_t *c) {
     }
 }
 
+static void dma_restart_locked(ds_buffer_t *b, uint32_t previous) {
+    if (!b->al_source || !b->al_q_count) return;
+
+    ALint state = AL_PLAYING;
+    alGetSourcei(b->al_source, AL_SOURCE_STATE, &state);
+    if (state == AL_PLAYING) return;
+
+    if (state == AL_STOPPED) {
+        /* The mixer can drain the queue during refill. OpenAL then reports
+         * even newly appended buffers as processed. Only the prefix from
+         * before the refill is known to have finished. */
+        if (previous) reclaim_stream_prefix_locked(b, previous);
+        if (b->al_q_count < 6u) {
+            g_dma_underruns++;
+            dma_prime_silence_locked(b, 6u - b->al_q_count);
+        }
+    }
+    if (b->al_q_count >= 4u) {
+        alSourcePlay(b->al_source);
+        record_al_err_locked();
+    }
+}
+
+static void dma_resume_device_locked(void) {
+    /* shutdown joins this worker before destroying the device. Restart can
+     * block in Android for over 100 ms. Never hold the DirectSound lock
+     * over that call. A new pause can still mute and cancel the resume. */
+    ALCdevice *device = g_al_device;
+    g_resume_busy = 1;
+    /* AAudio can request output before start returns. Muting alone would
+     * consume the front of the queue even if the player pauses again. */
+    for (uint32_t i = 0; i < GTA4_DS_MAX_SECONDARY; ++i) {
+        ds_buffer_t *b = &g_ds_sec[i];
+        if (!b->used || !b->playing || !b->is_dma_ring || !b->al_source) continue;
+        ALint state = AL_INITIAL;
+        alGetSourcei(b->al_source, AL_SOURCE_STATE, &state);
+        if (state == AL_PLAYING) {
+            alSourcePause(b->al_source);
+            b->dma_start_when_ready = 1;
+        }
+    }
+    pthread_mutex_unlock(&g_al_lock);
+    p_alcDeviceResumeSOFT(device);
+    pthread_mutex_lock(&g_al_lock);
+    g_resume_busy = 0;
+    if (g_resume_wanted && !g_dma_stop) {
+        g_al_paused = 0;
+        alListenerf(AL_GAIN, 1.0f);
+        pthread_cond_broadcast(&g_notify_cond);
+    } else {
+        p_alcDevicePauseSOFT(device);
+    }
+    for (uint32_t i = 0; i < GTA4_DS_MAX_SECONDARY; ++i) {
+        ds_buffer_t *b = &g_ds_sec[i];
+        if (!b->dma_start_when_ready) continue;
+        b->dma_start_when_ready = 0;
+        if (g_dma_stop || !b->used || !b->playing || !b->is_dma_ring || !b->al_source || !b->al_q_count) continue;
+        ALint state = AL_STOPPED;
+        alGetSourcei(b->al_source, AL_SOURCE_STATE, &state);
+        if (state == AL_PAUSED || state == AL_INITIAL) alSourcePlay(b->al_source);
+        record_al_err_locked();
+    }
+    g_resume_wanted = 0;
+}
+
 static void *dma_thread_main(void *arg) {
     (void)arg;
 #if defined(__linux__) || defined(__ANDROID__)
@@ -1076,7 +1172,8 @@ static void *dma_thread_main(void *arg) {
         }
 
         if (!any_dma_playing) {
-            pthread_cond_wait(&g_dma_cond, &g_al_lock);
+            if (!g_resume_wanted) pthread_cond_wait(&g_dma_cond, &g_al_lock);
+            if (g_resume_wanted && !g_dma_stop) dma_resume_device_locked();
             clock_gettime(CLOCK_MONOTONIC, &next_ts);
             uint64_t now_reset = dma_now_ns();
             for (uint32_t i = 0u; i < GTA4_DS_MAX_SECONDARY; ++i) {
@@ -1156,20 +1253,7 @@ static void *dma_thread_main(void *arg) {
                     if (!dma_pull_one_slice_locked(b, 1)) break;
                 }
 
-                if (b->al_source && b->al_q_count > 0u) {
-                    ALint state = AL_STOPPED;
-                    alGetSourcei(b->al_source, AL_SOURCE_STATE, &state);
-                    if (state != AL_PLAYING) {
-                        if (state == AL_STOPPED && b->al_q_count < 6u) {
-                            g_dma_underruns++;
-                            dma_prime_silence_locked(b, 6u - b->al_q_count);
-                        }
-                        if (b->al_q_count >= 4u) {
-                            alSourcePlay(b->al_source);
-                            record_al_err_locked();
-                        }
-                    }
-                }
+                dma_restart_locked(b, q);
                 g_dma_last_q_depth = b->al_q_count;
 
                 if (b->dma_notify_credits > 0u && b->dma_ring_count > 0u && cand_cnt < 8) {
@@ -2179,7 +2263,8 @@ static void dsbuf_Play(CPU *c) {
             /* A drained source still holds its processed buffers. Let DMA
              * retire those before restarting, or Play will replay them. */
             if (b->al_q_count && (state == AL_INITIAL || state == AL_PAUSED)) {
-                alSourcePlay(b->al_source);
+                if (g_resume_busy) b->dma_start_when_ready = 1;
+                else alSourcePlay(b->al_source);
                 record_al_err_locked();
             }
             ensure_dma_thread_locked();
@@ -3373,6 +3458,7 @@ void gta4_audio_shutdown(void) {
     pthread_mutex_lock(&g_al_lock);
     g_notify_started = 0;
     g_dma_started = 0;
+    g_resume_busy = g_resume_wanted = 0;
     for (uint32_t i = 0u; i < GTA4_MAX_AL_STREAMS; ++i) {
         if (g_al_streams[i].used) {
             if (g_al_streams[i].source) {

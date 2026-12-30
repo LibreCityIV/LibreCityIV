@@ -21,15 +21,17 @@ class ScenePasses(unittest.TestCase):
     def emit(self, op, args, **kw):
         self.records.append(pack(len(self.records)+1, op, args, **kw))
 
-    def draw(self, target=80, *, depth=False, clear=False, blend=0, right=1024, error=0):
+    def draw(self, target=80, *, depth=False, clear=False, blend=0, right=None, error=0, side=1024):
+        if right is None:
+            right = side
         if clear:
             self.emit("dev_clear", (1, 0, 0, 2, 0, 0, 0))
         self.count += 1
         self.emit("dev_draw_primitive", (1, 5, 0, 2))
         states = {
-            "state.rt01": (target, 1024, 1024, 114, 0, 0, 15),
-            "state.depth": (90, 1024, 1024, sp.INTZ, 0, 0, 1, 1) if depth else (),
-            "state.viewport": (0, 0, 1024, 1024, 0, 0, 1, 0, 0, right, 1024, blend),
+            "state.rt01": (target, side, side, 114, 0, 0, 15),
+            "state.depth": (90, side, side, sp.INTZ, 0, 0, 1, 1) if depth else (),
+            "state.viewport": (0, 0, side, side, 0, 0, 1, 0, 0, right, side, blend),
         }
         for key in fd.GROUPS[:8]:
             args = states.get(key, ())
@@ -57,6 +59,18 @@ class ScenePasses(unittest.TestCase):
         self.assertEqual([rows[-1][k] for k in ("first", "draws", "triangles", "blend",
                                                "full_view_2tri", "color_2tri_no_z_blend")],
                          [8, 3, 6, 1, 2, 1])
+
+    def test_high_cascades(self):
+        for _ in range(4):
+            self.draw(depth=True, clear=True, side=2048)
+        self.assertEqual([r["phase"] for r in self.rows()], ["c1", "c2", "c3", "c4"])
+
+    def test_mixed_shadow_sizes_are_ambiguous(self):
+        for side in (1024, 2048, 2048, 2048):
+            self.draw(depth=True, clear=True, side=side)
+        self.assertEqual({r["phase"] for r in self.rows()}, {"ambiguous"})
+        self.draw(depth=True, clear=True, side=2048)
+        self.assertEqual({r["phase"] for r in self.rows()}, {"ambiguous"})
 
     def test_uncertain_boundaries(self):
         self.draw(clear=True)  # R32F without INTZ

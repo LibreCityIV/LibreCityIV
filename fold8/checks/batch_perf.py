@@ -191,7 +191,17 @@ def summarize(windows, counters):
     totals = {k: sum(r[k] for r in frames) for k in counters}
     if not totals["draws"] or (frames[0]["enabled"] and not totals["saved_draws"]):
         raise ValueError(f"no draws or no actual batching in block {frames[0]['block']}")
+    # Charge all sampled work, including failed groups, to draws saved on
+    # those same retained frames. Pool counts before dividing across blocks.
+    sampled = [r for r in frames if r.get("cpu_sample")]
+    saved = sum(r["saved_draws"] for r in sampled)
+    cost = None
+    if saved:
+        stages = {k: sum(r[k] for r in sampled) for k in CPU_STAGES}
+        cost = {k: ns / saved for k, ns in stages.items()}
+        cost["total"] = sum(stages.values()) / saved
     return dict(frames=len(frames), intervals=len(intervals), times=times, totals=totals,
+                cpu_ns_per_saved_draw=cost,
                 present_per_second=1e9/times["gap_ns"]["mean"],
                 frames_with_savings=sum(bool(r["saved_draws"]) for r in frames),
                 saved_pct_of_draws=100*totals["saved_draws"]/totals["draws"],
