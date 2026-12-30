@@ -191,6 +191,42 @@ class RipplePixelsTest(unittest.TestCase):
             with patch.object(px, "raw_ppm", side_effect=[blank, after]), self.assertRaises(ValueError):
                 self.run_log(log)
 
+    def test_mac_ff_foot_pairs_real_draw_numbers_with_the_last_pixel(self):
+        directory = self.root / "fold-traces" / "sample"
+        directory.mkdir(parents=True)
+        vs, ps = px.iv_ripple_draw.FF512
+        log = ("IvTrial: city_start ms=40\nIvTrial: puddle_start ms=40 site=21\n"
+               "IvTrial: step_raw ms=80 step=3 player=1 water=1 material=97 foot=1 mode=2\n"
+               "IvTrial: event=ripple_contact ms=80 step=3 player=1 material=97 active=1 "
+               "result=created eligible=1 wheel=0\n"
+               "IvTrial: foot_capture ms=80 first=10 material=97 step=3 trigger=contact\n"
+               "[FF512] post=121 clip=0.05 ratio=30000\n")
+        for n in (10,11,12):
+            stream = trace(n,vs=vs,ps=ps,primitives=4,clip=(20,.0672374,30000,.05),size=(960,540))
+            (directory/f"{n}.bin").write_bytes(stream)
+            count = len(stream)//px.frame_diff.RECORD.size
+            log += (f"IvTrial: event=ripple_submit ms={n*10} host_frame={n-1} feet=1 wheels=0 total=1 "
+                    "vertices=6 player=1 subject=3\n"
+                    f"IvTrial: event=ripple_pixels frame={n} host_frame={n-1} draw=1 primitives=4 status=ok "
+                    "rgb=1 alpha=0 x0=959 y0=539 x1=959 y1=539 max_rgb=2 max_alpha=0 "
+                    "nonfinite=0 mask=1 pair=1 curve=hdr1 raw=1 low=2 high=4\n"
+                    f"[FoldTrace] frame={n} events={count} dropped=0 capture=ok\n")
+            (directory/f"{n}-1.mask").write_bytes(bytes(960*540//8-1)+b"\x80")
+            (directory/f"{n}-1.f16").write_bytes(struct.pack("<6e",2,0,0,4,0,0))
+            for name, value in (("pre",170),("A",204)):
+                (directory/f"{n}-1-{name}.ppm").write_bytes(
+                    b"P6\n960 540\n255\n"+bytes(960*540*3-3)+bytes([value,0,0]))
+        log += "IvTrial: puddle_end ms=140 site=21 crossed=1\nIvTrial: city_end ms=140\n"
+        def verify(text):
+            return px.mac_step(self.root,px.iv_trial.parse(text.splitlines()),text)
+        samples = verify(log)["samples"]
+        self.assertEqual([(r["strongest"]["x"],r["strongest"]["y"]) for r in samples],[(959,539)]*3)
+        for key, value in (("ratio=30000","ratio=16000"), ("draw=1","draw=2"),
+                           ("host_frame=9","host_frame=6"), ("wheels=0","wheels=1"),
+                           ("raw=1","raw=0"), ("capture=ok","capture=partial"), ("step=3","step=4")):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                verify(log.replace(key,value,1))
+
     def test_one_visible_wave_can_belong_to_another_step(self):
         px.pilot.inspect.return_value.update(foot_frames=[20, 21, 22])
         for n in (20, 21, 22):

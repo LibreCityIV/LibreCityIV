@@ -668,7 +668,7 @@ def player_preview(paths, out, size, street, opponent, guard_motion=0, *, city=N
 def run(config, host, out, trial, drill, after_block=False, profile=None, *, adaptive=False,
         street=None, opponent="factory", wave=False, left_only=False, city_mode=None,
         hold_lock=False, guard_motion=0, layer=None, mod_pack=None, watch=None, sunset=False,
-        hands_on=False, run_in=False, scene_clock=False, high_shadows=False):
+        hands_on=False, run_in=False, scene_clock=False, high_shadows=False, foot_frames=False):
     bench.require("GTA4_MAC_MANUAL" not in os.environ, "unset GTA4_MAC_MANUAL")
     bench.require(not out.is_symlink(), "use a new directory")
     out = out.resolve()
@@ -688,6 +688,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     bench.require(drill != "play" or (street and not wave), "use --input play with --street and no --wave")
     bench.require(not run_in or drill == "play", "use --run-in only with --input play")
     city = drill in CITY_LIMITS
+    bench.require(not foot_frames or drill == "puddle", "foot frames require the puddle walk")
     bench.require(not (hands_on and drill == "shelter"), "shelter is a scripted map comparison")
     bench.require(not hands_on or (city and street and not wave and not watch),
                   "use --hands-on only on a street without --wave or --watch-member")
@@ -726,7 +727,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
                                                    "GTA4_MAC_CITY", "GTA4_MAC_CITY_MODE",
                                                    "GTA4_MAC_HOLD_LOCK", "GTA4_MAC_GUARD_MOTION",
                                                    "GTA4_MAC_SUNSET", "GTA4_MAC_RUN_IN", "FOLD_MOD_WATCH",
-                                                   "GTA4_MAC_FF_SCENE_CLOCK", "GTA4_MAC_FF_HIGH_SHADOWS")),
+                                                   "GTA4_MAC_FF_SCENE_CLOCK", "GTA4_MAC_FF_HIGH_SHADOWS",
+                                                   "GTA4_MAC_FOOT_TRACE")),
                   "choose street options on the command line")
     if watch is not None:
         city_mods.watch_name(watch)
@@ -766,6 +768,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         inputs.update(layer=layer, pack=pack)
     if city:
         inputs["city_mode"] = city_mode
+        if drill == "puddle":
+            inputs["foot_frames"] = foot_frames
         inputs["sunset"] = sunset
         inputs["hands_on"] = hands_on
         inputs.update(settings)
@@ -786,6 +790,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         environment["GTA4_MAC_FF_HIGH_SHADOWS"] = "1"
     if scene_clock:
         environment["GTA4_MAC_FF_SCENE_CLOCK"] = "1"
+    if foot_frames:
+        environment["GTA4_MAC_FOOT_TRACE"] = "1"
     environment["GTA4_MAC_DUEL_OPPONENT"] = opponent
     if hold_lock:
         environment["GTA4_MAC_HOLD_LOCK"] = "1"
@@ -823,6 +829,16 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         events = iv_trial.parse(log.splitlines())
         if city:
             summary = city_result(events, street, drill, city_mode, sunset=sunset)
+            if drill == "puddle":
+                if not foot_frames:
+                    bench.require(not events.get("foot_capture") and not events.get("ripple_pixels")
+                                  and not any(out.glob("fold-traces/*/*.bin")), "unexpected diagnostic in walk")
+                elif city_mode and pack and pack["tier"] == "shaders":
+                    from ripple_pixels import mac_step
+                    summary["water_pixels"] = mac_step(out, events, log)
+                else:
+                    bench.require(len(events["foot_capture"]) == 1 and not events.get("ripple_pixels")
+                                  and len(list(out.glob("fold-traces/*/*.bin"))) == 3, "missing step control")
             first = int(events["city_start"][0]["host_frame"])
             last = int(events["city_end"][0]["host_frame"])
         else:
@@ -871,6 +887,7 @@ if __name__ == "__main__":
     p.add_argument("--watch-member", help="observe one CE archive member at both ends of a city take")
     p.add_argument("--sunset", action="store_true", help="sunny 17:49 control for a dry street")
     p.add_argument("--scene-clock", action="store_true", help="use CE forced time for FF weather too")
+    p.add_argument("--foot-frames", action="store_true", help="capture the first valid puddle step, may stall")
     p.add_argument("--high-shadows", action="store_true", help="request and verify CE Very High shadows")
     p.add_argument("--hands-on", action="store_true", help="control the player for a minute in a city scene")
     p.add_argument("--guard", action="store_true")
@@ -904,7 +921,7 @@ if __name__ == "__main__":
                        city_mode=args.city_mode, hold_lock=args.hold_lock, guard_motion=args.guard_motion,
                        layer=args.layer, mod_pack=args.mod_pack, watch=args.watch_member, sunset=args.sunset,
                        hands_on=args.hands_on, run_in=args.run_in, scene_clock=args.scene_clock,
-                       high_shadows=args.high_shadows)
+                       high_shadows=args.high_shadows, foot_frames=args.foot_frames)
         print(json.dumps(observed, indent=2))
     except (OSError, ValueError, RuntimeError, KeyError, TypeError, IndexError, subprocess.SubprocessError) as error:
         p.error(str(error))

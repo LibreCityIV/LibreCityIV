@@ -16,7 +16,7 @@ import iv_trial
 import pass953_inspect as pilot
 import pass953_pair
 from pass953_inspect import require
-from playground_framing import HEIGHT, WIDTH, HEADER
+from playground_framing import HEIGHT, WIDTH
 
 
 # Fixed before the pixel experiment, using the original 953 gate. This is
@@ -27,15 +27,16 @@ MARKER = re.compile(r"\[FoldTrace\] frame=(\d+) events=(\d+) dropped=0 capture=o
 LIFE_MS = 680  # iv_ripples.c, including the tail that can round down to zero alpha
 
 
-def describe(data):
+def describe(data, *, size=(WIDTH, HEIGHT)):
     """Top row first, least significant bit on the left. Bounds are inclusive."""
-    require(len(data) == MASK_BYTES, "wrong RGB mask length")
+    w, h = size
+    require(w > 0 and h > 0 and not w % 8 and len(data) == w*h//8, "wrong RGB mask length")
     left, top, width, height = ROAD
     rgb = road = 0
     column_bits = 0
     y0 = y1 = -1
-    stride = WIDTH // 8
-    for y in range(HEIGHT):
+    stride = w // 8
+    for y in range(h):
         row = int.from_bytes(data[y*stride:(y+1)*stride], "little")
         if not row:
             continue
@@ -52,18 +53,19 @@ def describe(data):
                 sha256=hashlib.sha256(data).hexdigest())
 
 
-def raw_ppm(path):
+def raw_ppm(path, *, size=(WIDTH, HEIGHT)):
     raw = pilot.regular(path).read_bytes()
-    require(raw.startswith(HEADER) and len(raw) == len(HEADER) + 3*WIDTH*HEIGHT, "wrong P6 layout")
-    return raw[len(HEADER):]
+    header = f"P6\n{size[0]} {size[1]}\n255\n".encode()
+    require(raw.startswith(header) and len(raw) == len(header) + 3*size[0]*size[1], "wrong P6 layout")
+    return raw[len(header):]
 
 
-def verify_preview(before, after, data):
+def verify_preview(before, after, data, *, width=WIDTH):
     # Quantization can lose small changes, but cannot create new ones.
     changed = peak = 0
-    for row in range(0, len(before), 3*WIDTH):
-        a = before[row:row+3*WIDTH]
-        b = after[row:row+3*WIDTH]
+    for row in range(0, len(before), 3*width):
+        a = before[row:row+3*width]
+        b = after[row:row+3*width]
         if a == b:
             continue
         for offset in range(0, len(a), 3):
@@ -77,7 +79,7 @@ def verify_preview(before, after, data):
     return dict(rgb8=changed, max_rgb8=peak)
 
 
-def verify_samples(path, before, after, data, event):
+def verify_samples(path, before, after, data, event, *, width=WIDTH):
     """Recompute the reported extrema and the HDR previews at every marked pixel."""
     count = int(event["rgb"])
     require(event["curve"] == "hdr1" and int(event["raw"]) == int(count != 0),
@@ -109,7 +111,7 @@ def verify_samples(path, before, after, data, event):
                     low, high = min(low, v, w), max(high, v, w)
                     if abs(v-w) > peak:
                         peak = abs(v-w)
-                        sample = dict(x=pos % WIDTH, y=pos // WIDTH, before=a, after=b)
+                        sample = dict(x=pos % width, y=pos // width, before=a, after=b)
     else:
         require(not path.exists(), "unexpected samples for empty mask")
     for key, value in (("low", low), ("high", high), ("max_rgb", peak)):
@@ -119,19 +121,23 @@ def verify_samples(path, before, after, data, event):
                 brighter=brighter, darker=darker, mixed=count-brighter-darker)
 
 
-def pixels(trace, draw, event):
+def pixels(trace, draw, event, *, mac_foot=False):
+    size = (960, 540) if mac_foot else (WIDTH, HEIGHT)
+    w, h = size
     require(event["status"] == "ok" and event["mask"] == "1", "probe or mask write failed")
     require(all(int(event[k]) == draw[k] for k in ("frame", "draw", "primitives")),
             "pixel probe does not match the recorded strip")
     require(int(event["nonfinite"]) == 0, "non-finite FP16 change")
     stem = f"{draw['frame']}-{draw['draw']}"
-    data = pilot.regular(trace / (stem + ".mask"), MASK_BYTES).read_bytes()
-    values = describe(data)
+    data = pilot.regular(trace / (stem + ".mask"), w*h//8).read_bytes()
+    values = describe(data, size=size)
+    if mac_foot:
+        del values["road_rgb"]  # The Fold road rectangle is outside this camera.
     require(int(event["rgb"]) == values["rgb"] and
             [int(event[k]) for k in ("x0", "y0", "x1", "y1")] == values["bounds"],
             "RGB mask disagrees with device count or bounds")
     alpha = int(event["alpha"])
-    require(0 <= alpha <= WIDTH * HEIGHT, "invalid alpha count")
+    require(0 <= alpha <= w * h, "invalid alpha count")
     peaks = {}
     for key, count in (("max_rgb", values["rgb"]), ("max_alpha", alpha)):
         delta = iv_trial.number(event[key])
@@ -142,11 +148,11 @@ def pixels(trace, draw, event):
             "incomplete FP16 probe metadata")
     if "pair" in event:
         require(event["pair"] == "1", "RT0 preview capture failed")
-        before, after = [raw_ppm(trace / f"{stem}-{name}.ppm") for name in ("pre", "A")]
-        values.update(verify_preview(before, after, data))
+        before, after = [raw_ppm(trace / f"{stem}-{name}.ppm", size=size) for name in ("pre", "A")]
+        values.update(verify_preview(before, after, data, width=w))
         require(values["max_rgb8"] <= math.ceil(peaks["max_rgb"] * 255), "impossible preview change")
         if "curve" in event:
-            values.update(verify_samples(trace / (stem + ".f16"), before, after, data, event))
+            values.update(verify_samples(trace / (stem + ".f16"), before, after, data, event, width=w))
     return dict(**draw, **values, **peaks, alpha=alpha)
 
 
@@ -185,6 +191,11 @@ def player_trigger(events, frames):
     require(walk["site"] == end["site"] and
             end["crossed"] == "1" and iv_trial.number(end["along"]) >= 1.9,
             "step outside the completed walk")
+    return player_contact(events, trigger, walk)
+
+
+def player_contact(events, trigger, walk):
+    """Match the actual foot, support material and first accepted ring in a walk."""
     def matches(r):
         return (r.get("step") == trigger["step"] and r.get("player") == "1"
                 and r["ms"] == trigger["ms"] and r["material"] == trigger["material"])
@@ -220,6 +231,46 @@ def player_waves(events, trigger):
     """Include the previous walk. Count creations even if absent from the strip."""
     return sum(r.get("player") == "1" and r["result"] == "created"
                and r["ms"] > trigger["ms"] - LIFE_MS for r in events["ripple_contact"])
+
+
+def mac_step(out, events, log):
+    """Three full Mac FF frames for one player step. No phone or final-image claim."""
+    trigger, = events["foot_capture"]
+    walk, = events["puddle_start"]
+    end, = events["puddle_end"]
+    require(walk["ms"] <= trigger["ms"] < end["ms"] and walk["site"] == end["site"] == "21"
+            and end["crossed"] == "1" and trigger["material"] in ("96", "97"), "wrong walk")
+    contact = player_contact(events, trigger, walk)
+    first = int(trigger["first"])
+    frames = list(range(first, first+3))
+    require(first > 0 and [int(r["frame"]) for r in events["ripple_pixels"]] == frames,
+            "expected three consecutive Mac ripple samples")
+    trace, = (out / "fold-traces").iterdir()
+    require({p.name for p in trace.glob("*.bin")} == {f"{n}.bin" for n in frames},
+            "unexpected Mac command streams")
+    # Check the clip range during the walk, not during loading or teardown.
+    street = log.partition("IvTrial: city_start ")[2].partition("IvTrial: city_end ")[0]
+    samples = [dict(p.split("=", 1) for p in line.split() if "=" in p)
+               for line in street.splitlines() if "[FF512] post=" in line]
+    frusta = {(iv_trial.number(r["clip"]),iv_trial.number(r["ratio"])) for r in samples}
+    require(len(frusta) == 1, "missing or ambiguous FF street camera")
+    near, ratio = frusta.pop()
+    result = []
+    for n, event in zip(frames, events["ripple_pixels"], strict=True):
+        data = frame_diff.read(trace / f"{n}.bin")
+        require(data[-1].frame == n and f"[FoldTrace] frame={n} events={len(data)} dropped=0 capture=ok" in log,
+                "incomplete Mac foot frame")
+        strip = iv_ripple_draw.ff512_foot(data, frustum=(near,near*ratio))
+        require(strip.states["state.rt01"].args[1:4] == (960,540,113), "wrong Mac foot target")
+        # Mac host_frame counts finished Presents. Both events describe the next one.
+        submit, = [r for r in events["ripple_submit"] if int(r["host_frame"])+1 == n]
+        require(int(event["host_frame"])+1 == n and submit["subject"] == "3" and submit["wheels"] == "0"
+                and submit["feet"] == submit["total"] == submit["player"] == "1" and submit["vertices"] == "6"
+                and 0 <= submit["ms"]-contact["ms"] < LIFE_MS and event.get("curve") == "hdr1",
+                "strip does not match the foot submission")
+        draw = dict(frame=n, draw=strip.number, primitives=strip.call.args[3])
+        result.append(pixels(trace, draw, event, mac_foot=True))
+    return dict(contact=contact, near=near, far=near*ratio, samples=result)
 
 
 def foot_draw(n, draws, submit, trigger):

@@ -262,7 +262,8 @@ static int city_puddle(struct fold_drive_call *d,uint32_t ms,int end) {
     } else {
         PASS953_LOG("puddle_start ms=%u site=%u material=%u x=%.3f y=%.3f z=%.3f",
                     ms,p->id,h.material,p->x,p->y,h.z);
-        pass953_subject(3);
+        if (getenv("GTA4_MAC_FOOT_TRACE")) pass953_subject(3);
+        else gta4_ripple_subject(3); /* No full frames or readback in the movie. */
     }
     return 1;
 }
