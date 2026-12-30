@@ -4,6 +4,45 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-contact-use"></a>
+## 30 December 2026 · Trained contact searches on the road
+
+Fold8 USB Lab3 High 2040×1540. A and K use the [two signed USE packages](#lab-lift-use) with corrected return publication, A `1c07e57`, K `41baab0`. Separate training. Same Clip Capture off, PS12, R32, Z24, Turnip, navigation wake, reserve, absolute sleep and FoldProfiler. No WVP or mixer change. The only additional observer sampled guest stacks at 251 Hz with no scheduler trace.
+
+**On the road.** 100 windows of 1.7 seconds inside each 190 s drive. Distance in m at either end of the observation. Initial live and peak SKIN in °C, highest thermal status. Count every displayed interval over 49.9 ms. Process ticks cover blocks of six windows and the last four. Render uses the thread clock between Present boundaries. Both CPU times and the GPU meter estimate are per display interval.
+
+| r4gate | Distance | SKIN / status | Intervals / long / max ms | FPS | Process / Render ms | GPU Mcycles |
+| --- | --- | --- | --- | --- | --- | --- |
+| 38 A | 37.352–736.626 | 34.1 / 39.9 / 0 | 5100 / 0 / 41.67 | 30.000 | 49.972 / 10.915 | 7.551 |
+| 39 K | 38.144–843.781 | 34.4 / 40.1 / 1 | 5099 / 2 / 50.00 | 30.000 | 49.914 / 10.797 | 7.400 |
+| 40 K | 38.371–769.831 | 34.0 / 40.2 / 1 | 5099 / 3 / 58.31 | 30.000 | 49.337 / 10.617 | 7.528 |
+| 42 A | 37.576–872.498 | 34.1 / 39.7 / 0 | 5099 / 4 / 74.93 | 29.994 | 50.308 / 10.803 | 7.393 |
+
+**[Call scope](#r4-call-scope).** Process names were absent from this trace. The first host query required a name and rejected the result. Recovered from the same bytes. Every recorded stack had to match one observed guest process, with its game thread present and the mapped game library matching the sealed build ID. No lost trace packets reported. Excluded the initial display boundary from the denominator and retained all unwind errors in the table. CPU estimate in ms = samples × 1000 / (251 × intervals).
+
+| Run | Samples / unwind errors | Parent | Support / simplex | Children % of parent | Children / remainder / parent ms |
+| --- | --- | --- | --- | --- | --- |
+| 38 | 64582 / 4249 | 2941 | 1256 / 543 | 61.17 | 1.405 / 0.892 / 2.297 |
+| 39 | 64555 / 4256 | 2592 | 1158 / 316 | 56.87 | 1.152 / 0.874 / 2.025 |
+| 40 | 63920 / 4356 | 2573 | 1157 / 334 | 57.95 | 1.165 / 0.845 / 2.010 |
+| 42 | 65094 / 4376 | 2917 | 1199 / 613 | 62.12 | 1.416 / 0.863 / 2.279 |
+
+Each child was inside `01199040`, never alongside the other. K inlines leaf work, so use inclusive costs for `01153270` and `011A8E40`. In 38 the children had 321 and 246 samples in deeper frames. In 39 and 40 none were deeper. No reported unwind error included these three functions. A lost ancestor is still possible. The samples cannot count actual calls.
+
+**Incomplete control.** Attempt 41 stopped at 152.000 s on goal 2 when IS_CHAR_IN_CAR returned false. The last 18 driving polls had signal zero and speed below 0.4 m/s. The last position was 181 m from the [other goal 2 failure](#lab-wvp-blocks). No common cause established. Excluded the incomplete drive. Verified the clean exit, profile, settings, slot set and reference 150 before repeating A.
+
+**Displayed gaps.** On [the preceding display plus one period proxy](../RECOMP-PLAN.md#measure), six of nine were on time for both requested and reported ready fields. Three were late on both. In 42 one zero-ready record preceded the completed display at +75.204 s, counted once with a 70.78 ms gap. The other three completed drives had zero replacements. Readiness in this table cannot establish fence completion. Audio reports had queue depth 7–10, no increment in the cumulative underrun count and no ordering error, deadlock or backend error. Clean shutdown and recovery on every attempt.
+
+**Cost.** Subtract K from A in both orders. Child share fell by 4.30 and 4.17 percentage points. The combined children cost 0.254 and 0.251 ms less, with 0.019 and 0.018 ms less in the rest of the parent. Including the whole parent gives 0.272 and 0.269 ms less. Process CPU fell by 0.059 and 0.971 ms. Repeating A alone differed by 0.335 ms and K by 0.577 ms. Movement differs and power state was not freshly recorded during these windows.
+
+Same approach, uninterrupted motion, full-window separation at most 10 m, 3 m/s and 10 degrees. Limit differences in draws, states and constants per Present to 5% of the smaller. Ordered one-to-one pairing left 25 and 26 windows. The simplex change was +0.172 and +0.173 ms, support −0.041 and +0.082, parent +0.020 and +0.291. Halving the workload tolerance left 13 and 18, with parent −0.433 and +0.045. No complete process tick block matched. Measure process ticks at each display window next time. Keep K as a local candidate. Whole-process benefit, energy, display tails and sustained heat remain unqualified.
+
+**Other CPU work.** For visibility, reconstructed entry counts in the original [training drives](#lab-lift-use) after LLVM PGO use and at final IR. At the two grid callers combined, 31,338,600 and 32,754,117 calls of `01477990` produced 7,419,287 and 7,894,359 nonzero outputs. Each matched entries to both `014777F0` and `01478680`. Profile totals span startup to shutdown. Runtime found only 0.5–1.5% fewer instructions in the physics chain at `010169B0` for more native stack traffic. Changing channel masks removed the gain from normalization reuse. Keep this chain unchanged.
+
+**Pilot 2 of 2.** Ready at 20:33:34 UTC. At 21:20:09, after 46 min 35 s including the preceding series, selected corrected RET as the control and K for a combined test only. One scripted loss of vehicle, no protective stop. One preventable host read failure on missing process names, resolved without a new drive. Performance reproduced both orders, including opposing results on goals 1 and 2. Core verified the trained builds on Fold8. The next uninstrumented comparison still needs the signed combined candidate. Scenarios supplied `6191ae7`, checked by Core on isolated Lab3 `5b5eb86` on the host.
+
+Together with [the first series](#lab-wvp-blocks), host alternatives and gameplay preparation progressed during the device work. The series had different workloads and no control for organization. Keep independent ownership, first-use tests on actual inputs and one prepared next step. Retire the planning percentages and elapsed-time exercise.
+
 <a id="r4-traversal"></a>
 ## 30 December 2026 · Bound two small candidates before changing the engine
 
