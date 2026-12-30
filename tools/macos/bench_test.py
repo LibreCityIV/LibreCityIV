@@ -147,6 +147,7 @@ class BenchTest(unittest.TestCase):
         for own,other,fight,lock,result in (("00000000","34d37bbd","01","0","5ce748e1"),
                                              ("00000000","fb079a68","01","0","320c2c27"),
                                              ("00000000","f8ca225d","01","0","027479ca"),
+                                             ("00000000","f8ca225d","01","1","027479ca"),
                                              ("00000000","14134882","01","1","93ea53db"),
                                              ("5f7c662e","34d37bbd","11","1","5ce748e1")):
             hit = dict(ms=210,hp="192,200",d=".565",fight=fight,lock=lock,moves=own+","+other)
@@ -155,7 +156,10 @@ class BenchTest(unittest.TestCase):
                 return dict(duel=[h,dict(ms=243)],duel_guard=guards,duel_trade=[row])
             duel.check_trades(sample(hit,task), 64)
             duel.check_trades(sample(hit,task), 127)
-            for mode,h,row in ((63,hit,task), (64,dict(hit,lock=str(1-int(lock))),task),
+            if other != "f8ca225d":
+                with self.assertRaises(ValueError):
+                    duel.check_trades(sample(dict(hit,lock=str(1-int(lock))),task), 64)
+            for mode,h,row in ((63,hit,task), (64,dict(hit,fight="11",moves="00000000,f8ca225d"),task),
                                (64,dict(hit,fight="10"),task), (64,dict(hit,hp="99,200"),task),
                                (64,dict(hit,d="3.1"),task), (64,hit,dict(task,npc="1")),
                                (64,hit,dict(task,ms=244)), (64,hit,dict(task,result="00000000"))):

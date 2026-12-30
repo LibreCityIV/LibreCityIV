@@ -866,6 +866,7 @@ def check_trades(events, guard_motion):
     entry = {("01","0","00000000,34d37bbd"): "5ce748e1",
              ("01","0","00000000,fb079a68"): "320c2c27",
              ("01","0","00000000,f8ca225d"): "027479ca",
+             ("01","1","00000000,f8ca225d"): "027479ca",
              ("01","1","00000000,14134882"): "93ea53db",
              ("11","1","5f7c662e,34d37bbd"): "5ce748e1"}
     pending = {r["ms"] for r in events["duel_guard"] if r.get("entry") == "1"}
