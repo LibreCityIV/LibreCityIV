@@ -16,6 +16,17 @@ static inline bool gta4_weather_gust_asset(bool ff512_shaders, gta4_weather_asse
                          : check(path, 24983, UINT64_C(0x6bbb4e474eb80684));
 }
 
+/* Only the update pass is equivalent. The FF streak renderer reads the
+ * camera and frame constants even when all emitters come from IV. */
+static inline bool gta4_weather_rain_assets(bool ff512_shaders, bool ff_constants_ready,
+                                           gta4_weather_asset_check check) {
+    if (ff512_shaders && !ff_constants_ready) return false;
+    if (!gta4_weather_gust_asset(ff512_shaders, check)) return false;
+    const char *path = "common/shaders/win32_30_nv8/gta_rmptfx_gpurender.fxc";
+    return ff512_shaders ? check(path, 16791, UINT64_C(0x9d4a5d64dca3a224))
+                         : check(path, 20121, UINT64_C(0xb6719307a77d2133));
+}
+
 /* FF's directional lighting still reads ReflectionParams.y, but requires
  * the FF viewport and frame uploads. Keep the native pass schedule. The
  * separate waterFx path and forced wet pass are only verified on CE. */

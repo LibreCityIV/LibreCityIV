@@ -15,10 +15,12 @@ enum {
 };
 static unsigned queries;
 static unsigned opens;
-static size_t asset_size;
-static uint64_t asset_hash;
+static size_t asset_size, render_size;
+static uint64_t asset_hash, render_hash;
 static bool check_asset(const char *path, size_t length, uint64_t hash) {
     ++opens;
+    if (!strcmp(path, "common/shaders/win32_30_nv8/gta_rmptfx_gpurender.fxc"))
+        return length == render_size && hash == render_hash;
     assert(!strcmp(path, "common/shaders/win32_30_nv8/gpuptfx_update.fxc"));
     return length == asset_size && hash == asset_hash;
 }
@@ -27,15 +29,27 @@ static void check_profiles(void) {
     for (int ff = 0; ff < 2; ++ff) {
         asset_size = ff ? 17335 : 24983;
         asset_hash = ff ? UINT64_C(0xedfa2317e5b964a3) : UINT64_C(0x6bbb4e474eb80684);
-        assert(gta4_weather_gust_asset(ff, check_asset));
+        render_size = ff ? 16791 : 20121;
+        render_hash = ff ? UINT64_C(0x9d4a5d64dca3a224) : UINT64_C(0xb6719307a77d2133);
+        assert(gta4_weather_rain_assets(ff, true, check_asset));
+        assert(opens == 2);
+        opens = 0;
+        assert(gta4_weather_rain_assets(ff, false, check_asset) == !ff);
+        assert(opens == (ff ? 0 : 2));
+        opens = 0;
+        render_hash ^= 1;
+        assert(!gta4_weather_rain_assets(ff, true, check_asset));
+        assert(opens == 2);
+        opens = 0;
         assert(!gta4_weather_gust_asset(!ff, check_asset));
         ++asset_size;
         assert(!gta4_weather_gust_asset(ff, check_asset));
         --asset_size;
         asset_hash ^= 1;
         assert(!gta4_weather_gust_asset(ff, check_asset));
+        assert(opens == 3); /* no fallback to another path or profile */
+        opens = 0;
     }
-    assert(opens == 8); /* no fallback to another path or profile */
 }
 
 static int writable = 1;
