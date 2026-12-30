@@ -14,15 +14,24 @@ import sys
 
 PACKAGE = "com.gta4recomp.fold8"
 LAB_PACKAGE = PACKAGE + ".lab"
-LAYER = re.compile(r"(?:[\da-fA-F]+ +)?SurfaceView\[(?P<package>com\.gta4recomp\.fold8(?:\.lab)?)/"
-                   r"com\.gta4recomp\.MainActivity\]@\d+\(BLAST\)#\d+")
+
+
+def _layers(*packages):
+    names = "|".join(map(re.escape, packages))
+    return re.compile(r"(?:[\da-fA-F]+ +)?SurfaceView\[(?P<package>" + names + r")/"
+                      r"com\.gta4recomp\.MainActivity\]@\d+\(BLAST\)#\d+")
+
+
+LAYER = _layers(PACKAGE, LAB_PACKAGE)
+# Accept the isolated Lab3 archives without expanding the live collector's allowlist.
+RECORDED_LAYER = _layers(PACKAGE, LAB_PACKAGE, PACKAGE + ".lab3")
 XLAYER = re.compile(r"X\+\+ window#\d+")
 FIELDS = ("run i phase overlap duplicates intervals duration_s p95_ms max_ms "
           "over_49_9_ms over_66_5_ms quiet_inner peaks_window_s peaks_run_s").split()
 
 
 def native_package(layer):
-    match = LAYER.fullmatch(layer)
+    match = RECORDED_LAYER.fullmatch(layer)
     if not match:
         raise ValueError("expected the Fold8 game BLAST SurfaceView")
     return match["package"]

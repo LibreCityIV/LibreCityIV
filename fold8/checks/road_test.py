@@ -46,6 +46,80 @@ def fixture(root, count, winlator=False, *, shift_s=0, drive=False):
     (root / "sf.jsonl").write_text("\n".join(meta))
 
 
+class ProcessTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)/"run"
+        fixture(self.root, 3)
+        (self.root/"pid").write_text("123\n")
+        (self.root/"clock-tick").write_text("250\n")
+        for i in range(4):
+            self.write(i)
+
+    def write(self, i, *, pid=123, start=80, user=None, lag=.03, width=.01):
+        user = user if user is not None else 300+90*i
+        # The command name ends in a right parenthesis. Ignore child CPU fields.
+        values = ["S"] + ["0"]*10 + [str(user), str(30+10*i), str(i*600)] + ["0"]*5 + [str(start)]
+        line = f"{pid} (game (scene)) " + " ".join(values)
+        lo = i+1+lag
+        (self.root/f"ticks{i:02}.txt").write_text(
+            f"{lo:.2f} 0\n{line}\n{lo+width:.2f} 0\n")
+
+    def test_accumulation_and_unchanged_default(self):
+        old = next(road.analyze(self.root, False))
+        full, first, last = road.analyze(self.root, False, process=True)
+        self.assertEqual(full, {**old, **{k: v for k, v in full.items() if k.startswith("process_")}})
+        self.assertNotIn("process_hz", old)
+        self.assertEqual(full["process_ticks"], 300)
+        self.assertEqual(full["process_hz"], 250)
+        self.assertEqual(full["process_cpu_ms"], 1200)
+        self.assertEqual(full["process_cpu_ms"], first["process_cpu_ms"] + last["process_cpu_ms"])
+        self.assertAlmostEqual(full["process_cpu_ms_per_display"], 1200/full["n"])
+        self.assertAlmostEqual(first["process_start_width_ms"], 10)
+        self.assertAlmostEqual(last["process_end_lag_ms"], 40)
+
+    def test_cli_and_delayed_boundary(self):
+        self.write(2, lag=.25)
+        data = subprocess.check_output([sys.executable, "-B", road.__file__, "--arm", self.root,
+                                        "--process", "--windows"], text=True)
+        windows = list(csv.DictReader(io.StringIO(data)))
+        self.assertEqual(len(windows), 3)
+        self.assertEqual([x["process_ticks"] for x in windows], ["100"]*3)
+        self.assertEqual([bool(x["process_cpu_ms_per_display"]) for x in windows], [True, False, False])
+        self.assertAlmostEqual(float(windows[1]["process_end_lag_ms"]), 260)
+        self.assertNotIn("game (scene)", data)
+
+    def test_identity_reset_and_brackets(self):
+        for changed in (dict(pid=124), dict(start=81), dict(user=200), dict(lag=-.02),
+                        dict(width=-.02), dict(width=1.1)):
+            with self.subTest(**changed):
+                self.write(1, **changed)
+                with self.assertRaises(ValueError):
+                    list(road.analyze(self.root, False, process=True))
+
+    def test_missing_counter_and_invalid_rate(self):
+        (self.root/"clock-tick").write_text("0")
+        with self.assertRaises(ValueError):
+            next(road.analyze(self.root, False, process=True))
+        (self.root/"clock-tick").write_text("100")
+        (self.root/"ticks02.txt").unlink()
+        with self.assertRaises(OSError):
+            next(road.analyze(self.root, False, process=True))
+        self.assertEqual(len(list(road.analyze(self.root, False))), 3)
+
+    def test_bad_stat_or_uptime_has_anonymous_error(self):
+        path = self.root/"ticks01.txt"
+        data = path.read_text()
+        for bad in (data.replace(" 390 ", " private "), data.replace("2.03 0", ""),
+                    data.replace("2.03", "nan"), data.replace("2.04", "inf")):
+            with self.subTest():
+                path.write_text(bad)
+                with self.assertRaises(ValueError) as error:
+                    list(road.analyze(self.root, False, process=True))
+                self.assertNotIn("private", str(error.exception))
+
+
 class RoadTest(unittest.TestCase):
     def test_long_interval_split_at_nominal_30fps(self):
         events = [(10**16, 0, 0)]

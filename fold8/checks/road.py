@@ -70,13 +70,63 @@ def summarize(times, meters):
                 **clock_probe.describe(times), **resources, **shares, **long_intervals(times))
 
 
-def analyze(root, winlator, *, per_window=False):
+def process_samples(root, meters):
+    """Read the process counters bracketed by two /proc/uptime reads."""
+    pid = (root / "pid").read_text().strip()
+    tick = (root / "clock-tick").read_text().strip()
+    if not pid.isdecimal() or int(pid) <= 0 or not tick.isdecimal() or int(tick) <= 0:
+        raise ValueError("invalid process or tick rate")
+    samples = []
+    for i, meter in enumerate(meters):
+        lines = (root / f"ticks{i:02}.txt").read_text().splitlines()
+        if len(lines) != 3:
+            raise ValueError("missing process sample bracket")
+        # comm can contain spaces and closing parentheses. Number from field 3.
+        before, stat, after = lines
+        left, close, rest = stat.rpartition(")")
+        fields = rest.split()
+        if not close or not left.startswith(pid + " (") or len(fields) < 20:
+            raise ValueError("unexpected process sample")
+        try:
+            utime, stime, start = (int(fields[n-3]) for n in (14, 15, 22))
+            lo, hi = (float(line.split()[0]) for line in (before, after))
+        except (ValueError, IndexError):
+            raise ValueError("invalid process counters or timestamps") from None
+        if not (0 < meter[0] <= lo <= hi < float("inf") and min(utime, stime, start) >= 0):
+            raise ValueError("invalid process sample bounds")
+        if samples:
+            prev, u, v, _, end = samples[-1]
+            if start != prev or utime < u or stime < v or lo <= end:
+                raise ValueError("restarted process or reversed counters")
+        samples.append((start, utime, stime, lo, hi))
+    return int(tick), samples
+
+
+def process_cost(process, meters, first, last, displays, seconds):
+    """Use cumulative endpoints so a shared boundary cancels within a group."""
+    hz, samples = process
+    _, user, kernel, lo, hi = samples[first-1]
+    _, u, k, begin, end = samples[last]
+    ticks = u-user + k-kernel
+    ms = 1000*ticks/hz
+    start_lag = hi-meters[first-1][0]
+    end_lag = end-meters[last][0]
+    # Same 200 ms span tolerance as the GPU meter. Bound both endpoints too.
+    close = max(start_lag, end_lag, abs(begin-hi-seconds), abs(end-lo-seconds)) <= .20
+    return dict(process_hz=hz, process_ticks=ticks, process_cpu_ms=ms,
+                process_cpu_ms_per_display=ms/displays if close else None,
+                process_start_lag_ms=1000*start_lag, process_end_lag_ms=1000*end_lag,
+                process_start_width_ms=1000*(hi-lo), process_end_width_ms=1000*(end-begin))
+
+
+def analyze(root, winlator, *, per_window=False, process=False):
     rows = cadence.analyze(root, periods=True, winlator=winlator)
     sections = list(ranges(len(rows), per_window))
     replacements = {}
     times = cadence.triplets(root, rows, replacements=replacements)
     edges = [0, *accumulate(r["intervals"] for r in rows)]
     meters = [versus.meter(root / f"meters{i:02}.txt") for i in range(len(rows)+1)]
+    samples = process_samples(root, meters) if process else None
     for section, first, last in sections:
         selected = rows[first-1:last]
         # Include the preceding display as the interval origin, never as a
@@ -87,6 +137,9 @@ def analyze(root, winlator, *, per_window=False):
         if per_window:
             details = {k: selected[0][k] for k in ("i", "phase", "overlap", "begin_period_ns",
                                                      "end_period_ns")}
+        if samples:
+            details.update(process_cost(samples, meters, first, last, len(block)-1,
+                                        (block[-1][0]-block[0][0])/1e9))
         yield dict(run=rows[0]["run"], platform="Winlator" if winlator else "ARM64",
                    section=section, **details, first=first, last=last, windows=len(selected),
                    active_windows=sum(r["phase"] == "active" for r in selected),
@@ -98,6 +151,7 @@ def analyze(root, winlator, *, per_window=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--windows", action="store_true", help="one row per measured window")
+    parser.add_argument("--process", action="store_true", help="include per-boundary game CPU ticks")
     parser.add_argument("--arm", type=Path, nargs="+", default=[])
     parser.add_argument("--winlator", type=Path, nargs="+", default=[])
     args = parser.parse_args()
@@ -106,7 +160,8 @@ def main():
         parser.error("specify unique run names")
     try:
         cadence.same_package(args.arm)
-        rows = [r for p in roots for r in analyze(p, p in args.winlator, per_window=args.windows)]
+        rows = [r for p in roots for r in analyze(
+            p, p in args.winlator, per_window=args.windows, process=args.process)]
     except (ValueError, IndexError, OSError, OverflowError) as exc:
         parser.error(exc.strerror if isinstance(exc, OSError) else str(exc))
     writer = csv.DictWriter(sys.stdout, fieldnames=rows[0].keys(), lineterminator="\n")

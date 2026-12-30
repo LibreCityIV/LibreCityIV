@@ -57,6 +57,30 @@ class PackageTest(unittest.TestCase):
         (b/"layer").write_text(LAB.replace("#42", "#62"))
         drive_series.validate([left, drive_series.load(b, *args)], False)
 
+    def test_lab3_archive_only(self):
+        lab3 = LAYER.replace("fold8/", "fold8.lab3/")
+        package = cadence.PACKAGE + ".lab3"
+        self.assertEqual(cadence.native_package(lab3), package)
+        for suffix in (".lab2", ".lab30", ".lab3.debug", ".lab3x"):
+            with self.assertRaises(ValueError):
+                cadence.native_package(lab3.replace(".lab3", suffix))
+        with self.assertRaises(ValueError):
+            cadence.canonical_layer("RequestedLayerState{" + lab3 + " parentId=1}", package)
+        a, b = self.root/"a", self.root/"b"
+        args = mock.OFFSETS, timezone.utc, (0, 250), 100
+        for root, offset in ((a, 0), (b, 300)):
+            capture(root, False, offset)
+            (root/"layer").write_text(lab3)
+        cadence.same_package([a, b])
+        left = drive_series.load(a, *args)
+        drive_series.validate([left, drive_series.load(b, *args)], False)
+        for other in (LAYER, LAB):
+            (b/"layer").write_text(other)
+            with self.assertRaisesRegex(ValueError, "packages differ"):
+                cadence.same_package([a, b])
+            with self.assertRaisesRegex(ValueError, "packages differ"):
+                drive_series.validate([left, drive_series.load(b, *args)], True)
+
     def test_perfetto_filters_with_both_processes(self):
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)
