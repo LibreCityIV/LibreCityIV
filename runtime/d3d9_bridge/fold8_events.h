@@ -25,6 +25,9 @@ inline void registered(uint32_t va, const ObjEntry &e) {
 #endif
     fold_batch::resource([&](auto &cache) {
         using fold_batch::Kind;
+#ifdef GTA4_FOLD_PACK_PROOF
+        if constexpr (requires { cache.fresh(va); }) cache.fresh(va);
+#endif
         if (e.kind == GTA4_D3D9_KIND_VDECL)
             cache.create(va, e.ptr, Kind::Layout, 0);
         if (!e.length_bytes || e.usage & D3DUSAGE_DYNAMIC) return;

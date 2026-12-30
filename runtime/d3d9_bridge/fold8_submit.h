@@ -1,6 +1,10 @@
 #pragma once
 #include "fold8_batch_draw.h"
 #include "fold8_shadow_check.h"
+#if defined(__ANDROID__) && defined(GTA4_FOLD_ALPHA)
+#define GTA4_FOLD_PACK_PROOF 1
+#include "fold8_pack_proof.h"
+#endif
 #include "fold8_shadow_timer.h"
 #include <optional>
 #include <unordered_set>
@@ -74,7 +78,7 @@ public:
 // the private pair sees the proposed submission. "abba" and "on" use the
 // very same submitter on the game's pair, with no readback or duplication.
 class Submitter {
-    enum class Mode { Off, Check, Post, Abba, On };
+    enum class Mode { Off, Check, Post, Abba, On, Pack };
     Mode mode = Mode::Off;
     static constexpr uint32_t block = 150, total = 8 * block;
     std::recursive_mutex gate;
@@ -88,6 +92,10 @@ class Submitter {
     std::atomic<uint32_t> calls{0};
     std::mutex resources;
     Cache cache;
+#ifdef GTA4_FOLD_PACK_PROOF
+    PackStream stream{resources};
+    PackProof proof{stream, resources};
+#endif
     DrawQueue queue;
     Sources pending;
     ShadowCheck check;
@@ -147,6 +155,11 @@ class Submitter {
     }
     void fail(const char *where) {
         if (!broken) std::fprintf(stderr, "[FoldBatch] failure frame=%u pass=%u stage=%s\n", frame, pass, where);
+#ifdef GTA4_FOLD_PACK_PROOF
+        if (mode == Mode::Pack)
+            __android_log_print(ANDROID_LOG_ERROR, "FoldPackProof", "failure frame=%u pass=%u stage=%s",
+                                frame, pass, where);
+#endif
         ++errors;
         broken = true;
         enabled = false;
@@ -199,6 +212,12 @@ class Submitter {
                 fail("compare");
             check.reset();
         }
+#ifdef GTA4_FOLD_PACK_PROOF
+        if (mode == Mode::Pack) {
+            if (!complete) fail("proof");
+            proof.reset(false);
+        }
+#endif
         device = nullptr;
         validation = {};
         inside.store(false, std::memory_order_release);
@@ -207,6 +226,9 @@ class Submitter {
     void invalidate() {
         std::lock_guard lock(resources);
         cache.invalidate();
+#ifdef GTA4_FOLD_PACK_PROOF
+        stream.sources.invalidate();
+#endif
         if (owner) owner->Release();
         owner = nullptr;
     }
@@ -295,6 +317,20 @@ public:
         std::fclose(config);
         std::string_view value(buf, n);
         if (value.ends_with('\n')) value.remove_suffix(1);
+#ifdef GTA4_FOLD_PACK_PROOF
+        if (value == "pack36") {
+            if (!std::string_view(root).ends_with("/com.gta4recomp.fold8.lab3/files") ||
+                recorder.active || fold_alpha::session.active()) return;
+            for (const char *name : {"/fold-watch", "/fold-batch", "/fold-r32", "/fold-z24",
+                                      "/fold-alpha", "/fold-measure", "/fold-timestamps"})
+                if (!access((std::string(root) + name).c_str(), F_OK)) return;
+            mode = Mode::Pack;
+            request = std::string(root) + "/fold-measure";
+            active.store(true, std::memory_order_release);
+            __android_log_print(ANDROID_LOG_INFO, "FoldPackProof", "armed");
+            return;
+        }
+#endif
         if (value == "check") mode = Mode::Check;
         else if (value == "abba") mode = Mode::Abba;
         else if (value == "on") mode = Mode::On;
@@ -371,6 +407,10 @@ public:
         attached = false;
         invalidate();
         check.reset();
+#ifdef GTA4_FOLD_PACK_PROOF
+        proof.reset(true);
+        stream.sources.peak = stream.sources.refused = 0;
+#endif
         if (log) std::fclose(log);
         log = nullptr;
         queries.clear();
@@ -389,7 +429,11 @@ public:
         if (watching.load(std::memory_order_relaxed)) return;
 #endif
         std::lock_guard lock(resources);
-        if (active) f(cache);
+        if (!active) return;
+#ifdef GTA4_FOLD_PACK_PROOF
+        if (mode == Mode::Pack) { f(stream.sources); return; }
+#endif
+        f(cache);
     }
     void query(uint32_t va, uint32_t flags) {
         if (!active) return;
@@ -412,6 +456,12 @@ public:
         if (watching) samples.poll(true);
 #endif
         end(false);
+#ifdef GTA4_FOLD_PACK_PROOF
+        if (mode == Mode::Pack) {
+            proof.reset(true);
+            if (enabled) fail("reset");
+        }
+#endif
         if (phases && measuring) ++errors;
         if (sample || window) ++errors;
         phaseDevice = nullptr;
@@ -433,6 +483,16 @@ public:
             end(false);
             return lock;
         }
+#ifdef GTA4_FOLD_PACK_PROOF
+        if (mode == Mode::Pack) {
+            if (!proof.before(op)) {
+                __android_log_print(ANDROID_LOG_ERROR, "FoldPackProof", "interrupted op=%.*s",
+                                    int(op.size()), op.data());
+                end(false);
+            }
+            return lock;
+        }
+#endif
         // Also remember the two successful *physical* setters starting a
         // run. Any interruption clears both pointers in flush(). Only the
         // subsequent pairs with a nonempty queue may be deferred.
@@ -509,6 +569,16 @@ public:
         // an older setter could reach defer/bound without ever taking gate.
         uint32_t expected = 1;
         if (!calls.compare_exchange_strong(expected, Gated | 1, std::memory_order_acq_rel)) return;
+#ifdef GTA4_FOLD_PACK_PROOF
+        if (mode == Mode::Pack) {
+            if (owner && owner != dev) {
+                fail("device");
+                calls.fetch_and(~Gated, std::memory_order_release);
+                return;
+            }
+            if (!proof.begin(dev)) { calls.fetch_and(~Gated, std::memory_order_release); return; }
+        } else
+#endif
         if (!pair(dev)) { calls.fetch_and(~Gated, std::memory_order_release); return; }
         if (window) {
             if (!window->started) {
@@ -595,6 +665,15 @@ public:
     }
     void primitive(IDirect3DDevice9 *dev, D3DPRIMITIVETYPE type, UINT start, UINT n, HRESULT hr) {
         if (!device || dev != device) return;
+#ifdef GTA4_FOLD_PACK_PROOF
+        if (mode == Mode::Pack) {
+            if (proof.pending())
+                end(SUCCEEDED(hr) && type == D3DPT_TRIANGLELIST && !start && n == 2 &&
+                    proof.finish(dev, frame, pass));
+            else if (FAILED(hr) || !proof.draw(dev, type, start, n)) end(false);
+            return;
+        }
+#endif
         ++draws;
         if (FAILED(hr) || (mode == Mode::Check && FAILED(submit([&] {
                 return dev->DrawPrimitive(type, start, n);
@@ -607,6 +686,13 @@ public:
             flush();
             return original();
         }
+#ifdef GTA4_FOLD_PACK_PROOF
+        if (mode == Mode::Pack) {
+            const HRESULT result = original();
+            if (FAILED(result) || !proof.draw(dev, type, start, t, true, base, min, v)) end(false);
+            return result;
+        }
+#endif
         ++draws;
         bool candidate = type == D3DPT_TRIANGLELIST && !base && !min && !start;
         if (!candidate || !queue.fits(v, t)) flush();
@@ -643,6 +729,20 @@ public:
             return;
         }
         end(false);
+#ifdef GTA4_FOLD_PACK_PROOF
+        if (mode == Mode::Pack) {
+            proof.reset(true);
+            if (enabled || broken) {
+                if (!broken && (!called || hr || pass != 4 || frame != n)) fail("incomplete");
+                if (!broken)
+                    __android_log_print(ANDROID_LOG_INFO, "FoldPackProof", "frame=%u passes=4 valid=1", n);
+            }
+            enabled = called && !hr && !broken && requested(n);
+            pass = 0;
+            frame = n + 1;
+            return;
+        }
+#endif
         if (timings) {
             if (measuring && (timedPass != 4 || attached)) fail("timing_end");
             if (phases && measuring && (!phaseEnded || frame != n)) ++errors;

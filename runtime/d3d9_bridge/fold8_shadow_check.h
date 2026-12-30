@@ -7,8 +7,8 @@
 #include <cstring>
 
 namespace fold_batch {
-class ShadowCheck {
-    static constexpr UINT side = 1024;
+template<UINT side> class ShadowPair {
+    friend class PackProof;
     static constexpr D3DFORMAT intz = D3DFORMAT(MAKEFOURCC('I','N','T','Z'));
     using Surface = Ref<IDirect3DSurface9>;
     Ref<IDirect3DDevice9> dev;
@@ -116,10 +116,10 @@ class ShadowCheck {
     }
 
 public:
-    ShadowCheck() = default;
-    ShadowCheck(const ShadowCheck &) = delete;
-    ShadowCheck &operator=(const ShadowCheck &) = delete;
-    ~ShadowCheck() { reset(); }
+    ShadowPair() = default;
+    ShadowPair(const ShadowPair &) = delete;
+    ShadowPair &operator=(const ShadowPair &) = delete;
+    ~ShadowPair() { reset(); }
 
     void reset() {
         if (switched) restore();
@@ -191,4 +191,5 @@ public:
             !std::fflush(out) && !std::ferror(out) && match;
     }
 };
+using ShadowCheck = ShadowPair<1024>;
 } // namespace fold_batch
