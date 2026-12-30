@@ -1141,11 +1141,17 @@ static int roll_skin(ArmBone limb, ArmBone helper, Vec origin, float roll, float
     return 1;
 }
 
+/* A child reset to its local bind inherits the parent's entire skin
+ * transform. This also catches a straight elbow and shorter bind offsets. */
+static int at_parent_bind(ArmBone child, ArmBone parent) {
+    for (unsigned k = 0; k < 48; k += 4)
+        if (!(fabs(rdf32(child.skin+k)-rdf32(parent.skin+k)) < .0005)) return 0;
+    return 1;
+}
+
 static int restore_sleeves(uint32_t draw, uint32_t dst, unsigned count,
                            uint32_t tags, unsigned entries, uint32_t parents) {
-    /* Standard CE arms only. Both foretwists have fallen back to their
-     * upper arms and both arm rolls have returned to their bind offsets.
-     * A sharp wrist turn alone is normal, including in an actual punch. */
+    /* Require the reset on all four helpers, on standard CE arms only. */
     static const uint16_t wanted[] = {0x4c0,0x4c1,0x4c2,0x4c3,0x4c7,0x4c8,0x4c9,0x4d0,
                                       0x38a1,0x39a1,0x3df1,0x3e01};
     unsigned index[12], found = 0;
@@ -1167,11 +1173,10 @@ static int restore_sleeves(uint32_t draw, uint32_t dst, unsigned count,
             if (rd32(parents+4*index[j]) != index[j-1]) return 0;
         if (rd32(parents+4*index[8+side]) != index[i+1] ||
             rd32(parents+4*index[10+side]) != index[i]) return 0;
-        Vec twist = point(b[8+side].draw);
+        if (!at_parent_bind(b[8+side], b[i+1]) || !at_parent_bind(b[10+side], b[i])) return 0;
         Vec gap = sub(point(b[10+side].draw+48), point(b[i+1].draw+48));
         Vec elbow = sub(point(b[8+side].draw+48), point(b[i+2].draw+48));
-        if (!(dot(twist, point(b[i+2].draw)) < .5f && dot(twist, point(b[i+1].draw)) > .98f &&
-              dot(gap,gap) > .010f*.010f && dot(gap,gap) < .022f*.022f &&
+        if (!(dot(gap,gap) > .002f*.002f && dot(gap,gap) < .022f*.022f &&
               dot(elbow,elbow) < .002f*.002f)) return 0;
     }
     if (!range_ok(dst, 32+48*count, GTA4_PROT_RW)) return 0;
