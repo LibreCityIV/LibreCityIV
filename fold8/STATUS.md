@@ -27,6 +27,23 @@ In [A38](#lab-selected-cost), three 58.31 ms intervals followed two displaced di
 
 Only A38 had the 16.67 → 50 ms pair within ten requests (±0.1 ms) in 183,595 intervals of 36 short histories. None in 163,294 intervals across sz02, sz05, scene01, joint03 and lap01. These include unsuccessful drives for event detection only. Performance replayed the [clock](../tools/android/fold8_clock.h) on the host. A third off-phase report before reset prevented the three shifts in the reconstruction. A real −4.167 ms phase change and 7.5 ms preparation gave a counterexample, changing a 29.167 ms step to 16.667 → 45.833. Keep the existing behavior. Revisit only if the pattern recurs with internal decision timestamps. The inferred submissions preceded Queue by 125–270 µs.
 
+<a id="lab-dusk-edge"></a>
+## 30 December 2026 · A parked car crosses the light threshold in 14 seconds
+
+Fold8 USB Lab `r3dusk02`, `59fdfec` with Benchmarks `77022db` and caster observations. SHA-256 `9a45f6030a1be504b71f5197064a4431573db6cef36e9f703a92f1941a43f747`. Main IV, 2040×1540 High, Clip Capture off, PS12, Turnip, 60 Hz layer, sleep, reserve, copied slot. Stock shadows and the earlier trained build. Host 72 quick, 753/756 extended with three private skips and native checks passed. Verified 6 wrapper entries and 19 calls. Attempt 01 stopped on the host before acquiring a lease due to an unsupported reservation length. Used the normal short-test lease for 02.
+
+One stock time setter moved the real clock from 12:49:58 to 19:08. Script minute remained 889. Same camera (952.58, −637.13, 14.94), orientation, 45° FOV, stationary, weather 0. The light fraction passed 0.25 at 19:15:01 after 14,056 game ms, frame 2,082. The next frame gained 49 draws, 711 states, 293 mirror hits and 2,012 constants. The [long drive](#lab-sz-second) showed a similar change at +781 s. The frequency ceiling had already started falling before that point.
+
+* Captured frames 1,980 and 2,160 at 19:13:21 and 19:16:18. 4,636 → 4,693 draws with zero dropped events. Other vehicle slots 9 → 8. Four shadow groups net +3, MRT −2, #27 +2 PS30 and #28 +54. The latter includes 27 → 72 local PS8 draws and 0 → 4 PS6. Check the changed shader variants elsewhere before attributing cost to the 49 lighting draws alone.
+* Readback and the full observation path invalidate speed comparisons. Of 712 intervals, three exceeded 49.9 ms, max 104.00 ms, six replacements. Live start 33.9 °C, peak guard 37.9, status 0. Clean F10, unchanged slots and settings. Trial, older Lab and reference 150 unchanged.
+
+**Driver times.** On the same build and time step, `r3dusk03/04` crossed at 2,081/2,082 and both gained 49 draws on the next frame. Matched driver and game by total draws on 420/420 nearby frames in each run, allowing one terminal driver draw. Excluded readbacks. Compare relative frames −60 through −6 and +5 through +59, using complete groups only. GPU times are medians, shares are means of per-frame fractions.
+
+* 03, PREFER_SYSMEM, all 49,907 groups in system memory. 55 frames each side. The first HDR group of #28 went from 101 to 150 draws and 2.57 to 4.71 ms (10.3% to 20.6% of measured pass time). The four caster groups held at 3,205 draws, 9.35 to 8.28 ms together. Total 24.48 to 24.44 ms as GPU clocks rose. Further from the switch the HDR group still took 2.57 vs 4.83 ms. Other shader variants change too. This localizes work without pricing individual lights.
+* 04, PROFILED_IMM, 6,153 of 49,826 groups tiled, including this HDR group. 55 and 54 frames, one rejected. 103 to 152 draws and 3.10 to 4.51 ms. Total 26.70 to 25.91 ms. More caster draws than 03, different traffic. Keep the existing policy. No whole-frame advantage demonstrated.
+* 03/04 live starts 33.8/33.6 °C, both peak 37.9 guard, status 0. 4/713 and 3/712 display intervals over 49.9 ms, max 83.23/91.56 ms. Reject CPU accounting at 106.28% on 03. Both clean F10 with unchanged slots, settings and protected installs.
+* **Scale.** Summed estimated GPU cycles per display times interval count in groups of three samples (about 5.1 s), including the last partial group. On `r3sz05`, 19/209 groups above 9 Mcycles contained 11.82% of cycles. Removing all excess over 9 in those groups would save 1.54% over the route. Same calculation 0.61%, 0.99%, 1.79%, 2.11% on `r3sz02/joint03/scene01/lap01`. This is a hypothetical cut to peaks, neither a bound on all lighting work nor an energy measurement. Target recurring work across ordinary scenes. Check the original goal 4 camera before attributing the full parked burst to sunset.
+
 <a id="lab-zlight-stop"></a>
 ## 30 December 2026 · Daylight depth substitution stopped at the first check
 
