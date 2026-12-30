@@ -11,6 +11,21 @@ The [timed control](#lab-lit-cost) skipped 403,741,100 of 564,081,797 submitted 
 
 Mac ARM64 only. Compared a range test and four-register NEON masks to the original mirror. State, valid and dirty bits and counters matched in 6,000 ASan/UBSan examples including aliases. With about 71% of registers unchanged, four-register calls with scattered changes took 5.40 ns for NEON and 5.31 ns for a range test against 4.25 ns for the original. Sixteen-register calls with whole-range repeats favored NEON at 8.98 vs 14.45 ns. Synthetic inputs do not establish the distribution on the phone. Keep the existing setter until the workload justifies bypassing an entire update or specializing long ranges.
 
+<a id="lab-sun-axis"></a>
+## 30 December 2026 · Matched sunlight removes the large increase on the descent
+
+Fold8 USB Lab `r3sun01`, `5b72b4f` including Benchmarks `380e020`, APK SHA-256 `9d55330d2432100b210ac472ff7c08184c5f01846a82edeff6ee6e5a0cc83160`. Same main IV High 2040×1540, PS12, Turnip, 60 Hz layer, sleep, reserve, Clip Capture off, copied slot, stock shadow geometry and AI as [the moving sun](#lab-mask-light). For two brief windows only, supplied the first descent's 15:42:39 direction to lighting. World time, object movement, streaming, cascade refit and camera continued. Verified 7 dispatch and 21 direct edges in the APK. Host 72 quick, 753/756 extended and native checks passed, three private skips.
+
+| Camera → capture | Draws | Near → far shadow geometry | Linked | Selection rows / queries |
+| --- | --- | --- | --- | --- |
+| 12132 → 12134 | 2830 | 155 / 161 / 298 / 693 | 1030 | 4233 / 354 |
+| 21635 → 21637 | 2806 | 153 / 176 / 288 / 652 | 989 | 4220 / 347 |
+
+At 350.04 and 666.80 s the camera differed by 1.08 m and 0.03°. All 14 scene rows report weather 0 and minute 889. Both light updates passed 3/3, both matrix banks agree on the axis within 0.00001° across and within visits. 46,550 and 46,412 trace events, zero drops or inconsistent bounds. All 21,771 draw totals agree with the profiler. Out-of-pool queries remain unassigned.
+
+* **Effect.** Natural rotation +26.85° previously coincided with +940 shadow draws. This pair gives **−38**, including −51 in the far two, despite +17,283 triangles. Among 134 common linked keys only one changes its mask (8 → 12). 258 incoming vs 300 outgoing linked draws and +1 on common keys give −41. Just one incoming draw had reached the earlier geometry test and failed it. The prior pair had 479 unambiguous incoming draws previously rejected before that test.
+* **Decision.** Light direction explains most of the large selection swing in this view. Streaming alone does not reproduce it. Traffic and individual models still change. Keep the naturally expensive light angles in endurance runs. Test exclusion of whole submissions on those views. Do not extrapolate this result to another corner, GPU time or energy. This was a heavy capture with startup SKIN 33.8 °C, peak 42.5 °C and status 2. Clean F10, settings, protected packages and profiles verified.
+
 <a id="lab-shadow-merge"></a>
 ## 30 December 2026 · Two opt-in High clears on the Core branch
 
