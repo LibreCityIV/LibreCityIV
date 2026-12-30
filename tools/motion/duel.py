@@ -267,8 +267,8 @@ def input_hooks(symbols, mode, adaptive):
 
 
 OPPONENTS = {"factory": "M_M_FACTORY_01", "bouncer": "M_Y_BOUNCER_01", "builder": "M_Y_CONSTRUCT_01"}
-CITY_LIMITS = {"stride": 31, "sign": 4, "rain": 127, "shelter": 1, "dukes": 16,
-               "crossing": 47, "avenue": 39, "puddle": 2, "hydrant": 0}
+CITY_LIMITS = {"stride": 31, "sign": 4, "rain": 255, "shelter": 1, "dukes": 16,
+               "crossing": 47, "avenue": 39, "puddle": 2, "hydrant": 1}
 RAIN_ACTORS = ("rain", "crossing")
 WET_STREETS = (*RAIN_ACTORS, "avenue", "puddle")
 
@@ -418,7 +418,8 @@ def hydrant_result(events, start, end, across, manual):
     drive, = events["hydrant_drive"]
     touches = events.get("hydrant_touch", [])
     walk = events.get("hydrant_walk", [])
-    lanes = {"285": ("0.65","2.75"), "60": ("0.65","2.75"), "270": ("0.95","3.05")}
+    lanes = {"285": ("0.65","2.75"), "60": ("0.65","2.75"),
+             "270": ("0.95","3.05"), "276": ("0.80","2.90")}
     heading = site.get("heading","285")
     bench.require(heading in lanes and across in ("0","1") and site["gap"] == lanes[heading][int(across)] and
                   site["ms"] <= start["ms"] < fixture["ms"] < drive["ms"] < end["ms"] and
@@ -458,6 +459,34 @@ def hydrant_result(events, start, end, across, manual):
     result = dict(listed_contact=bool(touches), lost_slots=lost, walk=bool(walk),
                   clear_ray=[probes[i]["ray"] for i in (0,-2,-1)] == ["1","0","0"],
                   ragdoll=any(r["fall"] == "1" for r in cars))
+    # Contact lists are optional in CE. A single readable list is weaker
+    # evidence than two. Do not equate missing counters with zero hits.
+    counters = ("checked", "unknown", "body_hits", "single")
+    if any(k in r for r in cars for k in counters):
+        if not any("single" in r for r in cars):
+            counters = counters[:-1]
+        previous = dict.fromkeys(counters, 0)
+        for r in cars:
+            bench.require(all(k in r for k in counters), "incomplete vehicle contact counts")
+            current = {k:int(r[k]) for k in counters}
+            d = {k:v-previous[k] for k,v in current.items()}
+            bench.require(min(d.values()) >= 0 and
+                          d["unknown"] + max(d["body_hits"], d.get("single", 0)) <= d["checked"] and
+                          (not d["checked"] or manual or (walk and r["ms"] > walk[0]["ms"])),
+                          "invalid vehicle contact counts")
+            previous = current
+        result["ped_vehicle"] = previous
+    if walk and "parked" in walk[0]:
+        r, = (r for r in cars if r["ms"] == walk[0]["ms"])
+        x,y = float(r["x"]),float(r["y"])
+        parked = walk[0]["parked"]
+        distance = math.hypot(x-934.64178, y+562.13879)
+        bench.require(walk[0]["ms"] >= start["ms"] + 7200 and
+                      ((parked == "0" and distance >= 3.999) or
+                       (parked == "1" and distance <= 4.001 and
+                        abs(x-934.64178) >= 2.699 and float(r["speed"]) <= .1)),
+                      "walk before the approach cleared")
+        result["parked"] = parked == "1"
     if "hydrant_source" in events:
         # Older recordings have no query. Keep "absent" distinct from an inactive source.
         source = events["hydrant_source"]
@@ -520,7 +549,8 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False, dis
     else:
         bench.require(not events.get("city_play"), "unexpected player session")
     moves = int(end["applied"])
-    bench.require((name in ("stride", "crossing", "avenue") and mode) or not moves, "unexpected skin changes")
+    bench.require((name in ("stride", "crossing", "avenue", "hydrant") and mode) or not moves,
+                  "unexpected skin changes")
     summary = dict(elapsed_ms=duration, palettes=moves, sign_contacts=len(events.get("sign_touch", [])),
                    detached=bool(events.get("sign_release")), departed=bool(events.get("sign_departed")))
     if name == "hydrant":
@@ -722,6 +752,13 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False, dis
         hits = events.get("rain_splash", [])
         approach = events.get("rain_glance", [])
         passage = events["rain_pass"]
+        if mode & 128:
+            updates = [int(r["plume"]) for r in events.get("city_fx", [])
+                       if start["ms"] <= r["ms"] <= end["ms"]]
+            bench.require(name == "rain" and mode & 32 and updates and
+                          updates == sorted(updates) and updates[0] == 0,
+                          "invalid trailing spray recording")
+            summary["trail_updates"] = updates[-1]
         bench.require(ready["ms"] == start["ms"] < drive["ms"] < end["ms"] and
                       any(drive["ms"] < r["ms"] <= end["ms"] and float(r["speed"]) >= 5
                           for r in passage), "missing moving car")
@@ -797,11 +834,13 @@ def check_trades(events, guard_motion):
             changed.add(key)
 
 
-def check_view(events, street, opponent, hold_lock=False, guard_motion=0, run_in=False):
+def check_view(events, street, opponent, hold_lock=False, guard_motion=0, run_in=False, sleeve=False):
     """Reject an old host or a camera fallback before comparing the two takes."""
     spawn, = events["duel_spawn"]
     bench.require(spawn.get("hold", "0") == str(int(hold_lock)) and
                   spawn.get("run_in", "0") == str(int(run_in)) and
+                  spawn.get("sleeve", "0") == str(int(sleeve)) and
+                  (sleeve or not events.get("duel_sleeve")) and
                   spawn.get("guard", "0") == str(guard_motion), "wrong street combat options")
     if guard_motion:
         bench.require(events.get("duel_guard"), "no live guard observations")
@@ -834,7 +873,7 @@ def check_view(events, street, opponent, hold_lock=False, guard_motion=0, run_in
 
 
 def player_preview(paths, out, size, street, opponent, guard_motion=0, *, city=None, mode=None, sunset=False,
-                   run_in=False, display_glass=False):
+                   run_in=False, display_glass=False, sleeve=False):
     """Keep SDL input. No video, mix recording or scheduled player actions."""
     env = dict(os.environ, GTA4_MAC_WATCH="1")
     for k in ("GTA4_MAC_FD", "DXVK_CONFIG", "DXVK_CONFIG_FILE", "DXVK_HUD", "DXVK_FILTER_DEVICE_NAME"):
@@ -861,17 +900,20 @@ def player_preview(paths, out, size, street, opponent, guard_motion=0, *, city=N
     if city:
         return dict(status="played", observed=city_result(events, street, city, mode,
                                                          hands_on=True, sunset=sunset, display_glass=display_glass))
-    check_view(events, street, opponent, guard_motion=guard_motion, run_in=run_in)
+    check_view(events, street, opponent, guard_motion=guard_motion, run_in=run_in, sleeve=sleeve)
     bench.require(len(events["duel_play"]) == 1 and not events["duel_key"],
                   "expected the player to control the fight")
-    return dict(status="played", sampled_presses=len(events["duel_press"]))
+    result = dict(status="played", sampled_presses=len(events["duel_press"]))
+    if sleeve:
+        result["sleeve_repairs"] = len(events.get("duel_sleeve", []))
+    return result
 
 
 def run(config, host, out, trial, drill, after_block=False, profile=None, *, adaptive=False,
         street=None, opponent="factory", wave=False, left_only=False, city_mode=None,
         hold_lock=False, guard_motion=0, layer=None, mod_pack=None, watch=None, sunset=False,
         hands_on=False, run_in=False, scene_clock=False, high_shadows=False, foot_frames=False,
-        display_glass=False, arm_frames=False):
+        display_glass=False, arm_frames=False, sleeve=False):
     bench.require("GTA4_MAC_MANUAL" not in os.environ, "unset GTA4_MAC_MANUAL")
     bench.require(not out.is_symlink(), "use a new directory")
     out = out.resolve()
@@ -891,6 +933,9 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     bench.require(drill != "play" or (street and not wave), "use --input play with --street and no --wave")
     bench.require(not run_in or drill == "play", "use --run-in only with --input play")
     city = drill in CITY_LIMITS
+    bench.require(not sleeve or (street and not city and layer in ("experimental", "remake") and
+                  " T _gta4_stride_sleeve\n" in symbols),
+                  "sleeve repair requires an experimental street fight on a city host")
     bench.require(not arm_frames or (street and not city and drill != "play" and
                   " T _gta4_stride_probe_arm\n" in symbols), "arm frames require a recorded street fight on a city host")
     bench.require(not foot_frames or (drill == "puddle" and not hands_on),
@@ -930,6 +975,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
                       "Dukes 4, 8 and 16 only support separate recorded tests")
         bench.require(drill != "rain" or not city_mode & 64 or city_mode & 8,
                       "early glance requires pedestrian reactions")
+        bench.require(drill != "rain" or not city_mode & 128 or city_mode & 32,
+                      "trailing spray requires the tyre plume")
     else:
         bench.require(city_mode is None, "unexpected street mode")
     bench.require(not any(k in os.environ for k in ("GTA4_MAC_STREET", "GTA4_MAC_WAVE", "GTA4_MAC_MODS",
@@ -939,7 +986,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
                                                    "GTA4_MAC_SUNSET", "GTA4_MAC_RUN_IN", "FOLD_MOD_WATCH",
                                                    "GTA4_MAC_FF_SCENE_CLOCK", "GTA4_MAC_FF_HIGH_SHADOWS",
                                                    "GTA4_MAC_FOOT_TRACE", "GTA4_MAC_DISPLAY_GLASS",
-                                                   "GTA4_MAC_WATCH_PROP", "GTA4_MAC_ARM_FRAMES")),
+                                                   "GTA4_MAC_WATCH_PROP", "GTA4_MAC_ARM_FRAMES",
+                                                   "GTA4_MAC_SLEEVE")),
                   "choose street options on the command line")
     if watch is not None:
         city_mods.watch_name(watch)
@@ -949,13 +997,13 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         bench.require(street and not any((paths["game"]/name).exists() for name in ("update", "plugins")),
                       "use an isolated IV street copy without overlays")
     changes = (city_mode != (3 if drill == "sign" else 0)) if city else (
-        mode != "stock" or dodge or same_sample or left_only or guard_motion)
+        mode != "stock" or dodge or same_sample or left_only or guard_motion or sleeve)
     if drill == "dukes" and city_mode in (1,4,8,16):
         changes = display_glass  # same loose brick or recorded input in the controls
     pack = city_mods.layer_inputs(layer, mod_pack, changes)
     if pack:
         bench.require(" T ___wrap_"+IMG_LIST+"\n" in symbols, "build --duel --city --mods")
-        bench.require(pack.get("effect") not in city_mods.RAIN or drill in WET_STREETS,
+        bench.require(pack.get("effect") not in city_mods.RAIN_EFFECTS or drill in WET_STREETS,
                       "the rain comparison needs a wet street")
     bench.require((" T _ff_start\n" in symbols) == bool(pack and pack["tier"] == "shaders"),
                   "shader pack and --ff512 host must be selected together")
@@ -990,6 +1038,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         inputs.update(settings)
     if arm_frames:
         inputs["arm_frames"] = True
+    if sleeve:
+        inputs["sleeve"] = True
     if watch:
         inputs["member"] = watch
     if same_sample:
@@ -1011,6 +1061,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         environment["GTA4_MAC_FF_SCENE_CLOCK"] = "1"
     if arm_frames:
         environment["GTA4_MAC_ARM_FRAMES"] = "1"
+    if sleeve:
+        environment["GTA4_MAC_SLEEVE"] = "1"
     if foot_frames:
         environment["GTA4_MAC_FOOT_TRACE"] = "1"
     if display_glass:
@@ -1038,7 +1090,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         if drill == "play" or hands_on:
             result = player_preview(paths,out,size,street,opponent,guard_motion,
                                     city=drill if city else None, mode=city_mode, sunset=sunset, run_in=run_in,
-                                    display_glass=display_glass)
+                                    display_glass=display_glass, sleeve=sleeve)
             if layer and result["status"] == "played":
                 meta["opened"] = city_mods.receipt((out/"main.log").read_text(errors="replace"), pack, **settings)
             meta.update(result)
@@ -1069,8 +1121,10 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
             last = int(events["city_end"][0]["host_frame"])
         else:
             summary = summarize(events, *guard.options(mode), contact=mode in guard.SLIP_HOOK)
-            check_view(events, street, opponent, hold_lock, guard_motion)
-            if drill == "exchange":
+            check_view(events, street, opponent, hold_lock, guard_motion, sleeve=sleeve)
+            if sleeve:
+                summary["sleeve_repairs"] = len(events.get("duel_sleeve", []))
+            if drill in ("exchange","read-left"):
                 summary["watch"] = exchange_watch(events, hold_lock)
             if arm_frames:
                 summary["arm_frames"] = len({r["host_frame"] for r in events.get("duel_arm", [])})
@@ -1121,6 +1175,7 @@ if __name__ == "__main__":
     p.add_argument("--scene-clock", action="store_true", help="use CE forced time for FF weather too")
     p.add_argument("--foot-frames", action="store_true", help="capture the first valid puddle step, may stall")
     p.add_argument("--arm-frames", action="store_true", help="trace NPC arms during contact and low-health exits, may stall")
+    p.add_argument("--sleeve", action="store_true", help="repair a bilateral arm draw reset on the street opponent")
     p.add_argument("--display-glass", action="store_true",
                    help="try IV shop-window strength on two upper panels in a private Dukes brick scene")
     p.add_argument("--high-shadows", action="store_true", help="request and verify CE Very High shadows")
@@ -1129,18 +1184,19 @@ if __name__ == "__main__":
     p.add_argument("--after-block", action="store_true", help="enable player replies in the action table")
     p.add_argument("--profile", choices=["stock", *guard.TABLES, "contact", "early-cover", "hook-blend", "long-hook"],
                    help="one table, replaces --guard/--after-block")
-    p.add_argument("--input", choices=("early", "close", "counter", "read", "read-jab",
+    p.add_argument("--input", choices=("early", "close", "counter", "read", "read-jab", "read-left",
                                        "read-right", "reply", "release", "release-y", "feint", "exchange",
                                        "play", *CITY_LIMITS), default="close", help="play gives control to the player in a visible window")
     p.add_argument("--city-mode", type=int, help="stride bits 1 stop, 2 curb, 4 turn, 8 breathing, 16 arms. "
                    "Sign 0 off, 1 fixed, 2 mounted, 3 free, 4 miss. Rain bits 1 gust, 2 spray, 4 wake, "
-                   "8 look, 16 IV wet reflections and contact ripples, 32 tyre plume, 64 early look with 8. "
+                   "8 look, 16 IV wet reflections and contact ripples, 32 tyre plume, 64 early look with 8, "
+                   "128 shift more spray to trailing wheels with 32. "
                    "Shelter 0 original, 1 roof drips. Dukes bits 1 loose brick with --hands-on, 2 roof drips, "
                    "or a recorded IV collision test (4 slow, 8 fast, 16 controller replay). "
                    "Crossing 0 original, 47 rain plus gait and contact melee. Both use a free sign. "
                    "Avenue with native traffic and no staged actors: 0 original, 39 enhanced. "
                    "Puddle 0 original, 1 foot rings, 2 stronger rings, recorded or hands-on. "
-                   "Hydrant 0 uses a real curb object. Across shifts the driver away from it.")
+                   "Hydrant 0 original, 1 gait on foot. Across shifts the driver away from the pipe.")
     p.add_argument("--street", choices=("along", "across"), help="IV camera and normal targeting at 960 x 540")
     p.add_argument("--opponent", choices=OPPONENTS, default="factory")
     p.add_argument("--wave", action="store_true", help="save the game's OpenAL mix in the private take")
@@ -1160,7 +1216,7 @@ if __name__ == "__main__":
                        layer=args.layer, mod_pack=args.mod_pack, watch=args.watch_member, sunset=args.sunset,
                        hands_on=args.hands_on, run_in=args.run_in, scene_clock=args.scene_clock,
                        high_shadows=args.high_shadows, foot_frames=args.foot_frames, display_glass=args.display_glass,
-                       arm_frames=args.arm_frames)
+                       arm_frames=args.arm_frames, sleeve=args.sleeve)
         print(json.dumps(observed, indent=2))
     except (OSError, ValueError, RuntimeError, KeyError, TypeError, IndexError, subprocess.SubprocessError) as error:
         p.error(str(error))

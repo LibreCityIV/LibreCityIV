@@ -28,8 +28,8 @@ static struct fold_duel_state {
     uint32_t health_ms, previous_player, previous_target;
     unsigned previous_h, previous_k;
     unsigned presses;
-    int pad, button, counter, early, delayed, jab, right, reply, feint, transfer;
-    int street, across, exchange, play, hold_lock, guard_motion, run_in, entered, arm_frames;
+    int pad, button, counter, early, delayed, jab, opening_left, right, reply, feint, transfer;
+    int street, across, exchange, play, hold_lock, guard_motion, run_in, entered, arm_frames, sleeve;
 } duel;
 
 /* Only the result (e.g. Block_High) survives into the task. Record the
@@ -131,6 +131,7 @@ static void fold_visual_melee_reset(void) {
     __atomic_store_n(&duel_receive_npc,0,__ATOMIC_RELEASE);
     __atomic_store_n(&duel_trade,0,__ATOMIC_RELEASE);
     if (duel.arm_frames) gta4_stride_probe_arm(0,0);
+    if (duel.sleeve) gta4_stride_sleeve(0,0);
     if (duel.guard_motion) gta4_stride_guard(0,0,0,0);
 #endif
     duel_release_input();
@@ -305,7 +306,7 @@ static void duel_counter(uint32_t ms, uint32_t player, uint32_t npc, int ready) 
     uint32_t old=duel.last;
     duel.last=npc;
     if (npc!=old || player || !ready || duel.release) duel.react=0;
-    int dodge=player==0x08244132u || player==0x4B84D107u;
+    int dodge=player==0x08244132u || (!duel.opening_left && player==0x4B84D107u);
     int blocked=player==0x2A8B556Eu || player==0x167CD08Fu;
     if (duel.transfer && duel.release && !duel.presses) {
         /* Hold A through a real block. Ask for exactly one change on the
@@ -336,9 +337,9 @@ static void duel_counter(uint32_t ms, uint32_t player, uint32_t npc, int ready) 
             duel.answer=UINT32_MAX;
         }
     } else if (!player) {
-        /* Optionally wait for a jab or a right swing in the second
-         * exchange. Other attacks may land. Never steer the NPC. */
-        if (duel.jab && duel.presses && npc!=0xFB079A68u) return;
+        /* read-left waits for a jab even before the first reply.
+         * Other attacks may land. Never steer the NPC. */
+        if (duel.jab && (duel.opening_left || duel.presses) && npc!=0xFB079A68u) return;
         if (duel.right && duel.presses && npc!=0xF8CA225Du && npc!=0x80FFEF3Eu) return;
         if (npc!=old && (npc==0xFB079A68u || npc==0xF8CA225Du ||
             npc==0xE7ED0493u || npc==0x80FFEF3Eu))
@@ -388,6 +389,11 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
             duel.hold_lock=1;
         }
 #ifdef GTA4_MAC_CITY
+        const char *sleeve=getenv("GTA4_MAC_SLEEVE");
+        if (sleeve) {
+            if (!duel.street || strcmp(sleeve,"1")) {fold_drive_fail("sleeve-input");return;}
+            duel.sleeve=1;
+        }
         const char *frames=getenv("GTA4_MAC_ARM_FRAMES");
         if (frames) {
             if (!duel.street || duel.play || strcmp(frames,"1")) {fold_drive_fail("arm-input");return;}
@@ -406,7 +412,8 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
             fold_drive_fail("guard-host");return;
 #endif
         }
-        duel.jab=input && !strcmp(input,"read-jab");
+        duel.opening_left=input && !strcmp(input,"read-left");
+        duel.jab=duel.opening_left || (input && !strcmp(input,"read-jab"));
         duel.right=input && !strcmp(input,"read-right");
         duel.delayed=duel.jab || duel.right || (input && !strcmp(input,"read"));
         duel.transfer=input && !strcmp(input,"release") ? 1 :
@@ -452,13 +459,23 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
         FD(SET_CHAR_HEADING,ped,FD_F(duel.across ? 90.f : 0.f));
         FD(SET_CHAR_HEADING,duel.npc,FD_F(duel.across ? 270.f : 180.f));
         duel.born=ms;
-        PASS953_LOG("duel_spawn ms=%u rules=%u model=%08x street=%d across=%d hold=%d guard=%d run_in=%d",
+        PASS953_LOG("duel_spawn ms=%u rules=%u model=%08x street=%d across=%d hold=%d guard=%d run_in=%d sleeve=%d",
                     ms,(unsigned)rd16(GVA(0x020AC9C4u)),duel.model,duel.street,duel.across,
-                    duel.hold_lock,duel.guard_motion,duel.run_in);
+                    duel.hold_lock,duel.guard_motion,duel.run_in,duel.sleeve);
         return;
     }
     uint32_t npc=duel.npc;
-    if (!duel_owns(d)) {fold_drive_fail("duel-lost");return;}
+    if (!duel_owns(d)) {
+#ifdef GTA4_MAC_CITY
+        if (duel.sleeve) gta4_stride_sleeve(0,0);
+#endif
+        fold_drive_fail("duel-lost");return;
+    }
+#ifdef GTA4_MAC_CITY
+    /* The bad draw can precede both the damage and the ragdoll flag.
+     * Select only this verified opponent, including during recovery. */
+    if (duel.sleeve) gta4_stride_sleeve(duel.object,ms);
+#endif
     const int dead=!!FD(IS_CHAR_DEAD,npc);
     if (!duel.start) {
         if (dead) {fold_drive_fail("duel-lost");return;}
@@ -586,7 +603,7 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
     /* A head hit can leave a living opponent below 100 HP and out
      * of melee. Watch IV's response without sending a follow-up at
      * the floor. This is a recording cue, not a verdict on a KO. */
-    if (duel.exchange && (duel.watch || (!b && k<100))) {
+    if ((duel.exchange || duel.opening_left) && (duel.watch || (!b && k<100))) {
         if (!duel.watch) {
             duel.watch=ms;
             if (!duel.hold_lock) duel_release_input();

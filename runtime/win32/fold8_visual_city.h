@@ -288,14 +288,14 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
         city.mode=atoi(option);
         if (!strcmp(name,"stride") && city.mode<=31) city.scene=CITY_STRIDE;
         else if (!strcmp(name,"sign") && city.mode<=4) city.scene=CITY_SIGN;
-        else if (!strcmp(name,"rain") && city.mode<=127 &&
+        else if (!strcmp(name,"rain") && city.mode<=255 && (!(city.mode&128) || (city.mode&32)) &&
                  (!(city.mode&64) || (city.mode&8))) city.scene=CITY_RAIN;
         else if (!strcmp(name,"shelter") && city.mode<=1) city.scene=CITY_SHELTER;
         else if (!strcmp(name,"dukes") && (city.mode<=4 || city.mode==8 || city.mode==16)) city.scene=CITY_DUKES;
         else if (!strcmp(name,"crossing") && (!city.mode || city.mode==47)) city.scene=CITY_CROSSING;
         else if (!strcmp(name,"avenue") && (!city.mode || city.mode==39)) city.scene=CITY_AVENUE;
         else if (!strcmp(name,"puddle") && !duel.across && city.mode<=2) city.scene=CITY_PUDDLE;
-        else if (!strcmp(name,"hydrant") && !city.mode) city.scene=CITY_HYDRANT;
+        else if (!strcmp(name,"hydrant") && city.mode<=1) city.scene=CITY_HYDRANT;
         else {fold_drive_fail("city-name");return;}
         const char *input=getenv("GTA4_MAC_DUEL_INPUT");
         city.play=input && !strcmp(input,"play");
@@ -354,6 +354,9 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
     if (!city.began) {
         city.began=ms;
         PASS953_LOG("city_start ms=%u name=%s mode=%d across=%d",ms,name,city.mode,duel.across);
+        /* Observe the same vehicle-up ray that gates the water effect.
+         * rain_release stops the observation at teardown. */
+        if (city.scene==CITY_HYDRANT && !city.play) gta4_street_fx_probe(1);
         if (city.scene==CITY_PUDDLE && !city_puddle(d,ms,0)) {fold_drive_fail("puddle-floor");return;}
         if (city.scene==CITY_SHELTER) fold_shelter_observe(d,ms);
         if (city.scene==CITY_AVENUE) {
@@ -405,7 +408,8 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
         city.usage=ms;
     }
 #endif
-    if (city.scene==CITY_STRIDE || city.scene==CITY_CROSSING || city.scene==CITY_AVENUE) {
+    if (city.scene==CITY_STRIDE || city.scene==CITY_CROSSING || city.scene==CITY_AVENUE ||
+        (city.scene==CITY_HYDRANT && city.mode)) {
         if (city.scene==CITY_STRIDE && !city.play) city_stride(t,duel.across);
         if (city.scene==CITY_AVENUE && !city.play) {
             int run=t>=4750 && t<7750;
@@ -413,6 +417,7 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
             city_input(0,run ? -1.f : walk ? -.70f : 0,run);
         }
         int safe=FD(IS_PLAYER_CONTROL_ON,s->id) && !FD(IS_PED_RAGDOLL,s->ped) &&
+                 (city.scene!=CITY_HYDRANT || !FD(IS_CHAR_GETTING_UP,s->ped)) &&
                  !FD(IS_CHAR_IN_MELEE_COMBAT,s->ped) && !fold_drive_out(d,FD_GET_CURRENT_CHAR_WEAPON,s->ped);
         int stride=city.scene==CITY_STRIDE ? city.mode : (city.mode ? 15 : 0);
         gta4_stride_sample(duel_object(s->ped),ms,safe ? stride : 0);

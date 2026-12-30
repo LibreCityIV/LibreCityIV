@@ -87,9 +87,13 @@ enum { FX_UNCHANGED, FX_ROAD, FX_PUDDLE, FX_MIST, FX_DEBRIS, FX_STEAM, FX_LITTER
 #include <string.h>
 
 static unsigned probing, changes[FX_GROUPS];
+enum { JET_SLOTS = 4 };
+static uint64_t jets[JET_SLOTS];
 
 void gta4_street_fx_probe(int on) {
     if (on) {
+        for (unsigned i = 0; i < JET_SLOTS; i++)
+            __atomic_store_n(jets+i, 0, __ATOMIC_RELAXED);
         for (unsigned i = 0; i < FX_GROUPS; i++)
             __atomic_store_n(changes+i, 0, __ATOMIC_RELAXED);
     }
@@ -102,6 +106,28 @@ static int counting(void) {
 
 static unsigned changed(unsigned group) {
     return __atomic_fetch_add(changes+group, 1, __ATOMIC_RELAXED);
+}
+
+/* CE's vehicle-up callback 015A9080 already cast the ray from this
+ * effect's world position. Other emitters use it too. Observe only
+ * transitions at the Broker hydrant, independently of particle binding. */
+static void jet_result(uint32_t fx, int hit, int bound) {
+    float x = rdf32(fx+0xd0), y = rdf32(fx+0xd4), z = rdf32(fx+0xd8);
+    if (!(fabsf(x-934.642f) < 1 && fabsf(y+562.139f) < 1 && fabsf(z-13.04f) < 1)) return;
+    /* Two emitters can alternate at the same XY in a single frame.
+     * The address is an identity token only, never followed or logged. */
+    uint64_t state = ((uint64_t)fx << 32) | (unsigned)(2*hit + bound);
+    for (unsigned i = 0; i < JET_SLOTS; ++i) {
+        uint64_t old = __atomic_load_n(jets+i, __ATOMIC_RELAXED);
+        if (old && (old >> 32) != fx) continue;
+        if (old == state) return;
+        if (__atomic_compare_exchange_n(jets+i, &old, state, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
+            GTA4_TRIAL_LOG("city_jet ms=%u hit=%d bound=%d x=%.3f y=%.3f z=%.3f slot=%u",
+                           rd32(GVA(0x01B035B4u)), hit, bound, x, y, z, i);
+            return;
+        }
+        if ((old >> 32) == fx) return;
+    }
 }
 
 void gta4_street_fx_report(unsigned ms) {
@@ -262,7 +288,9 @@ static void size_plume(uint32_t fx, uint32_t wheel, int mission, float factor) {
 void __wrap_L_00F97490(CPU *c) {
     unsigned group = (street_gusts || wake) ? street_wind(c) : FX_UNCHANGED;
 #ifdef GTA4_MAC_CITY
-    if (group && counting()) {
+    uint32_t caller = rd32(c->esp);
+    int jet = caller == 0x015A905Fu || caller == 0x015A9078u;
+    if ((group || jet) && counting()) {
         /* Changing an argument isn't enough. 00F97490 skips the write
          * without a parameter table or when the effect lacks "wind".
          * 00F974B7 uses the returned index only after both checks. */
@@ -270,7 +298,9 @@ void __wrap_L_00F97490(CPU *c) {
         uint32_t position = c->esp + VENT_POSITION;
         int bound = rule && rd32(rule+0x100);
         __real_L_00F97490(c);
-        if (bound && (int32_t)c->eax >= 0 && rd32(fx+0x1a4+4*c->eax) == value) {
+        int written = bound && (int32_t)c->eax >= 0 && rd32(fx+0x1a4+4*c->eax) == value;
+        if (jet) jet_result(fx, caller == 0x015A905Fu, written);
+        else if (written) {
             unsigned prior_count = changed(group);
             /* A city-wide count cannot place the camera. Reuse the
              * caller's wind sample for the first vent and first wake. */

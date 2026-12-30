@@ -29,6 +29,16 @@ class BenchTest(unittest.TestCase):
                  "duel_spawn ms=20 model=2fb107c1 street=1 across=0"]
         events = scenes.iv_trial.parse("IvTrial: "+s for s in lines)
         duel.check_view(events, "along", "factory")
+        with self.assertRaises(ValueError):
+            duel.check_view(events, "along", "factory", sleeve=True)
+        repair = dict(events, duel_spawn=[dict(events["duel_spawn"][0], sleeve="1")])
+        duel.check_view(repair, "along", "factory", sleeve=True)
+        repair["duel_sleeve"] = [dict(ms="2330")]
+        duel.check_view(repair, "along", "factory", sleeve=True)
+        with self.assertRaises(ValueError):
+            duel.check_view(repair, "along", "factory")
+        with self.assertRaises(ValueError):
+            duel.check_view(dict(events, duel_sleeve=repair["duel_sleeve"]), "along", "factory")
         for view, actor in (("across", "factory"), ("along", "builder"), (None, "factory")):
             with self.assertRaises(ValueError):
                 duel.check_view(events, view, actor)
@@ -386,6 +396,15 @@ class BenchTest(unittest.TestCase):
             return duel.hydrant_result({**events,**change},dict(ms=10),dict(ms=15010,commands="0"),"0",True)
 
         self.assertEqual(observed(),dict(listed_contact=True,lost_slots=3,clear_ray=True,walk=False,ragdoll=False))
+        car = dict(events["hydrant_car"][0], checked="18", unknown="2", single="3", body_hits="1")
+        self.assertEqual(observed(hydrant_car=[car])["ped_vehicle"],
+                         dict(checked=18, unknown=2, single=3, body_hits=1))
+        old = {k:v for k,v in car.items() if k != "single"}
+        self.assertNotIn("single", observed(hydrant_car=[old])["ped_vehicle"])
+        for bad in (dict(car, checked="17"), dict(car, unknown="3"), dict(car, single="4"),
+                    dict(car, body_hits="2"), old):
+            with self.assertRaises(ValueError):
+                observed(hydrant_car=[car,dict(bad,ms=3800)])
         self.assertFalse(observed(hydrant_probe=probes[:-1]+[dict(probes[-1],ray="-2")])["clear_ray"])
         self.assertIsNone(observed(shelter_parts=parts[:-1]+[dict(ms=13420,event="late",state="unknown")])["lost_slots"])
         no_hit = observed(hydrant_touch=[],hydrant_probe=[probes[0],*probes[2:]],
@@ -399,6 +418,15 @@ class BenchTest(unittest.TestCase):
         self.assertTrue(observed(hydrant_site=[dict(ms=0,gap="0.95",heading="270")])["clear_ray"])
         with self.assertRaises(ValueError):
             observed(hydrant_site=[dict(ms=0,gap="0.65",heading="270")])
+        def approach(x, speed):
+            final = dict(events["hydrant_car"][0],ms=7287,x=x,y="-563.210",speed=speed)
+            return duel.hydrant_result({**events,"hydrant_car":[*events["hydrant_car"],final],
+                                        "hydrant_walk":[dict(ms=7287,parked="1")]},
+                                       dict(ms=10),dict(ms=15010,commands="1"),"0",False)
+        self.assertTrue(approach("937.621","0.000")["parked"])
+        for at, speed in (("935","0"),("937.621","0.2"),("942","0")):
+            with self.assertRaises(ValueError):
+                approach(at,speed)
         for invalid in ([],source[1:],source[:-1],source[:1]+[dict(source[1],ms=1500),source[2]],
                         [source[0],dict(source[1],active="0"),source[2]]):
             with self.assertRaises(ValueError):
@@ -577,6 +605,15 @@ class BenchTest(unittest.TestCase):
         self.assertFalse(result()["splash"])
         self.assertTrue(result(rain_splash=[look])["look_request"])
         self.assertFalse(result(rain_splash=[busy])["look_request"])
+        def spray(mode, counts):
+            entries = [dict(ms=200+100*i,plume=str(k)) for i,k in enumerate(counts)]
+            change = dict(city_start=[dict(events["city_start"][0],mode=str(mode))], city_fx=entries)
+            return duel.city_result({**events,**change},"along","rain",mode)
+        self.assertEqual(spray(191,[0,3,7])["trail_updates"],7)
+        self.assertEqual(spray(191,[0,0])["trail_updates"],0)
+        for mode, counts in ((159,[0,3]),(191,[]),(191,[2,3]),(191,[0,3,2])):
+            with self.assertRaises(ValueError):
+                spray(mode,counts)
         early = dict(look, ms=5280, x="1266", y="50", z="36")
         with self.assertRaises(ValueError):
             result(rain_glance=[early])

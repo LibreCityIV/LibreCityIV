@@ -8,6 +8,7 @@ static const struct fold_shelter_site broker_hydrant={
 enum { FD_HYDRANT_ACTIVE=0x01562330 }; /* 47A77D2E IS_EXPLOSION_IN_SPHERE */
 static struct hydrant_take {
     int ready, touched, after, end, source;
+    unsigned samples, unknown, single, vehicle_hits;
 } hydrant;
 
 static int hydrant_live(void) {
@@ -41,19 +42,19 @@ static int hydrant_scene(struct fold_drive_call *d,uint32_t ms) {
     }
     if (!s->car) {
         if (!FD(HAS_MODEL_LOADED,duel.model) || !FD(HAS_MODEL_LOADED,s->model)) return 0;
-        /* Drive along the kerb. The angled runs stopped at the payphone
-         * or at the elevated line's support. Leave both objects in play.
-         * Keep the two lanes 2.10 m apart. */
-        float gap=duel.across ? 3.05f : .95f;
-        float v[]={p->x-12.f,p->y-gap,0};
+        /* Aim just inside the easy miss. A straight heading of 270
+         * grazed the kerb early, leaving the car 1.37 m off target.
+         * Set only the start pose. The two lanes stay 2.10 m apart. */
+        float gap=duel.across ? 2.90f : .80f;
+        float v[]={p->x-11.934f,p->y-gap-1.254f,0};
         struct fold_survey_site floor;
         if (!survey_ray(d,v[0],v[1],15.f,v[0],v[1],11.f,&floor) ||
             !(fabsf(floor.z-p->z)<1.f) || !fold_drive_vacant(d,v[0],v[1],floor.z,2.85f,2.25f)) {
             fold_drive_fail("hydrant-lane");return 0;
         }
         v[2]=floor.z;
-        if (!street_driver(d,v,270.f)) return 0;
-        PASS953_LOG("hydrant_site ms=%u x=%.3f y=%.3f z=%.3f mat=%u gap=%.2f heading=270",ms,
+        if (!street_driver(d,v,276.f)) return 0;
+        PASS953_LOG("hydrant_site ms=%u x=%.3f y=%.3f z=%.3f mat=%u gap=%.2f heading=276",ms,
                     v[0],v[1],v[2],floor.material,gap);
         return 0;
     }
@@ -100,6 +101,19 @@ static int hydrant_scene(struct fold_drive_call *d,uint32_t ms) {
         hydrant_probe(d,ms,"late");
         hydrant.end=1;
     }
+    if (city.task || city.play) {
+        /* A driver can stay nearby after the hit. Record whether either
+         * body actually lists the other during the approach. */
+        uint32_t ped=duel_object(s->ped),car=pass953.vehicle;
+        if (ped && car) {
+            int on_ped=fold_trip_readable(ped,0x16c) ? fold_shelter_contact(ped,car) : -1;
+            int on_car=fold_trip_readable(car,0x16c) ? fold_shelter_contact(car,ped) : -1;
+            hydrant.vehicle_hits+=(on_ped==1 || on_car==1);
+            hydrant.unknown+=(on_ped<0 && on_car<0);
+            hydrant.single+=((on_ped<0)!=(on_car<0));
+        } else ++hydrant.unknown;
+        ++hydrant.samples;
+    }
     if (!city.previous || ms-city.previous>=100) {
         uint32_t out=d->ctx+96;
         FD(GET_CAR_COORDINATES,s->car,out,out+4,out+8);
@@ -107,13 +121,19 @@ static int hydrant_scene(struct fold_drive_call *d,uint32_t ms) {
         float speed=fold_drive_scalar(d,FD_GET_CAR_SPEED);
         float heading=fold_drive_scalar(d,FD_GET_CAR_HEADING);
         int fall=!!FD(IS_PED_RAGDOLL,s->ped), rise=!!FD(IS_CHAR_GETTING_UP,s->ped);
-        PASS953_LOG("hydrant_car ms=%u x=%.3f y=%.3f z=%.3f speed=%.3f heading=%.2f fall=%d rise=%d",
-                    ms,x,y,z,speed,heading,fall,rise);
-        if (!city.play && !city.task && t>=7200 && hypotf(x-p->x,y-p->y)>4.f) {
+        PASS953_LOG("hydrant_car ms=%u x=%.3f y=%.3f z=%.3f speed=%.3f heading=%.2f fall=%d rise=%d "
+                    "checked=%u unknown=%u single=%u body_hits=%u",ms,x,y,z,speed,heading,fall,rise,
+                    hydrant.samples,hydrant.unknown,hydrant.single,hydrant.vehicle_hits);
+        if (!city.play && !city.task && t>=7200) {
+            /* The rectangular area query can reject the entire kerb.
+             * Allow an ordinary approach to a car stopped to the side.
+             * Leave actual obstruction and balance to IV. */
+            int parked=hypotf(x-p->x,y-p->y)<=4.f;
+            if (parked && !(speed<.1f && fabsf(x-p->x)>2.7f)) return !d->failed;
             FD(TASK_GO_STRAIGHT_TO_COORD,s->ped,FD_F(p->x+.1f),FD_F(p->y+1.1f),FD_F(p->z+1.f),2,15000);
             city.task=1;
             ++city.commands;
-            PASS953_LOG("hydrant_walk ms=%u",ms);
+            PASS953_LOG("hydrant_walk ms=%u parked=%d",ms,parked);
         }
     }
     return !d->failed;
