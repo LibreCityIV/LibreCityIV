@@ -1826,6 +1826,12 @@ substitute for missing phase metadata or a new phone trace.
 * The first dry contact could suppress a later wet one on a diagonal edge. Repeated the counterexample before/after `05730a9` with both foot orders on 65,536 shapes. After the fix 60,416 admit both, 1,280 only wet-first, zero only dry-first and 3,840 neither, with nine probes. Lifted CE contact and render checks passed with and without PASS953. Historical `water5` and `water6` differ by up to 12.8 cm at the compared points and by activated feet. Do not rank the two from the images. Keep the recorded bone height and ripple center separate.
 * Next, assess normal camera fights and wet traffic before spending more time on special cases. No phone use, production table change or Core checkout change.
 
+## 30 December 2026 UTC · Repeat the hydrant before changing the approach
+
+* Mac CE `a9cdaaa`. `hydrant-ride-v2/z2` share `2d5e95b735006aff90631e`, first IV then just the VF map and data. A second FF2 with VF on `e7f5f7726642726516dfc0` is `hydrant-ride-a2`. Full 15 s p95/max 37/64, 36/56 and 37/63 ms. Original IV case again produced a direct contact and a walk (closest 0.60 m), with 24 ragdoll samples. Both runs with VF ended at the steel support near (937.27, -562.15) and held back the approach. No alteration to the vehicle during the impact.
+* In all three cases four collision slots went to one and two later horizontal rays cleared. Rechecked World [plume timing](../docs/immersion-fusion-weather.ru.md) above the roof at the same four frame offsets. Rows brighter by over 45 in the central seven pixels, out of 250, were 15/106/207/229 (IV), 0/0/0/187 (VF) and 0/0/0/171 (FF2 and VF). Last interval 33/35/33 ms. The difference precedes FF. Cannot tell whether the delayed view is occlusion or a late emitter without separating the car.
+* Next try the same IV task from the southeast on a clear lane. Preserve the 2.10 m parallel control, leave the original placement intact and check both the car and the player. A first driver remains a recording aid and does not change ordinary handling.
+
 ## 30 December 2026 UTC · Punch surface and action timing on the same FF2 host
 
 * Independent review of 67 previous private fights confirmed the 13 long left replies charge 60 on the paired marker without a normal contact and 10 short replies take health on the first new contact. Accepted `d3b4066` and checked the four motion changes through `485cce2` on the CE reference and both native rig sizes at 15/20/30/60 Hz. The two optional response paths remain disconnected.
