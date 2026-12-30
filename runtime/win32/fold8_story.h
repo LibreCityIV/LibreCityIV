@@ -1,8 +1,8 @@
 #pragma once
 /* One unmodified base IV mission entrance. No script launch or checkpoint.
  * The current player walks to the east side of the depot on IV's navmesh.
- * call2 and ride2 use P1 for the last few metres. Only ride2 continues
- * past the observed intro. No skips or script writes. */
+ * Only near2 withholds P1 for the last few metres. ride2 and drop2
+ * continue past the observed intro. No skips or script writes. */
 #include "../input/sdl_rp6_input.h"
 
 enum fold_story_native {
@@ -13,12 +13,12 @@ enum fold_story_native {
     FD_STORY_CUT_DONE = 0x0151AB30, /* 4ECE1AD2 */
     FD_STORY_CUT_MS = 0x0151AB20, /* 7DF26C8C */
 };
-enum { STORY_NEAR=1, STORY_CALL, STORY_RIDE };
+enum { STORY_NEAR=1, STORY_CALL, STORY_RIDE, STORY_DROP };
 enum { HOME, WALK, EAST, STICK, WAIT_INTRO, CAB_CUT, CAB_FIND, CAB_BOARD,
-       CAB_PAIR, CAB_DRIVE, CAB_MOVED };
+       CAB_PAIR, CAB_DRIVE, CAB_MOVED, CAB_STOP, CAB_LEFT };
 static struct fold_story {
     int phase, held, added;
-    uint32_t packet, intro, last, key, owner, roman, drive_task, boarding;
+    uint32_t packet, intro, last, key, owner, roman, drive_task, boarding, rider;
     uint64_t since;
     float anchor[3];
     float requested, target[3];
@@ -27,7 +27,7 @@ static struct fold_story {
 
 static int fold_story_marker(int dir, const char *bytes) {
     int mode=!memcmp(bytes,"near2",5) ? STORY_NEAR : !memcmp(bytes,"call2",5) ? STORY_CALL :
-             !memcmp(bytes,"ride2",5) ? STORY_RIDE : 0;
+             !memcmp(bytes,"ride2",5) ? STORY_RIDE : !memcmp(bytes,"drop2",5) ? STORY_DROP : 0;
     const char *path=getenv("GTA4_FOLD_FILES");
     static const char suffix[]="/com.gta4recomp.fold8.lab3/files";
     size_t n=path ? strlen(path) : 0;
@@ -158,11 +158,11 @@ static uint32_t fold_story_instances(struct fold_drive_call *d) {
                     if (!fold_trip_readable(t,16)) {
                         fold_drive_fail("story-thread");return UINT32_MAX;
                     }
-                    if (fd_state.story==STORY_RIDE && rd32(t+4) && rd32(t+12)!=2 &&
+                    if (fd_state.story>=STORY_RIDE && rd32(t+4) && rd32(t+12)!=2 &&
                         rd32(t+8)==rd32(program+4)) owner=rd32(t+4);
                 }
                 uint32_t instances=FD(STORY_INSTANCES,name);
-                if (fd_state.story==STORY_RIDE && instances==1) {
+                if (fd_state.story>=STORY_RIDE && instances==1) {
                     if (!owner || (story.owner && story.owner!=owner)) {
                         fold_drive_fail("cab-thread");return UINT32_MAX;
                     }
@@ -218,13 +218,15 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
     const float home[]={892.438f,-499.805f,19.429f}, east[]={825.6f,-255.2f,15.4f};
     const float depot[]={816.2f,-253.3f,14.5f};
     static const char *const names[]={"home","walk","east","stick","intro",
-                                     "cinema","taxi","board","pair","drive","moved"};
+                                     "cinema","taxi","board","pair","drive","moved","arrive","onfoot"};
     s->next=now+100;
     if (now>=s->deadline) {
         fold_drive_fail(story.phase==CAB_FIND ? "cab-unmarked" :
                         story.phase==CAB_BOARD ? "cab-not-seated" :
                         story.phase==CAB_PAIR ? "cab-no-goal" :
-                        story.phase==CAB_DRIVE ? "cab-stalled" : "story-timeout");
+                        story.phase==CAB_DRIVE ? "cab-stalled" :
+                        story.phase==CAB_MOVED ? "cab-route" :
+                        story.phase==CAB_STOP ? "cab-no-exit" : "story-timeout");
         return;
     }
     if (s->start && now-s->sample>=500) {fold_drive_fail("story-gap");return;}
@@ -256,8 +258,9 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
 #if defined(__ANDROID__)
         if (story.phase!=before && story.phase>=CAB_BOARD)
             __android_log_print(ANDROID_LOG_INFO,"FoldDrive",
-                "ride2 %s owner=%u car=%u roman=%u goal=%u speed=%.2f boarding=%u",
-                names[story.phase],story.owner,s->car,story.roman,s->goal,s->speed,story.boarding);
+                "%s %s owner=%u car=%u roman=%u goal=%u speed=%.2f boarding=%u",
+                s->story==STORY_DROP ? "drop2" : "ride2",names[story.phase],
+                story.owner,s->car,story.roman,s->goal,s->speed,story.boarding);
 #endif
     } else if (story.phase!=WAIT_INTRO && !(mission || count || playing)) {
         uint32_t ped;
@@ -374,7 +377,7 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
             if (!story.intro) story.intro=cut;
             story.last=cut;
             if (cut-story.intro>=1000) {
-                if (s->story==STORY_RIDE) {
+                if (s->story>=STORY_RIDE) {
                     story.phase=CAB_CUT;
                     s->deadline=now+300000;
                 } else s->story_started=1;

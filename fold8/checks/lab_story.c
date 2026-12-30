@@ -18,12 +18,13 @@ enum { SCRIPT_POOL=0x40f000, SCRIPT=0x40f100, SLOT=0x40f200, MISSION_THREAD=0x40
 enum trial_story { APPROACH, START, NO_FLAG, WRONG_SCRIPT, FROZEN_CUT, NO_START,
                    STUCK, GAP, LOST_PAD, INTERRUPT, PREEXISTING, JUMP, NO_PROGRAM,
                    LOST_PROGRAM, LOST_THREAD, RIDE, FOREIGN, OTHER_CAR, ALIEN_CAR, EMPTY,
-                   OTHER_PED, ALIEN_PED, STOPPED, LOST_GOAL, LOST_RIDER, PAD_DRIVE, REPLACED };
+                   OTHER_PED, ALIEN_PED, STOPPED, LOST_GOAL, LOST_RIDER, PAD_DRIVE, REPLACED,
+                   DROP, NO_EXIT, SEAT_ONLY, WRONG_EXIT, KEEP_MARK, MOVED_MARK, STUCK_LATE, BAD_MARK };
 enum { OTHER=0x405000, ROMAN=0x208, CAB=0x401, BLIP=0x411000, CAR_MODEL=0x412000,
        PED_MODEL=0x413000, LIST=0x414000, VEHICLE=0x418000, OTHER_BRAIN=0x41b000,
-       TAXI_ICON=0x10003, DEST_ICON=0x20003 };
+       RIDER_MATRIX=0x41e000, TAXI_ICON=0x10003, DEST_ICON=0x20003 };
 static enum trial_story scenario;
-static uint32_t walk, cut_start, nav_done;
+static uint32_t walk, cut_start, nav_done, arrived;
 static int motion, nav, flag, instances, playing;
 static float cut, yaw;
 enum walk_path { FULL, PARTIAL, NO_MORE, TAKEN, LIMITED, UNSAFE, PREVIOUS };
@@ -140,6 +141,19 @@ void dispatch(CPU *c,uint32_t va) {
         wr32(ret,cut);break;
 #endif
     case FD_IS_INTERIOR_SCENE: wr32(ret,!nav);break;
+    case FD_IS_PLAYER_CONTROL_ON: wr32(ret,!arrived);break;
+    case FD_IS_CHAR_ON_FOOT:
+    case FD_GET_CHAR_COORDINATES:
+        if (rd32(a)!=ROMAN) {drive_dispatch(c,va);return;}
+        assert(arrived && scenario>=DROP);
+#ifdef PROBE_STORY
+        if (va==FD_IS_CHAR_ON_FOOT) L_0152FC80(c); else L_0152ED70(c);
+        return;
+#else
+        if (va==FD_IS_CHAR_ON_FOOT) wr32(ret,!(rd8(OTHER+0x26c)&4));
+        else for (int i=0;i<3;i++) wr32(rd32(a+4+4*i),rd32(RIDER_MATRIX+0x30+4*i));
+        break;
+#endif
     case FD_PARK_GET_CAM_ROT:
         wrf32(rd32(a+4),0);wrf32(rd32(a+8),0);wrf32(rd32(a+12),yaw);break;
     case FD_CLEAR_CHAR_TASKS:
@@ -217,13 +231,37 @@ static void depot(void) {
     wr32(VEH_POOL,VEHICLE-4*0x1400);wr32(VEH_POOL+12,0x1400);wr8(VEH_TAG+4,1);
     wr32(VEHICLE+0x20,MATRIX);wr8(VEHICLE+0x10b8,2);wr8(VEHICLE+0x1070,3);
     wr32(VEHICLE+0xf50,0);wr32(VEHICLE+0xf5c,0);
-    wr32(POOL+8,3);wr8(TAGS+2,8);wr32(OTHER+0x20,MATRIX);wr32(OTHER+0x224,OTHER_BRAIN);
+    wr32(POOL+8,3);wr8(TAGS+2,8);wr32(OTHER+0x20,RIDER_MATRIX);wr32(OTHER+0x224,OTHER_BRAIN);
     wr16(VEHICLE+0x2e,1);wr16(OTHER+0x2e,2);
     wr32(0x01c25cd8+4,CAR_MODEL);wr32(0x01c25cd8+8,PED_MODEL);
     wr32(CAR_MODEL+0x3c,gta4_at_string_hash(scenario==OTHER_CAR ? "taxi" : "rom",0));
     wr32(PED_MODEL+0x3c,gta4_at_string_hash(scenario==OTHER_PED ? "ig_vlad" : "ig_roman",0));
     wr16(BRAIN+0x2ec,7);
     wr16(OTHER_BRAIN+0x2ec,0xb);wr8(OTHER_BRAIN+0x2ee,path==PARTIAL ? 1 : 7);
+}
+
+static void delivery(void) {
+    const float goal[]={1271,101,36};
+    if (scenario==MOVED_MARK && now_ms-tasks>=3500) wrf32(BLIP+0x30,1275);
+    float left=fold_drive_distance(car,goal);
+    if (left>3.f) {
+        if (scenario==STUCK_LATE && now_ms-tasks>=5000) return;
+        velocity=10;
+        for (int i=0;i<3;i++) car[i]+=(goal[i]-car[i])/left;
+        return;
+    }
+    if (!arrived) arrived=now_ms;
+    velocity=0;
+    wr16(BRAIN+0x2ec,7);
+    if (scenario==BAD_MARK) wr32(0x01b1f6f8+3*4,1);
+    else if (scenario!=KEEP_MARK) wr8(BLIP+8,0);
+    if (now_ms-arrived<3000 || scenario==NO_EXIT) return;
+    wr32(VEHICLE+0xf5c,0);
+    if (scenario==SEAT_ONLY || now_ms-arrived<3300) return;
+    wr8(OTHER+0x26c,0);wr32(OTHER+0xb30,0);
+    if (scenario==WRONG_EXIT) wr8(TAGS+2,9);
+    memcpy(GTA4_PTR(RIDER_MATRIX+0x30),car,12);
+    wrf32(RIDER_MATRIX+0x30,car[0]+2.f);
 }
 
 static void world(void) {
@@ -269,7 +307,8 @@ static void world(void) {
         if (now_ms==entered+3000 && scenario!=EMPTY) {
             wr32(VEHICLE+0xf5c,OTHER);wr8(OTHER+0x26c,4);wr32(OTHER+0xb30,VEHICLE);
         }
-        if (tasks && scenario!=STOPPED) {
+        if (tasks && scenario>=DROP) delivery();
+        else if (tasks && scenario!=STOPPED) {
             velocity=10;
             car[0]+=1.f;
             if (scenario==LOST_GOAL && car[0]>=839) wr16(BLIP,3);
@@ -291,15 +330,16 @@ static void attempt(enum trial_story mode, const char *result) {
     gta4_input_set_pad_connected(0,0);
     if (mode!=START) gta4_input_set_pad_connected(0,1);
     nav=cleared=frames=hidden=motion=cut_start=nav_done=0;
-    bypasses=0;
+    bypasses=arrived=0;
     yaw=90;
     walk=1;
     if (mode>=RIDE) depot();
     memcpy(at,home,sizeof(home));
     unlink("fold-drive.csv");unlink("fold-drive.result");
     FILE *f=fopen("fold-drive","w");
-    assert(f && fputs(mode==APPROACH ? "near2" : mode>=RIDE ? "ride2" : "call2",f)>=0 && !fclose(f));
-    for (now_ms=300;now_ms<200000 && !fold_trip.done;now_ms+=100) {
+    assert(f && fputs(mode==APPROACH ? "near2" : mode>=DROP ? "drop2" :
+                      mode>=RIDE ? "ride2" : "call2",f)>=0 && !fclose(f));
+    for (now_ms=300;now_ms<240000 && !fold_trip.done;now_ms+=100) {
         ++frames;
         world();
         fold_teleport_poll(&cpu,now_ms);
@@ -316,7 +356,7 @@ static void attempt(enum trial_story mode, const char *result) {
     if (mode>=RIDE) {
         assert(!!entered==(mode!=FOREIGN && mode!=OTHER_CAR && mode!=ALIEN_CAR));
         assert(!!tasks==(mode==RIDE || mode>=STOPPED));
-        assert(cleared==(tasks && mode!=REPLACED));
+        assert(cleared==(tasks && mode!=REPLACED && !arrived));
     } else assert(cleared==(mode==STUCK || mode==JUMP || path==NO_MORE || path==LIMITED || path==UNSAFE));
     gta4_xinput_state_t p={0};
     assert(gta4_sdl_get_xinput_state(0,&p)==(mode!=LOST_PAD && mode!=START));
@@ -327,13 +367,20 @@ static void attempt(enum trial_story mode, const char *result) {
     if (strncmp(result,line,strlen(result))) fprintf(stderr,"trial %d expected %s got %s",mode,result,line);
     assert(!strncmp(result,line,strlen(result)));
     if (mode>=RIDE) {
-        printf("ride2 trial %d %s",mode,line);
-        if (mode==RIDE) {
+        printf("%s trial %d %s",mode>=DROP ? "drop2" : "ride2",mode,line);
+        if (mode==RIDE || mode==DROP) {
             f=fopen("fold-drive.csv","r");
-            unsigned n=0,m=0;
+            unsigned n=0,m=0,a=0,left=0;
             assert(f && fgets(line,sizeof(line),f));
-            while (fgets(line,sizeof(line),f)) {++n;if (!strncmp(line,"moved,",6)) m=n;}
-            assert(!fclose(f) && m==n && n && car[0]==840);
+            while (fgets(line,sizeof(line),f)) {
+                ++n;
+                if (!strncmp(line,"moved,",6)) m=n;
+                if (!strncmp(line,"arrive,",7)) a=n;
+                if (!strncmp(line,"onfoot,",7)) left=n;
+            }
+            assert(!fclose(f) && m);
+            if (mode==RIDE) assert(m==n && car[0]==840 && !a && !left);
+            else assert(m<a && a<left && left==n && arrived && now_ms-arrived>=3600);
         }
     }
     if ((mode==APPROACH || mode==START) && (path==FULL || path==PARTIAL)) {
@@ -419,6 +466,14 @@ int main(void) {
     attempt(LOST_RIDER,"FAIL cab-lost\n");
     attempt(PAD_DRIVE,"FAIL story-pad-change\n");
     attempt(REPLACED,"FAIL cab-task\n");
+    attempt(DROP,"OK Roman2 intro ");
+    attempt(NO_EXIT,"FAIL cab-no-exit\n");
+    attempt(SEAT_ONLY,"FAIL cab-no-exit\n");
+    attempt(WRONG_EXIT,"FAIL cab-rider\n");
+    attempt(KEEP_MARK,"FAIL cab-no-exit\n");
+    attempt(MOVED_MARK,"FAIL cab-goal-changed\n");
+    attempt(STUCK_LATE,"FAIL cab-stalled\n");
+    attempt(BAD_MARK,"FAIL cab-goal-state\n");
     attempt(LOST_PROGRAM,"FAIL story-program\n");
     attempt(NO_PROGRAM,"FAIL story-program\n");
 }
