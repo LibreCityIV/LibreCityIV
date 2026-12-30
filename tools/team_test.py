@@ -89,11 +89,12 @@ class TeamTest(unittest.TestCase):
         self.cli(self.src, "brief", "--at", base, "--local", code=2)
         self.assertEqual(self.git(self.src, "status", "--short", "--branch"), state)
         self.assertEqual(self.git(self.src, "rev-parse", "HEAD"), base)
-        self.git(self.src, "checkout", "-qb", "team/demo/graphics-ps3")
-        self.assertIn("new priority", self.cli(self.src, "brief"))
         self.git(self.src, "branch", "team/r4/core", core)
-        self.git(self.src, "checkout", "-qb", "experiments/iv-r4-geometry")
-        self.assertIn("new priority", self.cli(self.src, "brief"))
+        for branch in ("team/demo/graphics-ps3", "team/demo/benchmarks", "team/r4/scenarios",
+                       "team/r4/scenarios-road", "experiments/iv-r4-geometry"):
+            with self.subTest(branch=branch):
+                self.git(self.src, "checkout", "-qb", branch)
+                self.assertIn("new priority", self.cli(self.src, "brief"))
         self.git(self.src, "checkout", "-qb", "experiments/iv-unrelated")
         self.assertIn("local edit", self.cli(self.src, "brief"))
 
@@ -157,6 +158,33 @@ class TeamTest(unittest.TestCase):
         self.assertIn(head + "  REVIEW", self.cli(perf, "status"))
         (perf / "scene.c").touch()
         self.assertIn("overlap performance / benchmarks", self.cli(bench, "status", code=1))
+
+    def test_six_roles_split_handoffs_and_shared_boundaries(self):
+        help_text = self.cli(self.src, "start", "--help")
+        for name in ("benchmarks", "rage", "scenarios"):
+            self.assertIn(name, help_text)
+        preview = self.cli(self.src, "start", self.team, "--agents", "6")
+        self.assertNotIn("benchmarks", preview)
+        self.assertFalse(self.team.exists())
+        self.cli(self.src, "start", self.team, "--agents", "6", "--apply")
+        roles = ("core", "runtime", "graphics", "performance", "rage", "scenarios")
+        for role in roles:
+            self.assertIn("team/m0a/" + role, preview)
+            self.assertEqual(self.git(self.team / role, "rev-parse", "HEAD"), self.base)
+        rage, scenarios = self.team / "rage", self.team / "scenarios"
+        heads = []
+        for worker, filename in ((rage, "event.c"), (scenarios, "replay.py")):
+            heads.append(self.change(worker, filename))
+            self.cli(worker, "note", "--submit", "verified " + filename)
+        board = self.cli(self.src, "status", self.team)
+        for head in heads:
+            self.assertIn(head + "  REVIEW", board)
+        (scenarios / "event.c").touch()
+        self.assertIn("overlap rage / scenarios", self.cli(rage, "status", code=1))
+        (scenarios / "event.c").unlink()
+        for worker in (rage, scenarios):
+            self.change(worker, "AGENTS.md")
+            self.assertIn("another role", self.cli(worker, "note", "--submit", "wrong", code=2))
 
     def test_partial_round_is_visible_and_left_intact(self):
         self.cli(self.src, "start", self.team, "--apply")
