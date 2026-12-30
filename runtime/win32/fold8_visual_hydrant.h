@@ -109,11 +109,17 @@ static int hydrant_scene(struct fold_drive_call *d,uint32_t ms) {
         int fall=!!FD(IS_PED_RAGDOLL,s->ped), rise=!!FD(IS_CHAR_GETTING_UP,s->ped);
         PASS953_LOG("hydrant_car ms=%u x=%.3f y=%.3f z=%.3f speed=%.3f heading=%.2f fall=%d rise=%d",
                     ms,x,y,z,speed,heading,fall,rise);
-        if (!city.play && !city.task && t>=7200 && hypotf(x-p->x,y-p->y)>4.f) {
+        if (!city.play && !city.task && t>=7200) {
+            /* A parked car can be close to the pipe but well to the
+             * side of the approach. Check IV's occupied area on the
+             * last stretch of pavement before issuing the same walk. */
+            int parked=hypotf(x-p->x,y-p->y)<=4.f;
+            if (parked && !(speed<.1f && fabsf(x-p->x)>2.7f &&
+                fold_drive_vacant(d,p->x-.2f,p->y-1.f,p->z,.65f,2.1f))) return !d->failed;
             FD(TASK_GO_STRAIGHT_TO_COORD,s->ped,FD_F(p->x+.1f),FD_F(p->y+1.1f),FD_F(p->z+1.f),2,15000);
             city.task=1;
             ++city.commands;
-            PASS953_LOG("hydrant_walk ms=%u",ms);
+            PASS953_LOG("hydrant_walk ms=%u parked=%d",ms,parked);
         }
     }
     return !d->failed;

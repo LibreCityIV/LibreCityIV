@@ -399,6 +399,15 @@ class BenchTest(unittest.TestCase):
         self.assertTrue(observed(hydrant_site=[dict(ms=0,gap="0.95",heading="270")])["clear_ray"])
         with self.assertRaises(ValueError):
             observed(hydrant_site=[dict(ms=0,gap="0.65",heading="270")])
+        def approach(x, speed):
+            final = dict(events["hydrant_car"][0],ms=7287,x=x,y="-563.210",speed=speed)
+            return duel.hydrant_result({**events,"hydrant_car":[*events["hydrant_car"],final],
+                                        "hydrant_walk":[dict(ms=7287,parked="1")]},
+                                       dict(ms=10),dict(ms=15010,commands="1"),"0",False)
+        self.assertTrue(approach("937.621","0.000")["parked"])
+        for at, speed in (("935","0"),("937.621","0.2"),("942","0")):
+            with self.assertRaises(ValueError):
+                approach(at,speed)
         for invalid in ([],source[1:],source[:-1],source[:1]+[dict(source[1],ms=1500),source[2]],
                         [source[0],dict(source[1],active="0"),source[2]]):
             with self.assertRaises(ValueError):

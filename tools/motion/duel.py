@@ -459,6 +459,17 @@ def hydrant_result(events, start, end, across, manual):
     result = dict(listed_contact=bool(touches), lost_slots=lost, walk=bool(walk),
                   clear_ray=[probes[i]["ray"] for i in (0,-2,-1)] == ["1","0","0"],
                   ragdoll=any(r["fall"] == "1" for r in cars))
+    if walk and "parked" in walk[0]:
+        r, = (r for r in cars if r["ms"] == walk[0]["ms"])
+        x,y = float(r["x"]),float(r["y"])
+        parked = walk[0]["parked"]
+        distance = math.hypot(x-934.64178, y+562.13879)
+        bench.require(walk[0]["ms"] >= start["ms"] + 7200 and
+                      ((parked == "0" and distance >= 3.999) or
+                       (parked == "1" and distance <= 4.001 and
+                        abs(x-934.64178) >= 2.699 and float(r["speed"]) <= .1)),
+                      "walk before the approach cleared")
+        result["parked"] = parked == "1"
     if "hydrant_source" in events:
         # Older recordings have no query. Keep "absent" distinct from an inactive source.
         source = events["hydrant_source"]
