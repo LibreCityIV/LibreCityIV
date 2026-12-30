@@ -14,8 +14,8 @@ uint32_t g_image_delta;
 static CPU cpu;
 enum { CAR=0x24000, WHEEL=0x26000, RULE=0x28000, BODY=0x2a000, FX=0x30000 };
 static const uint32_t hard_wet = 0xE82A4583u, water = 0xB6D8885Au;
-static int requested, played, recorded, live;
-static float velocity;
+static int requested, played, recorded, live, swapped;
+static float velocity, replay_scale;
 
 void gta4_dispatch_ic_slow(CPU *c, uint32_t target, gta4_ic_slot_t *slot) {
     (void)target; (void)slot;
@@ -47,8 +47,8 @@ void L_00FE96B0(CPU *c) {
     /* gta_core.wpfl binds wet + speed for hard displacement and
      * friction + speed for water. The setter ignores missing names. */
     switch (name) {
-        case 0x185A81C: case 0x185A844: c->eax = 0; break;
-        case 0x185A834: case 0x185A848: c->eax = 1; break;
+        case 0x185A81C: case 0x185A844: c->eax = swapped; break;
+        case 0x185A834: case 0x185A848: c->eax = !swapped; break;
         case 0x185A828: case 0x185A82C: case 0x185A83C: c->eax = UINT32_MAX; break;
         default: assert(0);
     }
@@ -63,6 +63,7 @@ void wheel_play(CPU *c) { ++played; c->esp += 4; }
 void wheel_record(CPU *c) {
     assert(rd32(c->esp + 4) == rd32(RULE + (rd32(c->esp) == 0x015E481B ? 0x3c : 0x2c)));
     assert(rd32(c->esp + 8) == CAR);
+    replay_scale = rdf32(c->esp+0x20);
     ++recorded;
     c->esp += 4;
 }
@@ -88,12 +89,68 @@ static Matrix run(int on, float x, float speed, float wet, uint32_t hash) {
     live = active;
     if (active) {
         float control = hash == water ? (rdf32(WHEEL+0x130)-.1f)/7.9f : (wet-.6f)/.4f;
-        assert(fabs(rdf32(FX+0x1a4) - control) < 1e-5f);
-        assert(fabs(rdf32(FX+0x1a8) - fminf(1, fabsf(speed)/(hash == water ? 8 : 12))) < 1e-5f);
+        assert(fabs(rdf32(FX+0x1a4+4*swapped) - control) < 1e-5f);
+        assert(fabs(rdf32(FX+0x1a8-4*swapped) - fminf(1, fabsf(speed)/(hash == water ? 8 : 12))) < 1e-5f);
     }
     Matrix result;
     memcpy(&result, GTA4_PTR(FX + 0x120), sizeof(result));
     return result;
+}
+
+static void plume(void) {
+    wrf32(0x1978830, .5f);
+    wrf32(WHEEL+8, .33f);
+    live = 0;
+    Matrix stock = run(0, .8f, 11.36f, 1, hard_wet);
+    run(0, .8f, 11.36f, 1, hard_wet);
+    assert(replay_scale == .33f);
+    gta4_wheel_plume_start(1);
+    live = 0;
+    run(0, .8f, 11.36f, 1, hard_wet);
+    assert(replay_scale == .33f); /* IV owns the initial play. */
+    for (int i = 0; i < 10; i++) {
+        Matrix large = run(0, .8f, 11.36f, 1, hard_wet);
+        assert(!memcmp(&stock, &large, sizeof(stock)));
+        assert(fabsf(replay_scale-.825f) < 1e-6f && !played);
+    }
+    run(0, .8f, 6, 1, hard_wet);
+    float half = replay_scale;
+    assert(half > .5f && half < .65f);
+    run(0, .8f, 4, 1, hard_wet);
+    assert(replay_scale == .33f);
+    run(0, .8f, 6, 1, hard_wet);
+    assert(replay_scale == half); /* same speed, either direction */
+    run(1, .8f, -10, 1, hard_wet);
+    assert(replay_scale > .8f);
+    wr8(0x1b6923c, 1);
+    run(0, .8f, 10, 1, hard_wet);
+    assert(replay_scale == .33f);
+    wr8(0x1b6923c, 0);
+    run(0, .8f, 10, .7f, hard_wet);
+    assert(replay_scale == .33f);
+    run(0, .8f, 10, .799f, hard_wet);
+    float before = replay_scale;
+    run(0, .8f, 10, .801f, hard_wet);
+    assert(replay_scale > before && replay_scale - before < .01f);
+    for (int i = 0; i <= 80; ++i) {
+        run(0, .8f, 8 - i*.05f, 1, hard_wet);
+        if (i) assert(!played && replay_scale <= before && before - replay_scale < .01f);
+        before = replay_scale;
+    }
+    assert(replay_scale == .33f);
+    wrf32(FX+0x1ec, .33f*2.5f); /* another effect at the old maximum */
+    run(0, .8f, 3, 1, hard_wet);
+    assert(replay_scale == .33f*2.5f);
+    wrf32(FX+0x1ec, .42f);
+    run(0, .8f, 10, 1, hard_wet);
+    assert(replay_scale == .42f);
+    swapped = 1;
+    live = 0;
+    run(0, .8f, 10, 1, hard_wet);
+    run(0, .8f, 10, 1, hard_wet);
+    assert(!played && replay_scale == .33f);
+    swapped = 0;
+    gta4_wheel_plume_start(0);
 }
 
 static void puddle(void) {
@@ -157,7 +214,21 @@ static void two_vents(void) {
     wrf32(WHEEL+0x94, 0);
     run(0, .75f, 2, 1, hard_wet);
     assert(steam(0, -.25f) == .5f);
+    /* The WATER group has only friction FX. Pass within 13 cm of
+     * the vent with deflection off, as on a straight 10 m/s pass. */
+    wrf32(WHEEL+0x130, 4.f);
+    wr32(WHEEL+0xd8, 98);
+    run(0, .88f, 10, 1, water);
+    assert(steam(0, -.25f) == .5f);
+    wr32(WHEEL+0xd8, 97);
+    run(0, .88f, 2.5f, 1, water);
+    assert(steam(0, -.25f) == .5f);
+    run(0, .88f, 10, 1, water);
+    assert(steam(0, -.25f) > .9f);
     gta4_street_wake_start(0);
+    run(1, .88f, 10, 1, water);
+    assert(steam(0, -.25f) == .5f);
+    wr32(WHEEL+0xd8, 8);
     run(0, .75f, 10, 1, hard_wet);
     assert(steam(0, -.25f) == .5f);
 }
@@ -176,6 +247,9 @@ int main(void) {
     wrf32(WHEEL+0x94, 1.3f); wrf32(WHEEL+0x98, -.25f);
     wrf32(WHEEL+0xc8, 1); wr32(WHEEL+0xd8, 8); wrf32(WHEEL+0x160, 1);
     wrf32(RULE+0x30, .1f); wrf32(RULE+0x38, 1.f/9.9f);
+#ifdef GTA4_MAC_CITY
+    gta4_street_fx_probe(1);
+#endif
     for (int side = -1; side <= 1; side += 2) {
         for (int dir = -1; dir <= 1; dir += 2) {
             float x = side*.8f, speed = dir*10.f;
@@ -209,6 +283,10 @@ int main(void) {
     run(1, .8f, 0, 1, hard_wet);
     puddle();
     two_vents();
+#ifdef GTA4_MAC_CITY
+    gta4_street_fx_report(2600);
+#endif
+    plume();
     free(g_gta4_mem_base);
     puts("IV wheel spray: road, puddle, open water and passing two vents");
 }

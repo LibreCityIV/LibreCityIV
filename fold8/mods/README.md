@@ -1,7 +1,8 @@
 # Mods and optional effects
 
-The [current IV campaign tests](../../RECOMP-PLAN.md#first) leave these switches off. The [earlier ARM64 mod builds](#community) used a separate configuration. [Motion & Physics](../evidence/motion.md) is a separate study on Mac.
+The [Android launcher](#weather) offers two optional weather effects. The [desktop Builder](../../builder/README.md) can package selected data mods for the base game. The [earlier Android tests](#community) also used modified shaders. [Motion and physics](../evidence/motion.md) run in a separate Mac test build.
 
+<a id="weather"></a>
 ## Two experiments in the Android launcher
 
 Select **GTA IV** in a private build. Under **Engine features**, enable one effect and launch the game. Both start off and require the original weather shaders. The episodes keep their original weather. Clear the switch and relaunch to return to stock.
@@ -37,7 +38,7 @@ In two Android runs the game also opened these community archives. The checks co
 | [Better Tree LODs](https://gillian-guide.github.io/drag-and-drop-archive/) · nidzo | Closer match between trees and distant silhouettes |
 | [Restored Graffiti](https://gtaforums.com/topic/1005785-restored-graffiti/) and [Restored Vegetation](https://gtaforums.com/topic/984591-restored-trees-position/) · Attramet | Missing wall art and plant placements |
 
-The game also opened archives labelled `ClothingPropsFix`, `RayShirt` and `StatueLOD`. Their exact releases and authors are unconfirmed.
+The game also opened archives labelled `ClothingPropsFix`, `RayShirt` and `StatueLOD`. See the [Builder catalog](../../builder/MODS.md) for sources and credits. The exact releases in those older runs have not been established.
 
 [Community credits](https://gillian-guide.github.io/drag-and-drop-archive/) · [Our rendering changes](../../CHANGELOG.md#early)
 
@@ -49,6 +50,6 @@ The footstep ripples above use IV’s original lighting shader. The earlier Fusi
 - **Optional mods** change the lighting, vegetation, controls or handling. Give each a switch and document conflicts, performance cost and removal.
 - **Engine work** changes how the game schedules frames, renders shadows, streams assets or saves progress. Show a repeatable improvement and preserve a safe fallback.
 
-The [selector for third-party mods](../../RECOMP-PLAN.md#city) is planned. Work on FusionFix compatibility is experimental and separate from this build. The TSV files here describe the [Reference 150](../evidence/README.md#reference) setup used for earlier comparisons.
+The Builder supports the shared FusionFix data archive. Its ASI plugin and shaders are excluded. The TSV files here describe the [Reference 150](../evidence/README.md#reference) setup used for earlier comparisons.
 
 [Propose one change](https://github.com/LibreCityIV/LibreCityIV/issues/new?template=scene.yml) with the location, time, weather, action and expected result. For an existing mod, include the author, version and a link to its terms. Leave game files and mod archives out of the report.

@@ -418,6 +418,40 @@ static void faulting_guest(CPU *cpu) {
 static void main_return(CPU *cpu) { cpu->eax = 37; }
 static int admit(void *context) { return context != NULL; }
 
+static void rumble_ack(const gta4_rumble_event_t *ev, void *user) {
+    uint32_t *acked = user;
+    if (ev->seq != __atomic_load_n(acked, __ATOMIC_RELAXED) + 1u ||
+        ev->left_motor != ev->seq) abort();
+    __atomic_store_n(acked, ev->seq, __ATOMIC_RELEASE);
+}
+
+static void check_rumble_restart(void) {
+    for (unsigned pass = 0; pass < 3; ++pass) {
+        uint32_t acked = 0;
+        if (gta4_rumble_start_worker(rumble_ack, &acked)) abort();
+        /* First stop an empty worker. Then race each push with the
+         * consumer returning to sleep, including across ring wraps. */
+        uint64_t deadline = now_ms() + 2000;
+        for (uint32_t i = 1; pass && i <= 2 * GTA4_RUMBLE_RING_CAP; ++i) {
+            if (gta4_rumble_push(i, 0, 10)) abort();
+            while (__atomic_load_n(&acked, __ATOMIC_ACQUIRE) != i) {
+                if (now_ms() >= deadline) abort();
+                sched_yield();
+            }
+        }
+        gta4_rumble_stop_worker();
+    }
+}
+
+static int splash_retry;
+static void splash_wait(CPU *cpu) {
+    query_call(cpu, "Sleep", 1, 0x00F2D602u);
+    gta4_win32_wake_for_shutdown();
+    query_call(cpu, "Sleep", 1, 0x0EFFFFFEu);
+    splash_retry = 1;
+    query_call(cpu, "Sleep", 1, 0x00F2D602u);
+}
+
 static void check_process_result(CPU *cpu) {
     const uint32_t entry = 0x0EF01080u, original_stack = cpu->esp;
     CHECK(gta4_dispatch_register_override(entry, main_exit) == 0, "Registered main exit probe");
@@ -450,6 +484,13 @@ static void check_process_result(CPU *cpu) {
     CHECK(call_k32(cpu, "CreateThread", worker, 6) && gta4_win32_wait_for_guests(2000) &&
           gta4_win32_exit_result().source == GTA4_EXIT_NONE && gta4_win32_exit_result().host_error,
           "Worker fault drained without a main guest jump buffer");
+    gta4_win32_shutdown();
+    cpu->esp = original_stack;
+    cpu->eip = entry + 96;
+    CHECK(!gta4_dispatch_register_override(cpu->eip, splash_wait), "Registered splash wait");
+    CHECK(gta4_guest_run(cpu, admit, NULL, cpu) == GTA4_GUEST_EXITED && splash_retry &&
+          gta4_win32_exit_result().source == GTA4_EXIT_NONE && !gta4_win32_exit_result().host_error,
+          "Only the splash retry after shutdown leaves Main, without reporting ExitProcess");
     gta4_win32_shutdown();
     cpu->esp = original_stack;
     cpu->eip = entry + 32;
@@ -595,6 +636,7 @@ int main(int argc, char **argv) {
     check_sections(&cpu);
     check_query_batch(&cpu);
     check_interrupted_save(&cpu);
+    check_rumble_restart();
 #endif
     gta4_sched_shutdown();
     gta4_dispatch_shutdown();

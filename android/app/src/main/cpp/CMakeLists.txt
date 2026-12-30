@@ -42,6 +42,7 @@ option(GTA4_ENABLE_SDL2         "Link Android ARM64 SDL2 (Gamepad/WSI)" ON)
 option(GTA4_ENABLE_FFMPEG       "Link Android ARM64 static FFmpeg (Bink + WMVCore)" ON)
 option(GTA4_ENABLE_ZLIB_NG      "Link Android ARM64 static zlib-ng (NEON + ARMv8 CRC32)" ON)
 option(GTA4_LINK_LIFTED_ARCHIVE "Link prebuilt build/android_arm64/libgta4_lifted_arm64.a" ON)
+option(GTA4_BUILDER_MODS        "Mount private Builder data packs for IV" OFF)
 option(GTA4_LINK_RUNTIME        "Compile and link LibreCity IV runtime C/C++ shims" ON)
 option(GTA4_ENABLE_THINLTO      "Enable Clang ThinLTO + lld matching libgta4_lifted_arm64.a" ON)
 # Only the isolated core link check configures without graphics and the Turnip loader.
@@ -273,6 +274,11 @@ target_include_directories(gta4recomp PRIVATE
     "${GTA4_RUNTIME_DIR}/composition"
     "${GTA4_RUNTIME_DIR}/host")
 if(GTA4_LINK_RUNTIME)
+    if(GTA4_BUILDER_MODS)
+        target_compile_definitions(gta4_runtime PRIVATE GTA4_BUILDER_MODS=1)
+        target_compile_definitions(gta4recomp PRIVATE GTA4_BUILDER_MODS=1)
+        target_link_options(gta4recomp PRIVATE "-Wl,--wrap=L_01366080")
+    endif()
     target_sources(gta4recomp PRIVATE
         "${GTA4_RUNTIME_DIR}/composition/guest_entry.c"
         "${GTA4_RUNTIME_DIR}/composition/guest_runtime.cpp")

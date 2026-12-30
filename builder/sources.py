@@ -1,0 +1,114 @@
+"""Distribution policy for data files, separate from the user's selection."""
+from pathlib import Path
+import os
+import subprocess
+import sys
+import hashlib
+
+# No web sessions, credentials, site scraping or third-party mirrors.
+FF = "https://github.com/ThirteenAG/GTAIV.EFLC.FusionFix/releases/"
+VF = "https://github.com/valentyn-l/GTAIV.EFLC.Various.Fixes/releases/"
+NEXUS = "https://www.nexusmods.com/gta4/mods/"
+DIRECT = {
+    "fusionfix": [
+        (FF + "download/v5.1.2/GTAIV.EFLC.FusionFix.zip", 213539085,
+         "138f4067a2d2f09df2df80c4378407ad7c742be0e3b99f090633d50820bb2450")],
+    "various": [
+        (VF + f"download/verified_2.5/Installation.through.Fusion.Overloader.zip.{i:03}", size, sha)
+        for i, (size, sha) in enumerate((
+            (1073741824, "2d08c5ebe7487ab15e59c756a9a4bd42049e4a3d1abcd20a53ed1111135bdd7d"),
+            (1073741824, "8943c35e5a24ba8f1d0e851a4dff0d60b48279c79d0e46b8995f60d1274dab09"),
+            (133733054, "d75187ecb002e5ddab2c6b4f6ccb38e84252727240ecab83f128399f4a18b498")), 1)],
+}
+# Author pages that require a browser. Never automate a login or a download gate.
+BROWSER = {
+    "clothing": (1354, "Clothing Props Fix Overhaul"),
+    "statue": (1756, "Statue of Happiness LOD Fix"),
+    "grass": (1489, "Better Procedural Grass"),
+    "graffiti": (1021, "Restored Graffiti"),
+    "glass": (845, "Project Glass"),
+    "interiors": (910, "More Visible Interiors"),
+    "radar": (456, "UHD Vanilla Map and Radar"),
+    "misc": (357, "Higher Resolution Miscellaneous Pack"),
+    "vehicles": (282, "Complete Edition Vehicle Pack"),
+    "vegetation": (806, "Restored Vegetation"),
+}
+# The packager must explicitly classify new IDs. Only these may enter a bundle.
+BUNDLED = {"trees", "ray", "roads",
+           "anims", "fences", "peds", "console-trees"}
+
+
+def request(key, name):
+    if key in BROWSER:
+        number, title = BROWSER[key]
+        hint_en, hint_ru = {
+            "clothing": ("IV 1.1 · Clothing Props Fix Overhaul", "IV 1.1 · Clothing Props Fix Overhaul"),
+            "statue": ("StatueLODFix · main file", "StatueLODFix · основной файл"),
+            "vehicles": ("Complete Edition · without LibertyCityPlates", "Complete Edition · без LibertyCityPlates"),
+            "graffiti": ("Version 1.2", "Версия 1.2"),
+            "interiors": ("Version 2.0", "Версия 2.0"),
+            "vegetation": ("Version 1.0", "Версия 1.0"),
+        }.get(key, (title, title) if title != name else ("Main file", "Основной файл"))
+        return dict(name=name, url=f"{NEXUS}{number}?tab=files", hint_en=hint_en, hint_ru=hint_ru)
+    if key == "various":
+        return dict(name=name, url=VF + "tag/verified_2.5",
+                    hint_en="Fusion Overloader · all three ZIP parts",
+                    hint_ru="Fusion Overloader · все три части ZIP")
+    if key == "fusionfix":
+        return dict(name=name, url=FF + "tag/v5.1.2",
+                    hint_en="GTAIV.EFLC.FusionFix.zip", hint_ru="GTAIV.EFLC.FusionFix.zip")
+    return dict(name=name, url=None, hint_ru="Выберите папку с модом", hint_en="Select the mod folder")
+
+
+def transfer(url, target, size, report, stop):
+    """Use OS trust roots. Do not load per-user curl configuration or execute payloads."""
+    windows = sys.platform == "win32"
+    curl = Path(os.environ["SystemRoot"]) / "System32/curl.exe" if windows else Path("/usr/bin/curl")
+    command = [curl, "-q", "--fail", "--silent", "--location", "--max-redirs", "5",
+               "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "15",
+               "--speed-limit", "1024", "--speed-time", "40", "--max-filesize", str(size),
+               "--output", target.name, url]
+    with subprocess.Popen(command, cwd=target.parent, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL,
+                          creationflags=subprocess.CREATE_NO_WINDOW if windows else 0) as process:
+        try:
+            while process.poll() is None:
+                stop()
+                n = target.stat().st_size if target.exists() else 0
+                if n > size:
+                    raise ValueError("Unexpected download size.")
+                report(n)
+                try:
+                    process.wait(timeout=.25)
+                except subprocess.TimeoutExpired:
+                    pass
+        except BaseException:
+            if process.poll() is None:
+                process.kill()
+            process.wait()
+            raise
+        if process.returncode:
+            raise OSError("Official download unavailable.")
+
+
+def fetch(key, directory, report, stop):
+    """The first part is also the entry point of a split ZIP."""
+    parts = DIRECT[key]
+    total = sum(size for _, size, _ in parts)
+    done = 0
+    for url, size, digest in parts:
+        stop()
+        target = directory / url.rsplit("/", 1)[1]
+        transfer(url, target, size, lambda n: report("download", done + n, total), stop)
+        if target.stat().st_size != size:
+            raise ValueError("Incomplete download.")
+        h = hashlib.sha256()
+        with target.open("rb") as stream:
+            while block := stream.read(1024 * 1024):
+                stop()
+                h.update(block)
+        if h.hexdigest() != digest:
+            raise ValueError("Unexpected download digest.")
+        done += size
+        report("download", done, total)
+    return directory / parts[0][0].rsplit("/", 1)[1]

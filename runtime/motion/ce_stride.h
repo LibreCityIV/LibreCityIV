@@ -19,12 +19,14 @@ void gta4_stride_sample(uint32_t ped, uint32_t ms, int flags);
 /* Instead of the walking sample, for one seated occupant of a forward
  * moving car. Pass the current GET_CAR_SPEED (m/s). Disable at exit,
  * crash, aiming, ragdoll or any loss of IS_CHAR_SITTING_IN_CAR. */
-void gta4_stride_seated(uint32_t ped, uint32_t ms, float speed, int enabled);
+enum { GTA4_SEAT_ACCEL = 1, GTA4_SEAT_BUMP = 2 };
+void gta4_stride_seated(uint32_t ped, uint32_t ms, float speed, int flags);
 
 /* Instead of the walking sample, once per tick during unarmed melee.
  * Pass the player's current task result, including zero, never the
  * selector's candidate. Disable on loss of control or exit. */
-void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int enabled);
+enum { GTA4_GUARD_IMPACT = 1, GTA4_GUARD_SLIP = 2 };
+void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags);
 
 /* Count changed render palettes, not stops or simulation ticks. */
 unsigned gta4_stride_applied(void);

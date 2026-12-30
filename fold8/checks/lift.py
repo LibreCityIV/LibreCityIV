@@ -49,9 +49,9 @@ def translate_cfg(src, out, delta):
     out.mkdir(mode=0o700)
     for name in ("GTAIV_cfg.json", "rtti_seeds.json"):
         content = ce_cfg.shift_addresses(ce_cfg.read_export(src, name), delta)
-        (out / name).write_text(content, encoding="utf-8")
+        (out / name).write_text(content, encoding="utf-8", newline="\n")
     name = "GTAIV_funcs.txt"
-    with (out / name).open("w", encoding="utf-8") as dst:
+    with (out / name).open("w", encoding="utf-8", newline="\n") as dst:
         for line in ce_cfg.read_export(src, name).decode("utf-8").splitlines():
             addr, size, _ = line.split()
             va = int(addr, 16) + delta

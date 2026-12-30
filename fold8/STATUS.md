@@ -15,6 +15,37 @@ See the [current milestone](../RECOMP-PLAN.md#first) for Android ARM64 prioritie
 | Which changes saved work? | [CPU waits](#lab-road-sleep) · [PS12](#lab-blocks) · [Samsung classification](#lab-booster) |
 | What ran on Mac? | [M0 packaging](#host-m0) · [Joystick samples](#lab-pad) · [Audio playback](#lab-dma) · [Tests](checks/README.md) |
 
+<a id="lab-story-walk"></a>
+## 30 December 2026 · IV walked out of the apartment and stopped on the way to Roman
+
+Fold8 USB Lab, `r3story01`, `0b03c09` (Benchmarks `06ba6dd` on [the integrated build](#lab-mix-heat)), APK `0209d8bd241b419f5713f243ae4d3da134a22b610fa93635011125234fbfbb09`, High, Turnip, 60 Hz, PS12, absolute sleep, reserve, Clip Capture off. Cold load of the copied manual IV slot. No controller, IVPilot, position edits or quest-state edits. The host checks including CE handlers and the simulated approach passed.
+
+The `near2` control asked IV for one walking task toward the depot. Left the apartment with the stick neutral and moved about 102 m along the sampled path, net displacement 58.6 m. Stationary at (863.55, −449.07, 14.24) from 28.73 s. The progress guard ended the trial at 40.03 s (`story-stuck`). 389 walk samples, gaps at most 133 ms. Control stayed on, mission, Roman2 and cutscene indicators stayed off. **Failed approach.** A withheld entry counts only at the destination. Did not run the positive arm. Check the task status at the end of partial paths and bound reissue by observed progress.
+
+Live SKIN 36.3 to 39.8 °C, status 0. Clean guest exit, identical profile and settings, protected packages and reference 150 unchanged.
+
+<a id="lab-mix-scene"></a>
+## 30 December 2026 · Three passes through the same descent with scene observations
+
+Fold8 USB Lab, `r3scene01`, `17ceb0a`, APK `416823d0fcae90fb3501e5a7ac9fcfe4fe20517ab47ced8ce7ce2dece7d8af6f`. Same IV High, Clip Capture off, PS12, Turnip, 60 Hz, reserve, absolute sleep and copied slot as the [earlier drive](#lab-mix-heat). Added sparse camera, weather and occupancy observations and FoldTrace frame counters on `lap21`. No Perfetto. The signal never held for the requested 3.2 s, so no frame capture was requested. The 33,892 per-frame draw counts agree with the profiler including startup.
+
+* Planned diagnostic stop at 628 consecutive 1.7 s windows. 32,029 display intervals in 1,067.63 s, 30.000 FPS, p99 33.333 ms. Five over 49.9 ms, maximum 58.313 ms. No failed or skipped Presents. Audio counter stayed at six. Process 55.56 CPU ms per display, GPU 77.02% active, estimated 8.50 Mcycles per display. Live SKIN 31.6 °C at startup, peak 43.8 °C. Status 1 and 2 at +256 and +656 s from driving. Different initial temperature and CPU ceilings from `r3lap01`. This was a shorter diagnostic than the 21 min test. No thermal pass or efficiency claim.
+* The three ends of goal 6 match at six camera samples each within 0.68 m and 0.12° of the first, with weather 0, minute 889 and FOV 45°. Other occupied vehicle slots 38–41, 31–33 and 37–40. Corresponding 17 s windows each had 510 displays, maximum 33.334 ms. GPU 8.17/8.36/9.07 Mcycles per display. Median draws over the 510 frames ending at the last camera samples 2,751/2,954/3,043. No repeat of the earlier large first-descent stall.
+* At goal 4 near +506 and +783 s, camera positions 0.41 m apart with angles within 0.08°, median draws over 15 frames 4,228 and 5,620, other occupied vehicle slots 42 and 40. GPU estimates reached 13.41 Mcycles per display in the third turn. A global vehicle count cannot establish visibility or pass cost. Compare frame contents at matched camera positions without waiting for a long red light.
+
+Both drives reached CPU0–5 limits of 1,785.6 and 1,555.2 MHz at live SKIN 40.2 and 42.1 °C. That happened at +88.3 and +526.9 s in `r3lap01`, +273.6 and +695.2 s in `r3scene01`, relative to driving. Compare initial conditions at the game launch **and** the first motion. Across 17 moving windows matched by Performance within 5% on draws, state calls and constants, CPU time rose from 52.03 to 55.45 ms per display at the lower ceiling. Render accounted for 0.71 ms of the 3.42 ms difference. Clock limits are distinct from measured frequency or energy.
+
+Clean exit. Checked for owner activity and verified the protected profile, High settings, old Lab, original trial and reference 150. The private preflight now distinguishes an empty cached reference container left by a package event from a live session. It checks the package identity, sole process and stable empty state twice without waking or closing the reference.
+
+<a id="lab-campaign-control"></a>
+## 30 December 2026 · Use game state to drive campaign checks
+
+Fold8 USB Lab, same [integrated build](#lab-mix-heat) `f3511c3`, APK `aa1a9ee529844d93128dccfa43c97ad55a7634a92b9084ecc4422ff8881288e7`, High, Turnip, 60 Hz, PS12, absolute sleep, reserve, Clip Capture off. Main IV, isolated signed app-only gamepad, no physical pad, copied manual slot only.
+
+* `r3m20` stopped before play when the host stopped advancing during console input. No command reached the game. Last retained live SKIN 32.0 °C, status 0. First recovery attempt rejected for recent activity. Verified the four profile entries and settings and cleared only trial signals and output when idle. Gave the controller sole ownership of the terminal and verified its child sees EOF.
+* `r3m21` reached the load confirmation, apartment and $25. Walked out into traffic and climbed a wall. The test stopped before mission entry. 54 movement sequences, 159.790 s of requested input. Median gap from the scheduled end of a sequence to the next dispatch 4.474 s (53 gaps, range 3.750–8.944). This measures host interaction, not gamepad latency. Live SKIN at startup 30.5 °C, peak 40.7 °C, status 1. Clean game exit, same slots, settings and protected installs. Removed only the test instrumentation after checking its identity, verified absence and rechecked the original trial, old Lab and reference 150.
+* Keep remote manual input for a short response check. Use stock tasks and the real mission script in Lab, starting with a confirmed mission transition and a negative control. Verify genuine progress through a fresh process and an isolated copy. No mission pass, save creation, physical-controller or performance credit here.
+
 <a id="lab-mix-impact"></a>
 ## 30 December 2026 · One collision repeats against a stationary control
 
@@ -1541,6 +1572,13 @@ substitute for missing phase metadata or a new phone trace.
 * From eight earlier `floor` recordings, match adjacent pose frames with a step ending in [0,1500] ms relative to 2607 ms (right) or 3960 ms (left) after the first fall tick, including the step into zero. All 46 steps per take. Largest left wrist displacement across either wrist was 271.1→86.1–87.9 mm, head lift 64.0→59.2–63.6. Right 462.7–463.2→82.2–110.7, head 70.2–70.5→67.4–103.4 mm. The previous left peak includes an earlier phase. The [wrist separation comparison](../docs/motion-fall-review-span.ru.md) used 15 takes available at that time. The later left B2 starts at −21.6 mm separation change, then +6.6 and +23.8. Keep the right finish stock in street trials. These are bone positions. They cannot establish naturalness, contact quality or input feel.
 * The first dry contact could suppress a later wet one on a diagonal edge. Repeated the counterexample before/after `05730a9` with both foot orders on 65,536 shapes. After the fix 60,416 admit both, 1,280 only wet-first, zero only dry-first and 3,840 neither, with nine probes. Lifted CE contact and render checks passed with and without PASS953. Historical `water5` and `water6` differ by up to 12.8 cm at the compared points and by activated feet. Do not rank the two from the images. Keep the recorded bone height and ripple center separate.
 * Next, assess normal camera fights and wet traffic before spending more time on special cases. No phone use, production table change or Core checkout change.
+
+## 30 December 2026 UTC · street reactions, falling sign and wet traffic
+
+* Private ARM64 Mac Visual with copied offline slots. All eight Street-01 takes used the base CE assets. In the muted round, the viewer found a smoother landing in pair 2 without a preference, preferred the reaction in the second take of pair 3 and would keep neither. No preference on the A/A pair. No audio answers. The viewer could not tell what to watch. [Prompt and comparison plan](../docs/immersion-plan.ru.md#blind). At 8.94 s in the second bouncer take, the left counter shows a gap at the elbow with 60 damage applied. Inspect this separately from the later right hook and fall.
+* At `847fdb7` the head attachment check exposed a missing call in the private stride host. Only its owning object and the adapter changed. All 20 Mac bench tests passed. A warm stop and turn changed 214 palettes versus zero in the control. The paths diverge at the pole. Another control had a 233 ms gap and six repeats. No preference assigned.
+* With `3c22058` the sign faces the camera on the pavement. Contacts at +3,201 and +9,372 ms, movement 99 ms after release. It rested 1.57 m away, up.z 0.348. The same loose object in IV moved 0.61 m with up.z 0.999 after three contacts. Routes and bounces differ. This is the staged sign, not an edit to all street objects. The previous box hid its face.
+* `5159170` uses the ordinary driver action in Broker. Discarded a device-lost launch, a wanted-state start on the locked island, an AI detour and an early stop at the light. On the final pair the closest car centre to walker distances were 2.590 and 2.591 m. Each got an IV wheel event, only the experiment requested a look. It changed 727 road and 452 mist matrices. No puddle or steam was confirmed. Next check a legible spray and a matched route on [both content sets](../docs/immersion-plan.ru.md#profiles). No phone use.
 
 ## 30 December 2026 UTC · whole street fights and the first loose board
 

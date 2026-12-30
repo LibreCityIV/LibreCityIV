@@ -576,6 +576,13 @@ def patch_android_window(src: Path) -> None:
          """    Fold8WindowRef use;
     if (ANativeWindow* nativeWin = static_cast<ANativeWindow*>(use.window)) {"""),
     ])
+    # UpdatePresentRegion runs on every Present. Cache only the host function
+    # per caller thread, retry misses and keep borrowing the live window.
+    size = 'reinterpret_cast<PfnGetSize>(gta4AndroidWindowSym("gta4_android_get_window_size"))'
+    patch_file(src / "wsi/sdl2/wsi_window_sdl2.cpp", "thread_local PfnGetSize fn", [
+        (f"    auto fn = {size};",
+         f"    static thread_local PfnGetSize fn = nullptr;\n    if (!fn) fn = {size};"),
+    ])
     # Both acquireNextImage and recreateSwapChain must keep the old generation
     # pinned. Only a successful createSurface can bind a new one to a presenter.
     generation = [

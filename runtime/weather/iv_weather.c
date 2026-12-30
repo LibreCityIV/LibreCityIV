@@ -13,6 +13,16 @@
 enum { RAIN_COPY, REFLECTION_Y, WET_DIRECTIONAL, WET_DIRECTIONAL_ALT, SAMPLE_COUNT };
 static uint32_t next_sample[SAMPLE_COUNT];
 
+/* IV allocates the rain simulation at 00FBAB2B/00FBAB5A. Opening a mod's
+ * visualsettings.dat alone does not establish which grid the city uses. */
+#if defined(GTA4_MAC_CITY) && defined(GTA4_MAC_VISUAL)
+#define RAIN_GRID_FORMAT " grid_w=%u grid_h=%u"
+#define RAIN_GRID_ARGS(base) , rd32((base) - 0x10), rd32((base) - 0x0c)
+#else
+#define RAIN_GRID_FORMAT ""
+#define RAIN_GRID_ARGS(base)
+#endif
+
 /* Bound log traffic independently for each hook. Use the same game clock as
  * the effects, including the stock run, and restart on a save/time reset. */
 static int sample_due(unsigned stream, uint32_t now) {
@@ -226,9 +236,10 @@ void __wrap_L_015B5D20(CPU *c) {
     int tech = gta4_ce_gust(working, ms, gusts_enabled && !mission ? CE_GUST_ON : CE_GUST_OFF);
 #if WEATHER_TRIAL
     if (sample_due(RAIN_COPY, ms))
-        WEATHER_LOG("rain ms=%u mission=%d x=%.7g y=%.7g z=%.7g out_x=%.7g out_y=%.7g out_z=%.7g tech=%d",
+        WEATHER_LOG("rain ms=%u mission=%d x=%.7g y=%.7g z=%.7g out_x=%.7g out_y=%.7g out_z=%.7g tech=%d"
+                    RAIN_GRID_FORMAT,
                     ms, mission, x, y, z, rdf32(working + 0x40), rdf32(working + 0x44),
-                    rdf32(working + 0x48), tech);
+                    rdf32(working + 0x48), tech RAIN_GRID_ARGS(working));
 #else
     (void)tech;
 #endif

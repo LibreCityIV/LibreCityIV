@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 import bench
-from ce_hooks import CITY, DIE, DODGE, DUEL, visual_hooks
+from ce_hooks import CITY, DIE, DODGE, DUEL, IMG_LIST, visual_hooks
 import scenes
 
 
@@ -37,6 +37,22 @@ class BenchTest(unittest.TestCase):
                 duel.check_view({**events, "street": [{**events["street"][0], **wrong}]},
                                 "along", "factory")
 
+    def test_combat_take_must_match_player_and_camera_options(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        lines = [
+            "street ms=11 camera=game across=0",
+            "duel_spawn ms=20 model=2fb107c1 street=1 across=0 hold=1 guard=3",
+            "duel_guard ms=1300 live=1 applied=5", "duel_fall ms=2400 t=0",
+            "duel_target ms=2400 held=1 same=0"]
+        events = scenes.iv_trial.parse("IvTrial: "+s for s in lines)
+        duel.check_view(events, "along", "factory", True, 3)
+        with self.assertRaises(ValueError):
+            duel.check_view(events, "along", "factory")
+        for change in (dict(duel_guard=[]), dict(duel_target=[]), dict(duel_target=[dict(held="0")])):
+            with self.assertRaises(ValueError):
+                duel.check_view({**events, **change}, "along", "factory", True, 3)
+
     def test_street_activity_needs_real_start_end_and_matched_mode(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
             import duel
@@ -55,6 +71,30 @@ class BenchTest(unittest.TestCase):
                 duel.city_result({**events, **change}, "along", "sign", 2)
         with self.assertRaises(ValueError):
             duel.city_result(events, "along", "sign", 3)
+
+    def test_rain_takes_need_a_real_pass_and_yield_to_other_reactions(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        lines = [
+            "weather gusts=1 reflections=1", "ripple_start enabled=1", "getup_start enabled=0",
+            "street ms=11 camera=game across=0", "city_start ms=55 name=rain mode=31 across=0",
+            "rain_ready ms=55 car=39da2754 walker=da0e92d1", "rain_drive ms=4356",
+            "rain_pass ms=5555 speed=8.9", "city_end ms=15080 t=15025 applied=0"]
+        events = scenes.iv_trial.parse("IvTrial: "+s for s in lines)
+        look = dict(ms=5580, free="1", request="1")
+        busy = dict(ms=5580, free="0", request="0")
+
+        def result(**change):
+            return duel.city_result({**events, **change}, "along", "rain", 31)
+
+        self.assertFalse(result()["splash"])
+        self.assertTrue(result(rain_splash=[look])["look_request"])
+        self.assertFalse(result(rain_splash=[busy])["look_request"])
+        for change in (dict(rain_drive=[]), dict(rain_pass=[dict(ms=4888, speed=0)]),
+                       dict(ripple_start=[dict(enabled="0")]), dict(rain_splash=[look, look]),
+                       dict(rain_splash=[dict(look, ms=50)]), dict(rain_splash=[dict(busy, request="1")])):
+            with self.assertRaises(ValueError):
+                result(**change)
 
     def test_play_preview_has_no_fight_script_or_capture(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
@@ -234,6 +274,14 @@ class BenchTest(unittest.TestCase):
             duel.wrist_step(fall,poses)
 
     def test_visual_hooks_follow_the_selected_runtime(self):
+        with self.assertRaises(ValueError):
+            visual_hooks(bench.ROOT, mods=True)
+        default = visual_hooks(bench.ROOT, duel=True, city=True)
+        self.assertNotIn(IMG_LIST, default)
+        self.assertEqual(visual_hooks(bench.ROOT, duel=True, city=True, mods=True),
+                         sorted(default + [IMG_LIST]))
+        self.assertEqual(re.findall(r"void __wrap_(L_[0-9A-F]{8})\(",
+                         (bench.ROOT/"runtime/win32/fold_mod_img.h").read_text()), [IMG_LIST])
         manifest = (bench.ROOT / "cmake/MacVisual.cmake").read_text()
         sources = re.findall(r"runtime/(?:weather|motion)/\w+\.c", manifest)
         city = {"runtime/motion/ce_stride.c", "runtime/weather/iv_wheel_spray.c"}
@@ -264,7 +312,8 @@ class BenchTest(unittest.TestCase):
         android = Path("android/app/src/main/cpp/CMakeLists.txt")
         (self.root / android).parent.mkdir(parents=True)
         raw = (bench.ROOT / android).read_text()
-        for bad in (raw.replace(DODGE, "absent"), raw.replace(DIE, "missing"), raw + " --wrap=L_00123456"):
+        for bad in (raw.replace(DODGE, "absent"), raw.replace(DIE, "missing"),
+                    raw.replace(IMG_LIST, "absent"), raw + " --wrap=L_00123456"):
             (self.root / android).write_text(bad)
             with self.assertRaises(ValueError):
                 visual_hooks(self.root)

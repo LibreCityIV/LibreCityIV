@@ -4,12 +4,14 @@
 #include "../motion/ce_stride.h"
 #include "fold8_visual_sign.h"
 
-enum { CITY_STRIDE=1, CITY_SIGN=2 };
+enum { CITY_STRIDE=1, CITY_SIGN=2, CITY_RAIN=3 };
 static struct fold_city {
     int scene, mode, run, task;
     uint32_t began, previous;
     float x,y,z;
 } city;
+
+#include "fold8_visual_rain.h"
 
 static void city_input(float x, float y, int run) {
     gta4_input_inject_pad_axis(0,0,x);
@@ -23,6 +25,7 @@ static void city_input(float x, float y, int run) {
 static void city_release(struct fold_drive_call *d) {
     if (!city.scene) return;
     if (city.scene==CITY_STRIDE) city_input(0,0,0);
+    if (city.scene==CITY_RAIN) rain_release(d);
     gta4_stride_sample(0,0,0);
     if (city.task && FD(DOES_CHAR_EXIST,fd_state.ped) && !FD0(GET_MISSION_FLAG))
         FD(CLEAR_CHAR_TASKS,fd_state.ped);
@@ -52,11 +55,12 @@ static int city_board(struct fold_drive_call *d, uint32_t ms) {
     int phase=fold_visual_sign_step(d,ms,mode,city.x,city.y,city.z);
     if (phase<0) {fold_drive_fail("sign-unavailable");return -1;}
     if (mode && !phase) return 0;
+    fold_visual_sign_watch(d,ms,0,0);
     if (!city.began) return 1;
     uint32_t t=ms-city.began;
     int task=(t>=900)+(t>=4300)+(t>=7600)+(t>=11100);
     if (task!=city.task) {
-        float x=city.x+(city.mode==4 ? 1.65f : 0);
+        float x=city.x+(city.mode==4 ? 1.65f : duel.across && !(task&1) ? 1.45f : 0);
         float y=city.y+((task&1) ? 1.10f : -2.85f);
         FD(TASK_GO_STRAIGHT_TO_COORD,s->ped,FD_F(x),FD_F(y),FD_F(city.z+.98f),2,3000);
         city.task=task;
@@ -81,14 +85,16 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
         if (!option || !*option || strspn(option,"0123456789")!=strlen(option) ||
             strlen(option)>2) {fold_drive_fail("city-mode");return;}
         city.mode=atoi(option);
-        if (!strcmp(name,"stride") && city.mode<=15) city.scene=CITY_STRIDE;
-        else if (!strcmp(name,"sign") && city.mode<=4 && !duel.across) city.scene=CITY_SIGN;
+        if (!strcmp(name,"stride") && city.mode<=31) city.scene=CITY_STRIDE;
+        else if (!strcmp(name,"sign") && city.mode<=4) city.scene=CITY_SIGN;
+        else if (!strcmp(name,"rain") && city.mode<=31) city.scene=CITY_RAIN;
         else {fold_drive_fail("city-name");return;}
         s->deadline=now+36000;
         duel.weapon=fold_drive_out(d,FD_GET_CURRENT_CHAR_WEAPON,s->ped);
         if (duel.weapon) FD(SET_CURRENT_CHAR_WEAPON,s->ped,0,1);
         city.x=s->pos[0];city.y=s->pos[1]+3.1f;
         if (city.scene==CITY_SIGN) {
+            if (duel.across) city.x-=1.45f;
             struct fold_survey_site floor;
             if (!survey_ray(d,city.x,city.y,s->pos[2]+2,city.x,city.y,s->pos[2]-3,&floor) ||
                 !isfinite(floor.z) || fabsf(floor.z-s->pos[2])>1.8f) {
@@ -100,6 +106,7 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
         }
     }
     if (city.scene==CITY_SIGN && city_board(d,ms)<=0) return;
+    if (city.scene==CITY_RAIN && !rain_scene(d,ms)) return;
     if (!city.began) {
         city.began=ms;
         PASS953_LOG("city_start ms=%u name=%s mode=%d across=%d",ms,name,city.mode,duel.across);

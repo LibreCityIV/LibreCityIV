@@ -1091,6 +1091,8 @@ static void *rumble_worker_main(void *arg) {
     (void)gta4_sched_pin_role(GTA4_THREAD_RUMBLE);
 
     while (!__atomic_load_n(&g_rumble_stop, __ATOMIC_ACQUIRE)) {
+        /* Push and stop both advance this generation before waking us.
+         * Snapshot before draining so a racing wake prevents sleeping. */
         int32_t wake_val = __atomic_load_n(&g_rumble_wake_futex, __ATOMIC_ACQUIRE);
 
         gta4_rumble_event_t ev;
@@ -1102,14 +1104,12 @@ static void *rumble_worker_main(void *arg) {
 
         if (__atomic_load_n(&g_rumble_stop, __ATOMIC_ACQUIRE)) break;
 #ifdef __linux__
-        struct timespec timeout = { 0, 50000000L }; /* 50 ms bounded wait */
-        (void)syscall(SYS_futex, &g_rumble_wake_futex, FUTEX_WAIT_PRIVATE, wake_val, &timeout, NULL, 0);
+        (void)syscall(SYS_futex, &g_rumble_wake_futex, FUTEX_WAIT_PRIVATE, wake_val, NULL, NULL, 0);
 #elif defined(__APPLE__)
         pthread_mutex_lock(&g_rumble_cv_lock);
         if (__atomic_load_n(&g_rumble_wake_futex, __ATOMIC_SEQ_CST) == wake_val &&
             !__atomic_load_n(&g_rumble_stop, __ATOMIC_ACQUIRE)) {
-            struct timespec rel = { 0, 50000000L }; /* 50 ms bounded wait */
-            (void)pthread_cond_timedwait_relative_np(&g_rumble_cv, &g_rumble_cv_lock, &rel);
+            (void)pthread_cond_wait(&g_rumble_cv, &g_rumble_cv_lock);
         }
         pthread_mutex_unlock(&g_rumble_cv_lock);
 #else

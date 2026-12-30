@@ -14,13 +14,17 @@ enum fold_impact_native {
 
 enum { IMPACT_STILL=1, IMPACT_CRASH };
 
-static int fold_impact_marker(const char *bytes) {
+static int fold_lab_files(void) {
     /* Same internal files directory check as the IV Lab shader probe.
      * The launcher supplies it only for the base campaign. */
     const char *path=getenv("GTA4_FOLD_FILES");
     static const char suffix[]="/com.gta4recomp.fold8.lab/files";
     size_t n=path ? strlen(path) : 0;
-    if (n<sizeof(suffix)-1 || strcmp(path+n-(sizeof(suffix)-1),suffix)) return 0;
+    return n>=sizeof(suffix)-1 && !strcmp(path+n-(sizeof(suffix)-1),suffix);
+}
+
+static int fold_impact_marker(const char *bytes) {
+    if (!fold_lab_files()) return 0;
     if (!memcmp(bytes,"still",5)) return IMPACT_STILL;
     if (!memcmp(bytes,"crash",5)) return IMPACT_CRASH;
     return 0;

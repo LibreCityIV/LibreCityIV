@@ -1,7 +1,31 @@
 /* Drive the real private marker handler in the existing synthetic CE world. */
+#include <stdarg.h>
+static void scene_log(const char *fmt, ...) __attribute__((format(printf,1,2)));
+#define FOLD_SCENE_LOG scene_log
 #define main drive_tests
 #include "fold_drive.c"
 #undef main
+
+static unsigned light, descent, last_light, missing;
+static void scene_log(const char *fmt, ...) {
+    char line[256];
+    va_list ap;
+    va_start(ap,fmt);
+    int n=vsnprintf(line,sizeof(line),fmt,ap);
+    va_end(ap);
+    assert(n>0 && n<(int)sizeof(line) && fd_state.lap.enabled);
+    unsigned frame, goal;
+    unsigned long long ms;
+    if (strstr(line,"missing=park-root")) {++missing;return;}
+    assert(sscanf(line,"frame=%u ms=%llu goal=%u",&frame,&ms,&goal)==3);
+    assert(frame==frames && ms==now_ms-fd_state.start && goal==fd_state.goal);
+    assert(strstr(line,"weather=3 minute=1107 cam=11.00,12.00,13.00 rot=-30.00,-29.00,-28.00 "
+                       "fov=62.00 other_vehicle_slots=2"));
+    if (goal==4) {
+        assert(now_ms-last_light>=1000);
+        last_light=now_ms; ++light;
+    } else {assert(goal==6); ++descent;}
+}
 
 enum case_id { RETRY_LIGHT, WHEEL_SPIN, RETURN, GO };
 static void lap_test(enum case_id which) {
@@ -56,7 +80,26 @@ int main(void) {
     lap_test(RETRY_LIGHT);
     lap_test(WHEEL_SPIN);
     lap_test(RETURN);
+    seeds=0;
     lap_test(GO);
+    assert(!light && !descent && !missing && seeds==1);
+    uint32_t visits=tasks;
+    FILE *before=fopen("fold-drive.csv","r");
+    assert(before && !mkdir("com.gta4recomp.fold8.lab",0700) && !chdir("com.gta4recomp.fold8.lab"));
+    assert(!mkdir("files",0700) && !chdir("files"));
+    char cwd[4096];
+    assert(getcwd(cwd,sizeof(cwd)) && !setenv("GTA4_FOLD_FILES",cwd,1));
+    lap_test(GO);
+    assert(light && descent && !missing && seeds==2 && tasks==visits);
+    FILE *after=fopen("fold-drive.csv","r");
+    assert(after);
+    int byte;
+    while ((byte=fgetc(before))!=EOF) assert(byte==fgetc(after));
+    assert(fgetc(after)==EOF && feof(before) && feof(after));
+    assert(!fclose(before) && !fclose(after));
+    wr8(CAM_TAG+1,0x80);
+    lap_test(GO);
+    assert(missing && seeds==3 && tasks==visits);
     puts("PASS lap21 retries, no displacement, failed return and continuous laps");
     return 0;
 }
