@@ -60,12 +60,13 @@ class BenchTest(unittest.TestCase):
         changes["duel_guard"].reverse()
         with self.assertRaisesRegex(ValueError, "repeated approach"):
             duel.check_view({**events, **changes}, "along", "factory", guard_motion=7, run_in=True)
-        jab = dict(ms=1370, other="fb079a68", changed="1", rate="16.00", site="start")
+        jab = dict(ms=1370, other="fb079a68", changed="1", rate="16.00", site="start", npc="0")
         for mode, change in [(8, {}), (8, {"other":"12bf2c27"}), (3, {}), (8, {"other":"0"}),
-                             (8, {"rate":"1000.00"}), (8, {"site":"late"})]:
+                             (8, {"rate":"1000.00"}), (8, {"site":"late"}), (8, {"npc":"1"}),
+                             (8, {"npc":"1","other":"9f660a0b"}), (8, {"other":"c43ca0e8"})]:
             take = dict(events, duel_spawn=[dict(spawn, guard=str(mode), run_in="0")],
                         duel_receive=[dict(jab, **change)])
-            if mode == 8 and (not change or change.get("other") == "12bf2c27"):
+            if mode == 8 and (not change or change.get("other") in ("12bf2c27","9f660a0b")):
                 duel.check_view(take, "along", "factory", guard_motion=mode)
             else:
                 with self.assertRaisesRegex(ValueError, "incoming jab"):

@@ -152,13 +152,14 @@ void __wrap_L_01665730(CPU *c) {
     if (npc && npc==__atomic_load_n(&duel_participants[1],__ATOMIC_ACQUIRE)) {
         uint32_t player=__atomic_load_n(&duel_participants[0],__ATOMIC_ACQUIRE);
         uint32_t task=c->ecx, actor=rd32(STACK_BASE(c)+c->esp+4);
-        if (actor==player && player && task && fold_trip_readable(task,0x50)) {
+        if ((actor==player || actor==npc) && player && task && fold_trip_readable(task,0x50)) {
             uint32_t result=rd32(task+0x14);
             if (result && fold_trip_readable(result,4) && rd32(result)==0x320c2c27u) {
-                uint32_t action=duel_result(npc);
-                int changed=gta4_stride_receive_start(player,actor,task,npc,action);
-                PASS953_LOG("duel_receive ms=%u other=%08x changed=%d rate=%.2f site=start",
-                            rd32(GVA(0x01B035B4u)),action,changed,rdf32(task+0x4c));
+                uint32_t action=duel_result(actor==npc ? player : npc);
+                int changed=actor==npc ? gta4_stride_jab_target(player,actor,task,npc,action) :
+                                         gta4_stride_receive_start(player,actor,task,npc,action);
+                PASS953_LOG("duel_receive ms=%u other=%08x changed=%d rate=%.2f site=start npc=%d",
+                            rd32(GVA(0x01B035B4u)),action,changed,rdf32(task+0x4c),actor==npc);
             }
         }
     }
