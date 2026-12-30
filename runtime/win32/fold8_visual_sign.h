@@ -37,7 +37,7 @@ static struct fold_sign_state {
     uint32_t began, last, impact;
     float x, y, floor;
     unsigned mode;
-    int phase, touched, rearmed, settled;
+    int phase, touched, rearmed, settled, left_pivot;
     uint32_t car, vehicle, sample_ms;
     float car_x, car_y;
     int clipped;
@@ -92,8 +92,8 @@ static int fold_sign_spawn(struct fold_drive_call *d, struct fold_sign_part *p,
 
 /* The sign includes its own legs. The free take settled with its origin
  * .680 m above the road, well beyond the panel's IDE half-height .319.
- * Tip onto the right pair of feet. The left pair swings away from the
- * player and lands on the road again, leaving the sign turned, not aloft. */
+ * Tip onto the far pair of feet. The near pair swings away from the
+ * player and lands on the road again, leaving the sign turned. */
 static void fold_sign_swing(struct fold_drive_call *d, uint32_t elapsed) {
     struct fold_sign_state *s=&fold_sign;
     if (s->settled) return;
@@ -108,14 +108,15 @@ static void fold_sign_swing(struct fold_drive_call *d, uint32_t elapsed) {
     }
     float yaw=.21f*turn;
     float arm=.46f*cosf(roll)-.68f*sinf(roll);
-    float x=s->x+.46f-arm*cosf(yaw);
+    float side=s->left_pivot ? -1.f : 1.f;
+    float x=s->x+side*(.46f-arm*cosf(yaw));
     float y=s->y+arm*sinf(yaw);
     float z=s->floor+.46f*sinf(roll)+.68f*cosf(roll);
     uint32_t h=s->board.handle;
     FD(SIGN_MOVE,h,FD_F(x),FD_F(y),FD_F(z));
     /* Rz(-yaw) Ry(roll). The lettering faces -Y in the spawn pose. */
-    float sr=sinf(.5f*roll), cr=cosf(.5f*roll);
-    float sy=sinf(.5f*yaw), cy=cosf(.5f*yaw);
+    float sr=side*sinf(.5f*roll), cr=cosf(.5f*roll);
+    float sy=side*sinf(.5f*yaw), cy=cosf(.5f*yaw);
     FD(SIGN_QUATERNION,h,FD_F(sy*sr),FD_F(cy*sr),FD_F(-sy*cr),FD_F(cy*cr));
 }
 
@@ -210,6 +211,9 @@ static int fold_visual_sign_step(struct fold_drive_call *d, uint32_t ms, unsigne
     if (began) PASS953_LOG("sign_touch ms=%u phase=%d armed=%d",ms,s->phase,s->rearmed);
     if (mode!=2) return 1;
     if (s->phase==1 && began) {
+        /* The city step already sampled the player. Pick the support
+         * once, keeping the original right pivot for central bumps. */
+        s->left_pivot=fd_state.pos[0]>s->x+.12f;
         s->impact=ms;
         s->phase=2;
     } else if (s->phase==2) {
