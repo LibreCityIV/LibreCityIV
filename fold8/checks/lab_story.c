@@ -22,6 +22,9 @@ static enum trial_story scenario;
 static uint32_t walk, cut_start, nav_done;
 static int motion, nav, flag, instances, playing;
 static float cut, yaw;
+enum walk_path { FULL, PARTIAL, NO_MORE, TAKEN, LIMITED };
+static enum walk_path path;
+static uint32_t assigned, first;
 
 #ifdef PROBE_STORY
 #include "../../runtime/core/lifted_registers.h"
@@ -31,7 +34,8 @@ static float cut, yaw;
 void L_0154E480(CPU *c) {
     assert(GTA4_ARG(c,0)==HANDLE && GTA4_ARG(c,1)==fold_drive_float(825.6f));
     assert(GTA4_ARG(c,2)==fold_drive_float(-255.2f) && GTA4_ARG(c,3)==fold_drive_float(15.4f));
-    assert(GTA4_ARG(c,4)==3 && GTA4_ARG(c,5)==140000 && GTA4_ARG(c,6)==fold_drive_float(.8f));
+    assert(GTA4_ARG(c,4)==3 && GTA4_ARG(c,5)==140000-(now_ms-first));
+    assert(GTA4_ARG(c,6)==fold_drive_float(.8f));
     for (unsigned i=7;i<11;i++) assert(!GTA4_ARG(c,i));
     GTA4_RET_CDECL_VOID(c);
 }
@@ -44,7 +48,11 @@ void dispatch(CPU *c,uint32_t va) {
     assert(rd32(0x025454dc)==THREAD);
     switch (va) {
     case FD_STORY_NAV:
-        assert(!nav++ && !flag && !instances && !playing && rd32(ctx+4)==7);
+        assert(!flag && !instances && !playing && rd32(ctx+4)==7);
+        if (!nav++) first=now_ms;
+        else assert(path && now_ms-assigned>=10000);
+        assigned=now_ms;
+        wr16(BRAIN+0x2ec,0x1b);wr8(BRAIN+0x2ee,1);
         assert(rd32(a)==HANDLE && rdf32(a+4)==825.6f && rdf32(a+8)==-255.2f);
 #ifdef PROBE_STORY
         L_015498C0(c);return;
@@ -52,11 +60,12 @@ void dispatch(CPU *c,uint32_t va) {
         break;
 #endif
     case FD_STORY_TASK:
-        assert(scenario==STUCK || scenario==JUMP);
+        assert(path || scenario==STUCK || scenario==JUMP);
 #ifdef PROBE_STORY
         L_01548C60(c);return;
 #else
-        wr32(rd32(a+8),1);break;
+        wr32(rd32(a+8),rd32(a+4)==UINT32_MAX || rd32(a+4)==rd16(BRAIN+0x2ec) ?
+             rd8(BRAIN+0x2ee) : 7);break;
 #endif
     case FD_STORY_INSTANCES:
         assert(!strcmp(GTA4_PTR(rd32(a)),"Roman2"));
@@ -110,7 +119,11 @@ static void world(void) {
         if (scenario==LOST_THREAD) wr32(TABLE+4,0);
         float goal[]={825.6f,-255.2f,15.4f};
         float k=fminf(1,.4f/fold_drive_distance(at,goal));
-        for (int i=0;i<3;i++) at[i]+=k*(goal[i]-at[i]);
+        if (path && (now_ms-assigned>(path==LIMITED ? 5000 : 20000) ||
+                     (path==NO_MORE && nav>1))) {
+            if (path==TAKEN) wr16(BRAIN+0x2ec,0xc);
+            if (path==PARTIAL && nav==2) wr8(BRAIN+0x2ee,7);
+        } else for (int i=0;i<3;i++) at[i]+=k*(goal[i]-at[i]);
         if (scenario==JUMP) memcpy(at,goal,sizeof(at));
         if (fold_drive_distance(at,goal)<.01f) nav_done=now_ms;
     }
@@ -159,8 +172,14 @@ static void attempt(enum trial_story mode, const char *result) {
         if (mode!=GAP) assert(!rd32(0x025454dc));
     }
     assert(fold_trip.done && fd_state.dir<0 && access("fold-drive",F_OK));
-    assert(nav==(mode!=PREEXISTING && mode!=NO_PROGRAM));
-    assert(cleared==(mode==STUCK || mode==JUMP));
+    if (path) {
+        assert(nav==(path==PARTIAL ? 4 : path==NO_MORE ? 2 : path==LIMITED ? 5 : 1));
+        assert(cleared==(path==NO_MORE || path==LIMITED));
+        if (path==NO_MORE || path==TAKEN) assert(now_ms-first<=32100);
+    } else {
+        assert(nav==(mode!=PREEXISTING && mode!=NO_PROGRAM));
+        assert(cleared==(mode==STUCK || mode==JUMP));
+    }
     gta4_xinput_state_t p={0};
     assert(gta4_sdl_get_xinput_state(0,&p)==(mode!=LOST_PAD && mode!=START));
     assert(!p.thumb_lx && !p.thumb_ly && !p.buttons);
@@ -169,13 +188,16 @@ static void attempt(enum trial_story mode, const char *result) {
     assert(f && fgets(line,sizeof(line),f) && !fclose(f));
     if (strncmp(result,line,strlen(result))) fprintf(stderr,"trial %d expected %s got %s",mode,result,line);
     assert(!strncmp(result,line,strlen(result)));
-    if (mode==APPROACH || mode==START) {
+    if ((mode==APPROACH || mode==START) && (path==FULL || path==PARTIAL)) {
         assert((mode==APPROACH && !motion) || (motion>=20 && cut>=1000));
         printf("%s %s",mode==APPROACH ? "near2" : "call2",line);
         f=fopen("fold-drive.csv","r");
-        int rows=0, intro=0;
+        int rows=0, intro=0, renew=0;
         assert(f && fgets(line,sizeof(line),f));
-        while(fgets(line,sizeof(line),f)) {++rows;intro+=!strncmp(line,"intro,",6);}
+        while(fgets(line,sizeof(line),f)) {
+            ++rows;intro+=!strncmp(line,"intro,",6);renew+=!strncmp(line,"renew,",6);
+        }
+        assert(renew==nav-1);
         assert(!fclose(f) && rows>600 && (mode==APPROACH ? !intro : intro>=11));
     }
 }
@@ -207,6 +229,16 @@ int main(void) {
     wr32(MISSION_THREAD+4,333);wr32(MISSION_THREAD+8,44);
     attempt(APPROACH,"FAIL story-withheld\n");
     attempt(START,"OK Roman2 intro ");
+    path=PARTIAL;
+    attempt(APPROACH,"FAIL story-withheld\n");
+    attempt(START,"OK Roman2 intro ");
+    path=NO_MORE;
+    attempt(APPROACH,"FAIL story-stuck\n");
+    path=TAKEN;
+    attempt(APPROACH,"FAIL story-stuck\n");
+    path=LIMITED;
+    attempt(APPROACH,"FAIL story-stuck\n");
+    path=FULL;
     attempt(WRONG_SCRIPT,"FAIL story-timeout\n");
     attempt(NO_FLAG,"FAIL story-timeout\n");
     attempt(FROZEN_CUT,"FAIL story-timeout\n");
