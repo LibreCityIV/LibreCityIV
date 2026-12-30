@@ -332,6 +332,11 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
         if (packageName == Fold8Ce.LAB_PACKAGE && intent.getBooleanExtra("foldScene", false)) {
             check(!autoLaunch && !gameRunning && savedInstanceState == null)
             launchButton.isEnabled = false
+            // The same app loader and pinned Turnip as launchVerified.
+            if (!runDriverInit().startsWith("TURNIP_OK:")) {
+                Log.e("FoldSceneCtl", "driver unavailable")
+                return
+            }
             FoldScene.prepare(this)
             return
         }
