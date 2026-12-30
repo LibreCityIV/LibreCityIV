@@ -4,6 +4,45 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-alpha"></a>
+## 30 December 2026 · Trace the actual inputs of opaque geometry
+
+[Before the first tree](#host-default-kill), all 6,437 matched PS3 draws in 16 earlier High frames used LEQUAL depth writes and ALWAYS stencil with KEEP, KEEP, REPLACE and both masks 255. Reference values were 0 in 6,372 draws, 1 in 57 and 8 in eight. Preserve stencil. The two common VS signatures pass COLOR0.a through to the pixel shader. The PS3 predicate keeps a fragment when texture alpha × vertex alpha × `c39.x` is strictly greater than `0x3e34b4b5`. With normalized unit vertex and texture alpha, a fade of 45/255 fails and 46/255 passes. Keep all MRT calculations including alpha.
+
+* **At the source.** RAGE followed CE `016F85F0 → 014ADEE0 → 01472B70`. A building path passes 255 through virtual slot 35. An alternative path through `01479200 → 014704E0` may inherit a prior constant. The 45,811-byte default and cutout-fence FXCs are identical. In four other [archived road views](evidence/post-frames.csv) all 1,457 matched pre-tree draws had `c39.x=1`. No material or fade alone proves opacity.
+* **At the consumer.** Private Lab3 `570a479`, SHA-256 `84eaf719c8b6956ca726ade8c146676961d38e9217785f1e941abee9218e250c`. Integrated `cdc34f1`, `d66358e` and `483afb6` with the [surface correction](#lab-surface-data). Stock PS3 and shadows, IV High 2040×1540, natural clocks, Turnip, PS12, separate training, reserve, absolute sleep, navigation wake. This is diagnostic FoldInputs with ordinary fills. DXVK intentionally excludes R32 and Z24 clears with watch, batch or GPU capture. `r4gate07` requested incompatible markers and stopped cleanly at the first mode check, before either capture. `r4gate08` omitted both accelerated clears. Subsequent host preflight tests cover all 64 combinations including Z24's PS12 and R32 dependencies.
+* **Two complete frames.** 2,579 and 5,538, goals 0 and 2, 44,565 and 42,837 events with zero loss. Of 1,126 draws before the tree, 980 used those PS3 programs. All 980 had `c39.x=1`. Bound textures comprised 964 DXT1, 13 DXT5 and three unbound. Observed COLOR0 at +24 in the common layouts. Of 539 checked referenced vertex sets, 531 had minimum alpha 255, seven 153 and one zero. The first mesh observer reached its 96 MiB cap in the second frame. None of the 977 actual textures had direct locks. All had a different writer. One captured 512² upload locked seven staging levels with NOSYSLOCK and called UpdateTexture. Treat missing data as unknown.
+
+**Follow the copy.** CE's static 2D route reaches `00DCAE1B`. [The pinned driver](https://github.com/doitsujin/dxvk/blob/19ed75f/src/d3d9/d3d9_device.cpp#L1089-L1176) consumes the source dirty box. A clean source can return success without copying. A small dirty box can produce partial writes. Private `b36a9eb` consumes a complete set of first full, successfully unlocked levels from SYSTEMMEM at UpdateTexture, requiring the same size, format and level count in DEFAULT. Reject repeated destinations, missing data and alias writes. Store minimum alpha over each declared vertex prefix and the exact maximum index for each triangle prefix. Unused vertices can cause conservative rejection. Against the indexed minimum the bound was never higher in 32,768 host cases.
+
+* **Preparation.** A changed Android activity timestamp during the final pre-install check ended `r4gate09` before installation or launch. The lease closed and the protected comparison passed. Rechecked idle and the original installation before the new trial. This timestamp does not identify a person.
+* **Candidate draws.** `r4gate10`, APK SHA-256 `ecbdd7e9c0abe84b6a77dc8b09877feede8b79bf8d9987594a92ba3f6f0517ae`, same settings as `r4gate08`. Only the packaged game library changed. The 545 selected calls used DXT1, wrap, anisotropic minification and linear magnification and mip filtering. All 881 matching PS3 draws had `c39.x=1`. The two frames cover different traffic. Both lost zero events.
+
+| Frame | Goal | PS3 / pre-tree draws | Selected | Selected / pre-tree triangles | Mesh summaries at sampled calls |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2,572 | 0 | 521 / 621 | 377 | 157,053 / 309,456 | 7.41 MiB |
+| 5,533 | 2 | 360 / 427 | 168 | 29,624 / 187,165 | 11.96 MiB |
+
+No mesh cap hit. Of 878 bound pre-tree textures, 764 had one confirmed transfer and 114 had two. All 114 had a matching complete last source and also lacked a confirmed mesh. Across all matching calls in both frames, 36 observed staging generations supplied 626 destinations. Twenty-five sources appeared with multiple destinations.
+
+**Do not switch shaders on this result.** A competing upload could be consumed during a pending native transfer and mistaken for data available to a second call. Graphics' host regression failed on `b36a9eb`. Core reproduced it and verified `43eb4b7` with ASan and UBSan. Keep the source busy through completion. No evidence that this race occurred on the road. The 52.0% draw and 37.59% submitted triangle fractions are screening estimates. Screen coverage and saved GPU work remain open. No shader changed in these captures. All three launches closed cleanly with unchanged slots and restored settings. Protected comparisons included reference 150.
+
+**Compiler question.** On the host, deleting only the two-word TEXKILL preserved the other instructions, four outputs and 2, 4, 4 and 6 sampling instructions. The original and modified modules passed Vulkan 1.3 validation. Demote instructions fell from two to one in each module. The remaining alpha-test helper reads a uniform in this tool configuration. Determine whether the real pipeline specializes it away and retains an early depth path before assigning any cost improvement. Preserve all fallback draws and both [clear controls](#lab-native-pair) for timing.
+
+<a id="lab-empty-depth"></a>
+## 30 December 2026 · Does the first full-size depth clear have a consumer?
+
+**Driver cost.** Replayed every pass from [two road recordings](#lab-road-passes) against the profiler frame number, draw count and full pass durations. In all 5,099 High frames and all 5,100 reduced frames, two full-size single-attachment sysmem passes with zero draws preceded the four-target geometry. One opened the frame. The other immediately preceded geometry. At 2040×1540 their mean durations were 0.256 and 0.231 ms, approximately 0.0758 and 0.0684 Mcycles using mean active MHz in each window. At 1224×924 the means were 0.127 and 0.111 ms. The first interval is about 1.01% of the estimated work per High frame. These durations include waits. They do not measure a removable cost.
+
+**Application evidence.** In 16 earlier High captures and the two from `r4gate08`, the first depth-only clear preceded a Get of the current depth surface. Tracked reissued handles by registration lifetime and native token. The result matched the full-size INTZ cleared before geometry, distinct from the MRT depth target. Each frame rebound it 18 times between clears without a draw to it. Its level-zero parent had one observed texture token and no retirement. Among 75,101 bound sampler positions before the second clear, all shader signatures matched and no active VS or PS instruction referenced that slot. After the second clear, 91 possible references provide a positive control. The driver recordings are separate. Unobserved scenes, inherited state and paths skipping the second clear still need protection. Look for an inexpensive rule at the source. Never skip a clear just because its pass has no draws.
+
+<a id="r4-worker"></a>
+## 30 December 2026 · Audio worker after PGO
+
+In [six recorded profiles](#lab-surface-data), excluding all unwind errors left 24,624 samples on worker 2009. Of 10,876 under `0123F600`, 6,217 were outside `0123DB80`. No identified `pow` occurred below `0123F600`. There were 390 on this worker in total, approximately 0.051 CPU ms per display at 251 Hz across 30,597 display intervals. No distinct `01236EB0` frame was identified. Inlining remains possible. Drop its proposed special case.
+
+Core matched all 8,024 leaf samples from those two hot functions to ARM64 instructions in the build-ID-checked libraries. Runtime counted 117 memory operations based on SP or x29, 119 one or two instructions earlier. Register traffic cannot be isolated from useful data by the other memory mnemonics. The 1,159 `fcmp` and `b.vs` observations can also be necessary guest comparisons. Sampled instruction locations have skid. No evidence that a call-boundary rewrite here would improve the delivered frame. Revisit with a distinct measured cause. This does not resolve [DMA](#r4-dma).
+
 <a id="lab-r4-range"></a>
 ## 30 December 2026 · Does the shadow shortcut actually execute and preserve HDR?
 
