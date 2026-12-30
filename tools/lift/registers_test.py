@@ -25,6 +25,13 @@ def sources(mode=True):
     lf = lift.GTA4Lifter(None, 0x00D90000, 0x01AEB000)
     assert MARKER not in lf.lift_function(PREFIX + b"\xc3", 0x00D91000)
     lf.promote_registers = mode
+    # After inlining, the caller's next guest access can fault before
+    # another stack instruction. Both forms of near RET must publish ESP.
+    for raw, delta in ((b"\xc3", 4), (b"\xf3\xc3", 4), (bytes.fromhex("c20400"), 8)):
+        for prefix in (b"", PREFIX):
+            body = lf.lift_function(prefix + raw, 0x00D91000)
+            update = f"((volatile CPU *)c)->esp = c->esp + {delta}u; return;"
+            assert (update in body) == (mode in lift.lift_inputs.ORDERED_MEMORY), body
     for raw in (b"\x89\xc8\xc3", PREFIX + bytes.fromhex("ffd0 ffd0 ffd0 c3")):
         assert MARKER not in lf.lift_function(raw, 0x00D91000)
     fp = lf.lift_function(PREFIX + bytes.fromhex("f30f59c1 c3"), 0x00D91000)
