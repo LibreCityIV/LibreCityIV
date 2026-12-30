@@ -15,6 +15,599 @@ See the [current milestone](../RECOMP-PLAN.md#first) for Android ARM64 prioritie
 | Which changes saved work? | [CPU waits](#lab-road-sleep) · [PS12](#lab-blocks) · [Samsung classification](#lab-booster) |
 | What ran on Mac? | [M0 packaging](#host-m0) · [Joystick samples](#lab-pad) · [Audio playback](#lab-dma) · [Tests](checks/README.md) |
 
+<a id="lab-resume-dma"></a>
+## 29 December 2026 · Resume in fullscreen while the audio output starts
+
+[Previous gap](#lab-launcher-pause) reproduced with the [combined build](#lab-mix-heat). A is `f3511c3`, B is `74f102d` (`2a78555525f6b6f8604bd7f302e58e250e430390162b7a05ebf96b4f497b94b5`). Only the game library changed inside the signed payload. Same apartment, IV High, Clip Capture off, Turnip, 60 Hz, PS12, reserve and absolute sleep on the Fold8. BACK to the launcher menu, BACK again to resume. Measured 10.2/30.6/10.2 s, plus 3.55 s of Perfetto around resume.
+
+| Order | SKIN at startup °C | Audio start returned ms | Fullscreen latch ms | First matching display ms | Longest display gap ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 03 A | 36.0 | 132 | 148.52 | 168.98 | 95.83 |
+| 04 B | 35.4 | 152 | 19.30 | 54.88 | 33.33 |
+| 05 B | 34.8 | 133 | 18.48 | 52.05 | 33.33 |
+| 06 A | 34.1 | 132 | 149.71 | 169.60 | 95.83 |
+
+All offsets start at native resume. Match the SurfaceView position transaction to root frame 25 and the identical game Latch. Confirm that game's present fence in SurfaceFlinger history. No clock drift or trace loss. The first two A displays predate the change of geometry. The gap column includes every distinct valid display in the first two seconds. Input travel and acoustic onset remain unknown.
+
+Until now opening the audio output held the DirectSound lock on the UI thread. The existing DMA worker now restarts the output while sources wait, keeping queued samples on cancellation. Active streams and other playing sources keep the synchronous path. A loopback cancellation moved the muted source by 192 samples in the first attempt. The corrected test keeps its position during start, cancellation and another resume. No new thread or silent playback in the paused menu.
+
+Zero game layer updates in each 30.6 s menu. 76–78 process CPU ms/s, 0.01–0.02% GPU activity. Worker 2009 accounted for 218–226 of 247–252 thread ticks there. Underrun counters stayed at 7/1/1/1. No failed or skipped Presents. All four exits, copied profiles, controls and protected installations checked. Integrated `24e95c9` in `192c04c` after 72 portable checks, 751/754 Mac checks, native tests and sanitizer runs. Three private traces unavailable. Test dialogue, a quick second pause and surface recreation separately.
+
+<a id="lab-mix-heat"></a>
+## 29 December 2026 · The integrated build reached the thermal stop after three descents
+
+[USB Lab](#lab-guard) on Fold8, `r3lap01`, `f3511c3`, APK `aa1a9ee529844d93128dccfa43c97ad55a7634a92b9084ecc4422ff8881288e7`. IV High, Clip Capture off, Turnip, 60 Hz, PS12, reserve and absolute sleep. [Ordered arithmetic](#lab-ordered), the new [training run](#lab-chain-training), drained audio and the launcher pause fix together. No Perfetto. The copied slot and `lap21` reached goal 6 three times, returning to goal 2 each time. Recorded 6,663 m through 1,027.33 s, still moving toward goal 4. **Failed the sustained test.** The thermal guard stopped the app before the planned 1,260 s. Last retained SKIN 44.9 °C and status 2. The failing sample itself was not written.
+
+* 601 consecutive windows of 1.7 s, 30,644 display intervals. 29.993 FPS, p99 33.333 ms, 14 over 49.9 ms, eight over 66.5 ms, worst 145.54 ms. Eleven of the 14 fell in windows 122–192 on the first approach, the last in window 265. No more in the remaining 336 windows. Retain the gaps in the result. The end of the run had less clock headroom and no comparable burst of misses.
+* Live SKIN at startup 35.0 °C. Status 1 at 40.0 °C about 77 s after driving started, status 2 at 42.0 °C after 510 s. CPU policy ceilings started at 2,227.2 MHz, reached 1,785.6/1,747.2 MHz at 88 s and 1,555.2/1,497.6 MHz at 527 s. Process CPU 56.71 ms per display through window 600. Device GPU 77.04% active, 8.56 estimated Mcycles per display. These are work counters on USB. Peak sampled RSS 2,087 MiB, last 2,067 MiB. Audio counter stayed at seven.
+* The profiler ended without a footer. No failed or skipped Presents in the available rows. The route checker rejected the incomplete recording. After cooling, the first recovery request was too early for the idle check. The next one verified the four trial profile files, High settings, old Lab, original trial and reference 150. Retrieved both partial CSVs and removed only the test signals and outputs. No clean exit credit.
+
+Use the same route to localize first-visit stalls separately from thermal drift. Keep matched motion and starting temperature for the next comparison. A single stopped run cannot measure the effect of profile use.
+
+<a id="lab-launcher-pause"></a>
+## 29 December 2026 · Stop rendering behind the launcher's pause menu
+
+[USB Lab](#lab-guard), Fold8, apartment from the same copied slot, IV High, Clip Capture off, PS12, reserve, absolute sleep, Turnip, 60 Hz. A is `83b0530` (`6292a40b6897cc75b2b6dc5e3e07ea8ab8a4488cfd89241da035015c38a318ac`), B is `02ebb4c` (`5efdb5a1aa3096f6f2c4da812db36015afc677f988f89ec912cbf2e112a4e017`). Only classes.dex differed in the signed payload. Use BACK from gameplay and again from the menu. Wait 2.5 s after each transition. Sample the game layer and KGSL for 10.2, 30.6 and 10.2 s, bracket each phase with process ticks. No scheduler trace.
+
+| Build and phase | Layer updates | Process CPU ms/s | Device GPU active % | GPU Mcycles/s |
+| --- | ---: | ---: | ---: | ---: |
+| A play | 307 | 906.54 | 70.96 | 192.59 |
+| A menu | 918 | 905.94 | 71.66 | 193.20 |
+| A return | 306 | 951.40 | 71.81 | 189.72 |
+| B play | 307 | 894.91 | 71.26 | 192.76 |
+| B menu | 0 | 126.26 | 0.01 | 0.03 |
+| B return | 305 | 907.30 | 70.77 | 192.87 |
+
+A never requested a native pause. B requested exactly one pause and one resume. One Present entered 24.7 ms after pause and blocked for 35.54 s. In the settled menu B used 86% less process CPU time per second. SKIN rose during A's menu and fell during B's. Live start → peak was 36.6 → 40.5 °C (status 1) and 36.5 → 39.1 °C (0). This fixes the hidden render loop. It does not establish zero simulation time, watts or the effect during play.
+
+**Return hitch.** On B two Presents began 7.3 and 17.6 ms after resume. The next started at 146.7 ms. Two distinct displays 75.5 and 179.7 ms after resume were 104.2 ms apart. Exclude the duplicate first timestamp with a zero ready time. Keep this gap outside the steady phase table and inspect it on the combined build. Audio counters stayed at six and seven respectively. Both exits clean, copied slots, settings and protected installs unchanged. Check physical controller return and recreation separately.
+
+[Integrated](../RECOMP-PLAN.md#play) the lifecycle repair from `3952ad2` after 72 portable checks, 750/753 Mac checks and the native suite. Three private traces unavailable. A separate read of the [PowerStats HAL](https://android.googlesource.com/platform/hardware/google/pixel/+/refs/tags/android-mainline-12.0.0_r3%5E1..refs/tags/android-mainline-12.0.0_r3/#11685) outside the runs returned no readable, labeled CPU, GPU or memory meter lines in the reference format. This leaves total energy unknown over USB.
+
+<a id="lab-chain-training"></a>
+## 29 December 2026 · Training the integrated IV candidate
+
+Fold8 [USB Lab](#lab-guard), `c04c767`, APK SHA-256 `3a5640d3098d6290c6d2f9ee2e79fe3c9d7eae7e04ace28bfe393f773268a1ef`, ordered transfers and precise-chain. High textures, Clip Capture off, PS12, reserve, absolute sleep, Turnip, 60 Hz. Standard 190 s drive from the copied slot, light collection without Perfetto. The instrumented binary drove 1,147 m, 150 s in motion, through goal 4. Over 5–175 s, 5,100 display intervals, one over 49.9 ms at 58.33 ms. Live SKIN 34.6 → 41.9 °C, max status 1. Audio underruns stayed at six. Clean exit with one 10,084,928 byte LLVM profile. The ELF build ID matched. Copied profile, settings, other packages and reference 150 unchanged. Use this route to exclude trained sections. Do not rank the instrumented build.
+
+**Pair for [sustained trials](../RECOMP-PLAN.md#sustained).** In `f3511c3` keep the same generated ARM64 inputs. Add the refill repair, launcher pause, `lap21` and the optional parked collision. The unprofiled APK `98e6e6689aa8a21882b157b965c6de6746a0499ec7735f8c055ba46239f08707` matches the previous plain lift and the pause build's Android classes. An initial host run caught a fixture in the wrong Lab namespace. Corrected both sides, then verified the CE calls, stationary control, miss and impact on the host. 72 portable checks, 753/756 Mac checks and native checks passed, three private traces unavailable.
+
+Keep [the descent comparison](#lab-lap-use). For the whole combination, prioritize late-session display and thermal margin under the same load. Compare when each CPU policy first loses clock headroom and the last five minutes of SKIN separately. Keep the 45 °C and status 3 stops throughout. On USB, report work counters and observed temperatures. A change in the battery charging current cannot establish joules per display.
+
+<a id="lab-nav-signal"></a>
+## 29 December 2026 · A wake inside the IV navigation search
+
+[Lab 3](#lab-guard) build `cf8aa83`, APK SHA-256 `21fb3e5d9cc4974f0135376b76fe51b2f78632f4bff08280b042488101e13a2c`. Same IV High route as [the split trial](#lab-split), Clip Capture off, PS12, reserve, absolute sleep, Turnip, 60 Hz. `da295dc` compares counting only (A) with `fold-nav` (B) on one binary. The worker must hold IV’s navigation section and reach the verified 10 ms sleep from `0174D6A0`. Wake it only while Main needs that section. Keep cancellation, the job queue and the ordinary Win32 waits. Perfetto takes user stacks at blocking switches of Main and worker 2017, scoped to this process. Exclude interrupt wakes even when the interrupted thread belongs to IV.
+
+| Run | Route m | Intervals | >49.9 / max ms | Main collisions / eligible delays / shortened | SKIN start → peak °C / status |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 05c A | 930 | 5,100 | 0 / 33.33 | 0 / 83 / 0 | 34.8 → 42.2 / 2 |
+| 06 B | 825 | 5,100 | 1 / 54.17 | 2 / 91 / 2 | 36.1 → 42.4 / 2 |
+| 07 B | 818 | 5,100 | 1 / 58.31 | 1 / 64 / 1 | 36.4 → 42.5 / 2 |
+| 08 A | 940 | 5,099 | 1 / 91.67 | 0 / 54 / 0 | 36.6 → 42.5 / 2 |
+
+**One confirmed load.** Counts cover each process, including startup and exit. On 06 at +51.0925 s of display history Main woke worker 2017 after 5.223 ms in the search delay. 39 µs later Main slept for 65 µs and 2017 woke it. Main waited another 311 µs to run. In the exact library (`d1c43827`), relative PC `0x13599b4` calls the first lock from `015B3E60`, at `02048FA4`. The second call is at `0x13599f0`. Nearby displays were 33.33 ms. The nearest poll was at goal 1. The [166 ms stall](#lab-split) was near goal 2. That earlier trace has no switch stacks. The only 54.17 ms gap on 06 instead overlapped 34.29 ms of dxvk-cs direct reclaim, followed within 0.50 ms by a +256 KiB change.
+
+**Keep the stock wake in the combination.** On 07 the one visible 274 µs sleep of Main ending in a wake by 2017 came from WaitForSingleObject. The process count alone cannot identify a contested acquisition in the comparison window. The gaps on 07 and 08 overlapped dxvk-cs direct reclaim of 33.70 and 37.39 ms (orders 5 and 4). GPU memory grew by 128 KiB within 1.0 and 0.17 ms respectively. Only 08 replaced a frame. No trace loss. Audio starvation counters started at 6, 1, 5 and 5 and stayed flat during motion. The worker did shorten real delays, but the routes diverged and none of these drives reproduced the long lock stall. Revisit on recurrence with a stack. AI behavior and a whole-session benefit remain unproven.
+
+**Interference.** In [the split series](#lab-split), periods between the first and last scheduled slice of short-lived dumpsys and cmd processes covered 10.6–11.3% of the inner 169 s. They overlapped 34.8–37.4% of Render runnable delay in waits of at least 0.5 ms, including preemption. Shifting every period by 1–14 display intervals either way gave medians of 9.4–10.2%. This association alone does not establish cause. Keep every safety check. A single combined regular expression cost 169.9 ms of grep CPU per second on 05c. Literal filters reduced it to 12.0 on 06. Both used about 150 ms/s of tracing CPU. Do not rank energy or heat from these diagnostic runs.
+
+**Exclusions.** 05 stopped before collection when the host could not confirm the thread name. Verify identity inside the trace. 05a failed the temperature gate before launch. 05b stopped on pointer activity before driving, without a clean exit. After 90 s idle all four profile entries matched. Removed only known signals and preserved the recording. The four measured launches exited cleanly. The original profiles, earlier Lab and reference 150 were unchanged.
+
+<a id="lab-split"></a>
+## 29 December 2026 · Does splitting command buffers save frame time?
+
+Isolated [Lab 3](#lab-guard) build `4efefb5`, APK SHA-256 `9481408af61ed90efdbd63ff05451e599b109ad89777f768812d61a2a1c6860f`, DXVK `d88e73cd2bc32f4c`. Same High route and settings as [the USB control](#lab-usb-aa). Turnip, 60 Hz, PS12, reserve, absolute sleep, Clip Capture off. A uses the usual DXVK secondary commands. B starts another secondary at eligible 112-draw boundaries within one MRT rendering. Confirmed the selected path in each process. Perfetto scheduling, GPU memory, direct reclaim and SurfaceFlinger stages cover each 170 s sample. CPU uses scheduled time times the current CPU frequency. KGSL gives device-wide active GPU cycles. Both are estimates per displayed interval. A positive change of GPU memory contributes to turnover. It gives no peak or allocation-site attribution.
+
+| Run | Distance m | Display intervals | >49.9 / max ms | CPU / GPU Mcycles | Steps ≥128 KiB / all positive MiB | dxvk-cs direct reclaim count / total / max ms | Peak SKIN °C / status |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 01 A | 940 | 5,100 | 1 / 50.00 | 108.12 / 8.16 | 190 / 45.62 | 456 / 88.14 / 2.29 | 42.0 / 2 |
+| 02 B | 939 | 5,101 | 1 / 58.31 | 109.07 / 8.16 | 44 / 27.08 | 226 / 125.36 / 17.35 | 42.1 / 2 |
+| 03 B | 1,142 | 5,100 | 2 / 166.30 | 108.22 / 8.11 | 55 / 28.82 | 235 / 130.36 / 16.81 | 42.3 / 2 |
+| 04a A | 927 | 5,100 | 0 / 37.50 | 112.63 / 8.36 | 187 / 43.76 | 236 / 47.84 / 18.55 | 41.7 / 1 |
+
+**Keep splitting out of the default.** Compare A to B in both orders. Of 56 and 53 moving windows on 01/02, 47 matched by goal, position within 10 m, speed within 3 m/s and course within 10°. Across 2,397 and 2,398 intervals both had zero long displays. Large steps fell from 138 to 41 but total direct reclaim across all IV threads rose from 56.84 to 104.32 ms. On 04a/03 only 32 of 59 and 66 windows matched, 91 to 26 large steps and 35.78 to 93.20 ms. Between 100 and 600 m, 26 of 30 and 29 windows matched on motion and within 5% on mean CPU and active GPU clocks in the first pair. CPU 109.16 to 109.09 Mcycles, GPU 8.44 to 8.40, reclaim 31.93 to 100.90 ms. Only 6 of 28 and 32 passed in reverse. No consistent evidence of smoother play or energy savings. Check reuse of finished command pools without splitting.
+
+**Separate stall.** On 03 at +112.73 s, the gap before Present 5,212 was 157.07 ms. Render used 12.34 ms CPU and spent 122.88 ms asleep until Main woke it. Main slept 50.05, 10.55, 39.31 and 32.47 ms. Worker 2017 woke it on the second and fourth occasions and slept ten times for about 10 ms in this episode. No direct reclaim there. Test [the targeted wake](#lab-nav-stalls) with both switch stacks. The other three traces each had less than 1 ms total Main sleep ending in a wake by 2017.
+
+**Validity.** No replacements or trace data loss in the four drives. Starting live SKIN 36.4, 36.2, 36.6 and 35.9 °C. Excluded 04 before motion. IV consumed the start signal before the host verified it. The first loaded row survived. Now verify its bytes before atomic rename. All five guest exits clean, copied slot and protected installs unchanged. Lab host checks passed with the three private trace skips.
+
+<a id="lab-usb-aa"></a>
+## 29 December 2026 · Matched build, different kinds of pause
+
+Fold8, [USB Lab control](#lab-guard) `83b0530`, APK `6292a40b6897`, High, Clip Capture off, PS12, reserve and absolute sleep confirmed, Turnip, 60 Hz. After 90 s of idle the aborted first launch still had the copied slot intact. Removed only its signals and preserved the partial trace. Two fresh processes drove the ordinary route. Each reached goal 4. Each display window covers 5–175 s. The CPU column divides process user and system ticks by actual display intervals, over all cores. The largest offset between process and system readings was 75 ms.
+
+| Run | Distance / moving time | Intervals / FPS | >49.9 / >66.5 ms | Worst ms | Replaced | CPU ms per interval | KGSL Mcycles per interval | Peak SKIN / status |
+|---|---|---|---|---|---|---|---|---|
+| r3road02 | 1,146 m / 158.3 s | 5,098 / 29.988 | 4 / 1 | 141.37 | 2 | 65.47 | 8.08 | 41.1 °C / 1 |
+| r3road03 | 1,130 m / 155.1 s | 5,099 / 29.995 | 3 / 3 | 166.30 | 1 | 66.04 | 8.12 | 41.9 °C / 1 |
+
+Both p99s were 33.33 ms. The full-window CPU difference was 0.88%. KGSL includes other system work. No power inference. The first run recorded the higher of cached and live SKIN, initially 37.2 °C. The second started at 36.5 °C live, 37.8 °C cached. No matched thermal comparison.
+
+* In r3road02 all four gaps occurred between 52.15 and 54.36 s of collection. The 141.37 ms gap overlapped 119.71 ms between Present starts #3546–3547, with 96.11 ms of Render CPU. Only 20.86 ms elapsed in the first backend call.
+* In r3road03, intervals #3943–3944 and #4507–4508 instead took 179.89 and 123.18 ms with 14.57 and 13.27 ms of Render CPU. Their first backend calls lasted 20.96 and 21.76 ms. Check scheduler wakeups, graphics memory and allocation stalls on the same timeline before assigning a cause.
+* Clean exits, complete profiler records, no failed or skipped Presents. Audio counts stayed at 6 and 7. IV created its settings, backup and control map in the fresh test profile on the first successful load. All prior entries, copied slot and High settings matched. The next launch kept all four profile files unchanged. Verified old Lab, owner settings, original trial and reference 150 on release.
+
+**Audio on the host.** At `b7f3b76`, discard only buffers queued before refill when the mixer drains during refill. In the 24 OpenAL Soft schedules the old block repeated in 16 before the change and none after. The newly appended block can still repeat in eight schedules when the mixer already consumed it. Do not infer audible improvement in IV from this. Three ASan/UBSan and three TSan loopback runs passed, 72 portable checks, 746/749 Mac and native checks passed, three private traces unavailable. Neither road run included this change.
+
+<a id="lab-guard"></a>
+## 29 December 2026 · Protect the phone if the host goes away
+
+The [recovered drive](#lab-transfer) shows why the phone needs an independent stop. The new USB-only test install on Fold8 uses a different package and key. It checks a short, atomically replaced host timestamp against Android elapsed time and stops itself on expiry or severe thermal status. The host still checks reservation, focus, activity, offline state, temperatures and stop requests. No playback test without both guards.
+
+* Private Lab `83b0530`, ARM64 control without PGO from `ad8c2f9`, APK SHA-256 `6292a40b6897cc75b2b6dc5e3e07ea8ab8a4488cfd89241da035015c38a318ac`. Offline, Turnip, DXVK `cdaafaf5a237`. The app could not read system uptime directly. The host now supplies it over USB. Deliberately stopped the updates in the launcher with **no guest loaded**. The timeout fired 6.331 s after the last update, the PID disappeared and the host stopped on the return to Home. This validates loss of contact in the launcher only.
+* Staged 5,017 IV files in 74 batches, verified every SHA-256, copied one test slot and the High, Clip Capture off settings. `r3road01` requested PS12, reserve and sleep. Stopped in the menu before any scripted input after the user activity timestamp changed. Peak SKIN 37.2 °C, status 0. No clean guest exit or road sample. Original trial, earlier Lab, settings and the 18 reference 150 file hashes still match. Leave the existing installs in place.
+
+<a id="lab-chain"></a>
+## 29 December 2026 · Reproduce ARM64 on the second host
+
+* At `cc7aaf0`, use the configured Java 17 for packaging, launcher and slot checks. The registry check admits the exact SDK metadata injected by Apple Clang. A foreign file with the same name still fails. 72 portable checks, 746 of 749 Mac checks and the native suite passed. Three private traces unavailable.
+* `5816c67` includes ordered vector transfers and optional `precise-chain`. Compared with `911090a`, the default recipe produced identical contents for 258 generated files and 257 ARM64 objects across all 47,333 functions. The changed recipe signature still requires fresh profile training.
+* On the NDK and Unicorn checks, both ordered and precise arithmetic matched the Intel result in all 80 stress cases. The older operation order differed in 21. The decode and geometry comparisons passed, including 47 additional post-initialization inputs. These are host observations. Keep the gain in work per displayed frame an open question.
+
+<a id="lab-transfer"></a>
+## 29 December 2026 · Recover the interrupted 21-minute drive
+
+Earlier Fold8 [ordinary control](#lab-lap-use) `03fc895`, installed APK SHA-256 `0241dd5868482129f0b90ed538162dc2fdcf23445a8157db607b3ffbffc7f578`. Read the previous Lab without launching it. High and Clip Capture off matched byte for byte. Sleep, reserve, PS12 and profiler files remained present. Their active state cannot be verified without the startup log. The 108,000-row trace reached its hour limit although the drive ended at 1,260.224 s. The trace alone cannot verify thermal safety, displayed frames or shutdown. Exclude the separate short trace.
+
+* The drive finished 21 goals over 7,565.9 m, with 947.95 s at or above 3 m/s. Only 50 of 81 windows matched on three descents, below 54 required. The third covered 127 m in 17 s against about 201 m on each of the first two. Keep the gate. The route alone cannot explain the slowdown.
+* Across 37,807 Present start intervals in the drive, six exceeded 49.9 ms, three exceeded 66.5 ms and one exceeded 100 ms. At 911 s, 139.18 ms of the 155.20 ms gap before #29,059 occurred in the preceding backend call with 0.29 ms of CPU. The 95.11 ms gap near 423 s included just 3.29 ms there. Capture the two kinds of delay separately. No proof of the offending wait or what reached the display.
+* `ad8c2f9` uses the recorded FoldDrive boundaries even across a long frame. Retain the full trajectory and separately test the first descent outside training. Repeat with live temperature, process CPU and display history.
+
+<a id="lab-ir-profile"></a>
+## 27 December 2026 · Reject stale optimizer counters at compilation
+
+An NDK 28.2 two-way branch gave a warning but still produced an object after changing the control-flow hash (19 counts discarded). Keeping the correct hash but omitting the indirect call site did the same. `-Werror=profile-instr-out-of-date` alone missed both. Both diagnostics came through [Clang's backend warning group](https://clang.llvm.org/docs/DiagnosticsReference.html#wbackend-plugin). Make that group fatal for CE USE compilation only. It also rejects other backend warnings. A matching synthetic profile produced identical ARM64 objects. The [PGO test](checks/pgo_probe.py) changes the branch after training and requires an actual hash mismatch failure.
+
+* 72/72 portable, 744/747 Mac plus native checks, three private traces missing. The two-root synthetic Android test reproduced all 11 outputs with ThinLTO on and off, including the compiler runtime exercised under Unicorn. The optional local-register reuse test rejected a rewritten input at `010BEBB0`. The unmodified baseline passed all 12 leaves.
+* The ordinary checkout rejected the experimental generator and the strict script rejected a profile from the old script. Expected provenance checks. **Rebuild and retrain for a new recipe.** For the already built [combined comparison](#lab-lap-use), kept its original scripts and recompiled all 257 ARM64 objects individually with the added warning flag. All 257 matched byte for byte. All 771 compiler logs for the three device USE builds were empty.
+* The [combined](#lab-lap-use) USE archive `ec41b0fd3542` has 82,553,122 bytes. APK `686864e20003`, build ID `21e6a3265680b755bf2d041efa1b828ab463fc92`. Only the game library changed among 13 payloads. Compare the signed pair from `03fc895` on device separately.
+
+<a id="lab-lap-use"></a>
+## 27 December 2026 · Run the combined build beyond the training district
+
+On `03fc895`, combine the [vector transfers and ordered arithmetic](#lab-xm-use), audio fixes through [the sample mixer](#lab-wave), the current texture bindings and the [traffic stop guard](#lab-cycling). Rebuilt the CE translation with 47,333 functions. Confirmed all 258 generated files and 257 plain ARM64 objects match the arithmetic experiment. Plain archive 81,938,416 bytes. The training signature changed after the flag-liveness correction. Use a new profile for this source. Reserve and sleep, Turnip, PS12, High and Clip Capture off on each trial. The four-buffer audio option, manual launcher pause and the newer notification recheck are separate.
+
+**Before the first lap.** The Lab-only `lap21` request turns back to goal 2 after reaching goal 6 within the normal 23 m. Keep traffic, signals, the first district and the rest of the 21-minute session. Retain every failed attempt. Stop a local loop that cannot travel beyond 23 m for 78 s. Keep the existing route and controls for comparison. Host checks covered 13 driving and eight parked scenarios, actual slow-traffic sequences, native registration and the five CE entry points, 72 portable checks and 744/747 Mac plus native checks. Three private traces unavailable.
+
+The primary profile test is process CPU time per displayed frame during a 17 s descent before the first arrival at goal 6. Check actual distance from training and match position, direction and speed. Use the same process counter every 1.7 s near that section and every 10.2 s otherwise. Seek at least 3% less work beyond A/A variation. Keep the entire display series, CPU frequency limits, late laps, stops, audio, memory, temperature and worst gaps visible. If cars do not reach the same section or the samples cannot bracket it, withhold that comparison. No default decision from a training run.
+
+**`jttrain01`.** New signed GEN `95ea9e8ad7be`, build ID `7ff29c0b4dc19815e5deccf9b5971a1f75068b6c`. Ordinary 190 s drive, 893 m, reached goal index 2. Live SKIN 36.9 → peak 42.5 °C, status 2. Five long intervals in 5,100, maximum 58.32 ms, audio stable at 6. Confirmed reserve at frame 31, sleep and all 96 PS12 reports. Guest exit, slot and settings checks passed. One 10,084,000-byte profile `ce3655579398`, merged to `60d7f37efa3d`. Counts from this instrumented run train the build only. The ordinary control APK is `0241dd586848`, build ID `7bcb3be75722e394837fe2c6182d8cbfee3554cf`, packaged DXVK `035e9ad4efcb`.
+
+<a id="lab-vkroad"></a>
+## 27 December 2026 · Sample the command thread on both drivers
+
+Same [local clock](#lab-localclock), new processes, driver-specific cache directories, no resets. Check physical ID, local fallback, reserve, sleep and PS12 off. Add 251 Hz app CPU sampling to the 170 s scheduler, device memory and reclaim capture. Both drivers advertise graphics pipeline libraries. Both reported 627 cached shaders on the second road launch. That count alone says nothing about pipeline creation during play.
+
+* **Reject `vkdq02`.** Lost the `IS_CHAR_IN_CAR` predicate at 21.563 s. The heading changed by about 62° and speed fell below 0.1 m/s before the failure. No pause, rotation or thermal stop. Reason for leaving undetermined. Only 16.20 s / 484 display intervals before the last good sample. Exclude **all** later data from driving. Clean guest close and Lab restore.
+* Five intervals exceeded 49.9 ms in that short prefix. From one Queue to the next, 18/27 command-thread samples during the 137.22 ms gap (#2,185 → 2,187) passed through Qualcomm's `vkCreateGraphicsPipelines`. No direct reclaim there. Another 9/11, 5/8 and 5/9 on three smaller gaps. At #1,925 → 1,927, 91.55 ms, 28.91 ms reclaim, 7/9 in ioctl. Two different mechanisms with the same clock. Sampling cannot provide exact subcall durations.
+* **`vkdt02` Turnip** covered 928 m, 5,101 intervals in 170.033 s. Like `vkdt01`, 30 FPS, p99 33.33 ms, max 37.50 ms and zero long intervals. SKIN 35.8 → 41.4 °C, status 1, audio stable at 6. 554 positive memory changes (41.41 MiB) and 51.9 ms direct reclaim on the command thread. Estimated process Mcycles per display without → with sampling 96.477 → 96.386. 17 matched windows 95.534 → 94.623. Do not compare Turnip and system symbol counts directly. Unwinding stopped in 3,677 of 8,957 Turnip command-thread stacks.
+
+**Complete sampled pair.** `vkdq03` confirmed Qualcomm driver ID 8, `0x8034a013`, and the same 627 cached shaders. 939.6 m, actual SKIN 36.5 → 42.3 °C, status 2. Underruns stayed at 7. Both completed and restored the Lab copy and protected files. 251 Hz samples on both. Turnip first. This ranks the two available stacks for this device and workload, including their different Vulkan capabilities. One order cannot estimate energy or thermal benefit.
+
+| 170 s | Display intervals | FPS | p99 / max ms | >49.9 / >66.5 / >100 ms | CPU ms / Mcycles per display | Command CPU ms per display |
+| --- | ---: | ---: | --- | --- | --- | ---: |
+| vkdt02 | 5,101 | 30.00 | 33.33 / 37.50 | 0 / 0 / 0 | 66.55 / 96.39 | 7.21 |
+| vkdq03 | 5,053 | 29.72 | 58.32 / 404.17 | 67 / 48 / 18 | 70.06 / 107.19 | 11.70 |
+
+**What stalled.** 21,979 positive command-thread GPU memory changes for 1,366.77 MiB cumulative on Qualcomm, 20,829 at 64 KiB, 654.5 ms direct reclaim. Only six long Queue intervals overlapped more than 5 ms of reclaim. Of 14,771 command-thread CPU samples, 803 were in `vkCreateGraphicsPipelines`. 792 of those fell between Queue calls bracketing the 67 late displays. All 18 gaps over 100 ms had a majority of samples there (435 of 606 across the 18). The longest, #5,998 → 6,000, had 345.33 ms command CPU in a 366.91 ms Queue step, 0.14 ms of reclaim and 63 of 86 samples in pipeline creation. This explains a recurring cost on the system stack. No inference about the earlier unsampled #3,307. There is also regular descriptor work, 3,400 samples under `vkAllocateDescriptorSets`, 2,435 of those in Scudo.
+
+**Location cross-check.** At #5,999 the log-to-route interpolation was 225 ms off the median inside a 538 ms sample interval. The 251 ms range failed the 150 ms check, so discard that alignment. Use the independent end of Present (`start_ns + backend_ns`) for every sampled route frame minus elapsed time. Range 8.68 ms on `vkdq03`. Median within 0.85 ms of the direct start log on both, log duration within 1 ms of elapsed. In 41 moving pairs at the same goal, within 10 m, 3 m/s and 10°, there were 0/2,091 → 36/2,080 long intervals. Active GPU clocks 348 → 399 MHz, no equal-clock claim. Keep Turnip and prioritize its command allocations. Leave the alternative and its clock change in Lab.
+
+<a id="lab-pause-credit"></a>
+## 27 December 2026 · Preserve a pending audio notification across pause
+
+The DMA thread drops the OpenAL lock before it asks Win32 about pending events. The buffer can still be valid when the app has paused or shutdown has begun. Recheck both under the same lock as the credit and index. Keep the system calls outside the lock. The [Wine mixer](https://github.com/wine-mirror/wine/blob/master/dlls/dsound/mixer.c) ties notifications to playback progress. This race is in our split check, after accounting for progress.
+
+* With the production DMA loop, synchronous OpenAL Soft 1.24.3 and a pause inside the Win32 query, the old path admitted one signal while paused and spent the last credit. Now zero and one credit held. Both reached 24 notifications in order after resume.
+* [Loopback test](checks/dma_play.c) failed on the old check and passed with the new one, including shutdown, under ASan and UBSan. ARM64 ThinLTO compiled. 72/72 portable, 744/747 Mac plus native checks, three private traces unavailable.
+
+This does not recall a signal already admitted before pause. No claim about glitches on device. The previously built combined image and its four-buffer experiment predate this change.
+
+<a id="lab-localclock"></a>
+## 27 December 2026 · Use presentation-stage times directly in both driver trials
+
+**Boot and apartment.** Keep first-pixel timing reports, omit the conversion to host time and run the already-tested local fallback explicitly for both drivers. This experiment on `d5504df` changes the diagnostic DXVK library and the game library that checks its digest. Same CE, DEX and 11/13 APK payloads as [the driver test](#lab-vkclock), signed APK `887d15844720`, build ID `ea31597f6c3e5fa791c0449a48d6705576acc7ad`, packaged DXVK `5110753db6bd`. The two drivers still report 4,084 MiB to D3D9. The Qualcomm stack uses the fallback budget.
+
+* `vkbq02` Qualcomm, SKIN 35.8 → 37.8 °C. Local fallback at 26, reserve at 34. No unknown domains or future targets, down from 1,280,888 and 3,244. The complete app log fell from 163,314,739 to 219,724 bytes.
+* `vkbt02` Turnip, 34.9 → 37.4 °C. Local fallback at 24, reserve at 31. Zero of both errors. Both reached apartment, closed cleanly, stayed at thermal status 0 and restored the profile. 72/72 portable, 744/747 Mac checks with three missing traces, native checks and both driver identity controls passed. Measure sustained behaviour separately.
+
+**Do not count `vkdq01`.** The first system drive left the controlled state at 144.252 s, x 1,214.29 y −147.55, 2.45 m from the earlier [Turnip failure](#lab-wait-mask) at 144.265 s. The exact world predicate remains unknown. No rotation or lifecycle pause. All 7,079 CPU Presents succeeded. Clean exit, slot intact, no post-exit settings export for this failed drive. The Lab copy was restored and protected data verified.
+
+Through the last successful drive sample, before the state change, 64 of 4,130 intervals exceeded 49.9 ms. 29 of those were in the first 30 s. During 138.86 s the command thread spent 6.454 s in direct reclaim and recorded 17,878 positive GPU memory changes (1,112 MiB cumulative, 16,904 of 64 KiB). Only 18 of 64 delayed Queue spans overlapped over 5 ms of reclaim. **The six largest gaps each overlap less than 5 ms of reclaim**. The longest gap (340.72 ms, #3,307 → 3,308) had a 337.70 ms Queue step, with 315.91 ms of command thread CPU and just 2.30 ms of reclaim. Repeated allocation is expensive, but cannot account for this spike. Check a fresh process with a warm cache and CPU samples.
+
+**First complete drive.** `vkdt01`, Turnip, same image, High, reserve and sleep on, PS12 off on both drivers. 1,100.5 m. 5,099 intervals in 169.967 s, 30.00 FPS, p99 33.33 ms, maximum 37.50 ms. No replacements, recording, thermal stop or rise in the underrun counter (4). Live SKIN 35.9 → peak 41.2 °C, status 1. Command thread 38.813 s running, 36.4 ms in direct reclaim, 691 positive GPU memory changes for 45.03 MiB. Keep the rejected system trip out of a paired comparison. Repeat with stack sampling on both drivers.
+
+<a id="lab-nav-stalls"></a>
+## 27 December 2026 · A long critical-section wait can include several timed sleeps
+
+**Why the apparent 50 ms timeout is misleading.** In [xmm01](#lab-freq) the two sleeps belong to a 63.68 ms episode with only 76 µs between them. Five 10 ms sleeps on worker 2017 overlap it by 47.22 ms. A second example, `cue03` #3,492, shows Main woken by 2017 after 34.66 ms, waiting again after 2.09 ms and hitting the original deadline 50.14 ms from the first wait. The full episode was 120.33 ms with 0.11 ms Main CPU. This is consistent with retrying the same lock in `cs_wait_contended`. Shortening its shutdown poll would leave the owner asleep.
+
+Across 69 completed scheduler traces with a verified time mapping, 23 episodes had at least 1 ms of waiting with a direct wake from 2017. Eleven exceeded 10 ms and five of those coincided with a display interval over 49.9 ms. Of 407.11 ms in the eleven, 281.94 ms overlap 2017's timed sleeps. All eleven begin within 1 ms of a wake from workers 2004–6. On separate samples this phase aligns with navigation unload. In the two traces with worker switch stacks, 42/42 and 67/67 IRQ-terminated 9.95–10.35 ms sleeps in this thread lead to `0174D6A0` with return `0174E41D`. The short load path has an additional 1 ms sleep after unlock. No direct stack proves the unload caller on #4,719.
+
+Keep the general lock and cancellation protocol. Test the existing `26a275a` IV Lab trial that signals just this delay while Main waits for the same critical section. Neither a missing collision in a run nor a change in total wake count can prove the stalls are fixed.
+
+<a id="lab-precache"></a>
+## 27 December 2026 · Does IV need to create thousands of resources at load?
+
+**Use the engine switch first.** Applied Runtime's `d9dca05` trial to Core `fa7ef95`. A private, empty Lab file selects IV's `-noprecache` switch. One APK `0f863f8fa9a5`, commit `ec440cc`, build ID `95ff0bb89373d476dd1b5621384111f29cdcd4c0`. High textures, ordered guest, aligned DXVK, PS12, sleep, reserve, Clip Capture off. Verify the argument was requested and parsed, and that stock pool initialization started (A 0/0/1) or did not (B 1/1/0). This includes the [new sample mixer](#lab-wave), without attributing differences between these runs to it.
+
+**First A/B.** The app could read RSS but not uptime in `pre01`. The host sampler aborted before the menu and the early shutdown was unconfirmed. Excluded it. Switched that sampler only to host monotonic time. The driver memory snapshots are per-process GPU totals in Perfetto, separate from RSS. Do not add them on unified memory. `pre02` and `pre03` confirmed both switch states, finished the route and shut down cleanly. The B car travelled 1,145 m vs 939 m on A. The 19 matched moving windows show 97.696 → 95.038 estimated Mcycles per display and no long gaps, but the **whole session** includes two B gaps outside those matches.
+
+| Fresh process | D3D9 textures / vertex / index buffers at exit | RSS at drive start / last sample, MiB | GPU near start / end, MiB | >49.9 ms / max ms | SKIN start → peak °C |
+|---|---|---|---|---|---|
+| pre02 A | 9,903 / 12,888 / 7,658 | 1,511 / 1,992 | 1,522 / 1,551 | 0 of 5,100 / 33.33 | 33.5 → 40.1 |
+| pre03 B | 4,553 / 5,837 / 5,711 | 1,375 / 1,995 | 839 / 1,515 | 2 of 5,099 / 91.55 | 35.6 → 40.4 |
+
+**The two +256 MiB events on B coincide with both long gaps.** On Render at +22.605 and +75.602 s these events occurred just 3.45 and 3.55 ms before Presents 2,557 and 4,146. Render used 48.84 and 79.63 ms of CPU before submission. The first frame was replaced, with 83.24 ms between its neighbours. The second showed after 91.55 ms. In contrast +64 MiB twice on B coincided with 33.33 and 37.5 ms. A had no such increases in the observed window. At the end B retained only 36 MiB of the initial 683 MiB GPU difference. Monitor status reached 1, p99 was 33.33 ms and DMA counts remained flat (7 / 6). Protected files matched after all three runs. Keep normal preloading while testing the reverse order. A GPU counter change alone does not measure allocator duration.
+
+<a id="lab-vkclock"></a>
+## 27 December 2026 · A driver can load IV and still break presentation timing
+
+**Reject the first comparison.** Lab `8bc0770`, APK `f53cca885d23`, game build ID `918bcf1f7aa5f7f2fbe978d08d2247d3c90c3b33`, diagnostic DXVK `f715084fe9e2`. Same offline package and lifted archive as the [ordered, aligned control](#lab-alignment), an explicit driver choice per fresh process and separate app caches. The driver trial leaves PS12 off on both paths. Both loaded the same IV apartment with High textures and Clip Capture off, accepted the shutdown chain and restored the Lab profile. Both created Vulkan devices on the expected GPU (ID `0x44050a31`). Device creation alone does not qualify the driver.
+
+* `vkbt01`, Mesa driver ID 18. Reports memory budget and multi-draw. Calibration actually failed with −1. Local fallback at frame 24, reserve active at 31. SKIN 35.7 → 38.5 °C.
+* `vkbq01`, Qualcomm driver ID 8, `0x8034a013`. Neither memory budget nor multi-draw. Despite the same local fallback message at 24, no active reserve. The app log contains **1,280,888** unknown-domain reports and 3,244 rejected future targets in a single short session. Domain `0x3b9df680` is [VK_TIME_DOMAIN_PRESENT_STAGE_LOCAL_EXT](https://docs.vulkan.org/spec/latest/chapters/synchronization.html), the per-stage clock. DXVK could keep trying to calibrate across domains when the local report alone was sufficient. SKIN 35.4 → 38.0 °C. Do not rank the drivers by this run.
+
+The next comparison uses only stage-local presentation times in **both** variants. Reject any repeated domain errors, future targets or missing reserve. Device and owner protections, the normal driver and all non-Lab packages remain unchanged.
+
+<a id="lab-xm-use"></a>
+## 27 December 2026 · Break down the ordered transfers, arithmetic and profile
+
+**One forward pass.** Same High IV route, bundle and markers as [training](#lab-xm-train), 5,100 display intervals in 170 s per new run, 30 fps and p99 33.33 ms. The two new register variants use the ordered ARM64 guest path, with no change to default builds. Vector transfers avoid volatile stack copies in the compiler. The arithmetic variant shares NaN checks in chains whose intermediate scalar values cannot escape. Compared to the ordered control the lifted archive shrank from 86,710,080 bytes to 83,487,352 with transfers, 81,938,416 with both and 82,564,730 with both plus the profile. NDK O1/O2 ordered checks passed 12,288 and 13,836 cases respectively by variant, including known Intel/Unicorn differences. All 203 guest access and arithmetic probes passed for each.
+
+| Trial / revision / APK prefix | Change | Process CPU ms / estimated Mcycles per display | >49.9 ms / max ms | SKIN start → peak °C / status |
+|---|---|---|---|---|
+| [align02](#lab-profile-use) | ordered control | 65.438 / 92.855 | 0 / 41.67 | 35.5 → 40.6 / 1 |
+| lean01 / `2a5135b` / `33d23b7a54c9` | vector transfers | 63.361 / 91.553 | 0 / 37.5 | 36.5 → 40.9 / 1 |
+| xmm01 / `7d6ce44` / `b5dbe9f7f57d` | add scalar chains | 62.809 / 88.894 | 2 / 91.56 | 36.9 → 40.8 / 1 |
+| xmuse01 / `7d6ce44` / `8c764ebe3839` | add one training profile | 59.615 / 86.899 | 1 / 50.0 | 33.0 → 39.5 / 0 |
+
+In matched moving windows with mean CPU and active GPU clocks within 5%, cycles went 93.363 → 93.242 (14 windows), 91.483 → 89.321 (12) and 88.405 → 85.484 (12) in the three adjacent pairs. No matches remain in the middle pair when also matching Main and Render clocks and big-core shares. With that restriction the final pair retained eight windows, 60.572 → 58.137 CPU ms and 87.978 → 84.046 Mcycles. Versus the previous profile `use02`, 11 strict matches yielded 92.269 → 88.063 Mcycles. Different training recordings and start temperatures, no independent route and no reverse order yet. The colder run stayed above 2.1 GHz in sampled ceilings throughout. Treat this as a candidate for extended play, with no energy, cooling or pacing verdict. No rotation or slot changes. Audio counters stayed flat at 6, 7 and 7. Restored Lab settings and verified protected data.
+
+<a id="lab-freq"></a>
+## 27 December 2026 · Direct CPU limits and the wait behind a 91.56 ms frame
+
+**The ceiling itself changes.** Added the existing `power/cpu_frequency_limits` event and two [policy limits](https://docs.kernel.org/admin-guide/pm/cpufreq.html) to the same 1.7 s meter snapshots. On the idle launcher the two policy maxima equalled the hardware maxima of 3,628.8 and 4,742.4 MHz. During the 170 s moving window of `lean01`, with WALT, the observed limits were initially 2,496 and 2,438.4. They moved both ways, fell to 1,996.8 and 1,977.6 at +63.16 s and stayed at 1,785.6 and 1,747.2 from +69.43 s. The first status 1 sample was at +64 s. The same final limits appeared by +68 s on `xmm01` after status 1 at +51.6 s. These are imposed limits. Actual frequency can be lower. The data do not identify the limiter, energy or why status and caps move at different times.
+
+**Frame 4,719 of `xmm01`.** The largest displayed gap of 91.56 ms spans 70.22 ms between the end of one Present and the start of the next. Render spent 54.05 ms asleep until Main woke it. The command thread slept 74.90 ms until Render woke it. Main had started a 50.14 ms sleep 23.26 ms before that Present returned, then slept another 13.47 ms until worker 2017 woke it. The first wake was in interrupt context. A 50 ms timeout during a longer critical-section wait could yield that pattern. The worker has 10 ms sleeps here. Look for an equivalent sampled wait before changing the timeout. A [busy kernel allocation](#lab-origin) on the command thread would not explain this one.
+
+<a id="lab-wave"></a>
+## 27 December 2026 · Correct an eight-sample mix and remove scalar work
+
+**CE, ARM64 emulation and host only.** At `01213F30` the [scalar version](https://github.com/haha2345/gta4-recomp/blob/529148e/runtime/native_overrides/rage_hash_math.cpp#L859) could contract a multiply and add. Even with contraction disabled a write could change another input in the block. The [OpenAL Soft mixer](https://github.com/kcat/openal-soft/blob/1.24.3/core/mixer/mixer_neon.cpp#L92) uses a different gain progression and multiply-accumulate policy. Keep IV's progression and padded rows, copy both halves before writing, reuse the existing four-lane type and keep [strict rounding and operand order](https://clang.llvm.org/docs/LanguageExtensions.html#extensions-to-specify-floating-point-behavior) local. [The regression](checks/wave_mix.cpp) failed first on rounding, then on overlap even with contraction disabled. It now passes including an unaligned buffer, stereo ramps and a padded ninth sample.
+
+Against CE across 144 ordinary cases the original differed on 1,930 of 10,152 output words, the replacement on zero. For 160 extreme cases 638 of 17,472 differences remain, all invalid-operation NaN sign. Handling that separately grew one ARM64 build from 324 to 824 bytes and cost about 20% at 128 × 2 on Mac. Leave it out for now. This checks output data, not temporary registers or the three scratch argument words. In the NDK comparison the function shrank 392 → 324 bytes and executed 1,384 → 541 emulated instructions at 128 × 2. A separate ThinLTO check found no fused operations in this function. ASan and UBSan passed. Mac checks passed 72/72 and 744/747 with three unavailable trace fixtures, plus native tests. Measure its share again in the combined game. Neither audio latency nor Fold speed follows from these counts.
+
+<a id="lab-xm-train"></a>
+## 27 December 2026 · Independent training for vector transfers and arithmetic chains
+
+**One valid profile.** Used the existing [Clang workflow](#lab-training) on Lab revision `7d6ce44`, with the [command alignment fix](#lab-alignment), High textures, PS12, sleep, reserve and Clip Capture off. This is the ordered lift with short, proven-dead register intermediates kept local and packed transfers expressed as vector loads and stores. The instrumented archive (194,903,020 bytes) had SHA-256 `4fcc11248228e672aaf36dc50fba865e9485a1496ec6fbd4ef867123a22aba69`. APK SHA-256 `70b8c2336031a3e3ce3fdc4c3d1e41ade7b56e99b5f7e02b6629b4e47b410bd7`, game library build ID `674e4802ed23f732349e4fe3e656448fe66a6d3d`.
+
+* Excluded `xmtrain01`. The user activity guard stopped Lab at 00:26:29 UTC, last drive row at 76.264 s. SKIN 35.2 → 40.2 °C. No orderly guest exit. After the idle and reservation checks, collected the partial trial and verified the restored preset and slot at 00:27:51 UTC.
+* `xmtrain02` completed 190.068 s and exited cleanly. SKIN 33.8 → 41.2 °C. Exactly one new 10,085,888-byte profile from the closing process matched the training APK, build ID and recipe. Merged profile SHA-256 `4cf0d449b99ad56a91e9222973dbb2b0abf8f908fcbe82975787fffcf8581101`. No other runs in the merge. Both trials had maximum status 1, no rotation or pause and a mixer count of five throughout. Protected data unchanged. No timing comparisons with instrumented code.
+
+<a id="lab-play-empty"></a>
+## 27 December 2026 · An empty DirectSound queue can also be a resumed stream
+
+**Mac.** [The first correction](#lab-play-end) closes replay while completed blocks are still attached. Removing all those blocks before another Play exposed the other side. The code treated zero queue depth as a new stream. It reset the pull position and credits, and primed eight silent blocks. Require zero previous completed bytes as well. This existing counter resets on entering streaming and includes the initial queued silence.
+
+The extended [loopback test](checks/dma_play.c) failed 3/3 on `86bc5d6`, then passed 3/3 with ASan and UBSan and 3/3 under TSan. Across 462 paired schedules covering seven positions and Stop, table replacement and Play, an additional Play changed the result in 42 pairs before and none after. Still open if the mixer drains exactly while the DMA thread is appending a block. This is separate from changing the queue clock on Fold.
+
+All 72 project tests passed. On the prepared Mac 744 of 747 tests and all native checks passed, with three private traces unavailable. The training build predates these fixes.
+
+<a id="lab-shot-end"></a>
+## 27 December 2026 · A shot reached only part of its intended path
+
+**Rejected.** Fold IV Lab `31c2702` from `ef374e7`, APK SHA-256 `889fcfc7cdf028ba16f1d9c987a5396c49a2f7793443b3b02f7b6467451fc16f`, game library build ID `e7a8be2a0e611264fd084e530a31becac4adf5e7`. Same High preset and [parked test](#lab-action), sleep, reserve, PS12, no Clip Capture. Includes [mixer control A](#lab-mixer). 72 project tests, 749 of 752 on the prepared Mac with the same three unavailable traces and all native checks passed.
+
+* `evt06` reached the apartment without a recognized loading frame. The route guard ended the trial before parking. Live SKIN 36.9 → 37.5 °C.
+* `evt07` at 5,025 ms, row 154, issued once and found one segment without an actor. It began at (962, −630, 16) and ended at (965.823, −626.908, 14.724), about 48% of the way to (970, −623.5, 13.3). The check correctly returned `shot-end`. No identification of the obstruction. Keep the 1 m endpoint limit and choose a different segment. The 475 display intervals included the recovery after the rejection. None exceeded 33.34 ms. Six missing slots at startup stayed flat. Live SKIN 36.0 → 38.7 °C.
+
+Maximum status 0 in both. Clean guest exits, original and reference checks unchanged, Lab settings restored. No cost or repeatability claim for gunfire.
+
+<a id="lab-mixer"></a>
+## 27 December 2026 · Tie the IV stream to mixer progress
+
+**What changed.** The DirectSound bridge generates events independently of the OpenAL timeline, with an initial eight silence buffers and five event credits. After a Stop and a new table at the old cursor the lead can persist anywhere from one to seven pulls. At 44.1 kHz stereo with 512 frames per slot, one slot is **11.61 ms**. The first event's index matters because the writer waits on any of seven auto-reset events, ignores its preceding index (initially 1), then writes to the slot before the signalled one. [Wine's cursor model](https://github.com/wine-mirror/wine/blob/master/dlls/dsound/mixer.c) suggested anchoring to the position. That alone kept the long, independently clocked queue.
+
+In B, keep four buffers including the one being mixed. Reclaim with AL_BUFFERS_PROCESSED and observe the beginning of a slot with AL_SAMPLE_OFFSET. Notify at most once per slot, with a credit also for a slot that passed entirely between polls. The regular 1.5 ms poll still runs. This trial applies only to the observed aligned IV ring. A seek or incompatible setup retains the original clock path. This replaces speculative startup work for the experiment. No change to music, effects or volume.
+
+**Experiment.** Three local Lab APKs on the same ordered lift, DXVK `035e9ad4efcb`. Only the DirectSound object differed among the 39 compiled objects. Same High IV drive with sleep, reserve, PS12, no Clip Capture, no stack sampling. Each fresh launch counts complete slot writes from Unlock until OpenAL reports the queued buffer processed. This includes the remainder of the block, polling and scheduling delay. It excludes downstream hardware latency. No claim about time to the speaker. Starting at the first two-second report, target ≥99.5% reaching the queue on the third pull, ≥15 ms less mean delay, no new misses or source stops and unchanged display p99. Keep all early misses.
+
+| Build | Revision | APK SHA-256 | Game library build ID |
+| --- | --- | --- | --- |
+| A · queue control | `dc26d78` | `a5ca626b543e76c7eb270c287bb9fc3e2958b27ac44654257bca107ec3491832` | `a5c8e0bc7acdc029337f988f1c4b2fd6b1a53c37` |
+| B · mixer cursor | `45659f1` | `b80caec9a4459ec8d1f5fdfa953216e5e58a9b6c2bc1a2967a04708f1f4f9ac2` | `bbff9f55868d1702f61d340dc1ab08f790f50ede` |
+| C · completion hints | `a33e3c2` | `af3ca53d1b8d32ca9dcdbff7a5fab3d0a5dfea2e6a1cc0570f9a344fbebeaf3b` | `917cc0051983cfad8928f89033cf6ae4224f0c38` |
+
+**Counterexample.** On Mac OpenAL Soft 1.24.3 loopback, a synthetic marker first appeared after 86–156 ms in A and 67–70 ms in B over seven phases. Delaying the writer by 16.5 ms caused a miss and overwrite in 3/21 A schedules and 0/21 B. A 33 ms delay produced 6/21 and 0/21. At 36 ms that reversed to 7/21 and 12/21. A 40 ms stall of the DMA thread showed the same trade-off (7/21 and 11/21). These are artificial stalls with a single delayed operation. The marker time is distinct from the whole-buffer measurement on Fold.
+
+**B → C question.** Use [AL_SOFT_events](https://openal-soft.org/openal-extensions/SOFT_events.txt) only to wake DMA, following [OpenAL Soft's example](https://github.com/kcat/openal-soft/blob/1.24.3/examples/alffplay.cpp#L923-L934). Keep the same consumption check. Fall back to polling on a lost hint or an existing callback. Target at least half the combined wakeups of the helper and DMA thread, lower CPU time and no additional misses. Count the AAudio mixer separately. On Mac all 15 lifecycle cases passed both ASan/UBSan and TSan. Loss of every eleventh callback increased signal delay in loopback. A shorter queue and less frequent waking need a combined check on the phone.
+
+**Fold8 results.** In run order, after the first report per launch. The lead count includes writes still waiting for the mixer at the end. N counts completions. Run mix02 had one lead of five pulls in addition to the 21,027 at six. Run mix03 had one at four alongside 20,855 at five. Two mix04 writes arrived one pull later than intended. The shorter queue met the write and delay targets in both orders.
+
+| Run | Build | Cursor at replacement (bytes) | Third pull / all pulls with new writes | N | Mean / last minute (ms) | All misses (start → end) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| mix01 | B | 10,240 | 20,854 / 20,854 | 20,854 | 80.04 / 79.87 | 9 → 9 |
+| mix02 | A | 0 | 0 / 21,028 | 21,027 | 174.98 / 175.70 | 6 → 6 |
+| mix03 | A | 2,048 | 0 / 20,856 | 20,854 | 163.39 / 164.18 | 5 → 5 |
+| mix04 | B | 8,192 | 20,852 / 20,854 | 20,854 | 80.08 / 79.92 | 10 → 10 |
+| mix05 | C | 6,144 | 20,931 / 20,932 | 20,932 | 80.09 / 79.95 | 9 → 9 |
+
+**Why the difference is large.** The inherited queue-depth comment assumes ten blocks take 58 ms. On this IV stream ten blocks take **116.10 ms**. A reported 8–10 blocks on two-second polls. B and C reported four. There is also the time between the title writing its slot and the bridge pulling it, which changes by 11.61 ms for each slot of lead. Swapping the two-second report with the instantaneous queue at the second Set would hide this distinction.
+
+**Starting the stream.** In A the initial eight silent blocks bypass the missing-write counter. In both B launches four unfilled slots were counted together on the first tick before a writer had been notified, then one at about 12 and 24 ms. Three more were observed in the first B and four in the second after the stopped table replacement. All were within 241 ms of the first batch. All five or six counted misses in A were within 58 ms of the first miss. No subsequent counter growth in these four trials. An initial pending write was overwritten once on each A, never on B. No stopped source, ordering fault, reported deadlock or AL error. The only AAudio xrun count in the log was at stream creation. This does not establish audible startup or in-game continuity.
+
+**Completion hints on Fold.** In C after the first two-second report, 20,932 new notifications, 20,932 waits, 81 timeouts and 550 fallback polls. One write took two pulls and the rest took three. All nine missing slots were in the first 203 ms. The two launches differed by 0.01 ms in mean delay. The OpenAL event worker inherited the name `GTA4_Main`. We separated it by TID from the main game thread. It was created beside the AAudio thread and was the dominant recorded DMA waker. Count all its work against C. The regular polling runs had no such active worker.
+
+| 170 s sample | Helper + DMA runnable wakes/s | Helper + DMA CPU ms/s | AAudio CPU ms/s | All app CPU ms/display | Over 49.9 ms / intervals | Max ms | Live start → peak SKIN °C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| mix01 B | 674.98 | 9.24 | 29.02 | 65.27 | 2 / 5,099 | 108.15 | 35.7 → 40.5 |
+| mix02 A | 674.77 | 9.02 | 29.29 | 65.48 | 0 / 5,101 | 33.33 | 36.0 → 40.8 |
+| mix03 A | 674.38 | 9.05 | 30.59 | 65.08 | 0 / 5,101 | 37.50 | 35.8 → 41.0 |
+| mix04 B | 673.67 | 8.93 | 28.84 | 64.09 | 1 / 5,100 | 108.15 | 32.3 → 39.5 |
+| mix05 C | 184.72 | 5.34 | 29.55 | 64.08 | 2 / 5,100 | 54.17 | 34.8 → 40.1 |
+
+In mix04 → mix05 wakeups fell by 72.6% and CPU by 40.2% for DMA plus the event helper. The combined saving was only 3.60 ms each second, about 0.12 ms per displayed frame. AAudio rose by 0.72 ms/s. There was no visible whole-process CPU improvement. This is one B → C pair.
+
+**Limits.** All five runs covered the moving sector and showed 29.99–30.00 FPS rounded to two decimals, p99 33.33 ms. The two A runs had zero long intervals. In both B runs the worst was 108.15 ms. The three B long intervals coincided with three replaced buffers. For each of those buffers Present returned around 25 ms after the preceding display, Queue arrived at 48–67 ms and `dxvk-cs` ran for 49–69 ms in the interval since the preceding Queue. No stack or reclaim trace to attribute these stalls. In C the two gaps were 50.00 and 54.17 ms with no replacements. CPU on 11 and 8 frequency-matched moving window pairs A → B was 65.57 → 65.52 and 65.98 → 64.09 ms/display. Temperatures differed at launch. Maximum status was 1 except mix04 at 0. No pacing, thermal or energy claim. All five exited cleanly with Lab settings restored, original and reference checks unchanged.
+
+**Decision.** Retest the mixer clock under load and pause with the [drained queue correction](#lab-play-end). Keep completion hints experimental. Both local candidates passed 72 project tests, 744 of 747 on the prepared Mac with three missing traces and all native checks. Only the DirectSound object differed between B and C among the 39 checked.
+
+<a id="lab-play-end"></a>
+## 27 December 2026 · Repeated Play after the last sample
+
+**Mac.** A second case beyond [Play on an active source](#lab-dma). A drained OpenAL queue still contains the processed buffers. Calling Play before the next DMA tick restarts the queued audio. The [OpenAL Soft implementation](https://github.com/kcat/openal-soft/blob/1.24.3/al/source.cpp) and a loopback marker confirmed the repeat. With one marker in a running eight-block stream, 160 ms of mixer progress without DMA and another Play, all 557 marked output samples repeated. No extra underrun was counted. Without Play there were zero repeats.
+
+Allow a direct start on a fresh or paused DMA source. For a stopped source with queued buffers, leave retirement and restart to DMA without changing its clock. [Loopback test](checks/dma_play.c) failed 3/3 on `e00c861` and passed 3/3 after the change with ASan and UBSan, then 3/3 under TSan. The marker replay disappeared in the host probe. The ordinary pause and resume still returned offset 384. This covers Play before a tick. Exhaustion inside a tick and overwriting a paused ring need separate checks. No Fold attribution. The mixer trials used earlier APKs.
+
+The project check passed 72 tests. The prepared Mac passed 744 of 747 tests with three private trace skips. All native checks passed.
+
+<a id="lab-system-vulkan"></a>
+## 27 December 2026 · System Vulkan can enter a separate Lab trial
+
+A read-only feature query on the offline Fold8 used the [Android loader](https://developer.android.com/games/develop/vulkan/native-engine-support) in a fresh shell process. No game, profile, display surface, logical device or command submission. The NDK 28.2 API 28 PIE was independently rebuilt to SHA-256 `470bec30880f65deecb0d722348f0dcbecc21b8e17f242687756000cdec79005`. The host mock covered 68 cases with 49 mandatory features extracted from the Android build of DXVK `19ed75f`, including failures with each feature removed. The temporary file and directory were removed. The app, reference and settings still matched.
+
+* Loader 1.4.0, device Adreno 840, Vulkan 1.4.295, vendor `0x5143`, Qualcomm driver ID 8, version `0x8034a013`, build `2e66171171`. Four graphics queues in family 0 with 48 valid timestamp bits.
+* The feature check, WSI entry points and four simultaneous color target limits passed. All 26 tested optimal image format and usage combinations were reported, including BC1–5, FP16, 10-bit color, D24S8 and D32S8 with depth and sampling. Address binding reports were advertised.
+
+Compare in isolated Lab with separate caches and a verified driver ID. Both implementations have a tiled path. Keep command recording policy fixed first. Watch actual startup, rendering, presentation and direct reclaim. [A Qualcomm report on other games](https://github.com/doitsujin/dxvk/issues/5899) motivates a short trial. Compatibility and frame time on IV are still open. Keep the production Turnip selection intact.
+
+<a id="lab-interval"></a>
+## 26 December 2026 · Interrupted before the target sector
+
+**Exclude `wide03` from sustained comparisons.** This used the [WaitAll B](#lab-wait-mask) APK `946f0b9b7b29` on Fold, High, Clip Capture off, PS12, sleep and reserve. The guard stopped Lab on a change in the user activity timestamp at 23:47:04 UTC. No display rotation or pause in the recorded segment. The last drive entry was at 553.000 s, goal 11, 5.95 m/s. The planned 96 s trace at goal 14 never started, so the [long06 wait](#lab-blocked) remains open.
+
+The 322 complete display windows covered 547.4 s, 16,422 intervals, 30.00 FPS, p99 33.33 ms, one gap above 49.9 ms (58.32 ms), zero replacements. Audio stayed at six over 304 reports. Live SKIN started at 30.0 °C, peak 41.5 °C, maximum status 1. This was an interrupted exit without F10. After the idle and reservation checks the isolated slot and preset were verified, temporary signals collected, the Lab preset restored, and the original settings and reference checked again at 23:48:23 UTC.
+
+**Separately on Mac.** [Geometry checks](checks/ce_geometry.py) now replay the relevant CE initializers before interpreting the collision paths. `a62315c` preserves the old 80 controls separately. Repeating on the existing ordered lift passed all 47 additional initialized cases including memory access order. No change to the running game. Together with [SetFormat](#lab-format), 72 project tests passed and the prepared Mac ran 744 of 747 tests with three unavailable private traces. All native checks passed.
+
+<a id="lab-format"></a>
+## 26 December 2026 · Keep the existing format of secondary buffers
+
+A synthetic change from 44.1 kHz stereo to 48 kHz or mono with data already queued produced incompatible OpenAL submissions. The old shim reported success and changed its bookkeeping. [DirectSound](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/ee418077%28v=vs.85%29) reserves SetFormat for the primary buffer. Return DSERR_INVALIDCALL for a secondary as [Wine does](https://github.com/wine-mirror/wine/blob/master/dlls/dsound/buffer.c#L155-L167), before touching the guest format or the queue.
+
+On the Mac the added [loopback case](checks/dma_play.c) failed before the change. ASan/UBSan and TSan passed after it. The same 44.1 kHz mono request changed the primary and left the already playing 48 kHz stereo secondary intact. Play and resume both kept sample 384 and the seek still wrapped after four bytes. This fixes an interface error. No evidence that this operation caused any missed audio during play.
+
+<a id="lab-texture-state"></a>
+## 26 December 2026 · Drop unused texture state in the CE bridge
+
+The non-CE anisotropic override was the only reader of the render-target, depth and single-level texture flags. Exclude its tracking in CE. This drops 116 KiB of static bitset capacity, a render-target scan and texture tag reads. CE also needs just one cache lookup because no glyph substitution occurs between the two. Keep all backend calls and the success-only state update. The [DXVK sampler path](https://github.com/doitsujin/dxvk/blob/19ed75f1c86109b3a4b9dddf1937d12fc32230e3/src/d3d9/d3d9_device.cpp#L7299-L7313) and game texture settings stay unchanged.
+
+**Mac check.** The original and revised shims produced identical 13,363,320-byte event and state streams with ASan/UBSan and with optimized ThinLTO. This includes 87,943 state hits and 14,278 simulated backend errors. Non-CE preprocessor output matched byte for byte. `tools/check.py` passed 72/72. `verify.py --host` passed 744 of 747 tests with three private trace skips. Native checks passed.
+
+**Ceiling.** Six earlier Fold traces (`slot01–04`, `origin01–02`, 251 Hz) sampled the Render thread in the texture setter itself 547 times, roughly 0.07 ms per frame including work retained here. The separate fast-device check accounted for about 0.09 ms. Leave broader binding changes out for now. Grouping all twelve sampler comparisons before a fallback callback can miss later writes. No device gain claimed for this revision.
+
+<a id="lab-action"></a>
+## 26 December 2026 · Does the event actually happen?
+
+**Setup.** Two local Lab experiments on Fold. High textures, base IV only, Clip Capture off in the disposable profile, absolute sleep, reserve and PS12 active at 2040×1540. Same DXVK `035e9ad4efcb`. Each trial used a fresh process, the same copied slot and a fixed street view. Neither package is a release candidate.
+
+* `d82a200` with Benchmarks `abbc116`, APK SHA-256 `c871b6b5fcfbd364a7dc723bb9a42395d1242b4d7b0b3e11f48c7e818970e8f9`, build ID `080160930247fb87630f8244c269411e02fc7076`. The no-command control `evt01` failed as intended at 5.022 s with no event. `evt02` and `evt03` **each issued one command and observed one explosion** in the requested area. The same pool entry persisted for 5 and 6 polls (167 and 195 ms of game time). Both returned to zero and completed 451 polls over 15 s. Camera positions within 2.8 cm, yaw within 0.30°, 45° field of view, dry, minute 889, six other vehicle slots. The command polls took 5.68 and 4.29 ms including observation.
+* `dbac2d1` with Benchmarks `e0cd5ce` and audio probes, APK SHA-256 `cee9de0f369e116fa235c420ce08aec78eec7c57b75675de7473258ce285bdf6`, build ID `402b8676629a732e0294498cfaa3644dd0f07a38`. `evt04` correctly rejected a missing shot. **Reject** `evt05` too. A single shot command at 5.031 s returned −1 from the line validator. The generic `event-extra` label also covers a changed list, invalid entry or segment outside the expected geometry. No proof of a second shot. Locate the failed condition before testing bursts.
+
+| Test | Surface intervals | Longest ms | Render CPU ms/frame, second before → after | Launch → peak skin °C |
+| --- | ---: | ---: | --- | --- |
+| Withheld explosion | 475 | 33.33 | 10.048 → 9.966 | 36.4 → 38.7 |
+| Explosion A | 473 | 37.50 | 10.046 → 10.772 | 36.0 → 38.2 |
+| Explosion A repeat | 475 | 33.33 | 10.444 → 11.173 | 34.8 → 37.7 |
+
+Each display capture started about 0.5–0.7 s after the first observation and included time after the last poll. Within −1 to +3 s of each positive command, all 120 intervals were at most 33.34 ms. CPU uses 30 Present intervals per side excluding the preceding backend and diagnostic time. This includes other world work. The sample supports a repeatable, short-lived event. It does not test a busy firefight, confirm the rendered effect or measure GPU cost or audible delay. Both host scenario suites passed on the local CE input. All five trials closed cleanly, with the original profile, settings and reference checks unchanged.
+
+**Audio cross-check.** In both `evt04` and `evt05` the stopped DirectSound stream installed its second seven-entry notification table without a seek, with eight buffers still in OpenAL. It kept the pull cursor at byte 0 or 12,288 respectively, while the shim restarted event numbering at 0. Across the two short sessions, 6,527 fresh writes reached the queue on the sixth pull in the first case, 6,182 on the seventh in the second. Both had one pending write overwritten during startup. The existing underrun counts stayed at 6 and 7 respectively. No source stopped. The local base IV code and 430 sampled waits on ten drives put WaitAny in the audio writer (`L_01211C10`). A notification selects the preceding slot modulo seven, ignoring a repeated index. This explains how the startup phase can persist. It does not by itself explain [later misses](#lab-wait-mask). Test a queue paced by OpenAL consumption against the same writer. Measure first-write lead, late writes, stops and time until mixer consumption separately. Keep the early misses in the record.
+
+<a id="lab-wait-mask"></a>
+## 26 December 2026 · Let the last outstanding event wake Main
+
+**Question.** How much of the [worker traffic](#lab-training) do we actually need? Use a missing-event mask only for infinite event-only WaitAll. Register under all the same locks. After every wake check the complete set again before consuming auto-reset events. Keep finite deadlines, mixed-object waits, WaitAny and shutdown. An intervening reset may generate one early recheck. The hint never authorizes success. [Win32 semantics](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-waitformultipleobjects) and the [Wine waiter](https://github.com/wine-mirror/wine/blob/master/server/thread.c) informed this experiment.
+
+**Build.** Experimental `bda002b` on top of `b325aeb`. The two isolated Lab builds differ in one compiler define for kernel32_shim.c. Only that object changed out of 39 compared and only libgta4recomp.so in the signed payload. The corrected [tail handling](#lab-mutex) produced byte-identical ordered output and ARM64 objects for this input (258 files and 257 objects). Default A `a480b3d` SHA-256 `454776a2174f0b467d070534ed1fac93abfdd0508f66bacba2aa0f5cc437e0ef`. B `9c8aa0c` SHA-256 `946f0b9b7b29724a09ded1407c902fd1a1bf41c73e244d3702d9c3a6b3e1d37e`. Mac peer waits including the 64-event case passed under ASan/UBSan and TSan with both settings. High, recording off, sleep, reserve, PS12, ordered, no PGO. Main runnable events below use the same positive-duration `R` states woken by 2004–06 within the process.
+
+**Excluded attempt.** B ran first. The first A attempt `wait02` left the controlled world at 144.265 s near goal 2, x=1216.54 y=−146.61. `world-changed` combines several player, mission, pause and wanted checks. The exact branch is unknown. The full SurfaceFlinger collection includes time after the failure (2/5,100 over 49.9 ms, max 83.23 ms), so exclude it from the comparison. No rotation or lifecycle pause, audio stable at 6, 36.0 → 40.8 °C. Normal guest exit, original Lab preset restored, protected files unchanged. No post-exit settings export for this failed run.
+
+**B then A.** The repeat `wait03` and `wait01` started within 0.3 °C. In control → experiment order Main wakes from these workers fell from **25.18 to 3.31 per display** (−86.8%). Time runnable before scheduling on those wakes summed to 0.782 → 0.058 ms per display, p99 per wake 318 → 112 µs. A worker can wake Main before the rest are ready. Removing those wakeups does not save that entire delay on the critical path.
+
+| A → B | wait03 | wait01 |
+| --- | ---: | ---: |
+| Road m | 1,136 | 940 |
+| Intervals over 49.9 ms / all | 0 / 5,102 | 0 / 5,101 |
+| Queue to display p50 / p90 ms | 26.54 / 29.80 | 26.66 / 30.17 |
+| CPU ms / estimated Mcycles per display | 66.02 / 95.20 | 65.00 / 94.54 |
+| CPU ms at ≥2 GHz first 30 s / last 80 s | 11.35 / 0.00 | 9.68 / 4.15 |
+| CPU6–7 share of Main / Render | 35.18 / 0.02% | 0.06 / 40.29% |
+| Live SKIN start → peak °C | 35.6 → 40.8 | 35.3 → 40.4 |
+
+Both at 30 FPS, p99 33.33 ms. No replacements, trace loss, pause, rotation, shader fallback or exit failure. Stable audio counters 7 / 6. 39 matched moving windows, no gaps over 49.9 ms on either side. Of 22 spatial pairs in 100–600 m, 13 also matched mean CPU and active GPU rates within 5%. **65.72 → 66.04 ms CPU, 96.07 → 97.12 Mcycles** there. Main and Render changed cores. Keep the wake reduction as a candidate. No demonstrated gain in application CPU, energy, heat or end-to-end delay. Require an independent order with a sustained build before adoption.
+
+**A predictor to test on a fresh start.** Before adding `wait03`, checked the first and last two-second DMA reports in 80 available drive logs with a FoldDrive start, a CSV, at least 20 reports and a monotonic counter. Keep different revisions and failed attempts for this diagnostic screen only. Of 13 launches starting at **one**, 11 had further increases (+37 over 2,498 subsequent reports). In all other 67, no increase over 9,462 reports. Of the 35 in round two at that point, all six starting at one had later misses (32 in total). In two earlier instrumented starts (`wide01/02`) all 13 initial misses were for missing guest slices, no source stops. Test whether initial credits, notification order and write position leave a different lead until the next pull. Keep startup and gameplay separate. No claim about audibility.
+
+<a id="lab-origin"></a>
+## 26 December 2026 · Trace the buffer request through the missed display
+
+**A real internal allocation.** In [the list experiment](#lab-slots) we could see memory increases but could not attribute them to graphics commands or image uploads. A Lab build of `7022644` pairs the separate secondary pool experiment for [DXVK command lists](https://github.com/doitsujin/dxvk/blob/19ed75f/src/dxvk/dxvk_cmdlist.cpp) `04a0f1a` with the [existing Vulkan binding report](https://docs.vulkan.org/refpages/latest/refpages/source/VK_EXT_device_address_binding_report.html). Record size, object type, pass and a monotonic timestamp on the recording thread, defer logging to submission, omit addresses. GPU memory increases below are positive steps, not retained bytes. Same offline IV High, clips off, sleep, reserve, PS12, ordered guest, aligned DXVK. Lab APK SHA-256 `c20698800587e28484a4e7da34e6f8b5e96e6100c65f43fc3905f6e9f3a3ace3`.
+
+**Control origin01.** During the 170 s display window all 184 increments of exactly 128 or 256 KiB from dxvk-cs matched a unique callback at that size within 1 ms. Observed lag 2.9–80.7 µs, no lost records. All were internal (type 3). 115 of 129 at 128 KiB and all 55 at 256 KiB came while recording a secondary with four color targets, first format A2R10G10B10_UNORM_PACK32, depth D24_UNORM_S8_UINT. This identifies the recording scope, not the particular internal stream.
+
+**Worst two gaps.** Both inside already used secondary buffers at index 6, both the four-target pass. Order-5 direct reclaim on dxvk-cs took 44.951 and 25.864 ms just before 128 KiB increases. All 11 and seven samples inside the respective intervals were at the Turnip allocation ioctl (`kgsl_bo_init+0xe8`). For #3992 the Present backend returned at previous display +25.21 ms. Queue followed at +52.74 ms. #3992 was replaced. #3993 appeared at +91.53 ms. For #5422 Queue came at +34.95 ms, shown at +58.31 ms. A separate 50.00 ms interval had no direct reclaim. The two stalls explain a specific failure mode. They do not account for every late frame.
+
+**Separate pools, origin02.** Route matching found 36 moving pairs (same goal, within 10 m, 3 m/s and 10°). There were 1,834 → 1,835 display intervals, 3 → 1 gaps over 49.9 ms, 121 → 36 positive changes of at least 128 KiB and 33.53 → 11.00 MiB in positive GPU memory steps. Average command-thread time fell from 8.033 to 7.513 ms. Reclaim in the same windows took 93 → 98 ms. Over the whole display window 40/43 increases of 128 or 256 KiB matched a unique callback within 1 ms (1.6–240.3 µs). Of 41 callbacks, 34 were in the same four-target scope, 29 using the new pool and 5 on fallback. No reported record loss.
+
+For #3987, command recording was in a reused buffer in the new pool. Direct reclaim (order 6) from previous display +5.56 to +97.60 ms took 92.04 ms including 91.18 ms of running time. All 22 samples were in the same allocation ioctl. The 256 KiB increment followed at +99.72 ms. The interval lasted 133.09 ms. Reusing a secondary did not prevent its internal storage from growing. Check whether the heavy pass can record with its working set already available. Include first-use time, memory, fallbacks and teardown.
+
+**Reverse pair without callbacks or CPU sampling.** Keep scheduler, GPU memory, direct reclaim and display records. `origin03` and `origin04` used the same APK. Compare control → scene in both orders. The heavy pair used 251 Hz sampling and the binding report. Counts and durations for allocations cover successive Queue boundaries, including intervening replaced frames. CPU is scheduled application time per displayed interval.
+
+| Run | Scene pool | Road m | Over 49.9 ms / intervals | Max ms | CPU ms | ≥128 KiB | MiB | Reclaim ms | SKIN start → peak °C |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| origin01 | off | 813 | 3 / 5,099 | 91.53 | 66.32 | 188 | 50.04 | 105.65 | 36.2 → 41.6 |
+| origin02 | on | 940 | 1 / 5,101 | 133.09 | 65.32 | 48 | 13.97 | 99.49 | 36.1 → 41.6 |
+| origin03 | on | 939 | 1 / 5,100 | 50.00 | 64.72 | 34 | 8.94 | 4.87 | 36.1 → 41.7 |
+| origin04 | off | 939 | 1 / 5,100 | 50.00 | 64.03 | 199 | 47.36 | 51.92 | 31.2 → 39.5 |
+
+On 41 matched moving pairs in the lighter comparison, 132 → 19 large increases, 30.52 → 5.08 MiB, 46.20 → 2.71 ms reclaim. Neither side had a long interval in these pairs. The two 50 ms gaps elsewhere had no reclaim on this thread. All four drives around 30 FPS, p99 33.33 ms, no surface changes, reset errors or reported trace loss. One replacement in origin01. Audio counter stable in the first three drives, 1 → 2 during origin04. No stated cause. Guest closed, settings restored and protected files unchanged each time. The light controls started 4.9 °C apart. Large growth fell in both orders. There is no consistent reduction in CPU cost, pauses or heat.
+
+**Decision.** Leave this off. Compare the same pass with storage prepared before use. Look for fewer stalls over 25 ms inside reclamation, check for displacement to other passes and larger sizes, first use, retained footprint, missed or replaced displays and exit. Stop if it merely relocates the growth.
+
+<a id="lab-profile-use"></a>
+## 26 December 2026 · A real drive makes the next one cheaper on the CPU
+
+**A–B–B–A.** The signed [control](#lab-alignment) and [profile-guided](#lab-training) build `d0e8f4990a096465e97cd1bc41754c54956bb2f99580c68ddfc5344709ba36b6` differ only in the game library. Both use `5cc0d0f`, the same ordered lift, O2 guest, native runtime ThinLTO and aligned DXVK. No counters in the timed builds. Same IV Lab slot, High, sleep, reserve, PS12, clips off, 190 s, unfolded Fold8 offline, USB power. The first control predates training and other experiments. Warm sections of 170 s, process CPU summed across threads per displayed interval. Clocks from Perfetto. Estimated cycles include scheduling and frequency variation.
+
+| Run | m | CPU ms / Mcycles | Main / Render ms | CPU ms ≥2 GHz | Q→display p50 ms | >49.9 ms / intervals | Live SKIN start / peak °C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| align01 A | 971 | 66.78 / 95.60 | 15.59 / 13.49 | 2.95 | 26.32 | 1 / 5,100 | 36.8 / 41.4 |
+| use01 B | 939 | 62.34 / 89.65 | 13.72 / 12.80 | 6.87 | 27.52 | 2 / 5,101 | 34.7 / 40.3 |
+| use02 B | 1,134 | 62.37 / 90.47 | 13.93 / 12.65 | 8.08 | 27.66 | 0 / 5,100 | 34.4 / 40.1 |
+| align02 A | 925 | 65.44 / 92.86 | 15.41 / 13.44 | 4.69 | 26.85 | 0 / 5,100 | 35.5 / 40.6 |
+
+**Signal and limits.** B cut CPU time by 6.64% and 4.69% against 2.01% between controls. Estimated cycles fell 6.23% and 2.57% against 2.88% A/A. Nine and 16 moving window pairs on the first 100–600 m matched within 10 m, 3 m/s and 5% on mean process and active GPU clocks. There, CPU cycles fell 9.19% and 3.30%, against 3.21% between the 11 matched control pairs. Adding Main and Render clock tolerances of 5% and placement within 10 percentage points on cores 6–7 left just six and nine pairs. Cycles fell 8.56% and 3.36%. Four A/A pairs differed by 4.94%. The second result is marginal. Both B runs spent longer at high frequency even though the CPU did less total work.
+
+All four held 30.00 FPS, p99 33.33 ms without replacements. No new mixer misses during measurement. Exit, settings, slot and protected files checked, no orientation change or pause. B queued earlier relative to display. This alone cannot tell us button-to-screen latency. The tested route was also the training route. Keep PGO as a candidate. Try another scene with a different workload, then compare the strongest combination under sustained load before changing any default. No energy or cooling claim.
+
+<a id="lab-training"></a>
+## 26 December 2026 · Let one real drive guide the compiler
+
+**Training only.** Used the existing [Clang IR profile workflow](https://clang.llvm.org/docs/UsersManual.html#profile-guided-optimization) and [llvm-profdata](https://llvm.org/docs/CommandGuide/llvm-profdata.html) on the [aligned control](#lab-alignment) and ordered guest code. The instrumented Lab APK `fea74ed00b09d1ece3eb18557b8aac436a19efe64d9567b0c31410b2307c9f7f` trained on one 190 s drive (`train01`, High, sleep, reserve, PS12, clips off, offline). SKIN 34.6→40.6 °C, no pause or rotation. The mixer counter moved from one to four. Clean exit yielded one 10,561,040-byte profile, checked against the exact APK, build ID and training recipe. The profile and game data stay private. Settings and protected files checked after restoring Lab. Do not compare the training run's timings.
+
+**What the profile says.** 17,719 guest bodies executed. For the 256 instrumented chunks, matched Clang 19 IR counts on the two indirect branches back to the same parent block and checked their sums. At 8,133 active sites the fast path ran 1,108,805,264 times and the slow path 310,557,206 times. The recorded indirect target list alone omits slow calls. At 807 sites agreeing with an absolute PE import, zero hits and 161,525,728 slow calls, including 43.8M InterlockedExchange and 35.1M GetCurrentThreadId. The target must still be read on every invocation, including redirections.
+
+**Why stop here.** A separate direct path for recognized imports reduced a synthetic NDK ARM64 call from about 71 to 50 instructions before the handler. Yet short and long chains on the Mac varied between −1.8% and +1.5% and the more aggressive version cost 6–15% extra. Across [four Fold traces](#lab-slots) the two slow dispatch functions together occupied an estimated 0.38–0.44 ms of self CPU per display at 251 Hz, including other kinds of calls. Leave the dispatcher alone. Revisit only if a broader change removes the work behind the calls.
+
+**Power and pauses to check.** The same traces show much more activity than the number of job groups would suggest. Main became runnable from workers 2004–2006 **25.71 and 23.92 times per display** in the two controls and 25.09 in `align01` (same process, Perfetto thread_state, R with positive duration). Test [WaitAll](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-waitformultipleobjects) on infinite event-only groups. Track missing events without consuming them. Recheck the full set while holding all locks, as in [Wine's check and satisfy steps](https://github.com/wine-mirror/wine/blob/master/server/thread.c). Require at least half the wakes gone, with CPU, high clocks, display delay, exit and sound checked separately. For general heap merges look for at least 30% less repeated page advice and test actual Render stalls. For [Turnip](#lab-slots), pair the existing [binding callback](https://docs.vulkan.org/refpages/latest/refpages/source/VK_EXT_device_address_binding_report.html) with the kernel events and compare grouping secondary pools by scene with the unmodified selection. Measure performance again without the callback. These are screens. Counts alone never justify a change.
+
+<a id="lab-cycling"></a>
+## 26 December 2026 · A green light too short to detect a blocked road
+
+**Reject the full route.** `long07` ran the [aligned Lab APK](#lab-alignment) for 1,260 s on the unfolded Fold8 offline with High textures, sleep, reserve, PS12 and Clip Capture off. It covered 3.658 km. At 595.9 s the car was still 135 m from goal 11 and then stayed within 0.29 m until exit. The signal alternated between about 15 s red and 10 s clear. The drive allowed 12 s after each red before checking for a blockage. It never even retried. The game kept running. Why the driver stayed there is unknown.
+
+**Separate load from driving.** 39,590 successful Presents. In 1,241 s of display coverage at 60 Hz, 37,226 intervals averaged 29.997 FPS. The 99th percentile was 33.33 ms. 19 exceeded 49.9 ms, four exceeded 66.5 ms, four buffers were replaced. Worst 145.54 ms at 23.53 s near (973, −572), including 64.49 ms in the nearby Present. No scheduler trace. The mixer counter stayed at seven over 659 samples. SKIN 36.2→44.9 °C, status 2. CPU time rose from about 64 ms per display in the first two 204 s sections to 78–81 ms late in the standstill. Different work. No thermal comparison. Exit, settings, slot, reference 150 and protected profiles checked.
+
+**Before the stop.** Compared with [long06](#lab-blocked) up to 3.658 km, 194 matched moving windows of 1.7 s at the same goal, within 10 m, 3 m/s and 10°, had 5→3 long intervals, 37.43→34.64% system CPU and 8.56→8.50 estimated GPU Mcycles per display. In seven moving 10.2 s blocks matching at all five positions, sampled process CPU fell from 72.20 to 62.49 ms per display, lower in all seven. One long interval in each set. APKs also differ in command alignment. This supports the [earlier CPU result](#lab-ordered) but cannot isolate it or establish sustained gains.
+
+**Stop the test when travel ceases.** Both drive simulators reproduced a false success with the alternating lights. Both drivers now fail after the equivalent of three 26 s attempts continuously stopped in one place, even with no chance to retry. Keep normal light waits, the two non-signal retries and the 23 m target. Replaying the stop rule over 74 saved complete or failed logs flagged only `long07` at 674.03 s. The synthetic CE and reference drivers both reject the pattern and still accept the long light that clears. ASan/UBSan passed 13 drive and eight parked scenarios, including a separate run with the ordered lift's five actual CE thunks and synthetic endpoints after including the existing flag and register helpers. This protects experiments only. No driver or traffic changes in ordinary play.
+
+<a id="lab-mutex"></a>
+## 26 December 2026 · Correct failure results at two call boundaries
+
+**Mutex ownership.** While measuring guest calls, found that [ReleaseMutex](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-releasemutex) returned success to a nonowner without releasing anything. Reproduced the wrong return on a second real thread. Use the existing ownership check under the object lock, return false with [ERROR_NOT_OWNER](https://learn.microsoft.com/en-us/windows/win32/debug/system-error-codes--0-499-) as in [Wine’s tests](https://github.com/wine-mirror/wine/blob/master/dlls/kernel32/tests/sync.c#L318-L320), or INVALID_HANDLE for closed or mismatched handles. The [wait test](checks/peer_wait.c) passed under ASan/UBSan and TSan, including the owner's subsequent release, recursion, a second release after unlocking and WaitAll / WaitAny. No new lock or polling.
+
+**Flags.** The lift could drop the caller’s demand for ZF across a tail jump to a native replacement. The new synthetic test fails on `0ac9c79` and passes with [the fix](../tools/lift/gta4_lift.py) in `8866a33`. Also passed 36,000 randomized checks. Regenerated the private CE input with precise-ordered. All 258 files including 256 code chunks were byte-identical to the previous lift. Neither fix explains a measured pause.
+
+<a id="lab-slots"></a>
+## 26 December 2026 · Reuse by command-list position
+
+**Fold8 IV Lab.** [Registered comparison](#lab-later) on the ordinary route. Experimental `f3b468a04` from [the aligned build](#lab-alignment), APK SHA-256 `13f657e71d52abc4d36860d049934f763b7531328a9b74c0a56f71129ca16ff2`, DXVK `325d5c3983e0bcc04b798b64f97e758877a68dec9733c76c15401792d4dd84b8`. Same High, Clip Capture off, PS12 centre, reserve, absolute sleep, [stock secondary passes](#lab-primary). B prefers a list returned from the same position in a previous frame. Only chooses among recycled lists. No new pools or forced waits. `fold-slot` off / on / on / off. At frame 4,096 the two B runs had changed 24,097 and 23,252 selections. Perfetto with 251 Hz app samples, GPU memory, scheduler, SurfaceFlinger and direct reclaim. Zero trace loss, clock drift ≤52 ns. No rotation or pause. Each row covers 170 s of a 190 s drive.
+
+| Run | m | Large rises / all positive MiB | CS reclaims / total ms | Gaps >49.9 ms / intervals | Max ms / replaced | Median Queue to display ms | App CPU ms / GPU Mcycles per display | Live start → peak °C |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| slot01 A | 942 | 184 / 45.01 | 124 / 59.05 | 2 / 5,100 | 58.32 / 0 | 26.37 | 66.24 / 8.37 | 37.7 → 42.2 |
+| slot02 B | 928 | 75 / 22.59 | 55 / 55.99 | 2 / 5,100 | 108.16 / 1 | 26.89 | 67.29 / 8.24 | 35.9 → 41.1 |
+| slot03 B | 942 | 53 / 13.88 | 23 / 56.40 | 1 / 5,100 | 91.67 / 1 | 27.11 | 65.01 / 8.25 | 34.6 → 40.4 |
+| slot04 A | 818 | 202 / 53.42 | 166 / 105.75 | 3 / 5,099 | 108.15 / 1 | 28.04 | 61.34 / 8.27 | 29.9 → 38.8 |
+
+**Proxy passed.** Between successive displayed buffers’ Queue timestamps, count positive `gpu_mem_total` deltas ≥128 KiB from dxvk-cs. Include intervening replaced buffers. These events can aggregate smaller allocations. Matching 36 of 64 / 62 and 34 of 45 / 59 moving windows, A → B gave 93 → 33 over 1,835 / 1,836 intervals and 96 → 22 over 1,736 / 1,733 (−65% and −77% per interval). Total positive MiB 23.17 → 9.52 and 27.15 → 5.76. Mean command CPU ms 7.778 → 7.662 and 7.254 → 7.576. Whole-system CPU coverage failed in the matched slot04 subset. App scheduler data remained available. Matched long intervals 2 → 1 and 0 → 0. Both B maxima were outside the matches. All four complete samples held 29.99–30.00 FPS, p99 33.33 ms. The mixer counter stayed at 4 / 7 / 7 / 7. Clean guest exits, settings restored, original and reference checks passed.
+
+**Why keep investigating?** A reclaim on dxvk-cs coincided with the largest or joint-largest gap in **every drive**. Against [the matching Turnip symbols](#lab-pool), 7 / 12 / 10 / 21 samples *inside those slices* were in `kgsl_bo_init+0xe8`. Order 6 in slot01 #5283, slot02 #2343 and slot03 #2155 took 29.46 / 47.67 / 39.90 ms before +256 KiB. The latter two frames were replaced. In slot04 #4893, order 5 ran from 5.60 to 88.17 ms after the preceding display, +128 KiB at 89.04, Queue at 90.98, display at 108.15 ms. The CPU Present had returned at 25.21 ms. The next frame #4894 was replaced. Identify what requests this memory before changing retention. No demonstrated pacing, energy or thermal benefit from selecting lists by position. Keep the experiment off.
+
+**Other delays.** In slot01 #5280, Render waited runnable for 11.80 ms at priority 125 before Present. In slot02 #2369 it ran for 32.04 of 32.17 ms. Two samples in a DXVK Unlock copy, two in heap `madvise` under `L_00DBA290`. Separate these paths. Across all four runs, repeated symbol lookups appeared in 1,081 of 1,301 complete Render samples in the Present implementation.
+
+**Next controlled comparisons.** Use [High](#lab-high), sleep, reserve and centre PS12. Fit an instrumentation profile to one drive and remove collection from the timed build. Try scalar grouping, profile-guided optimization and code layout independently on top of the [aligned control](#lab-alignment). Screen for at least 3% less application CPU time per display, above the [A/A spread](#lab-control), supported by scheduled cycles on matched road sections. A short screen can reject a candidate. Repeat promising results in reverse order and outside the training route. For the individual window-size lookup, look for a reduction of at least 100 µs in mean CPU time inside the backend Present and disappearance of the repeated lookup. Keep live size and recreation behavior. Track actual display gaps, queue delay, audio, thermal limits and memory along with cost. No route-specific promotion.
+
+<a id="lab-afp"></a>
+## 26 December 2026 · Hardware floating-point mode or fewer checks?
+
+**Fold8, standalone.** Following [FEX's AFP work](https://fex-emu.com/FEX-2311/), checked [Arm's alternate handling](https://support.arm.com/documentation/111108/2026-09/Shared-Pseudocode/shared-functions-float) against the [current SSE result bits](../runtime/core/lifted_sse.h). Two isolated NDK 28.2 programs with synthetic inputs, O2, no fast math or contraction. No game code. The Fold reported HWCAP2_AFP, FPCR 0 on entry and 2 after enabling AH. For each of four rounding modes, both with and without flushing, compared 96 × 96 ordered operand pairs × four scalar operations in FP32 and FP64. Included infinities, signed zeros, subnormals, quiet and signalling NaNs. With AH and FIZ matched to the flush setting, all 589,824 results matched. In ordinary mode without repair, 116 differences per type per rounding mode without flushing and 325 / 296 with flushing. This checks our masked result policy, not all x86 instructions or exception flags.
+
+**Cost.** Group an expression's NaN checks at its final result or use AH locally and restore the caller's state. Two and three operations per expression, 48, 96, 192, 384 and 768 scalar operations per call. Four paths in rotating order, two warm-ups and 13 measured rounds. Zero differences across 38,400 word comparisons. The grouped version beat both per-call mode switches in all ten median comparisons. At 192 operations and three per expression, the individual checks, grouped checks, AH with barriers and AH without barriers took 24.5 / 19.1 / 49.7 / 39.2 ns per call. Clocks varied across shapes. Verified FPCR and FPSR restoration, probe removal and protected device state after each. Prefer portable grouping. Revisit AH only for long arithmetic stretches with a safe boundary before native calls. No whole-game performance claim.
+
+<a id="lab-later"></a>
+## 26 December 2026 · A second mission on the ordered build
+
+**Cold load and retry.** Same signed [`5cc0d0f` IV Lab APK](#lab-alignment), unfolded Fold8 offline, High textures, sleep, reserve, centre PS12 and Clip Capture off. m18 stopped on an activity check before launch. Verified the restored template and waited for idle. In m19 only the [new manual slot](#lab-first-save) was present. Saw the load confirmation, apartment and $25. Walked to the taxi depot, watched the dialogue and drove Roman’s car. The first attempt ended in vehicle damage. The game played the failure scene and returned control. Walked back into the mission, skipped the intro and reached Dillon Street. Answered the in-game call, warned Roman through the contacts menu and started the chase. Niko died. The game resumed outside the hospital with $23. **It’s Your Call remains incomplete.** No new checkpoint or autosave.
+
+**Inputs and timing.** Used Android key events and test joystick events through the activity, including 42 command groups combining steering and throttle or brake. One guest start, no rotation or pause. 49,281 CPU Presents over 1,642.55 s, none failed or skipped. Four start-to-start gaps above 66.5 ms, worst 123.97 ms near the hospital transition. No display trace. Mixer underruns held at five over 821 reports, with no reported ordering, deadlock or OpenAL errors. No listening or physical controller test. Live SKIN 32.8 °C at launch, peak 44.7 °C at status 2. Intermittent frame previews and time parked rule this out as a sustained driving comparison.
+
+**Shutdown.** The previous controller could still be attached when cleanup stopped the app. [Android can report this as a crash](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/services/core/java/com/android/server/am/ActivityManagerService.java). On this run the controller received its finish request only after the clean guest stop. It [returned](https://developer.android.com/reference/android/app/Instrumentation#finish(int,%20android.os.Bundle)) its own success marker and result code −1 before cleanup. Neither success depended on the save check. This does not resolve the cause of the earlier report. An Android graphics thread reported a shader/pipeline error at the first preview, as on m15. Check against a normal launch. Verified unchanged profile and manual slot, full Lab restoration, original settings and reference 150. Removed and verified removal of the temporary input package.
+
+**Next experiment.** Keep A stock selection on the experimental DXVK, B fold-slot. Run A–B–B–A. On matching moving windows with equal goals, position within 10 m, heading within 10° and speed within 3 m/s, look for a 30% reduction of positive dxvk-cs GPU memory increments at least 128 KiB per presented interval in both orders. Also compare summed increments, direct reclaim, command thread cost, display gaps, queueing, CPU, GPU and audio across all windows. A proxy alone cannot promote the change.
+
+<a id="lab-blocked"></a>
+## 26 December 2026 · More CPU headroom, two incomplete High drives
+
+**One source, one changed library.** Ran B then A on the [two signed builds of `9054e94`](#lab-ordered). Same Fold8 and copied IV Lab slot, High textures, Clip Capture off, stock road, absolute sleep, reserve and centre PS12 verified in both. The guest archives use O2 without ThinLTO or PGO. The native runtime uses ThinLTO throughout. Natural cooling and USB power. The first number below is live SKIN. No rotation or pause. Both drives were scheduled for 21 minutes.
+
+| Run | Last route sample | End | SKIN °C start / peak | Display seconds | Intervals above 49.9 ms / all | Worst ms |
+| --- | --- | --- | --- | ---: | ---: | ---: |
+| B · long05, ordered | 484.10 s, 2.84 km | Road blocked, goal 8 | 36.5 / 43.1 | 479.400 | 3 / 14,382 | 83.23 |
+| A · long06, original | 934.57 s, 5.92 km | Thermal stop, goal 19 | 36.7 / 45.0 | 928.204 | 12 / 27,846 | 191.21 |
+
+**Different failures.** B stopped at (1732.92, 848.72) with no signal, within 2 cm of the [earlier stop](#lab-long) at recorded precision. Its best approach was 27.64 m from the goal. Two retries failed. A crossed at 22.38 m moving at 7.1 m/s. Keep the 23 m test. B closed cleanly. The guard stopped A at status 3. Its profiler ended 22 frames before the last route sample. After cooling, recovered the partial files and restored the Lab template. Both copies of the slot, the original profile, settings and build 150 passed verification. Neither attempt counts for endurance.
+
+**Common path.** Both held 30.00 FPS, p99 33.33 ms. Over the first 2.84 km, 149 of 202 and 184 moving windows matched by goal, heading within 10°, position within 10 m and speed within 3 m/s. A → B, system CPU 38.30 → 34.29%, GPU 8.40 → 8.32 estimated Mcycles per display. Three gaps in 7,598 intervals and one in 7,599. In the separate 10.2 s process tick samples, only 9 of 25 moving blocks per arm matched at the midpoint. App CPU fell in all nine, 73.66 → 63.81 ms per display summed across threads. Requiring all five positions to match left just two blocks, 67.57 → 59.54 ms. Sampling boundaries differ by up to a fraction of a second. One pair, different stops, no heat or energy conclusion.
+
+**Investigate.** A's 191.21 ms gap near goal 15 coincided with 166.76 ms before Present 23,991, only 12.19 ms of Render CPU and 0.16 ms in Present. No scheduler trace in this light run. A's VmSwap grew from 20.9 to 140.8 MiB peak, mostly several minutes earlier. B's stayed at 20.8 MiB through the shorter run. The audio counter stayed at six on B and rose from two at drive start to eleven on A. Retain the ordered build for the campaign, a repeat at High and a bounded trace near a large wait.
+
+<a id="lab-reclaim"></a>
+## 26 December 2026 · Direct reclaim on the graphics command thread
+
+**Control.** Signed IV Lab experiment `26a275a`, SHA-256 `e8ec34e75a68739cc913cb650d471249df463e8a8485553aaa79a1846278c4ef`. Earlier code generation, [High](#lab-high), same slot and offline Fold. Clip Capture off, absolute sleep, reserve and centre PS12 verified. Direct recording and the navigation wake experiment were disabled. Recorded only the first 64 audio anomalies at most. [Android Perfetto](https://perfetto.dev/docs/concepts/buffers) rejected the first streaming configuration (wide01, zero bytes). The guest exited cleanly. The lab template and protected hashes were verified. Exclude that incomplete drive.
+
+**wide02.** With bounded buffers, Perfetto reported zero data loss. 828 m, 30.00 FPS, 0 of 5,100 display intervals above 49.9 ms, max 41.67 ms. SKIN 35.8 → 41.7 °C, status 1. No rotation or pause. Six missing audio slices occurred during startup, none during the drive. Main had 144,171 switch samples, Render 14,906 and worker 2017 another 6,690. Found 67 worker sleeps in navigation search, totalling 672 ms. No paired Main lock wait in this sample. The single wake of Main by this worker lasted 9 µs in a different call chain. Keep the wake change disabled pending a matching caller.
+
+**Memory.** 136 of 147 `mm_vmscan_direct_reclaim` slices ran on dxvk-cs. Total 34.80 ms, maximum 12.05 ms. For each end, find the next positive `gpu_mem_total` change on this thread. All 136 fell within 5 ms, 91 within 1 ms. The 136 mapped to 104 distinct increases, covering 43 of 45 increases by 256 KiB and 60 of 105 by 128 KiB. Only two reclaim ends had a subsequent positive change 5–10 ms later when repeating the search from +5 ms. The longest reclaim ended 3.45 ms before an increase by 256 KiB. The [earlier 100 ms gaps](#lab-primary) had no reclaim tracing. This association warrants testing allocation reuse, but cannot attribute those gaps. Check both events during a large gap and keep caller, GPU completion and driver build identifiable. No change to memory limits.
+
+**Allocation size.** The Fold reports a 4 KiB page. Perfetto recorded `order=6` for all 43 associated increases of 256 KiB. For 32 of them the same thread next entered reclaim at order 5 before the increase. The other 11 had only order 6. All 60 paired increases of 128 KiB had only order 5. The 32 intervals between reclaims totalled 15.91 ms, maximum 3.08 ms. This fits an attempt to allocate a large contiguous block followed by a smaller one. The raw events contained only `order`. The zero flags in parsed slices cannot establish the kernel flags, and no compaction events were available. Check allocation counts, reclaim time and display gaps independently when testing command storage reuse.
+
+<a id="lab-alignment"></a>
+## 26 December 2026 · Align the next DXVK command after indexed draws
+
+**A reproducible correctness defect.** IV sends indexed draws through DXVK D3D9. In the pinned 19ed75f allocator an array containing an odd number of 20-byte records could leave the next command aligned to four bytes when it requires eight. The [alignment test](checks/dxvk_cs_test.py) with the actual DXVK chunk failed at construction under Clang's alignment sanitizer on arm64 macOS. [D9MT #232](https://github.com/jdrly/d9mt/issues/232) and [PR #235](https://github.com/jdrly/d9mt/pull/235) describe the same class of failure.
+
+**Fix `5cc0d0f`.** Align each new header to its type, leave inline records densely packed, and commit the offset only when the command fits. The test now passes after odd and even runs, a failed allocation, dispatch, destruction and reuse. Nine display clock tests and all 72 portable checks passed. Host verification passed 744 of 747 tests plus native probes, with the three private trace skips. Built the actual pinned Android dependencies and signed the local IV Lab APK `db9920aa9f88e7d4d83bb413c99514927ae76864cd3f7f3f8790317ccf7c0f9b`. Relative to [ordered Core](#lab-ordered), the two changed payloads are DXVK and the game library. Of 39 game objects, 38 match byte for byte. The JNI object's LLVM IR matches after substituting the recorded DXVK digest. No attribution to a stall.
+
+**First Fold8 check.** The signed `5cc0d0f` build above, with the [ordered archive](#lab-ordered), the combined input and audio fixes, High textures, sleep, reserve and centre PS12 verified in IV Lab. Same copied slot and Clip Capture off. In align01, 970.8 m, 30.00 FPS over 170 s, p99 33.33 ms, one 50 ms interval in 5,100, no replacements. CPU 66.78 ms and 95.60 estimated Mcycles per display. GPU 8.19 estimated Mcycles. Live SKIN 36.8 → 41.4 °C, status 1. No increase in audio misses, no rotation or pause. Clean exit, settings, slot and protected files verified. With 15 moving windows matched by position, speed and CPU/GPU clocks on the 100–600 m stretch, ordered01 → align01 cost 96.24 → 97.96 estimated CPU Mcycles. Input and sound changed too. This is a compatibility check, with no speed gain attributed to the alignment fix.
+
+<a id="lab-ordered"></a>
+## 26 December 2026 · Register promotion and guest access order on the Fold8
+
+**Experiment.** Compare [High](#lab-high) on `449e9bd` (A) with Runtime's `0ac9c79` (B) in A–B–B–A order. Same copied slot, Clip Capture off, private IV Lab, ordinary route, sleep, reserve, exact centre PS12, warm cache, guest O2 without PGO or ThinLTO, native runtime ThinLTO enabled. [CE lift](checks/lift.py) with `--promote-registers=precise-ordered` localizes guest state and orders guest memory operands in the generated C. It also retains loads when dropping a result, and stores stack data before publishing ESP. It does not implement full x86 memory ordering or reconstruct every register at a fault. Compare with the [ten-function attempt](#lab-ten).
+
+**Build.** 22,545 promoted among 47,333 guest functions. 32,791 of 47,400 C function bodies including wrappers differed. The archive grew from 73,767,128 to 86,710,080 bytes. Of 13 APK payloads only libgta4recomp.so changed. B SHA-256 `ae33efd550b188bac73473a01a06a87ac8f863e1776009d22cdad142b3601a31`, native ID `1167f412357f5cf9607381cbd7538b23f990ade4`. Rebuilding with the option omitted reproduced all 258 generated files and 257 ARM64 objects byte for byte. Only the recipe-bound table member name changed in the archive. The [differential checks](checks/ce_precise.py) passed 16 kernels, 80 geometry cases, 80 stress cases and 27 decodes. They cover a small part of the game.
+
+**Fold8.** Each launch drove 190 s. Use a contiguous 170 s sample of new displays. CPU time is the sum of running time for all Lab threads. Estimated Mcycles integrate Perfetto scheduler time at each reported CPU frequency. Both costs are per displayed interval. Each run held 30.00 FPS at p99 33.33 ms.
+
+| Run | Route m | >49.9 ms / count | Max ms | Queue to display p50 ms | CPU ms / Mcycles | GPU Mcycles | Live start / peak °C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A · quality01 | 826 | 1 / 5,098 | 50.00 | 27.29 | 73.55 / 106.73 | 8.403 | 36.2 / 40.8 |
+| B · ordered01 | 727 | 0 / 5,101 | 37.50 | 26.68 | 65.81 / 96.05 | 8.396 | 36.0 / 40.7 |
+| B · ordered02 | 1,126 | 0 / 5,101 | 41.67 | 27.28 | 66.57 / 96.31 | 8.182 | 35.5 / 40.4 |
+| A · quality02 | 939 | 0 / 5,100 | 41.67 | 27.46 | 72.81 / 109.16 | 8.427 | 32.4 / 39.8 |
+
+B used 10.5% and 8.6% less CPU time, 10.0% and 11.8% fewer estimated cycles than its paired control. The two A estimates differed by 2.3%. On moving sections between 100 and 600 m, 22 and 19 pairs of windows matched within 10 m and 3 m/s. Restricting mean app CPU and active GPU clocks to within 5% left 15 and 10 pairs. Estimated CPU Mcycles A → B were 106.78 → 94.78 and 108.93 → 99.13. No long intervals on these subsets. Windows share a run, so only two comparisons.
+
+**Limits.** Workers 2004–06 together used 22.2% and 19.5% fewer estimated cycles, 2009 used 25.9% and 32.8% fewer. Main and Render switched places on CPU6–7 in the first pair. Main cycles rose 0.5% there and fell 10.6% in the other pair. Process time at ≥2 GHz moved in opposite directions, 4.40 → 5.48 and 11.90 → 6.71 ms per displayed interval. Starting SKIN differed by 3.1 °C in the reverse pair. The phone was on USB, traffic differed and the audio underrun counter stayed flat in each sample. No claim about energy, heat, stalls or response. No rotations, unexpected pauses or protected file changes.
+
+**Next.** Keep the mode opt-in. Repeat at sustained load with [the input](#lab-pad) and [DMA](#lab-dma) fixes together in `9054e94`. Same DXVK, profile and markers. Compare default generation A (`23f2f7e4e67c51423302bd5c2eaad22e4eccaf32d919e7f7b3dbfa9078d02d55`) with ordered B (`dc9a06edfc3b56b3393ed3c0ea2047dfb70836421869f0e6a74b39e064436d68`). Only the game library changed. 72 portable checks, 743 of 746 host tests and native probes passed. Two A5 captures and one rate trace unavailable. Look for at least 5% less CPU time per display with no regression in cadence, audio, input, saves or stability. Keep separate results for unmatched starts and routes. Exercise the campaign before any default change.
+
 <a id="lab-high"></a>
 ## 26 December 2026 · First drive with High textures on the ordinary route
 

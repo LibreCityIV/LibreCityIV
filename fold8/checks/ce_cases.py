@@ -93,7 +93,7 @@ def snapshot(cpu, bias, gprs, xmm):
     return dict(memory=digest.digest(), gprs=tuple(gprs), xmm=tuple(xmm))
 
 
-def reference(case, image: bytes, *, instruction_hook=None):
+def reference(case, image: bytes, *, instruction_hook=None, memory_hook=None):
     """Run the relocated CE x86 image to the synthetic caller using Unicorn."""
     from unicorn import Uc, UC_ARCH_X86, UC_MODE_32, UC_HOOK_CODE
     from unicorn import x86_const as x
@@ -118,6 +118,9 @@ def reference(case, image: bytes, *, instruction_hook=None):
     cpu.hook_add(UC_HOOK_CODE, lambda uc, pc, size, data: path.append(pc))
     if instruction_hook is not None:
         cpu.hook_add(UC_HOOK_CODE, instruction_hook)
+    if memory_hook is not None:
+        from unicorn import UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE
+        cpu.hook_add(UC_HOOK_MEM_READ | UC_HOOK_MEM_WRITE, memory_hook)
     cpu.emu_start(case["va"], RETURN, count=50000)
     if cpu.reg_read(x.UC_X86_REG_EIP) != RETURN:
         raise ValueError(f"{case['name']} did not return")

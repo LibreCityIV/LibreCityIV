@@ -231,6 +231,9 @@
                 goal=(goal+1)%goals.length;retries=0;
                 if(goal===0)slot++;
                 assign("next");
+            }else if(state.idle_ms>3*26000){
+                // Even when every green is shorter than the grace period.
+                throw new Error("road blocked");
             }else if(state.idle_ms>26000 && !state.signal && (!signalSince || now-signalSince>12000)){
                 check(retries<2,"road blocked");
                 retries++;stationary=null;assign("retry");

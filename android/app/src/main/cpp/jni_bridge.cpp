@@ -974,7 +974,10 @@ static void ApplyPause(bool paused) {
 #ifdef GTA4_LINK_RUNTIME
     gta4_win32_set_app_paused(paused ? 1 : 0);
     gta4_fixes_set_paused(paused ? 1 : 0);
-    gta4_audio_set_paused(paused ? 1 : 0);
+    if (paused || !gta4_audio_resume_on_dma())
+        gta4_audio_set_paused(paused ? 1 : 0);
+    else
+        GTA4_JNI_LOGI("FoldResume on audio DMA");
     gta4_bink_set_paused(paused ? 1 : 0);
 #ifdef GTA4_ENABLE_SDL2
     if (paused) gta4_input_release_held_controls();

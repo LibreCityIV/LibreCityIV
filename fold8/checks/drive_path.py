@@ -59,10 +59,15 @@ def continuous(a, b):
 
 
 def read(path, reference, *, sustained=False):
-    check(not (sustained and reference), "sustained mode is native only")
-    limit = SUSTAINED_MS if sustained else LIMIT_MS
     with path.open() as src:
         events = json.load(src) if reference else list(csv.DictReader(src))
+    return parse(events, reference, sustained=sustained)
+
+
+def parse(events, reference, *, sustained=False, laps=False):
+    check(not laps or sustained, "laps require a sustained drive")
+    check(not (sustained and reference), "sustained mode is native only")
+    limit = SUSTAINED_MS if sustained else LIMIT_MS
     phases = [e["phase"] for e in events]
     tail = ["done", "released"] if reference else ["done"]
     check(phases[:5] == PHASES and phases[-len(tail):] == tail and "drive" in phases,
@@ -111,8 +116,9 @@ def read(path, reference, *, sustained=False):
             if goal is None:
                 check(new == 0, "wrong first goal")
             elif new != goal:
-                check(new == (goal+1) % len(route) and
-                      math.dist(previous.pos[:2], route[goal][:2]) <= 23.001,
+                expected = 2 if laps and goal == 6 else (goal+1) % len(route)
+                distance = math.dist(previous.pos[:2], route[goal][:2])
+                check(new == expected and (distance < 23 if laps else distance <= 23.001),
                       "skipped or distant goal")
                 if previous.ms <= limit:
                     reached.append(previous.ms)

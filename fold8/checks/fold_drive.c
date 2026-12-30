@@ -9,7 +9,7 @@
 enum { INFO=0x401000, POOL=0x402000, PED=0x404000, MATRIX=0x406000,
        TAGS=0x407000, TABLE=0x408000, THREAD=0x409000, HANDLE=0x107, CAR=0x301 };
 enum run { GOOD, NO_THREAD, BLOCKED, DRIVER_LOST, MISSING, OCCUPIED, MISSION, TRAFFIC,
-           SUSTAINED, EXITED, OVERTURNED, TILTED,
+           SUSTAINED, EXITED, OVERTURNED, TILTED, CYCLING_LIGHT,
            PARK, RAINY, ROLL, NO_VIEW, BAD_SLOT, NO_TIME, NO_ROT, PARK_GAP };
 enum { CAM_POOL=0x40a000, CAM_TAG=0x40b000, CAM_BASE=0x40c000, CAM=0x105,
        VEH_POOL=0x40d000, VEH_TAG=0x40e000 };
@@ -48,6 +48,8 @@ void L_0154CAF0(CPU *c) { check_args(c,11,0); }
 void L_0154DFC0(CPU *c) { check_args(c,3,0); }
 void L_0155AE70(CPU *c) { check_args(c,2,0); }
 void L_0155A9B0(CPU *c) { check_args(c,2,0); }
+#include "../../runtime/core/lifted_registers.h"
+#include "../../runtime/core/lifted_flags.h"
 #include "drive_generated.h"
 #endif
 
@@ -132,7 +134,8 @@ mock:
         assert(rdf32(a+20)==14 && !rd32(a+24) && rd32(a+28)==0x39da2754);
         assert(rd32(a+32)==1 && rdf32(a+36)==4 && !rd32(a+40));++tasks;break;
     case FD_IS_CAR_STOPPED_AT_TRAFFIC_LIGHTS:
-        wr32(ret,trial==TRAFFIC && now_ms<50000);break;
+        wr32(ret,(trial==TRAFFIC && now_ms<50000) ||
+                 (trial==CYCLING_LIGHT && now_ms%25000<15000));break;
     case FD_CLEAR_CHAR_TASKS: ++cleared;break;
     case FD_MARK_CAR_AS_NO_LONGER_NEEDED: assert(rd32(rd32(a))==CAR);break;
     case FD_FORCE_TIME_OF_DAY:
@@ -191,7 +194,7 @@ static void exercise(enum run mode,const char *prefix) {
         ++frames;
         if (mode==PARK_GAP && fd_state.start && now_ms-fd_state.start<500) continue;
         if (mode==ROLL && fd_state.start) velocity=.4f;
-        if(tasks && mode!=BLOCKED && !(mode==TRAFFIC && now_ms<50000)) {
+        if(tasks && mode!=BLOCKED && mode!=CYCLING_LIGHT && !(mode==TRAFFIC && now_ms<50000)) {
             const float *pt=fold_drive_goals[fd_state.goal];
             float dist=fold_drive_distance(pt,car);
             velocity=14;
@@ -242,6 +245,7 @@ static void exercise(enum run mode,const char *prefix) {
         assert(!fclose(f) && n>=740);
     }
     if(mode==BLOCKED) assert(tasks==3);
+    if(mode==CYCLING_LIGHT) assert(tasks==1 && cleared==1 && now_ms>78000 && now_ms<100000);
     if(mode==DRIVER_LOST || mode==EXITED) assert(!cleared);
     if(mode==OVERTURNED || mode==TILTED) assert(cleared==1);
 }
@@ -296,6 +300,7 @@ int main(void) {
     exercise(SUSTAINED,"OK ");
     exercise(NO_THREAD,"FAIL no-thread");
     exercise(BLOCKED,"FAIL road-blocked");
+    exercise(CYCLING_LIGHT,"FAIL road-blocked");
     exercise(DRIVER_LOST,"FAIL driver-changed");
     exercise(EXITED,"FAIL not-in-car");
     exercise(OVERTURNED,"FAIL upside-down");
@@ -312,6 +317,6 @@ int main(void) {
     exercise(NO_TIME,"FAIL park-world");
     exercise(NO_ROT,"FAIL park-handler");
     exercise(PARK_GAP,"FAIL park-gap");
-    puts("PASS 12 drive and 8 parked scenarios, synthetic CE world, CPU/TIB and script restoration");
+    puts("PASS 13 drive and 8 parked scenarios, synthetic CE world, CPU/TIB and script restoration");
     return 0;
 }

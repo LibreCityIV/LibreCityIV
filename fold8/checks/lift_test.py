@@ -50,6 +50,7 @@ def replaced(path, data):
 
 
 class LifterSelection(unittest.TestCase):
+    X86 = SimpleNamespace(X86_OP_IMM=1, X86_OP_MEM=2, X86_OP_REG=3, X86_REG_ESP=4, X86_REG_SP=5)
     CPU = "Lifter = object\nR8H=R8L=R16=R32=REP_PREFIXES=STRING_OPS=load_bounds=reg_read=reg_write=None\n"
 
     def test_explicit_path_beats_env_imports_and_cached_bytecode(self):
@@ -60,7 +61,7 @@ class LifterSelection(unittest.TestCase):
             cpu.write_text(self.CPU)
             bad = put(root / "B/pcrecomp" / lift_inputs.PCRECOMP, 'raise AssertionError("wrong module")')
             modules = {"lift32_cpu": object(), "tools.lift.gta4_lift": object(),
-                       "capstone.x86": SimpleNamespace(X86_OP_IMM=1, X86_OP_MEM=2, X86_OP_REG=3)}
+                       "capstone.x86": self.X86}
             env = {"DW8_PCRECOMP_DIR": str(bad.parent), "GTA4_BUILD_ROOT": str(root / "B")}
             with patch.dict(sys.modules, modules), patch.dict(os.environ, env), \
                     patch.object(sys, "path", [str(bad.parent), *sys.path]):
@@ -82,7 +83,7 @@ class LifterSelection(unittest.TestCase):
             cpu = put(Path(work) / lift_inputs.PCRECOMP, self.CPU)
             folder = cpu.parent
             shutil.copyfile(ce.ROOT / "tools/lift/gta4_lift.py", folder / "gta4_lift.py")
-            cached = {"capstone.x86": SimpleNamespace(X86_OP_IMM=1, X86_OP_MEM=2, X86_OP_REG=3)}
+            cached = {"capstone.x86": self.X86}
             for name in helpers:
                 path = folder / f"{name}.py"
                 source = (ce.ROOT / "tools/lift" / path.name).read_bytes()
@@ -277,10 +278,17 @@ class Build(unittest.TestCase):
         self.assertTrue(pgo.archive_info(lib, diagnostic=True)["recipe"]["diagnostic"])
         with self.assertRaises(ValueError):
             pgo.archive_info(lib, legacy=True)
-        for mode in ("--promote-registers", "--ordered-sse", "--promote-registers=precise"):
+        for mode in ("--promote-registers", "--ordered-sse", "--promote-registers=precise",
+                     "--promote-registers=precise-ordered", "--promote-registers=precise-chain"):
             folder = self.generate(mode[2:], mode)
             with self.assertRaisesRegex(ValueError, "--local-registers"):
                 self.compile(folder, "local", local_registers=True, hot_registers=True)
+
+    def test_ordered_memory_is_a_separate_archive_mode(self):
+        for name in ("precise-ordered", "precise-chain"):
+            folder = self.generate(name, "--promote-registers=" + name)
+            mode = pgo.archive_info(self.compile(folder, name + "-archive"))["lift"]["lowering"]
+            self.assertEqual(mode, {"promote_registers": name, "ordered_sse": True})
 
     def test_inputs_checked_after_archiver_before_publish(self):
         folder = self.generate()

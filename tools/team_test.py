@@ -89,6 +89,16 @@ class TeamTest(unittest.TestCase):
         self.git(runtime, "checkout", "--detach", "-q")
         self.assertIn("Wrong branch", self.cli(perf, "status", code=2))
 
+    def test_five_roles_and_benchmark_handoff(self):
+        self.cli(self.src, "start", self.team, "--agents", "5", "--apply")
+        bench, perf = self.team / "benchmarks", self.team / "performance"
+        self.assertEqual(self.git(bench, "rev-parse", "HEAD"), self.base)
+        head = self.change(bench, "scene.c")
+        self.cli(bench, "note", "--submit", "verified collision and control")
+        self.assertIn(head + "  REVIEW", self.cli(perf, "status"))
+        (perf / "scene.c").touch()
+        self.assertIn("overlap performance / benchmarks", self.cli(bench, "status", code=1))
+
     def test_partial_round_is_visible_and_left_intact(self):
         self.cli(self.src, "start", self.team, "--apply")
         self.git(self.src, "worktree", "remove", self.team / "graphics")

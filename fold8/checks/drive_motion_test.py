@@ -41,7 +41,66 @@ def fixture(root, count, reference, *, shift_s=0):
                 print(f"{stamp}.000 10 20 I tag : [FOLD8_TELEM] frame={i*100}", file=log)
 
 
+def boundaries(start=START, drift_ms=0):
+    def line(ms, phase, frame):
+        stamp = datetime.fromtimestamp(start+ms/1000, timezone.utc).strftime("%m-%d %H:%M:%S.%f")[:-3]
+        return (f"{stamp} 10 31 I FoldDrive: {phase} frame={frame} stream_bytes=0 "
+                "peak_bytes=0 dontneed_calls=0 dontneed_bytes=0\n")
+    return line(0, "start", 0), line(190250+drift_ms, "done", 19025)
+
+
 class DriveMotionTest(unittest.TestCase):
+    def test_direct_drive_clock(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)/"a"
+            fixture(root, 2, False)
+            log = root/"run.log"
+            # A stalled Present can leave the counter at an earlier sample.
+            stalled = log.read_text().replace("frame=100\n", "frame=75\n", 1)
+            log.write_text(stalled)
+            with self.assertRaisesRegex(ValueError, "anchors"):
+                motion.arm_start(root, START+5, timezone.utc)
+            start, end = boundaries(drift_ms=-1)
+            log.write_text(start+stalled+end)
+            full = next(motion.analyze(root, False, OFFSETS, timezone.utc))
+            self.assertEqual((full["start_s"], full["telem_anchors"], full["telem_spread_ms"]), (5, 2, 1))
+            # The direct pair alone suffices, even if the first meter is in January.
+            new_year = int(datetime(2027, 1, 1, tzinfo=timezone.utc).timestamp())
+            log.write_text("".join(boundaries(new_year-2)))
+            self.assertEqual(motion.arm_start(root, new_year+3, timezone.utc), (new_year-2, 2, 0))
+
+    def test_bad_boundaries_never_fall_back_to_good_telemetry(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)/"a"
+            fixture(root, 2, False)
+            log = root/"run.log"
+            old = log.read_text()
+            start, end = boundaries()
+            pair = start+end
+            for bad in (start, end, end+start, start+pair, pair+end, pair+pair,
+                        pair.replace("start frame=0", "start frame=1"),
+                        pair.replace("19025", "19026"), pair.replace("done", "fail"),
+                        pair.replace("10 31", "11 31", 1), pair.replace("10 31", "11 31"),
+                        pair.replace("10 31", "10 32", 1), pair.replace("frame=0", "frame=0x"),
+                        "".join(boundaries(drift_ms=10)), "".join(boundaries(START+.5))):
+                with self.subTest(bad=bad), self.assertRaises(ValueError):
+                    log.write_text(bad+old)
+                    motion.arm_start(root, START+5, timezone.utc)
+            log.write_text(pair)
+            (root/"pid").write_text("11\n")
+            with self.assertRaises(ValueError):
+                motion.arm_start(root, START+5, timezone.utc)
+            (root/"pid").write_text("10\n")
+            profile = root/"fold-profiler-11-123.csv"
+            profile.touch()
+            with self.assertRaises(ValueError):
+                motion.arm_start(root, START+5, timezone.utc)
+            profile.unlink()
+            csv_path = root/"fold-drive.csv"
+            csv_path.write_text(csv_path.read_text().replace("done,190250,", "done,190251,"))
+            with self.assertRaises(ValueError):
+                motion.arm_start(root, START+5, timezone.utc)
+
     def test_distance_interval_requires_complete_windows(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)/"a"

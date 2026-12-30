@@ -4909,11 +4909,13 @@ static void k32_ReleaseMutex(CPU *c) {
     kobj_t *obj = htbl_acquire(GTA4_ARG(c, 0));
     if (!obj || obj->kind != HOBJ_MUTEX) {
         if (obj) htbl_release(obj);
+        gta4_set_last_error(c, GTA4_ERROR_INVALID_HANDLE);
         GTA4_RET_STDCALL(c, 1, 0u);
         return;
     }
     pthread_mutex_lock(&obj->u.mutex.mtx);
-    if (obj->u.mutex.owner_tid == current_tid(c) && obj->u.mutex.lock_count > 0) {
+    uint32_t owned = obj->u.mutex.owner_tid == current_tid(c) && obj->u.mutex.lock_count > 0;
+    if (owned) {
         obj->u.mutex.lock_count--;
         if (obj->u.mutex.lock_count == 0) {
             obj->u.mutex.owner_tid = 0u;
@@ -4923,7 +4925,8 @@ static void k32_ReleaseMutex(CPU *c) {
     }
     pthread_mutex_unlock(&obj->u.mutex.mtx);
     htbl_release(obj);
-    GTA4_RET_STDCALL(c, 1, 1u);
+    if (!owned) gta4_set_last_error(c, GTA4_ERROR_NOT_OWNER);
+    GTA4_RET_STDCALL(c, 1, owned);
 }
 
 static void k32_CreateSemaphoreA(CPU *c) {
