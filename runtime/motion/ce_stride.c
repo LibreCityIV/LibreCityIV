@@ -2,6 +2,9 @@
  * just the upper body's momentum into the published skinning palette. */
 #include "ce_stride.h"
 #include "../core/mem.h"
+#if defined(GTA4_MAC_CITY) && defined(GTA4_MAC_DUEL_PROBE)
+#include "../host/fold8_trial.h"
+#endif
 
 void __real_L_00DE93E0(CPU *c);
 
@@ -1076,16 +1079,74 @@ static int palette(uint32_t skel, uint32_t dst, uint64_t value, const uint32_t *
     return 1;
 }
 
+#ifdef GTA4_TRIAL_LOG
+/* The origin of a bone can stay in place while the basis that moves its
+ * vertices changes. Observe the actual draw at the existing palette hook.
+ * The render thread never follows the CPed or retains a matrix address. */
+static uint64_t arm_probe;
+
+void gta4_stride_probe_arm(uint32_t ped, uint32_t ms) {
+    uint32_t skel = ped && range_ok(ped, 0x7b8, GTA4_PROT_READ) ? render_skeleton(ped) : 0;
+    __atomic_store_n(&arm_probe, ((uint64_t)ms << 32) | skel, __ATOMIC_RELEASE);
+}
+
+static void arm_matrices(uint32_t skel, uint32_t dst, unsigned ms, unsigned bind) {
+    Span span = {0};
+    if (!readable(&span, skel, 0x24)) return;
+    uint32_t data = rd32(skel+4), world = rd32(skel+0x14), slots = rd32(skel+0x18);
+    unsigned slot = rd16(skel+0x22);
+    if (!readable(&span, data, 0x26) || !readable(&span, slots, 8*slot+4)) return;
+    unsigned count = rd16(data+0x14), entries = rd16(data+0x24);
+    uint32_t tags = rd32(data+0x20), draw = rd32(slots+8*slot);
+    if ((count != 80 && count != 90) || !(rd32(data+0x1c)&2) || entries > count ||
+            !readable(&span, world, 64*count) || !readable(&span, draw, 64*count) ||
+            !readable(&span, dst, 32+48*count) || rd32(dst) != count ||
+            !readable(&span, tags, 4*entries)) return;
+    /* All three matrices in the same 3x4 order. The last translation
+     * is relative to the submitted origin and may include bind offsets. */
+#define ARM_ROW(p) rdf32(p),rdf32((p)+16),rdf32((p)+32),rdf32((p)+48)
+#define ARM_WORLD(p) ARM_ROW(p),ARM_ROW((p)+4),ARM_ROW((p)+8)
+#define ARM_SKIN(p) rdf32(p),rdf32((p)+4),rdf32((p)+8),rdf32((p)+12)
+#define ARM_FMT "%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g"
+    for (unsigned i = 0; i <= entries; ++i) {
+        unsigned tag = i == entries ? 0 : rd16(tags+4*i);
+        unsigned j = i == entries ? 0 : rd16(tags+4*i+2);
+        if (j >= count || (i < entries && tag != 0x1a1 && (tag < 0x4c0 || tag > 0x4c3)
+                && (tag < 0x4c7 || tag > 0x4c9) && tag != 0x4d0)) continue;
+        uint32_t skin = dst+32+48*j;
+        GTA4_TRIAL_LOG("duel_arm ms=%u tag=%u index=%u slot=%u bind=%u origin=%.9g,%.9g,%.9g "
+                       "world=" ARM_FMT " draw=" ARM_FMT " skin=" ARM_FMT,
+                       ms,tag,j,slot,bind,rdf32(dst+16),rdf32(dst+20),rdf32(dst+24),
+                       ARM_WORLD(world+64*j),ARM_WORLD(draw+64*j),
+                       ARM_SKIN(skin),ARM_SKIN(skin+16),ARM_SKIN(skin+32));
+    }
+#undef ARM_FMT
+#undef ARM_SKIN
+#undef ARM_WORLD
+#undef ARM_ROW
+}
+#endif
+
 void __wrap_L_00DE93E0(CPU *c) {
     const uint64_t value = __atomic_load_n(&published, __ATOMIC_ACQUIRE);
     const uint32_t dst = c->ecx;
     const uint32_t sp = STACK_BASE(c)+c->esp;
     /* Skip the alternate submission at 016F92B8 together with its props. */
-    const uint32_t skel = value && rd32(sp) != 0x016f92bd && rd8(sp+12) ? rd32(sp+4) : 0;
+    uint64_t probe = 0;
+#ifdef GTA4_TRIAL_LOG
+    probe = __atomic_load_n(&arm_probe, __ATOMIC_ACQUIRE);
+#endif
+    const uint32_t skel = (value || (uint32_t)probe) && rd32(sp) != 0x016f92bd && rd8(sp+12) ? rd32(sp+4) : 0;
+#ifdef GTA4_TRIAL_LOG
+    unsigned bind = skel && skel == (uint32_t)probe ? rd8(sp+8) : 0;
+#endif
     __real_L_00DE93E0(c);
     uint32_t key = (uint32_t)(value >> 32);
     if (value && skel == (key & ~3u) && palette(skel, dst, value, NULL))
         __atomic_add_fetch(&applied, 1, __ATOMIC_RELAXED);
+#ifdef GTA4_TRIAL_LOG
+    if (skel && skel == (uint32_t)probe) arm_matrices(skel, dst, probe >> 32, bind);
+#endif
 }
 
 #ifdef GTA4_STRIDE_PROPS
