@@ -1,7 +1,8 @@
 #pragma once
 /* One unmodified base IV mission entrance. No script launch or checkpoint.
  * The current player walks to the east side of the depot on IV's navmesh.
- * For call2 only, use P1 for the last few metres. Stop at the live intro. */
+ * call2 and ride2 use P1 for the last few metres. Only ride2 continues
+ * past the observed intro. No skips or script writes. */
 #include "../input/sdl_rp6_input.h"
 
 enum fold_story_native {
@@ -11,18 +12,20 @@ enum fold_story_native {
     FD_STORY_CUT_DONE = 0x0151AB30, /* 4ECE1AD2 */
     FD_STORY_CUT_MS = 0x0151AB20, /* 7DF26C8C */
 };
-enum { STORY_NEAR=1, STORY_CALL };
-enum { HOME, WALK, EAST, STICK, WAIT_INTRO };
+enum { STORY_NEAR=1, STORY_CALL, STORY_RIDE };
+enum { HOME, WALK, EAST, STICK, WAIT_INTRO, CAB_CUT, CAB_FIND, CAB_BOARD,
+       CAB_PAIR, CAB_DRIVE, CAB_MOVED };
 static struct fold_story {
     int phase, held, added;
-    uint32_t packet, intro, last, key;
+    uint32_t packet, intro, last, key, owner, roman, drive_task, boarding;
     uint64_t since;
     float anchor[3];
     float requested;
 } story;
 
 static int fold_story_marker(int dir, const char *bytes) {
-    int mode=!memcmp(bytes,"near2",5) ? STORY_NEAR : !memcmp(bytes,"call2",5) ? STORY_CALL : 0;
+    int mode=!memcmp(bytes,"near2",5) ? STORY_NEAR : !memcmp(bytes,"call2",5) ? STORY_CALL :
+             !memcmp(bytes,"ride2",5) ? STORY_RIDE : 0;
     const char *path=getenv("GTA4_FOLD_FILES");
     static const char suffix[]="/com.gta4recomp.fold8.lab3/files";
     size_t n=path ? strlen(path) : 0;
@@ -86,11 +89,23 @@ static uint32_t fold_story_instances(struct fold_drive_call *d) {
                 if (n>2048 || !n || !fold_trip_readable(table,4*n)) {
                     fold_drive_fail("story-thread");return UINT32_MAX;
                 }
-                for (uint32_t j=0;j<n;j++)
-                    if (!fold_trip_readable(rd32(table+4*j),16)) {
+                uint32_t owner=0;
+                for (uint32_t j=0;j<n;j++) {
+                    uint32_t t=rd32(table+4*j);
+                    if (!fold_trip_readable(t,16)) {
                         fold_drive_fail("story-thread");return UINT32_MAX;
                     }
-                return FD(STORY_INSTANCES,name);
+                    if (fd_state.story==STORY_RIDE && rd32(t+4) && rd32(t+12)!=2 &&
+                        rd32(t+8)==rd32(program+4)) owner=rd32(t+4);
+                }
+                uint32_t instances=FD(STORY_INSTANCES,name);
+                if (fd_state.story==STORY_RIDE && instances==1) {
+                    if (!owner || (story.owner && story.owner!=owner)) {
+                        fold_drive_fail("cab-thread");return UINT32_MAX;
+                    }
+                    story.owner=owner;
+                }
+                return instances;
             }
             return 0;
         }
@@ -99,10 +114,13 @@ static uint32_t fold_story_instances(struct fold_drive_call *d) {
     return UINT32_MAX;
 }
 
+#include "fold8_cab.h"
+
 /* CE 0154E480 assigns task 0x1b. Do not clear tasks after script takeover. */
 static void fold_story_release(struct fold_drive_call *d) {
     struct fold_drive_state *s=&fd_state;
     fold_story_neutral();
+    if (story.phase>=CAB_BOARD) {fold_cab_release(d);return;}
     uint32_t ped;
     if (story.phase!=WALK || !fold_trip_ped(s->id,&ped) || ped!=s->ped ||
         FD0(GET_MISSION_FLAG) || fold_story_instances(d) || !FD0(STORY_CUT_DONE) ||
@@ -136,9 +154,16 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
     struct fold_drive_state *s=&fd_state;
     const float home[]={892.438f,-499.805f,19.429f}, east[]={825.6f,-255.2f,15.4f};
     const float depot[]={816.2f,-253.3f,14.5f};
-    static const char *const names[]={"home","walk","east","stick","intro"};
+    static const char *const names[]={"home","walk","east","stick","intro",
+                                     "cinema","taxi","board","pair","drive","moved"};
     s->next=now+100;
-    if (now>=s->deadline) {fold_drive_fail("story-timeout");return;}
+    if (now>=s->deadline) {
+        fold_drive_fail(story.phase==CAB_FIND ? "cab-unmarked" :
+                        story.phase==CAB_BOARD ? "cab-not-seated" :
+                        story.phase==CAB_PAIR ? "cab-no-goal" :
+                        story.phase==CAB_DRIVE ? "cab-stalled" : "story-timeout");
+        return;
+    }
     if (s->start && now-s->sample>=500) {fold_drive_fail("story-gap");return;}
     gta4_xinput_state_t pad={0};
     int connected=gta4_sdl_get_xinput_state(0,&pad);
@@ -158,7 +183,20 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
         fold_drive_fail("story-unexpected");return;
     }
     int control=-1;
-    if (story.phase!=WAIT_INTRO && !(mission || count || playing)) {
+    if (story.phase>=CAB_CUT) {
+        if (!mission || count!=1) {fold_drive_fail("cab-script");return;}
+#if defined(__ANDROID__)
+        int before=story.phase;
+#endif
+        control=fold_cab_step(d,now,playing);
+        if (s->error) return;
+#if defined(__ANDROID__)
+        if (story.phase!=before && story.phase>=CAB_BOARD)
+            __android_log_print(ANDROID_LOG_INFO,"FoldDrive",
+                "ride2 %s owner=%u car=%u roman=%u goal=%u speed=%.2f boarding=%u",
+                names[story.phase],story.owner,s->car,story.roman,s->goal,s->speed,story.boarding);
+#endif
+    } else if (story.phase!=WAIT_INTRO && !(mission || count || playing)) {
         uint32_t ped;
         if (!fold_trip_player(rd32(GVA(0x019C6F14u)))) {fold_drive_fail("story-player");return;}
         s->id=FD0(GET_PLAYER_ID);
@@ -255,7 +293,12 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
             }
             if (!story.intro) story.intro=cut;
             story.last=cut;
-            if (cut-story.intro>=1000) s->story_started=1;
+            if (cut-story.intro>=1000) {
+                if (s->story==STORY_RIDE) {
+                    story.phase=CAB_CUT;
+                    s->deadline=now+300000;
+                } else s->story_started=1;
+            }
         } else if (story.intro) fold_drive_fail("story-cut-lost");
     }
     if (d->failed) return;
