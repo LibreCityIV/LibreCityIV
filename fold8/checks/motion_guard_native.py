@@ -85,11 +85,11 @@ def trial(image, host, case):
     return bool(result["eax"] & 255), sum(grants)
 
 
-def controls(image, host, ids, pad, rule, hook, full):
+def controls(image, host, ids, pad, rule, hook, full, adaptive):
     def make(row=rule, release=5, **kwargs):
         return fixture(row, ids, pad, [33 * i for i in range(64)], 5, release, **kwargs)
 
-    # All but an exact joint transition must keep the original result.
+    # Preserve CE's refusals, unrelated moves and already valid inputs.
     checks = [make(hook), make(full), make(release=4), make(release=6), make(release=-1),
               make(rearm=True), fixture(full, ids, pad, [16 * i for i in range(64)], 11, 11)]
     for addr, value in ((C, ids[hook[0]]), (C + 0xC8, 0),
@@ -99,15 +99,20 @@ def controls(image, host, ids, pad, rule, hook, full):
         case = make()
         case["mem"][addr] = words(value) + case["mem"].get(addr, b"")[4:]
         checks.append(case)
-    duplicate = make()
-    for offset in (0x30000, 0x31000):
-        duplicate["mem"][DATA + offset + 63 * 8 + 4] = words(10000)
-    # A 16 ms edge followed by 50 ms samples skips the grant (166 -> 216).
+    for i in ((1, 7) if adaptive else (1,)):
+        duplicate = make()
+        for offset in (0x30000, 0x31000):
+            duplicate["mem"][DATA + offset + (64 - i) * 8 + 4] = words(10000 - 33 * (i - 1))
+        checks.append(duplicate)
+    # A 16 ms edge followed by 50 ms samples skips the initial grant
+    # (166 -> 216). The observed order is valid only through 166.
     for i in range(5):
         ages = [j * 50 for j in range(i + 1)]
         ages.extend(50 * i + 16 * j for j in range(1, 64 - i))
-        checks.append(fixture(rule, ids, pad, ages, i, i))
-    for case in [*checks, duplicate]:
+        query = fixture(rule, ids, pad, ages, i, i)
+        if trial(image, host, query) != ((True, 1) if adaptive and i < 4 else (False, 0)):
+            raise ValueError("wrong press lifetime across a rate change")
+    for case in checks:
         stock = bool(reference(case, image)["eax"] & 255)
         if trial(image, host, case) != (stock, 0):
             raise ValueError(f"{rule[0]} changed a control")
@@ -134,18 +139,41 @@ def controls(image, host, ids, pad, rule, hook, full):
         raise ValueError("lost inverted bindings")
 
 
-def histories(adaptive):
+def histories():
     for pattern in ((16,), (33,), (34,), (33, 33, 34), (34,) * 3 + (33,) * 6,
                     (16, 17, 17), (17,) * 6 + (16,) * 3):
         for start in range(len(pattern)):
             steps = pattern[start:] + pattern[:start]
             yield list(accumulate(islice(cycle(steps), 16))), None
-    # Expected pairs of grant time and overlap with recovery. The fourth
-    # series crosses, falls back under, then crosses again on the same edge.
-    yield [16, 50, 83, 116, 150, 183, 216], [(183, True)] if adaptive else []
-    yield [16, 33, 50, 66, 83, 100, 116, 133, 150, 166, 183, 216], [(183, True)] if adaptive else []
-    yield [33, 50, 67, 83, 100, 117, 133, 150, 167, 183, 200, 217], [(183, True)] if adaptive else [(167, False)]
-    yield [16, 49, 82, 115, 148, 181, 185, 195, 211], [(181 if adaptive else 185, True)]
+    # Expected grant time and overlap with recovery for the initial trial.
+    yield [16, 50, 83, 116, 150, 183, 216], []
+    yield [16, 33, 50, 66, 83, 100, 116, 133, 150, 166, 183, 216], []
+    yield [33, 50, 67, 83, 100, 117, 133, 150, 167, 183, 200, 217], [(167, False)]
+    yield [16, 49, 82, 115, 148, 181, 185, 195, 211], [(185, True)]
+
+
+def first_reply(image, host, ids, pad, rule, adaptive):
+    # transfer-y-adapt1: guard up and Y down 165 ms into block recoil.
+    # Test the original window and press queries together, without a hit.
+    ages = [33 * i for i in range(64)]
+    window = [t for t in range(231, 430, 33) if recoil(image, t, 33)]
+    for at in range(99, 364, 33):
+        granted = []
+        for t in window:
+            if t < at:
+                continue
+            age = (t - at) // 33
+            if trial(image, host, fixture(rule, ids, pad, ages, age, age))[0]:
+                granted.append(t)
+            if adaptive:
+                for release in (age - 1, age + 1):
+                    q = fixture(rule, ids, pad, ages, age, release)
+                    if trial(image, host, q)[0] != (release > age and age <= 5):
+                        raise ValueError(f"{rule[0]} wrong release order at {at}/{t}")
+        valid = range(0, 166, 33) if adaptive else (165,)
+        expected = [t for t in (297, 330, 363) if t - at in valid]
+        if granted != expected:
+            raise ValueError(f"{rule[0]} unexpected recoil overlap at {at}: {granted}")
 
 
 def check(game, host, adaptive=False):
@@ -163,8 +191,9 @@ def check(game, host, adaptive=False):
            for tagname in (name, reply[name][39], "hook_" + name[-1] + "_Act")}
     for pad, name in zip(PADS, names):
         rule = reply[name]
-        controls(image, host, ids, pad, rule, stock["hook_" + name[-1] + "_Act"], full[name])
-        for history, expected in histories(adaptive):
+        controls(image, host, ids, pad, rule, stock["hook_" + name[-1] + "_Act"], full[name], adaptive)
+        first_reply(image, host, ids, pad, rule, adaptive)
+        for history, expected in histories():
             grants = []
             for i, t in enumerate(history):
                 ages = [t - k for k in reversed(history[:i + 1])]
@@ -173,11 +202,16 @@ def check(game, host, adaptive=False):
                 allowed, extra = trial(image, host, query)
                 if allowed != bool(extra):
                     raise ValueError("unexpected unmodified response")
+                if adaptive and allowed != (t <= 200):
+                    raise ValueError(f"{name}/{history}: changed press lifetime at {t}")
                 if extra:
                     grants.append((t, recoil(image, 132 + t - history[0], ages[1])))
                 if t > 200:
                     break
-            if expected is not None:
+            if adaptive:
+                if not any(opened for _, opened in grants):
+                    raise ValueError(f"{name}/{history}: missed recovery")
+            elif expected is not None:
                 if grants != expected:
                     raise ValueError(f"{name}/{history}: expected {expected}, got {grants}")
             elif len(grants) != 1 or not grants[0][1]:
