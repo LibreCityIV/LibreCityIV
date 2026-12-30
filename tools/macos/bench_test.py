@@ -351,17 +351,17 @@ class BenchTest(unittest.TestCase):
         physical = [dict(ms=90,handle="18",index="1628")]
         parts = [dict(ms=110,handle="18")]
         for target in (15, 16):
-            change = dict(ms=100,handle="18",old_gate="100",old_base="5250",gate="180",base_hp="100",
+            change = dict(ms=100,handle="18",old_gate="100",old_base="5250",gate="100",base_hp="100",
                           right=str(target),left=str(target-2))
             right = dict(ms=100,handle="18",east="1",bay="-1",part=change["right"],group="3",
-                         tag="6512",gate="180",base_hp="100",mat="74")
+                         tag="6512",gate="100",base_hp="100",mat="74")
             post = dict(right,bay="0",group="0",mat="55")
             left = dict(right,bay="1",part=change["left"],group="1",tag="6143")
             def sample(row=right, setting=change):
                 return duel.dukes_display(dict(dukes_display=[setting],shelter_pane=[row,post,left]),
                                           parts,physical)
             self.assertEqual(sample(),[target,target-2])
-            for bad in (dict(right,part="1"),dict(right,gate="100"),dict(right,base_hp="5250"),
+            for bad in (dict(right,part="1"),dict(right,gate="180"),dict(right,base_hp="5250"),
                         dict(right,hp="100"),dict(right,tag="6143"),dict(right,bay="1")):
                 with self.assertRaises(ValueError):
                     sample(bad)

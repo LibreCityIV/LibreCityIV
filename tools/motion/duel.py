@@ -323,7 +323,7 @@ def dukes_display(events, parts, physical):
     bench.require(parts and physical and setting["handle"] == parts[0]["handle"] == physical[0]["handle"]
                   and physical[0]["ms"] <= setting["ms"] <= parts[0]["ms"]
                   and physical[0]["index"] == "1628" and setting["old_gate"] == "100"
-                  and setting["old_base"] == "5250" and setting["gate"] == "180" and setting["base_hp"] == "100",
+                  and setting["old_base"] == "5250" and setting["gate"] == "100" and setting["base_hp"] == "100",
                   "late or unexpected shop-window setting")
     panes = [p for p in events["shelter_pane"] if p["ms"] == setting["ms"] and p["east"] == "1"
              and p["handle"] == setting["handle"]]
@@ -822,6 +822,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
             inputs["foot_frames"] = foot_frames
         if drill == "dukes":
             inputs["display_glass"] = display_glass
+            if display_glass:
+                inputs["glass_initial"] = dict(min_damage_force=100, damage_health=100)
         inputs["sunset"] = sunset
         inputs["hands_on"] = hands_on
         inputs.update(settings)

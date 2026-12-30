@@ -128,7 +128,7 @@ static const struct fold_shelter_site fold_dukes_stop={
     0x4bca75efu,1817.1581f,638.1862f,27.7458f,1.30f,29.14f
 };
 
-/* Private Mac scene with a fresh model. Apply the shop-window settings
+/* Private Mac scene with a fresh model. Apply only the shop-window capacity
  * from ld_show_glass3 to the two upper groups of bm_busstop5 once. Other
  * instances of that model can share the definition for this process.
  * The collision solver, cache, joints and fragment list remain IV's. */
@@ -169,12 +169,9 @@ static int fold_dukes_display(struct fold_drive_call *d, uint32_t ms) {
     }
     if (d->failed || fold_sign_object(handle)!=obj || rd32(obj+0x38)!=body ||
         rd32(body+0x64) || fields[0]==fields[1] || part[0]==part[1]) return 0;
-    for (unsigned i=0;i<2;++i) {
-        wrf32(fields[i],180.f);
-        wrf32(fields[i]+4,100.f);
-    }
+    for (unsigned i=0;i<2;++i) wrf32(fields[i]+4,100.f);
     PASS953_LOG("dukes_display ms=%u handle=%u right=%u left=%u old_gate=100 old_base=5250 "
-                "gate=180 base_hp=100",ms,handle,part[0],part[1]);
+                "gate=100 base_hp=100",ms,handle,part[0],part[1]);
     return 1;
 }
 
