@@ -74,7 +74,7 @@ uint32_t gta4_stride_body_hit(uint32_t own, uint32_t other, unsigned h, unsigned
  * straight. Leave the player's block and IV's stock cover untouched. */
 uint32_t gta4_stride_cover_hit(uint32_t own, uint32_t other, unsigned h, unsigned k,
                                unsigned previous_h, unsigned previous_k);
-/* Right uppercut during the opponent's left hook reaction. Reuse the
+/* Opposite uppercut during the opponent's hook reaction. Reuse the
  * existing mixer handoff, independently of hits received by the player. */
 uint32_t gta4_stride_combo_hit(uint32_t own, uint32_t other, unsigned h, unsigned k,
                                unsigned previous_h, unsigned previous_k);

@@ -340,10 +340,12 @@ def receive(image, dll, memory):
     combo = dll.gta4_stride_combo_hit
     combo.restype = ctypes.c_uint32
     upper_r, receive_r = 0xC4CF6699, 0x94A590B3
+    upper_l, receive_l = 0xEC87D52A, 0xC9A8D740
     # C1 (116) left combat. Both C2 follow-ups kept the fighters standing.
     if (combo(upper_r, hook_l, 190, 116, 190, 129) or combo(upper_r, hook_l, 174, 124, 174, 137)
             or combo(upper_r, hook_l, 99, 176, 99, 189) or combo(upper_r, hook_l, 170, 176, 174, 189)
             or combo(upper_r, hook_r, 174, 176, 174, 189) or combo(cross, hook_l, 174, 176, 174, 189)
+            or combo(upper_l, hook_l, 185, 176, 185, 189) or combo(upper_l, hook_r, 185, 124, 185, 137)
             or trade(upper_r, hook_l, 174, 176, 174, 189)):
         raise ValueError("unrelated swing, mutual hit or falling target in uppercut")
     for swing in (push, jab, right):
@@ -375,6 +377,7 @@ def receive(image, dll, memory):
             (cross, motion_cover, (149, 146), (149, 149), (None, left_block)),  # D1
             (upper_r, hook_l, (174, 176), (174, 189), (None, receive_r)),  # ff-chain-c2
             (upper_r, hook_l, (174, 152), (174, 165), (None, receive_r)),
+            (upper_l, hook_r, (185, 176), (185, 189), (None, receive_l)),  # ff-recoil-r1
             (0, jab, (193, 200), None, (hit, None)),
             (0, right, (162, 200), None, (hurt, None)),
             (0, push, (200, 200), None, (front, None)),
@@ -384,7 +387,7 @@ def receive(image, dll, memory):
         locked = previous is not None
         select = trade
         if reactions[0] is None:
-            select = {motion_cover: cover, hook_l: combo}.get(other, body)
+            select = {motion_cover: cover, hook_l: combo, hook_r: combo}.get(other, body)
         token = select(own, other, *hp, *previous) if previous else entry(own, other, bool(own), locked)
         if not token or select(own, other, *hp, *hp):
             raise ValueError("missed or repeated exchange")

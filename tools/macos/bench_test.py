@@ -209,11 +209,14 @@ class BenchTest(unittest.TestCase):
                         duel_trade=[dict(task,npc="0",changed="0",result="c0faa555"), start])
         duel.check_trades(sample(hit,task), 128)
         duel.check_trades(sample(dict(hit,hp="174,125"),task), 255)
+        left = dict(hit,moves="ec87d52a,41b7e5cd")
+        duel.check_trades(sample(left,dict(task,result="c9a8d740")), 128)
         for mode, row, start in ((127,hit,task), (128,dict(hit,lock="0"),task),
                                  (128,dict(hit,fight="10"),task), (128,dict(hit,d="3.0"),task),
                                  (128,dict(hit,hp="174,124"),task), (128,dict(hit,hp="174,189"),task),
                                  (128,dict(hit,hp="173,176"),task), (128,hit,dict(task,npc="0")),
-                                 (128,hit,dict(task,ms=214710)), (128,hit,dict(task,result="c9a8d740"))):
+                                 (128,left,task), (128,hit,dict(task,ms=214710)),
+                                 (128,hit,dict(task,result="c9a8d740"))):
             with self.assertRaises(ValueError):
                 duel.check_trades(sample(row,start), mode)
 

@@ -934,6 +934,7 @@ def check_trades(events, guard_motion):
              "31f6bfed,ec7d2427": ("94a590b3", "41b7e5cd")}
     interrupted = {"9c896fef,f8ca225d": "027479ca", "027479ca,e7ed0493": "bfeb0ffb",
                    "bfeb0ffb,ec7d2427": "94a590b3", "41b7e5cd,220ddb00": "c9a8d740"}
+    combo = {"c4cf6699,bfeb0ffb":"94a590b3", "ec87d52a,41b7e5cd":"c9a8d740"}
     live = {r["ms"] for r in events["duel_guard"] if r["live"] == "1" and r.get("approach","0") == "0"}
     samples = events["duel"]
     eligible = {}
@@ -961,9 +962,9 @@ def check_trades(events, guard_motion):
         h, k = map(int, hit["hp"].split(","))
         a, b = map(int, before["hp"].split(","))
         if (guard_motion & COMBO and h == a and h > 99 and 125 <= k < b
-                and hit["moves"] == "c4cf6699,bfeb0ffb"
-                and hit["lock"] == "1" and hit["fight"] == "11" and float(hit["d"]) < 3):
-            eligible[t] = (after["ms"], (None, "94a590b3"))
+                and hit["moves"] in combo and hit["lock"] == "1" and hit["fight"] == "11"
+                and 0 <= float(hit["d"]) < 3):
+            eligible[t] = (after["ms"], (None, combo[hit["moves"]]))
             continue
         if not (99 < h < a and 99 < k <= b):
             continue
