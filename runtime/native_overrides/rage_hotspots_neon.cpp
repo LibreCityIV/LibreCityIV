@@ -999,7 +999,8 @@ extern "C" void gta4_native_ph_bucket_weight_norm(CPU *c) {
 
     float remaining = rd_f32(0x019788E8u);
     for (int b = 8; b >= 0; --b) {
-        if (sums[b] <= remaining) {
+        // COMISS followed by JBE also takes this branch if either operand is NaN.
+        if (!(sums[b] > remaining)) {
             remaining -= sums[b];
             continue;
         }
