@@ -68,10 +68,14 @@ inline void reduction(Code &out, bool merge) {
 }
 
 inline void branch(const Base &src, Code &o, bool proof) {
-    // The only live result of [457,720) is r0.z. r8/r9, c14 and s3
-    // are free throughout. Keep the centre, Z, comparisons and suffix.
+    // The only live result of [457,720) is r0.z. r8/r9, c16 and s3
+    // are free throughout this pinned PS1. DEF overrides API constants:
+    // preserve c14 for the cascade selector's DP3 at word 388.
+    constexpr Word gate=16;
+    constexpr Word eps=0xa0000000u+gate, limit=0xa0550000u+gate;
+    constexpr Word twelve=0xa0aa0000u+gate, zero=0xa0ff0000u+gate;
     o.copy(src,src+343);
-    o.def(14,.00025f,65000,12,0);
+    o.def(gate,.00025f,65000,12,0);
     o.copy(src+343,src+367);
     o.put({0x0200001f,0x90000000,0xa00f0803});
     o.copy(src+367,src+457);
@@ -82,14 +86,14 @@ inline void branch(const Base &src, Code &o, bool proof) {
            // Do not use min/max to test NaNs. NMin can return its other operand.
            0x03000002,0x80040008,0x8baa0000,0x8bff0000,
            0x03000002,0x80040008,0x80aa0008,0x8baa0001,
-           0x03000002,0x80040008,0xa055000e,0x81aa0008,
-           0x04000058,0x80010008,0x80aa0008,0x80000008,0xa0ff000e,
-           0x02010029,0x80000008,0xa000000e,               // if_gt margin,eps
-           0x04000058,0x80040000,0x80550008,0xa0aa000e,0xa0ff000e});
+           0x03000002,0x80040008,limit,0x81aa0008,
+           0x04000058,0x80010008,0x80aa0008,0x80000008,zero,
+           0x02010029,0x80000008,eps,                       // if_gt margin,eps
+           0x04000058,0x80040000,0x80550008,twelve,zero});
     // Tag the two arms of this IF in the private HDR draw itself. PS1 only
     // writes oC0. Both values are exact in FP16 and distinct from the clear.
-    if (proof) o.put({0x02000001,0x80010008,0xa0aa000e}); // r8.x = +12
-    o.put({0x0000002a,0x02000001,0x800f0009,0xa0ff000e}); // else, LOD=0
+    if (proof) o.put({0x02000001,0x80010008,twelve}); // r8.x = +12
+    o.put({0x0000002a,0x02000001,0x800f0009,zero}); // else, LOD=0
     // No implicit derivatives inside non-uniform flow. Preserve original
     // coordinate swizzles and sampler, including the first and last pairs.
     for (unsigned i=457; i<720;) {
@@ -100,7 +104,7 @@ inline void branch(const Base &src, Code &o, bool proof) {
         else o.copy(src+i,src+end);
         i=end;
     }
-    if (proof) o.put({0x02000001,0x80010008,0xa1aa000e}); // r8.x = -12
+    if (proof) o.put({0x02000001,0x80010008,twelve | 0x01000000u}); // r8.x = -12
     o.put({0x0000002b});
     if (proof) o.put({0x02000001,0x800f0801,0x80000008}); // mov oC1, r8.x
     o.copy(src+720,src+1032);
@@ -136,10 +140,10 @@ struct Maps {
             0x0200001f,0x80000000,0xe00f0000,0x02000001,0xe00f0000,0x90e40000,0xffff};
         Code c;
         branch(src,c,proof);
-        constexpr uint8_t expected[32] = {173,58,224,21,209,54,13,252,26,17,47,160,231,86,90,51,
-            35,112,84,232,174,136,54,18,150,9,14,18,4,39,236,193};
-        constexpr uint8_t tagged[32] = {216,30,96,240,198,125,53,254,133,241,117,242,137,202,186,160,
-            132,168,3,140,138,3,147,145,231,217,150,54,22,69,73,78};
+        constexpr uint8_t expected[32] = {169,182,169,45,185,77,230,223,85,153,186,209,137,195,2,80,
+            32,65,110,97,54,215,21,61,114,82,188,37,188,2,136,159};
+        constexpr uint8_t tagged[32] = {103,101,27,174,211,46,133,134,177,26,76,146,12,161,7,74,
+            244,232,234,192,41,239,195,54,198,35,97,115,90,228,55,245};
         return c.n == (proof ? 1132u : 1123u) && gta4_sha256_matches(c.w,c.n*4,proof ? tagged : expected) &&
             SUCCEEDED(d->CreateVertexDeclaration(decl,&layout.p)) && layout.p &&
             SUCCEEDED(d->CreateVertexShader(vertexCode,&vs.p)) && vs.p &&
