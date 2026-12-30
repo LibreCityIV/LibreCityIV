@@ -27,6 +27,7 @@ INDICES = {
 }
 LAYERS = ("vanilla", "enhanced", "experimental", "remake")
 SETTINGS = "plugins/GTAIV.EFLC.FusionFix.cfg"
+INI = "plugins/GTAIV.EFLC.FusionFix.ini"
 VISUAL = "update/common/data/visualsettings.dat"
 # Isolate one FF rain parameter. Keep its GPU update and draw shaders paired.
 # The final pack index pins the modified data bytes as well as their length.
@@ -66,6 +67,41 @@ def regular(path):
 XENON = "update/common/shaders/ff_xenon.ps"
 XENON_SHA = "5540e57adf069805e44bc0f63285ad74e03a4cb392e811000eff963cfc0f8762"
 XENON_INDEX = "e96ada99b9a6c2e46df986b402802f8c2a902671a44cf25f916cc67dd7eec2fd"
+# Stay on the same road. Isolate volume from FF's longer view distance,
+# and its vehicle option from the independent global reflection multiplier.
+INI_EFFECTS = {
+    "fog-1500": (b"VolFogFarClip = 4500.0", b"VolFogFarClip = 1500.0",
+                 "e15958a1d029c8486d49a70901b94ba0633c2b55fd19a7d03f75df8514aaa427"),
+    "pc-cars": (b"ConsoleCarReflectionsAndDirt = 1", b"ConsoleCarReflectionsAndDirt = 0",
+                "36d09a55e308c72496b310d4baec2c21622c2a6d9530a570e058e000bd6ace1d"),
+}
+VARIANTS = {name: data[2] for name, data in (EFFECTS | RAIN | INI_EFFECTS).items()}
+VARIANTS["xenon"] = XENON_INDEX
+
+
+def ini_setting(raw, effect):
+    before, after, _ = INI_EFFECTS[effect]
+    key = before.split()[0]
+    require(len(re.findall(rb"(?m)^[ \t]*"+key+rb"[ \t]*=", raw)) == 1, "ambiguous FF INI setting")
+    data, count = re.subn(rb"(?m)^"+re.escape(before)+rb"(?=[ \t\r]|$)", after, raw)
+    require(count == 1, "expected the pinned FF INI setting")
+    return data
+
+
+def profile_effect(effect):
+    return "fog" if effect == "fog-1500" else effect
+
+
+def edits(effect):
+    cfg = profile_effect(effect)
+    files = {}
+    if cfg in EFFECTS:
+        files[SETTINGS] = (single_effect, cfg)
+    if effect in INI_EFFECTS:
+        files[INI] = (ini_setting, effect)
+    if effect in RAIN:
+        files[VISUAL] = (rain_setting, effect)
+    return files
 
 
 def xenon_shader(shader):
@@ -95,7 +131,8 @@ def check_profile(pack, effect=None):
     cfg.optionxform = str
     with regular(pack/SETTINGS).open() as stream:
         cfg.read_file(stream)
-    key, value = EFFECTS[effect][:2] if effect in EFFECTS else (None, None)
+    setting = profile_effect(effect)
+    key, value = EFFECTS[setting][:2] if setting in EFFECTS else (None, None)
     require(cfg.get("MISC", "ConsoleAutoExposure", fallback="1") ==
             ("0" if effect == "pc-exposure" else "1"), "unexpected FF exposure setting")
     with (ROOT/"fold8/mods/profiles.tsv").open() as stream:
@@ -134,8 +171,7 @@ def rain_setting(raw, effect):
 
 
 def verify(root):
-    variants = {digest: name for name, (_, _, digest) in (EFFECTS | RAIN).items()}
-    variants[XENON_INDEX] = "xenon"
+    variants = {digest: name for name, digest in VARIANTS.items()}
     editions = {value: pair for pair, value in INDICES.items()}
     key, rows = indexed(root, editions.keys() | variants.keys())
     effect = variants.get(key)
@@ -158,10 +194,11 @@ def verify(root):
 
 def select(ff2, update, tier, provider, supplement, effect=None, xenon_ps=None):
     require((tier, provider) in INDICES, "shader tier requires FusionFix")
-    require(effect is None or (effect in (*EFFECTS, *RAIN, "xenon") and (tier, provider) == ("shaders", "both")),
+    require(effect is None or (effect in VARIANTS and (tier, provider) == ("shaders", "both")),
             "individual FF effects require the complete FF2 + VF shader pack")
     require((effect == "xenon") == (xenon_ps is not None), "provide --xenon-ps only with --effect xenon")
     items = []
+    changes = edits(effect)
     if provider != "vf":
         require(ff2, "provide --ff2")
         _, rows = indexed(ff2, {FF2})
@@ -172,10 +209,11 @@ def select(ff2, update, tier, provider, supplement, effect=None, xenon_ps=None):
             if tier == "data" and (kind == "config" or name.startswith("update/common/shaders/")):
                 continue
             src = ff2/"modpack"/name
-            if (name == SETTINGS and effect in EFFECTS) or (name == VISUAL and effect in RAIN):
+            if name in changes:
                 data = regular(src).read_bytes()
                 require(sha256(data).hexdigest() == digest, "changed FF2 source settings")
-                src = rain_setting(data, effect) if name == VISUAL else single_effect(data, effect)
+                modify, option = changes[name]
+                src = modify(data, option)
                 size = str(len(src))
                 digest = sha256(src).hexdigest()
             items.append(((kind, size, digest, name), src))
@@ -203,7 +241,7 @@ def select(ff2, update, tier, provider, supplement, effect=None, xenon_ps=None):
     index = ("\n".join([header] + ["\t".join(row) for row, _ in items]) + "\n").encode("ascii")
     expected = INDICES[tier, provider]
     if effect:
-        expected = XENON_INDEX if effect == "xenon" else (EFFECTS | RAIN)[effect][2]
+        expected = VARIANTS[effect]
     require(sha256(index).hexdigest() == expected, "unexpected IV selection or order")
     return items, index
 
@@ -220,8 +258,7 @@ def build(out, ff2, update, tier="data", provider="both", supplement=None, effec
             dst = out/"modpack"/row[3]
             dst.parent.mkdir(parents=True, exist_ok=True)
             if isinstance(src, bytes):
-                require((row[3] == SETTINGS and effect in EFFECTS) or
-                        (row[3] == VISUAL and effect in RAIN) or
+                require(row[3] in edits(effect) or
                         (row[3] == XENON and effect == "xenon" and sha256(src).hexdigest() == XENON_SHA),
                         "unexpected generated payload")
                 dst.write_bytes(src)
@@ -318,14 +355,16 @@ def check_renderer(log, opened, effect=None, *, scene_hour=None, high_shadows=Fa
                 float(last.get("chss", "nan")) == int(effect == "chss"),
                 "FF tone or shadow constants do not match the selected variant")
     if effect or "volume" in samples[-1]:
-        require(effect is None or effect in (*EFFECTS, *RAIN, "xenon"), "unknown FF setting")
+        require(effect is None or effect in VARIANTS, "unknown FF setting")
         # A late sample must show actual pass executions, including a depth
         # input. The first AO call can legitimately defer during loading.
         cfg = [line.split("[FF512] ", 1)[1] for line in log.splitlines() if "[FF512] episode=" in line]
         require(len(cfg) == 1, "missing or duplicate FF setup")
         values = dict(pair.split("=", 1) for pair in cfg[0].split() if "=" in pair)
         expected = {"AA": {"smaa": 2, "fxaa": 1}.get(effect, 0), "AO": int(effect == "ao"),
-                    "fog": int(effect == "fog"), "shafts": int(effect == "sun")}
+                    "fog": int(profile_effect(effect) == "fog"), "shafts": int(effect == "sun")}
+        if "dirt" in values or effect in INI_EFFECTS:
+            expected["dirt"] = int(effect != "pc-cars")
         require(all(values.get(k) == str(v) for k, v in expected.items()), "FF setup differs from pack")
         require(int(last["post"]) > 1 and int(last["depth"]) > 1 and
                 float(last.get("volume", "nan")) == expected["fog"], "wrong FF fog switch on device")
@@ -334,9 +373,13 @@ def check_renderer(log, opened, effect=None, *, scene_hour=None, high_shadows=Fa
             require(count > 1 if expected[switch] else count == 0, "wrong FF pass count: "+field)
         if effect == "sun":
             require(int(last.get("sky", "0")) > 1, "no FF sky capture")
-        if effect == "fog":
+        if profile_effect(effect) == "fog":
             density = float(last.get("density", "nan"))
             require(math.isfinite(density) and density > 0, "no FF fog density")
+        if effect in INI_EFFECTS:
+            require(all(float(row["clip"]) == .05 and float(row["ratio"]) == 30000 and
+                        float(row["volume"]) == expected["fog"] for row in samples),
+                    "unexpected FF fog or clip plane in comparison")
 
 
 def watch_name(name):
@@ -395,7 +438,7 @@ def main():
     parser.add_argument("--supplement", type=Path, help="unmodified VF 2.5 interior tables under update/")
     parser.add_argument("--tier", choices=("data", "shaders"), default="data")
     parser.add_argument("--provider", choices=("both", "ff", "vf", "iv27"), default="both")
-    parser.add_argument("--effect", choices=(*EFFECTS, *RAIN, "xenon"), help="change one FF effect in a new private pack")
+    parser.add_argument("--effect", choices=tuple(VARIANTS), help="isolate one FF effect in a new private pack")
     parser.add_argument("--xenon-ps", type=Path, help="local standalone FF 5.1.2 Xenon pixel shader, only for --effect xenon")
     parser.add_argument("--verify", action="store_true", help="rehash an existing pack without writing")
     a = parser.parse_args()
