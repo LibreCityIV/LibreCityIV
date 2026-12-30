@@ -26,7 +26,7 @@ static void city_usage(uint32_t ms) {
 #endif
 
 enum { CITY_STRIDE=1, CITY_SIGN=2, CITY_RAIN=3, CITY_SHELTER=4, CITY_DUKES=5, CITY_CROSSING=6,
-       CITY_AVENUE=7, CITY_PUDDLE=8, CITY_HYDRANT=9 };
+       CITY_AVENUE=7, CITY_PUDDLE=8, CITY_HYDRANT=9, CITY_PARKED=10 };
 static struct fold_city {
     int scene, mode, run, task, play;
     unsigned commands, island_cap, island_event, pad_stage;
@@ -35,15 +35,19 @@ static struct fold_city {
     float x,y,z;
 } city;
 
-/* The avenue owns neither a car nor a pedestrian. Require a live,
- * player-controlled visit before relaxing any recorded-take conditions. */
-static int city_roaming(void) {
-    return city.scene==CITY_AVENUE && city.play && city.began && city.roam_ms &&
-           duel.street && !pass953.traffic && !pass953.vehicle && !duel.npc && !fd_state.car;
-}
-
 #include "fold8_visual_rain.h"
 #include "fold8_visual_hydrant.h"
+#include "fold8_visual_alarm.h"
+
+/* Free play never owns a traffic car. The separate short parking visit
+ * has exactly one observed Sultan. Neither path clears a wanted level. */
+static int city_roaming(void) {
+    if (!city.began || !duel.street || pass953.traffic || duel.npc) return 0;
+    if (city.scene==CITY_PARKED)
+        return fold_parked_handle && fd_state.car==fold_parked_handle && pass953.vehicle &&
+               pass953_object(rd32(GVA(0x01C722A4u)),fd_state.car)==pass953.vehicle;
+    return city.scene==CITY_AVENUE && city.play && city.roam_ms && !pass953.vehicle && !fd_state.car;
+}
 
 /* This one crossing is on a locked island in the offline test slot.
  * Use the mission native for the visit. Keep the driver's wanted,
@@ -153,6 +157,8 @@ static void city_input(float x, float y, int run) {
     }
 }
 
+#include "fold8_visual_parked.h"
+
 /* Replay the ordinary controller in a recorded control. The hands-on
  * scene never enters this path. Only allow the triggers after CE confirms
  * that the player is actually carrying the brick. */
@@ -188,7 +194,11 @@ static void city_release(struct fold_drive_call *d) {
     if (city.pad_stage) city_throw_pad(0,0);
     if (!city.play && (city.scene==CITY_STRIDE || city.scene==CITY_AVENUE || city.scene==CITY_PUDDLE))
         city_input(0,0,0);
-    if (city.scene==CITY_AVENUE) gta4_street_fx_probe(0);
+    if (city.scene==CITY_PARKED) {
+        parked_release_pad();
+        fold_parked_finish(d);
+    }
+    if (city.scene==CITY_AVENUE || city.scene==CITY_PARKED) gta4_street_fx_probe(0);
     if (city.scene==CITY_RAIN || city.scene==CITY_CROSSING || city.scene==CITY_HYDRANT) rain_release(d);
     if (city.scene==CITY_HYDRANT) hydrant=(struct hydrant_take){0};
     gta4_stride_sample(0,0,0);
@@ -287,6 +297,9 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
     struct fold_drive_state *s=&fd_state;
     int on_foot=!!FD(IS_CHAR_ON_FOOT,s->ped);
     if ((!on_foot && !city_roaming()) || FD0(GET_MISSION_FLAG)) {fold_drive_fail("city-control");return;}
+    /* FoldDrive has just sampled the car. Preserve that position before
+     * querying the player, who may still be on the pavement. */
+    if (city.scene==CITY_PARKED && s->car) memcpy(parked.car,s->pos,sizeof(parked.car));
     fold_drive_position(d,0);
     if (s->error) return;
     if (!city.scene) {
@@ -304,6 +317,7 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
          * radius. Keep the larger plume selectable for comparison. */
         else if (!strcmp(name,"crossing") && (!city.mode || city.mode==15 || city.mode==47)) city.scene=CITY_CROSSING;
         else if (!strcmp(name,"avenue") && (!city.mode || city.mode==7 || city.mode==39)) city.scene=CITY_AVENUE;
+        else if (!strcmp(name,"parked") && !duel.across && (!city.mode || city.mode==7)) city.scene=CITY_PARKED;
         else if (!strcmp(name,"puddle") && !duel.across && city.mode<=2) city.scene=CITY_PUDDLE;
         else if (!strcmp(name,"hydrant") && city.mode<=1) city.scene=CITY_HYDRANT;
         else {fold_drive_fail("city-name");return;}
@@ -371,6 +385,11 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
     if ((city.scene==CITY_SIGN || city.scene==CITY_CROSSING) && city_board(d,ms)<=0) return;
     if ((city.scene==CITY_RAIN || city.scene==CITY_CROSSING) && !rain_scene(d,ms)) return;
     if (city.scene==CITY_HYDRANT && !hydrant_scene(d,ms)) return;
+    if (city.scene==CITY_PARKED) {
+        int ready=fold_parked_step(d,ms,0,!!city.began);
+        if (ready<0) fold_drive_fail("parked-unavailable");
+        if (ready<=0) return;
+    }
     if (!city.began) {
         city.began=ms;
         PASS953_LOG("city_start ms=%u name=%s mode=%d across=%d",ms,name,city.mode,duel.across);
@@ -379,8 +398,9 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
         if (city.scene==CITY_HYDRANT && !city.play) gta4_street_fx_probe(1);
         if (city.scene==CITY_PUDDLE && !city_puddle(d,ms,0)) {fold_drive_fail("puddle-floor");return;}
         if (city.scene==CITY_SHELTER) fold_shelter_observe(d,ms);
-        if (city.scene==CITY_AVENUE) {
-            if (pass953.traffic || pass953.vehicle || duel.npc || s->car) {
+        if (city.scene==CITY_AVENUE || city.scene==CITY_PARKED) {
+            if (pass953.traffic || duel.npc ||
+                (city.scene==CITY_AVENUE ? pass953.vehicle || s->car : !city_roaming())) {
                 fold_drive_fail("avenue-actors");return;
             }
             gta4_street_fx_probe(1);
@@ -395,7 +415,11 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
     const uint32_t t=ms-city.began;
     /* Retain the cold approach as well as a second block in live traffic.
      * The original 15 s cut ended while the first taxi was overtaking. */
-    const uint32_t limit=city.roam_ms ? city.roam_ms : city.play ? 60000 : city.scene==CITY_AVENUE ? 28500 : 15000;
+    const uint32_t limit=city.roam_ms ? city.roam_ms : city.play ? 60000 :
+                         (city.scene==CITY_AVENUE || city.scene==CITY_PARKED) ? 28500 : 15000;
+    if (city.scene==CITY_PARKED && !parked_visit(d,ms,t,on_foot)) {
+        fold_drive_fail("parked-trip");return;
+    }
     if (city.scene==CITY_PUDDLE) {
         const struct dock_lane *p=&dock_lanes[0];
         if (fabsf(s->pos[0]-p->x)<.4f && fabsf(s->pos[1]-p->y)<.35f) docks.crossed=1;
@@ -418,7 +442,7 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
     }
 #ifdef GTA4_MAC_MODS
     if (!city.usage || ms-city.usage>=1000 || t>=limit) {
-        if (city.scene==CITY_AVENUE) {
+        if (city.scene==CITY_AVENUE || city.scene==CITY_PARKED) {
             PASS953_LOG("avenue ms=%u cars=%d people=%d traffic=%.4f parked=%.4f",
                         ms,city_loaded(0x01C722A4u),city_loaded(0x02246F1Cu),
                         rdf32(GVA(0x019CFFACu)),rdf32(GVA(0x019CFFB0u)));
@@ -428,7 +452,7 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
         city.usage=ms;
     }
 #endif
-    if (city.scene==CITY_STRIDE || city.scene==CITY_CROSSING || city.scene==CITY_AVENUE ||
+    if (city.scene==CITY_STRIDE || city.scene==CITY_CROSSING || city.scene==CITY_AVENUE || city.scene==CITY_PARKED ||
         (city.scene==CITY_HYDRANT && city.mode)) {
         if (city.scene==CITY_STRIDE && !city.play) city_stride(t,duel.across);
         if (city.scene==CITY_AVENUE && !city.play) {
@@ -437,7 +461,8 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
             city_input(0,run ? -1.f : walk ? -.70f : 0,run);
         }
         int safe=on_foot && FD(IS_PLAYER_CONTROL_ON,s->id) && !FD(IS_PED_RAGDOLL,s->ped) &&
-                 ((!city.roam_ms && city.scene!=CITY_HYDRANT) || !FD(IS_CHAR_GETTING_UP,s->ped)) &&
+                 ((!city.roam_ms && city.scene!=CITY_HYDRANT && city.scene!=CITY_PARKED) ||
+                  !FD(IS_CHAR_GETTING_UP,s->ped)) &&
                  !FD(IS_CHAR_IN_MELEE_COMBAT,s->ped) && !fold_drive_out(d,FD_GET_CURRENT_CHAR_WEAPON,s->ped);
         int stride=city.scene==CITY_STRIDE ? city.mode : (city.mode ? 15 : 0);
         gta4_stride_sample(duel_object(s->ped),ms,safe ? stride : 0);

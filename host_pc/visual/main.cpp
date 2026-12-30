@@ -228,7 +228,8 @@ int main(int argc, char **argv) try {
                     has("iv-wet-reflections") || has("iv-rain-gusts")) return -1;
                 foot_wave = *value == '2' ? GTA4_RIPPLE_CONTRAST : *value == '1';
             }
-            if (place && (!strcmp(place, "rain") || !strcmp(place, "crossing") || !strcmp(place, "avenue"))) {
+            if (place && (!strcmp(place, "rain") || !strcmp(place, "crossing") ||
+                          !strcmp(place, "avenue") || !strcmp(place, "parked"))) {
                 const char *value = getenv("GTA4_MAC_CITY_MODE");
                 if (!trial || !getenv("GTA4_MAC_STREET") || !value || !*value ||
                     strlen(value)>3 || strspn(value,"0123456789")!=strlen(value) ||

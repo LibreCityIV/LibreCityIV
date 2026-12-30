@@ -268,9 +268,9 @@ def input_hooks(symbols, mode, adaptive):
 
 OPPONENTS = {"factory": "M_M_FACTORY_01", "bouncer": "M_Y_BOUNCER_01", "builder": "M_Y_CONSTRUCT_01"}
 CITY_LIMITS = {"stride": 31, "sign": 4, "rain": 255, "shelter": 1, "dukes": 16,
-               "crossing": 47, "avenue": 39, "puddle": 2, "hydrant": 1}
+               "crossing": 47, "avenue": 39, "puddle": 2, "hydrant": 1, "parked": 7}
 RAIN_ACTORS = ("rain", "crossing")
-WET_STREETS = (*RAIN_ACTORS, "avenue", "puddle")
+WET_STREETS = (*RAIN_ACTORS, "avenue", "puddle", "parked")
 
 
 def dukes_body(rows, first, last):
@@ -500,6 +500,45 @@ def hydrant_result(events, start, end, across, manual):
     return result
 
 
+def parked_result(events, start, end, hands_on):
+    ready, = events.get("parked_ready", ())
+    cars = events.get("parked_car", [])
+    trace = events.get("parked_trip", [])
+    bench.require(ready["ms"] == start["ms"] and ready["car"] == "39da2754" and
+                  ready["mode"] == "0" and 0 <= float(ready["speed"]) < .22 and
+                  cars and cars[0]["ms"] == start["ms"] and cars[0]["driver"] == "0" and
+                  cars[0]["wheels"] == "1" and 0 <= end["ms"]-cars[-1]["ms"] < 300 and
+                  all(0 < b["ms"]-a["ms"] < 300 for a,b in zip(cars,cars[1:])) and
+                  all(r["driver"] in ("0","1") and r["seated"] in ("0",r["driver"]) and
+                      0 <= float(r["speed"]) < math.inf for r in cars), "missing parked Sultan")
+    driven = [r for r in cars if r["seated"] == "1"]
+    result = dict(seated_samples=len(driven), peak_speed=max((float(r["speed"]) for r in driven), default=0))
+    if hands_on:
+        bench.require(not trace, "recorded controls during a player visit")
+        return result
+    bench.require([r["event"] for r in trace] == ["enter","seated","gas","brake","leave","out"] and
+                  start["ms"] < trace[0]["ms"] and trace[-1]["ms"] < end["ms"] and
+                  all(a["ms"] < b["ms"] for a,b in zip(trace,trace[1:])), "unfinished parking trip")
+    enter,seat,gas,brake,leave,out = trace
+    bench.require(all(r["foot"]=="1" and r["driver"]==r["seated"]=="0" for r in (enter,out)) and
+                  0 < float(enter["gap"]) <= 3.9 and 0 < seat["ms"]-enter["ms"] <= 10000 and
+                  all(r["foot"]=="0" and r["driver"]==r["seated"]==r["wheels"]=="1"
+                      for r in (seat,gas,brake,leave)) and
+                  all(0 <= float(r["speed"]) <= .4 for r in (seat,gas,leave)) and
+                  gas["ms"]-seat["ms"] >= 650 and 3.0 <= float(brake["speed"]) <= 10,
+                  "unconfirmed seat, launch or stop")
+    drive = [r for r in cars if gas["ms"] <= r["ms"] <= leave["ms"]]
+    bench.require(len(drive)>=5 and all(r["seated"]=="1" for r in drive) and
+                  all(math.dist([float(r[k]) for k in "xyz"], [float(q[k]) for k in "xyz"]) <=
+                      .25 + .001*(q["ms"]-r["ms"])*max(float(r["speed"]),float(q["speed"]))
+                      for r,q in zip(drive,drive[1:])), "missing driver or discontinuous movement")
+    metres = float(drive[-1]["y"])-float(drive[0]["y"])
+    bench.require(metres >= 4, "parked car did not travel down the street")
+    result.update(entry_ms=seat["ms"]-enter["ms"], forward_m=round(metres,2),
+                  exit_ms=out["ms"]-leave["ms"])
+    return result
+
+
 def city_result(events, street, name, mode, *, hands_on=False, sunset=False, display_glass=False,
                 roam_minutes=0):
     bench.require(not roam_minutes or (hands_on and name == "avenue" and roam_minutes in (1,5,15)),
@@ -553,7 +592,7 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False, dis
     else:
         bench.require(not events.get("city_play"), "unexpected player session")
     moves = int(end["applied"])
-    bench.require((name in ("stride", "crossing", "avenue", "hydrant") and mode) or not moves,
+    bench.require((name in ("stride", "crossing", "avenue", "hydrant", "parked") and mode) or not moves,
                   "unexpected skin changes")
     summary = dict(elapsed_ms=duration, palettes=moves, sign_contacts=len(events.get("sign_touch", [])),
                    detached=bool(events.get("sign_release")), departed=bool(events.get("sign_departed")))
@@ -712,7 +751,13 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False, dis
     if name in WET_STREETS and not mode & 32:
         bench.require(all(int(r.get("plume",0)) == 0 for r in events.get("city_fx", [])),
                       "plume size changed during a native-radius pass")
-    if name == "avenue":
+    if name != "parked":
+        bench.require(not any(events.get(k) for k in ("parked_ready","parked_car","parked_trip")),
+                      "unexpected staged car")
+    else:
+        bench.require(street=="along" and not sunset and mode in (0,7), "wrong parking scene")
+        summary.update(parked_result(events,start,end,hands_on))
+    if name in ("avenue", "parked"):
         street_start, = events["avenue_start"]
         rows = events["avenue"]
         bench.require(mode in (0,7,39) and street_start["ms"] == start["ms"] and
@@ -981,10 +1026,12 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     if city:
         bench.require(street and opponent == "factory" and city_mode is not None and
                       0 <= city_mode <= CITY_LIMITS[drill], "use --street and an explicit street mode")
-        if drill in ("crossing", "avenue") and city_mode:
+        bench.require(drill != "parked" or (street == "along" and not wave and layer),
+                      "use a comparison layer along the parking lane without --wave")
+        if drill in ("crossing", "avenue", "parked") and city_mode:
             bench.require(city_mode in (CITY_LIMITS[drill], CITY_LIMITS[drill] & ~32) and mode == "contact"
                           and dodge and left_only and not same_sample,
-                          "use contact --left-only for crossing 15/47 or avenue 7/39")
+                          "use contact --left-only for crossing 15/47, parked 7 or avenue 7/39")
         else:
             bench.require(mode == "stock" and not (dodge or same_sample or left_only), "use stock melee")
         bench.require(all(" T ___wrap_"+h+"\n" in symbols for h in CITY), "build --duel --city")

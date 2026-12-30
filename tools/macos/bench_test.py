@@ -587,6 +587,45 @@ class BenchTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 duel.city_result({**events, **bad}, "along", "avenue", 39)
 
+    def test_parked_car_needs_a_real_seat_drive_stop_and_exit(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        start, end = dict(ms=100), dict(ms=6200)
+        ready = dict(ms=100,mode="0",car="39da2754",speed="0.05")
+        trace = []
+        for event,ms in zip(("enter","seated","gas","brake","leave","out"),
+                            (500,1800,2500,4000,4750,5900)):
+            seated = int(event not in ("enter","out"))
+            trace.append(dict(ms=ms,event=event,driver=str(seated),seated=str(seated),gap="2.8",
+                              foot=str(1-seated),wheels="1",speed="6" if event=="brake" else "0"))
+        cars = []
+        y = 53.5
+        for ms in range(100,6201,100):
+            driver = str(int(1800 <= ms < 5000))
+            speed = max(0,min(6,(ms-2500)*.006,(4700-ms)*.01))
+            y += speed*.1
+            cars.append(dict(ms=ms,x="1269.25",y=str(y),z="36",speed=str(speed),
+                             driver=driver,seated=driver,wheels="1"))
+
+        def result(play=False, **kwargs):
+            data = dict(parked_ready=[ready],parked_car=cars,parked_trip=[] if play else trace)
+            return duel.parked_result({**data,**kwargs},start,end,play)
+
+        self.assertEqual(result()["entry_ms"],1300)
+        self.assertEqual(result()["exit_ms"],1150)
+        self.assertEqual(result(True)["peak_speed"],6)
+        quiet = [dict(r,driver="0",seated="0",speed="0",y="53.5") for r in cars]
+        self.assertEqual(result(True,parked_car=quiet)["seated_samples"],0)
+        with self.assertRaises(ValueError):
+            result(True,parked_trip=trace)
+        for bad in (dict(parked_ready=[dict(ready,speed=".9")]), dict(parked_car=quiet),
+                    dict(parked_trip=trace[:-1]), dict(parked_car=cars[:28]+cars[32:]),
+                    dict(parked_car=cars[:30]+[dict(cars[30],y="66")]+cars[31:]),
+                    dict(parked_trip=trace[:1]+[dict(trace[1],driver="0")]+trace[2:]),
+                    dict(parked_trip=trace[:4]+[dict(trace[4],speed="2")]+trace[5:])):
+            with self.assertRaises(ValueError):
+                result(**bad)
+
     def test_crossing_separates_pass_impact_release_and_motion(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
             import duel

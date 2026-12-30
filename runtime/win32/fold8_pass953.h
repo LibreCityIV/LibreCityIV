@@ -687,7 +687,7 @@ static void fold_pass953_step(struct fold_drive_call *d, uint64_t now, const flo
     int hour=14, weather=4;
 #ifdef GTA4_MAC_CITY
     const char *route=getenv("GTA4_MAC_CITY");
-    int avenue=pass953.actors && route && !strcmp(route,"avenue") &&
+    int avenue=pass953.actors && route && (!strcmp(route,"avenue") || !strcmp(route,"parked")) &&
                getenv("GTA4_MAC_DUEL") && getenv("GTA4_MAC_STREET");
     int rain=pass953.actors && route && (!strcmp(route,"rain") || !strcmp(route,"crossing") || avenue) &&
              getenv("GTA4_MAC_DUEL") && getenv("GTA4_MAC_STREET");
@@ -779,8 +779,8 @@ static void fold_pass953_step(struct fold_drive_call *d, uint64_t now, const flo
         pass953.random_density=rd32(GVA(0x019CFFACu));
         pass953.parked_density=rd32(GVA(0x019CFFB0u));
 #ifdef GTA4_MAC_CITY
-        /* Only the on-foot avenue uses the world's traffic. It never
-         * plays a vehicle recording or clears a lane for a staged car. */
+        /* Both visits to the avenue retain live traffic. Neither plays
+         * a vehicle recording or clears a lane to make room. */
         if (!avenue)
 #endif
         {
