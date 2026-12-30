@@ -482,6 +482,30 @@ def check(image, dll, memory, n, bind):
         memory[MAT:MAT+64] = matrix(x, y, 0)
         dll.gta4_stride_sample(PED, ms, 1)
 
+    if n == 80 and not bind:
+        # Stop just before the jump task requests its clip. Then let CE
+        # end the same task. Neither phase needs an actual player model.
+        def before_clip(cpu, pc, size, data):
+            if pc == 0x16D2200:
+                cpu.reg_write(UC_X86_REG_EIP, RETURN)
+
+        for task, mask in ((0x16D1680, 0x2000), (0x16D1740, 0x4000)):
+            flags = words(0)
+            for phase in (0, 2):
+                case = dict(name="jump", va=task, ecx=I, args=[PED], out=[(PED+0x26C, 4)],
+                            mem={I+0x14: words(phase, 0xFFFFFFFF, 0x57), I+0x70: words(4),
+                                 PED+0x26C: flags})
+                flags, = reference(case, image, instruction_hook=before_clip)["out"]
+                assert bool(int.from_bytes(flags, "little") & mask) == (phase == 0)
+                dll.gta4_stride_sample(0, 0, 0)
+                for i in range(-12, 7):
+                    memory[PED+0x26C:PED+0x270] = flags if 0 <= i < 6 else words(1)
+                    sample(1000+i*33, 0, min(i, 0)*.1188)
+                    if i in (4, 6):
+                        draw(phase == 2)  # a blocked stop must not resume on release
+        memory[PED+0x26C:PED+0x270] = words(0)
+        print("jump and landing exclude the stop, ground controls passed")
+
     if n == 80 and bind:
         # CE's shoulder check distinguishes an occupied phone hand even
         # when the weapon slot is empty. Follow its three model controls.
