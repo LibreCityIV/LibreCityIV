@@ -208,7 +208,10 @@ def receive(image, dll, memory):
     cross, right, hurt = 0x9C896FEF, 0xF8CA225D, 0x027479CA
     hook, upper = 0x31F6BFED, 0xEC7D2427
     left, hook_l, hook_r = 0x220DDB00, 0xBFEB0FFB, 0x41B7E5CD
+    tough_hook_l = 0xE7ED0493
     if (trade(cross, right, 169, 169, 169, 178) or trade(cross, right, 169, 193, 176, 192)
+            or trade(0, tough_hook_l, 189, 200, 196, 200)  # H2, from stance
+            or trade(hurt, tough_hook_l, 178, 180, 185, 189)
             or trade(0, right, 186, 180, 192, 180) or trade(hook, upper, 176, 200, 186, 200)
             or trade(hook_l, left, 181, 200, 189, 200) or trade(hook_r, upper, 169, 200, 179, 200)
             or trade(hook_l, upper, 181, 190, 189, 200) or trade(hook_r, left, 99, 200, 179, 200)
@@ -220,6 +223,7 @@ def receive(image, dll, memory):
             (cross, right, (169, 183), (176, 192), (hurt, hurt)),
             (hook, upper, (176, 192), (186, 200), (0x94A590B3, hook_r)),
             (cross, right, (186, 180), (192, 180), (hurt, None)),
+            (hurt, tough_hook_l, (178, 189), (185, 189), (hook_l, None)),  # Builder C2
             (hook_l, upper, (181, 200), (189, 200), (0x94A590B3, None)),
             (hook_r, left, (169, 200), (179, 200), (0xC9A8D740, None))):
         token = trade(own, other, *hp, *previous)
@@ -244,6 +248,7 @@ def receive(image, dll, memory):
                     (actor, token, task+0x44, floats(1. if playback == 1.2 else 1.2)),
                     (actor, token, player+0x398, words(C)), (actor, token, actor+0x1F0, floats(99)),
                     (actor, token, actor+0x26C, b"\4"), (actor, token, result, words(0x2A8B556E)),
+                    (actor, token, result, words(0xA99E277F)),  # hook-blend profile
                     (actor, token, result, words(hit)), (actor, token, result, words(0x0EF75F3D))):
                 memory[at:at+len(patch)] = patch
                 initial = memory[A:A+len(arena)]
