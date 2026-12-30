@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import collections
 from collections.abc import Mapping
+import copy
 import glob
 import heapq
 import json
@@ -224,6 +225,10 @@ TERMINATORS_NO_FALLTHROUGH = frozenset((
     "ret", "retn", "retf", "iret", "iretd", "hlt", "int", "int3", "ud2",
 ))
 
+SIMPLEX = 0x011A8E40
+SUPPORT = 0x01153270
+_PUBLISH_ESP = "((volatile CPU *)c)->esp = _r_esp;"
+
 
 def _base_mnemonic(insn) -> str:
     m = insn.mnemonic
@@ -259,6 +264,7 @@ class GTA4Lifter(Lifter):
         self.promote_registers = False
         self.ordered_sse = False
         self.register_clobbers = {}
+        self.shared_leaves = {}
         self.register_stats = collections.Counter()
         self.image_lo = image_base
         self.image_hi = image_base + image_size
@@ -1508,7 +1514,40 @@ class GTA4Lifter(Lifter):
         x = self._xi(dst)
         return [f"c->xmm[{x}].f32[0] = sse_sqrtf(c->xmm[{x}].f32[0]);"]
 
-    def emit_function_ir(self, start, end, insns, labels, jumptables, ret_live_out=ALL_FLAGS):
+    def prepare_shared_leaves(self, ir_map, ret_live_out):
+        """Preview direct leaves of both contact routines, using their solved flags.
+
+        register_clobbers already excludes native overrides, gaps, calls,
+        branches and unknown instructions. Keep every standalone entry.
+        """
+        self.shared_leaves.clear()
+        if self.promote_registers != "precise-contact":
+            return
+        preview = copy.copy(self)  # Keep flag statistics and the caller's context intact.
+        for caller in (SUPPORT, SIMPLEX):
+            if caller not in ir_map:
+                continue
+            calls = [i for i in ir_map[caller][0] if i.mnemonic == "call" and i.bytes[0] == 0xE8]
+            if len(calls) > (5 if caller == SUPPORT else 40):
+                continue
+            for target in sorted({i.operands[0].imm & 0xFFFFFFFF for i in calls}):
+                if target not in self.register_clobbers:
+                    continue
+                ins, end, labels, tables = ir_map[target]
+                if tables or ins[-1].bytes[0] not in (0xC2, 0xC3):
+                    continue
+                if caller == SUPPORT:
+                    # The direction length and packed vertex decoder both have
+                    # aligned frames. Keep every push, pop and ESP publication.
+                    if target not in (0x00D9E020, 0x010BFF30) or len(ins) > 32:
+                        continue
+                elif len(ins) > 16 or any(i.mnemonic in ("push", "pop", "leave") for i in ins):
+                    continue
+                leaf = preview.emit_function_ir(target, end, ins, labels, tables, ret_live_out[target], as_leaf=True)
+                if leaf:
+                    self.shared_leaves[caller, target] = leaf
+
+    def emit_function_ir(self, start, end, insns, labels, jumptables, ret_live_out=ALL_FLAGS, *, as_leaf=False):
         if start in CRT_DIRECT_OVERRIDES:
             if self.promote_registers:
                 self.register_stats["crt"] += 1
@@ -1540,7 +1579,7 @@ class GTA4Lifter(Lifter):
         out.append(f"void {fn_name}(CPU * __restrict c)")
         out.append("{")
         out.append("    uint8_t * const _gta4_m = g_gta4_mem_base;")
-        if self.promote_registers == "precise-separate":
+        if self.promote_registers in lift_inputs.SEPARATE:
             # Main and the worker trampolines allocate CPU on the host stack.
             # The guest window is a distinct mapping. Keep guest operands
             # and ESP commits volatile even when LLVM can prove no alias.
@@ -1554,7 +1593,9 @@ class GTA4Lifter(Lifter):
         plan = None
         precise = self.promote_registers in lift_inputs.PRECISE
         ordered = self.promote_registers in lift_inputs.ORDERED_MEMORY
-        if self.promote_registers:
+        if as_leaf:
+            plan = RegisterPlan(local_flags=True)
+        elif self.promote_registers:
             reason = skip_reason(insns, experimental_fp=self.promote_registers == "experimental-fp",
                                  ordered_sse=precise)
             if reason:
@@ -1562,6 +1603,7 @@ class GTA4Lifter(Lifter):
             else:
                 plan = RegisterPlan(local_flags=precise)
         body = []
+        shared_calls = 0
         if insns and insns[0].address != start:
             if start in insn_addrs:
                 body.append(f"    goto L_{start:08X};")
@@ -1600,12 +1642,20 @@ class GTA4Lifter(Lifter):
             clobbers = None
             if plan:
                 boundary = _is_noreturn_insn(last_ins) or _base_mnemonic(last_ins) == "call"
-                local = plan.instruction(lines, boundary=boundary)
                 if (precise and last_ins.mnemonic == "call" and last_ins.operands
                         and last_ins.operands[0].type == X86_OP_IMM):
                     target = last_ins.operands[0].imm & 0xFFFFFFFF
                     if target != last_ins.address + last_ins.size:
                         clobbers = self.register_clobbers.get(target)
+                        if last_ins.bytes[0] == 0xE8 and (start, target) in self.shared_leaves:
+                            fields, inner = self.shared_leaves[start, target]
+                            plan.used.update(fields)
+                            pc = last_ins.address + last_ins.size
+                            push = f"gta4_local_push32(_gta4_m, STACK_BASE(c), &_r_esp, 0x{pc:08X}u);"
+                            local = ["{", push, _PUBLISH_ESP, *inner, "}"]
+                            shared_calls += 1
+                if local is None:
+                    local = plan.instruction(lines, boundary=boundary)
             if ordered and last_ins.mnemonic not in ("call", "jmp"):
                 # Cache ESP for addressing. Publish it at stack changes only,
                 # after the faulting access. Include SP aliases and source-only
@@ -1615,7 +1665,7 @@ class GTA4Lifter(Lifter):
                 stack = last_ins.mnemonic
                 if explicit or stack in ("leave", "enter", "pop", "push"):
                     if local is not None and "esp" in plan.used:
-                        local.append("((volatile CPU *)c)->esp = _r_esp;")
+                        local.append(_PUBLISH_ESP)
                     # The non-promoted alternative must not perform an early
                     # plain store. Implicit pushes/pops commit in cpu.h.
                     lines = [line.replace("c->esp", "((volatile CPU *)c)->esp") for line in lines]
@@ -1634,11 +1684,24 @@ class GTA4Lifter(Lifter):
 
             i = next_i
 
+        if as_leaf:
+            # Only the near RET may need a barrier. Keep its guest stack
+            # cleanup, including RET imm16, after all observable accesses.
+            if any(isinstance(item, str) or item[1] is None for item in body[:-1]):
+                return None
+            pop = 4 + (insns[-1].operands[0].imm if insns[-1].operands else 0)
+            if self.promote_registers in lift_inputs.SCALAR_CHAINS:
+                _ordered_sse.lower_scalar_chains(body)
+            inner = [line for item in body[:-1] for line in item[1]]
+            return plan.used | {"esp"}, [*inner, f"_r_esp += {pop}u;", _PUBLISH_ESP]
+
         if plan and not plan.worthwhile(n):
             self.register_stats["sparse"] += 1
             plan = None
         if plan:
             self.register_stats["promoted"] += 1
+            if shared_calls:
+                self.register_stats["support_calls" if start == SUPPORT else "simplex_calls"] += shared_calls
             init, save, load = plan.transfers()
             out.extend(init)
             if precise:
@@ -2130,6 +2193,7 @@ def solve_interproc_eflags(lifter, ir_map, addr_taken_set, iat_slot_vas):
 
     lifter.interproc_entry_live_in = entry_live_in
     lifter.interproc_must_kill = must_kill
+    lifter.prepare_shared_leaves(ir_map, ret_live_out)
     return entry_live_in, ret_live_out, must_kill, steps
 
 
@@ -2637,6 +2701,7 @@ def selftest():
     registers_test.run("precise-ordered")
     registers_test.run("precise-chain")
     registers_test.run("precise-separate")
+    registers_test.run("precise-contact")
 
     # 5. Inter-procedural two-pass EFLAGS DCE + 12,000 randomized execution equivalence checks
     _run_dce_fuzz_equivalence(lf)
@@ -2888,7 +2953,8 @@ def main():
                        help="Local registers. precise includes ordered SSE and local flags. Experimental "
                             "precise-ordered orders guest accesses and precise-chain also shares scalar NaN "
                             "checks. precise-separate also requires disjoint CPU and guest allocations "
-                            "and Clang's separate storage builtin. experimental-fp may change NaNs")
+                            "and Clang's separate storage builtin. precise-contact additionally shares "
+                            "registers across short contact helpers. experimental-fp may change NaNs")
     args = ap.parse_args()
 
     lift(args, pefile.PE(args.pe, fast_load=True))

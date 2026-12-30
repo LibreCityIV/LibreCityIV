@@ -21,7 +21,7 @@ TARGET = 0x00D97C00
 MARKER = "/* local guest registers */"
 
 
-def sources(mode=True):
+def sources(mode=True, caller=None):
     lf = lift.GTA4Lifter(None, 0x00D90000, 0x01AEB000)
     assert MARKER not in lf.lift_function(PREFIX + b"\xc3", 0x00D91000)
     lf.promote_registers = mode
@@ -113,7 +113,7 @@ def sources(mode=True):
             ins = ins[-4:] + ins[:-4]
         body = lf.emit_function_ir(va, end, ins, labels, tables)
         assert MARKER in body and "RECOMP_TODO" not in body, body
-        assert ("__builtin_assume_separate_storage(c, _gta4_m);" in body) == (mode == "precise-separate")
+        assert ("__builtin_assume_separate_storage(c, _gta4_m);" in body) == (mode in lift.lift_inputs.SEPARATE)
         if name == "direct":
             assert "gta4_local_push32(" in body and "gta4_local_pop32(" in body, body
             body, count, *_ = lift.devirtualize_chunk_text(body, {TARGET})
@@ -136,7 +136,62 @@ def sources(mode=True):
         generated.append(body)
         harness.extend([f'void L_{va:08X}(CPU *);', f'#define test_{name} L_{va:08X}',
                         f'#define pc_{name} 0x{pc:08X}u'])
+    if caller is not None:
+        shared_calls(generated, harness, resume, mode, caller)
     return "\n".join(generated), "\n".join(harness) + HARNESS
+
+
+def shared_calls(generated, harness, resume, selected, va):
+    # Spill in the callee or exceed 32 calls. Overwrite an argument, leave ST0 live,
+    # then take either the short exit or an opaque call with a live carry.
+    target, count = (0x010BFF30, 5) if va == lift.SUPPORT else (TARGET + 0x100, 37)
+    child = bytes.fromhex("d9442404 8b0424 89442404 894724 8b06 c20400")
+    if va == lift.SUPPORT:
+        # Save EBP and ESI across a chain with a live carry and XMM6.
+        child = bytes.fromhex("55 89e5 56 f30f59f3 f30f58f3 5e 5d") + child
+        harness.append("#define test_spill 1")
+    raw = bytearray(PREFIX)
+    for i in range(count):
+        raw += bytes.fromhex("680000803f e8")
+        pc = va + len(raw) + 4
+        raw += struct.pack("<i", target - pc) + bytes.fromhex("d95f28")
+        if not i:
+            first = pc
+            raw += bytes.fromhex("0f85 00000000")
+            jump = len(raw)
+    after = va + len(raw) + 4
+    raw += bytes.fromhex("ff542418") + resume
+    struct.pack_into("<i", raw, jump - 4, len(raw) - jump)
+    raw += b"\xc3"
+    lf = lift.GTA4Lifter(None, 0x00D90000, 0x01AEB000)
+    ir = {va: lf.disasm_function_ir(bytes(raw), va), target: lf.disasm_function_ir(child, target)}
+    # Prepare two callers together. One shared target is eligible for just
+    # one caller (the whitelist in SUPPORT and the stack in SIMPLEX).
+    other = lift.SIMPLEX if va == lift.SUPPORT else lift.SUPPORT
+    small = 0x00D9E020 if other == lift.SUPPORT else 0x00D965B0
+    calls = (b"\xe8" + struct.pack("<i", target - other - 5)
+             + b"\xe8" + struct.pack("<i", small - other - 10) + b"\xc3")
+    ir[other] = lf.disasm_function_ir(calls, other)
+    ir[small] = lf.disasm_function_ir(bytes.fromhex("8b06 c3"), small)
+    for mode in ("precise-separate", selected):
+        lf.promote_registers = mode
+        _, live, *_ = lift.solve_interproc_eflags(lf, ir, {va, other}, set())
+        ins, end, labels, tables = ir[va]
+        body = lf.emit_function_ir(va, end, ins, labels, tables, live[va])
+        body, remaining, *_ = lift.devirtualize_chunk_text(body, ir)
+        assert remaining == (0 if mode == selected else count)
+    stat = "support_calls" if va == lift.SUPPORT else "simplex_calls"
+    assert lf.register_stats[stat] == count and MARKER in body
+    if va == lift.SUPPORT:
+        assert body.count("gta4_sse_nan32") == 2 * count
+    generated.append(body)
+    harness.extend([f"void L_{va:08X}(CPU *);", f"#define test_group L_{va:08X}",
+                    f"#define first_pc {first}u", f"#define last_pc {pc}u", f"#define callback_pc {after}u"])
+    assert set(lf.shared_leaves) == {(va, target), (other, small)}
+    # A callback in the callee invalidates the previously prepared body.
+    ir[target] = lf.disasm_function_ir(bytes.fromhex("ffd0 c20400"), target)
+    lift.solve_interproc_eflags(lf, ir, {va, other}, set())
+    assert set(lf.shared_leaves) == {(other, small)}
 
 
 HARNESS = r"""
@@ -206,6 +261,25 @@ static void returned(void) {
 }
 
 int main(void) {
+#ifdef test_group
+    reset(callback_pc);
+    test_group(&cpu);
+    returned();
+    assert(misses == 1 && rd32(0x324) == last_pc && rdss(0x328) == 1 && !cpu.fpu_top);
+#ifdef test_spill
+    assert(rd32(ESP - 12) == VALUE && rd32(ESP - 16) == 0x200);
+    assert(cpu.xmm[6].f32[0] == 5);
+#endif
+    reset(callback_pc);
+    unwind = 1;
+    if (!setjmp(env)) { test_group(&cpu); abort(); }
+    assert(visits == 1 && cpu.esp == ESP - 4 && cpu.eax == VALUE);
+    reset(0);
+    cpu.ebp++;
+    test_group(&cpu);
+    assert(!visits && cpu.esp == ESP + 4 && cpu.cf && rd32(0x324) == first_pc);
+    assert(rd32(ESP - 4) == first_pc && rdss(0x328) == 1 && !cpu.fpu_top);
+#endif
     reset(pc_direct + 5);
     test_direct(&cpu);
     returned();
@@ -305,7 +379,12 @@ int main(void) {
 
 
 def run(mode=True):
-    generated, harness = sources(mode)
+    for caller in ((lift.SUPPORT, lift.SIMPLEX) if mode == "precise-contact" else (None,)):
+        generated, harness = sources(mode, caller)
+        check(generated, harness)
+
+
+def check(generated, harness):
     with tempfile.TemporaryDirectory(prefix="gta4_registers_") as td:
         root = Path(td)
         (root / "gta4_lifted_decls.h").touch()
@@ -327,3 +406,4 @@ if __name__ == "__main__":
     run("precise-ordered")
     run("precise-chain")
     run("precise-separate")
+    run("precise-contact")

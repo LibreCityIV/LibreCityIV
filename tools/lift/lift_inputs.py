@@ -11,7 +11,8 @@ PCRECOMP_SHA256 = "b38afcbc103ed088564865915dc0efada9ad0076b5906d00d1d3a33adb7b4
 TEXT_START = 0x00D91000
 TEXT_END = 0x01802EFA
 CHUNK_COUNT = 256
-SCALAR_CHAINS = ("precise-chain", "precise-separate")
+SEPARATE = ("precise-separate", "precise-contact")
+SCALAR_CHAINS = ("precise-chain", *SEPARATE)
 ORDERED_MEMORY = ("precise-ordered", *SCALAR_CHAINS)
 PRECISE = ("precise", *ORDERED_MEMORY)
 PROMOTIONS = (None, "on", "experimental-fp", *PRECISE)
@@ -96,6 +97,6 @@ def chunk_header(promote_registers, ordered_sse):
         lines.insert(2, "#define GTA4_ORDERED_GUEST_MEMORY 1")
     if promote_registers in SCALAR_CHAINS:
         lines.insert(2, "/* scalar SSE NaN checks shared by expression trees */")
-    if promote_registers == "precise-separate":
+    if promote_registers in SEPARATE:
         lines.insert(2, "/* CPU and guest memory are separate allocations */")
     return "\n".join(lines)
