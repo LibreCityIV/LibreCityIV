@@ -296,6 +296,7 @@ int main() {
   if (!std::getenv("EXPECT_CENTER")) setenv("FOLD8_SHADER_USE","1",1);
   fold8_post_init_v1([](const void*, size_t, const uint8_t*) { return 1; });
 #ifdef FOLD8_POST_GAME
+  assert(bool(fold8R32.load()) == bool(std::getenv("EXPECT_R32")));
   if (!std::getenv("EXPECT_CENTER")) {
     d.draw(one, 0);
     return 0;
@@ -347,10 +348,12 @@ int main() {
             lab.mkdir(parents=True)
             marker = lab/"fold-ps12"
 
-            def run(files=lab, turnip="1", active=False):
+            def run(files=lab, turnip="1", active=False, fill=False):
                 env = dict(GTA4_FOLD_FILES=files, GTA4_FOLD8_TURNIP=turnip)
                 if active:
                     env["EXPECT_CENTER"] = "1"
+                if fill:
+                    env["EXPECT_R32"] = "1"
                 subprocess.run([root/"game"], env=env, check=True)
 
             run()
@@ -368,6 +371,71 @@ int main() {
             run(root)
             run(turnip="0")
             run(active=True)
+            fill = lab/"fold-r32"
+            fill.write_bytes(b"1")
+            run(active=True)
+            fill.write_bytes(b"")
+            run(active=True, fill=True)
+            marker.unlink()
+            run(fill=True)
+            run(root)
+            run(turnip="0")
+            for name in ("fold-watch", "fold-batch", "fold-gpu"):
+                (lab/name).touch()
+                run()
+                (lab/name).unlink()
+
+    @unittest.skipUnless(shutil.which("c++"), "requires C++17")
+    def test_fill_coverage(self):
+        source = r"""
+#include <cassert>
+#include <cstdint>
+#include <cstring>
+#include <initializer_list>
+""" + post.QUAD + r"""
+int main() {
+  float v[6][9]{};
+  auto valid = [&] { return fold8Quad(reinterpret_cast<uint8_t*>(v)); };
+  for (int shifted = 0; shifted < 2; ++shifted) {
+    int accepted = 0;
+    for (unsigned order = 0; order < 4096; ++order) {
+      for (int i = 0; i < 6; ++i) {
+        unsigned corner = order >> (2*i);
+        v[i][0] = (corner & 1 ? -1.f : 1.f) - shifted / 2048.f;
+        v[i][1] = (corner & 2 ? -1.f : 1.f) + shifted / 2048.f;
+      }
+      if (!valid()) continue;
+      ++accepted;
+      // The centroids of the two triangles must be on opposite sides
+      // of the square centre. Degenerate triangles cover no area.
+      for (int j = 0; j < 2; ++j) {
+        float s = 0;
+        for (auto& vertex : v) s += vertex[j];
+        assert(s == (j ? 6.f : -6.f) * shifted / 2048.f);
+      }
+      for (int i : {0, 3}) {
+        auto* p = v + i;
+        float area = (p[1][0]-p[0][0])*(p[2][1]-p[0][1])
+                   - (p[1][1]-p[0][1])*(p[2][0]-p[0][0]);
+        assert(area == 4.f || area == -4.f);
+      }
+      for (auto bits : {0x7fc00000u, 0x7f800000u, 0xbf800000u, 0x3f800001u}) {
+        std::memcpy(&v[5][2], &bits, 4);
+        assert(!valid());
+      }
+      v[5][2] = 0.f;
+      v[5][0] *= 0.99f;
+      assert(!valid());
+    }
+    assert(accepted == 2 * 2 * 6 * 6);
+  }
+}
+"""
+        with TemporaryDirectory() as tmp:
+            exe = Path(tmp)/"coverage"
+            subprocess.run(["c++", "-std=c++17", "-x", "c++",
+                            "-", "-o", exe], input=source, text=True, check=True)
+            subprocess.run([exe], check=True)
 
     def test_linked_capture_summary(self):
         evidence = Path(__file__).resolve().parents[1]/"evidence"
