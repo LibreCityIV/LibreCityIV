@@ -74,7 +74,7 @@ static void fold_chase_crew(struct fold_chase_sample *q) {
     /* CE 014BB0C0 can select task+14h. 01487560 copies fields 26..28h
      * into the vehicle record at +E48h. Only sample a live, tagged taxi
      * with the player driving. Cruise and road speed can diverge. */
-    if (fd_state.story==STORY_DASH && q->task==1 && (q->drivers&4) && !(q->dead&(1|4))) {
+    if (fold_story_dash() && q->task==1 && (q->drivers&4) && !(q->dead&(1|4))) {
         q->kind=rd8(p[0]+0xe6e);
         q->cruise=rd8(p[0]+0xe6f);
         q->mode=rd8(p[0]+0xe70);
@@ -123,7 +123,7 @@ static void fold_chase_log(const struct fold_chase_sample *q, int cleanup) {
     if (n<=0 || n>=(int)sizeof(line)) return;
     fold_chase_emit(line);
     /* Keep the established back2 observation schema for the same reader. */
-    if (fd_state.story==STORY_DASH) {
+    if (fold_story_dash()) {
         n=snprintf(line,sizeof(line),
             "dash2 ms=%llu frame=%u edge=%s requested=%d kind=%d cruise=%d mode=%d",
             (unsigned long long)q->ms,q->frame,edge,q->phase>=BACK_DRIVE ? FOLD_DASH_CRUISE : -1,

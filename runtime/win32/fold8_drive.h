@@ -615,7 +615,7 @@ static void fold_drive_poll(CPU *c, uint64_t now) {
     struct fold_drive_state *s=&fd_state;
 #ifdef FOLD_STORY
     /* A busy script, repeated frame or lost context can bypass the step. */
-    if (s->story && story.held && now-s->sample>=500) {
+    if (s->story && story.held && now-s->sample>=fold_story_hold_limit()) {
         fold_drive_fail("story-gap");
         fold_drive_finish(now);
         return;

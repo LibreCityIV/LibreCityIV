@@ -20,15 +20,18 @@ enum fold_story_native {
     FD_STORY_STAT = 0x01546380, /* 48994D58 */
 };
 enum { STORY_NEAR=1, STORY_CALL, STORY_RIDE, STORY_DROP, STORY_PICK, STORY_FAST, STORY_WARN,
-       STORY_BACK, STORY_STAT, STORY_DASH };
+       STORY_BACK, STORY_STAT, STORY_DASH, STORY_TURN };
+static int fold_story_dash(void) {
+    return fd_state.story==STORY_DASH || fd_state.story==STORY_TURN;
+}
 static int fold_story_returning(void) {
-    return fd_state.story==STORY_BACK || fd_state.story==STORY_DASH;
+    return fd_state.story==STORY_BACK || fold_story_dash();
 }
 enum { HOME, WALK, EAST, STICK, WAIT_INTRO, CAB_CUT, CAB_FIND, CAB_BOARD,
        CAB_PAIR, CAB_DRIVE, CAB_MOVED, CAB_STOP, CAB_LEFT, RING, ANSWER, TALK, ENDED,
        LOOKOUT, APPROACHING, PARKED, PHONE_UP, PHONE_MENU, PHONE_BOOK, PHONE_SELECT,
        DIAL, REPLY, REJOIN, RETURNED, BACK_DRIVE, BACK_MOVED, DEPOT, STATS };
-enum { HOLD_STICK=1, HOLD_A, HOLD_UP };
+enum { HOLD_STICK=1, HOLD_A, HOLD_UP, HOLD_REVERSE, HOLD_COAST, HOLD_BRAKE };
 enum { SKIP_WAIT, SKIP_SENT, SKIP_OBSERVED, SKIP_UNCONFIRMED };
 struct fold_chase_sample {
     uint64_t ms;
@@ -39,7 +42,8 @@ struct fold_chase_sample {
 };
 static struct fold_story {
     int phase, held, added;
-    uint32_t packet, intro, last, key, owner, roman, drive_task, boarding, rider;
+    uint64_t packet;
+    uint32_t intro, last, key, owner, roman, drive_task, boarding, rider;
     uint64_t since, loading;
     uint32_t cinema_frame, plateau;
     float anchor[3];
@@ -50,6 +54,10 @@ static struct fold_story {
     float depot[3];
     uint32_t failed;
     char outcome[56];
+    struct {
+        uint64_t start;
+        float east, north, path;
+    } turn;
     struct {
         uint32_t car, ped[2], handle[2], screen, render, tick, seen;
         uint32_t successor, approach;
@@ -73,7 +81,8 @@ static int fold_story_marker(int dir, const char *bytes) {
              !memcmp(bytes,"ride2",5) ? STORY_RIDE : !memcmp(bytes,"drop2",5) ? STORY_DROP :
              !memcmp(bytes,"pick2",5) ? STORY_PICK : !memcmp(bytes,"fast2",5) ? STORY_FAST :
              !memcmp(bytes,"warn2",5) ? STORY_WARN : !memcmp(bytes,"back2",5) ? STORY_BACK :
-             !memcmp(bytes,"stat2",5) ? STORY_STAT : !memcmp(bytes,"dash2",5) ? STORY_DASH : 0;
+             !memcmp(bytes,"stat2",5) ? STORY_STAT : !memcmp(bytes,"dash2",5) ? STORY_DASH :
+             !memcmp(bytes,"turn2",5) ? STORY_TURN : 0;
     if (!mode || !fold_story_lab()) return 0;
     struct stat st;
     const char *conflicts[]={"fold-drive.csv","fold-drive.result","fold-drive.result.tmp",
@@ -90,14 +99,40 @@ static void fold_story_press_a(void) {
     story.held=HOLD_A;
 }
 
-static unsigned fold_story_buttons(void) {
-    return story.held==HOLD_A ? GTA4_XINPUT_A : story.held==HOLD_UP ? GTA4_XINPUT_DPAD_UP : 0;
+static unsigned fold_story_hold_limit(void) {
+    if (story.held==HOLD_BRAKE) return 150;
+    if (story.held==HOLD_REVERSE || story.held==HOLD_COAST) return 250;
+    return 500;
+}
+
+static int fold_story_packet(const gta4_xinput_state_t *p) {
+    return p->packet_number==(uint32_t)story.packet &&
+           (fd_state.story!=STORY_TURN || gta4_input_p1_serial()==story.packet);
+}
+
+static int fold_story_pad(const gta4_xinput_state_t *p, int after) {
+    unsigned buttons=story.held==HOLD_A ? GTA4_XINPUT_A : story.held==HOLD_UP ? GTA4_XINPUT_DPAD_UP : 0;
+    if (p->buttons!=buttons) return 0;
+    if (story.held<HOLD_REVERSE) {
+        int stick=p->thumb_lx || p->thumb_ly;
+        if (after) return stick==(story.held==HOLD_STICK);
+        return !p->left_trigger && !p->right_trigger && !p->thumb_rx && !p->thumb_ry &&
+               (story.held==HOLD_STICK || !stick);
+    }
+    int steer=story.held==HOLD_REVERSE || story.held==HOLD_COAST;
+    return !p->thumb_rx && !p->thumb_ry && !p->thumb_ly &&
+           p->left_trigger==(story.held==HOLD_REVERSE ? 255 : 0) &&
+           p->right_trigger==(story.held==HOLD_BRAKE ? 255 : 0) &&
+           p->thumb_lx==(steer ? -32767 : 0);
 }
 
 static void fold_story_neutral(void) {
     if (!story.held) return;
     /* Focus loss already disconnects or neutralizes P1. Do not reconnect it. */
-    if (gta4_sdl_is_gamepad_connected(0)) {
+    if (story.held>=HOLD_REVERSE) {
+        if (gta4_input_lab_p1(story.packet,GTA4_LAB_NEUTRAL)) ++story.packet;
+        else fold_drive_fail("story-pad-change");
+    } else if (gta4_sdl_is_gamepad_connected(0)) {
         if (story.held==HOLD_A) gta4_input_inject_pad_button(0,story.button,0);
         else gta4_input_inject_pad_motion(0,(const float[6]){0},0,0,-1);
         ++story.packet;
@@ -107,7 +142,10 @@ static void fold_story_neutral(void) {
 
 static void fold_story_reset(void) {
     fold_story_neutral();
-    if (story.added) gta4_input_set_pad_connected(0,0);
+    if (story.added) {
+        if (fd_state.story==STORY_TURN) gta4_input_lab_p1_connected(story.packet,0);
+        else gta4_input_set_pad_connected(0,0);
+    }
     story=(struct fold_story){0};
 }
 
@@ -328,13 +366,12 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
         fold_drive_fail("story-gap");return;
     }
     gta4_xinput_state_t pad={0};
+    if (!s->start && s->story==STORY_TURN) story.packet=gta4_input_p1_serial();
     int connected=gta4_sdl_get_xinput_state(0,&pad);
-    if (s->start && story.phase!=STATS && (!connected || pad.packet_number!=story.packet)) {
+    if (s->start && story.phase!=STATS && (!connected || !fold_story_packet(&pad))) {
         fold_drive_fail("story-pad-change");return;
     }
-    if (pad.buttons!=fold_story_buttons() || pad.left_trigger ||
-        pad.right_trigger || pad.thumb_rx || pad.thumb_ry ||
-        (story.held!=HOLD_STICK && (pad.thumb_lx || pad.thumb_ly))) {
+    if (!fold_story_pad(&pad,0)) {
         fold_drive_fail("story-pad-busy");return;
     }
     int release=story.held==HOLD_A || story.held==HOLD_UP;
@@ -452,11 +489,17 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
             }
         }
         if (!connected) {
-            gta4_input_inject_pad_motion(0,(const float[6]){0},0,0,-1);
+            if (s->story==STORY_TURN) {
+                if (!gta4_input_lab_p1_connected(story.packet,1)) {
+                    fold_drive_fail("story-pad-change");return;
+                }
+                ++story.packet;
+            } else gta4_input_inject_pad_motion(0,(const float[6]){0},0,0,-1);
             story.added=1;
             if (!gta4_sdl_get_xinput_state(0,&pad)) {fold_drive_fail("story-pad");return;}
         }
-        story.packet=pad.packet_number;
+        if (s->story!=STORY_TURN) story.packet=pad.packet_number;
+        else if (!fold_story_packet(&pad)) {fold_drive_fail("story-pad-change");return;}
         s->start=now;
         s->deadline=now+145000;
         story.since=now;
@@ -558,9 +601,8 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
     s->sample=now;
     memcpy(s->previous,s->pos,12);
     if (story.held || release || story.phase==WAIT_INTRO || (story.phase>=ANSWER && story.phase!=STATS)) {
-        if (!gta4_sdl_get_xinput_state(0,&pad) || pad.packet_number!=story.packet ||
-            pad.buttons!=fold_story_buttons() ||
-            !!(pad.thumb_lx || pad.thumb_ly)!=(story.held==HOLD_STICK)) {
+        if (!gta4_sdl_get_xinput_state(0,&pad) || !fold_story_packet(&pad) ||
+            !fold_story_pad(&pad,1)) {
             fold_drive_fail("story-pad");return;
         }
     }

@@ -23,6 +23,49 @@ static int update_after_unlock(pthread_mutex_t *lock) {
     return rc;
 }
 
+#if defined(GTA4_FOLD8_CE) && defined(__ANDROID__)
+/* The joystick serial belongs to the slot, not the physical controller.
+ * Reuse the low XInput packet deliberately after a disconnect. */
+static void check_lab_motion(void) {
+    gta4_xinput_state_t p;
+    for (int action=GTA4_LAB_REVERSE_LEFT;action<=GTA4_LAB_BRAKE;action++) {
+        gta4_input_clear_injected();
+        uint64_t before=gta4_input_p1_serial();
+        gta4_input_set_pad_connected(0,0);
+        if (gta4_input_lab_p1(before,action) ||
+            gta4_input_lab_p1(gta4_input_p1_serial(),action) ||
+            gta4_sdl_get_xinput_state(0,&p)) abort();
+        uint64_t absent=gta4_input_p1_serial();
+        if (!gta4_input_lab_p1_connected(absent,1)) abort();
+        gta4_input_set_pad_connected(0,0);
+        if (gta4_input_lab_p1_connected(absent,1)) abort();
+        gta4_input_set_pad_connected(0,1);
+        if (gta4_input_lab_p1_connected(absent+1,0)) abort();
+        pthread_mutex_lock(&g_inj_lock);
+        g_xinput_packet_seq[0]=before+(1ull<<32);
+        pthread_mutex_unlock(&g_inj_lock);
+        if (!gta4_sdl_get_xinput_state(0,&p) || p.packet_number!=(uint32_t)before ||
+            gta4_input_lab_p1(before,action) || gta4_input_lab_p1_connected(before,0)) abort();
+        uint64_t current=gta4_input_p1_serial();
+        if (!gta4_input_lab_p1(current,action) || !gta4_sdl_get_xinput_state(0,&p) ||
+            p.left_trigger!=(action==GTA4_LAB_REVERSE_LEFT ? 255 : 0) ||
+            p.right_trigger!=(action==GTA4_LAB_BRAKE ? 255 : 0) ||
+            p.thumb_lx!=(action==GTA4_LAB_BRAKE ? 0 : -32767)) abort();
+        gta4_input_inject_pad_button(0,0,1);
+        if (gta4_input_lab_p1(current+1,GTA4_LAB_NEUTRAL) ||
+            !gta4_sdl_get_xinput_state(0,&p) || !p.buttons || p.thumb_lx ||
+            p.left_trigger || p.right_trigger) abort();
+        /* Simulate a competing input exactly as the guarded write unlocks. */
+        gta4_input_clear_injected();
+        current=gta4_input_p1_serial();
+        pending=1;
+        if (!gta4_input_lab_p1(current,action) || pending ||
+            !gta4_sdl_get_xinput_state(0,&p) || p.thumb_lx!=-32767 ||
+            p.left_trigger || p.right_trigger || gta4_input_lab_p1(current+1,action)) abort();
+    }
+}
+#endif
+
 int main(void) {
     gta4_xinput_state_t a, b, c;
     gta4_input_inject_pad_axis(0, 0, 1.0f);
@@ -66,6 +109,9 @@ int main(void) {
     gta4_input_clear_injected();
     if (gta4_sdl_get_gamepad_count() != 1 || gta4_sdl_get_xinput_state(1, &b) ||
         !gta4_sdl_get_xinput_state(0, &b) || b.packet_number != c.packet_number + 1) return 1;
+#if defined(GTA4_FOLD8_CE) && defined(__ANDROID__)
+    check_lab_motion();
+#endif
     puts("PASS: CE joystick axes, trigger edges and D-pad share one XInput snapshot");
     return 0;
 }
