@@ -11,6 +11,15 @@ The [timed control](#lab-lit-cost) skipped 403,741,100 of 564,081,797 submitted 
 
 Mac ARM64 only. Compared a range test and four-register NEON masks to the original mirror. State, valid and dirty bits and counters matched in 6,000 ASan/UBSan examples including aliases. With about 71% of registers unchanged, four-register calls with scattered changes took 5.40 ns for NEON and 5.31 ns for a range test against 4.25 ns for the original. Sixteen-register calls with whole-range repeats favored NEON at 8.98 vs 14.45 ns. Synthetic inputs do not establish the distribution on the phone. Keep the existing setter until the workload justifies bypassing an entire update or specializing long ranges.
 
+<a id="lab-size-lookup"></a>
+## 30 December 2026 · Resolve the Android size callback once
+
+Revisited the [profiled drive](#lab-mix-cpu) on the host. Verified the recorded APK, the packaged DXVK library and the unstripped input. Its entire executable text matched the packaged text. **224 of 66,832** CPU samples had a linker leaf and a `dlsym` stack through the SDL2 window-size query under Present. 212 still showed the WSI helper. Even deleting all 224 amounts to roughly 0.18 ms of Render CPU per display under proportional sampling. Other linker samples include thread-local storage. Keep those separate.
+
+[Android's loader](https://android.googlesource.com/platform/bionic/+/refs/heads/main/linker/dlfcn.cpp#167) takes its shared lock during lookup. Use the process-lifetime callback pattern already used for [window ownership](../tools/android/apply_dxvk_android_patch.py), with a retry after missing exports. `e370144` retains live size calls, generation checks and the native reference on each call. No cached window or dimensions.
+
+Mac TSan, eight callers after one missing export and one recovery. Control and candidate both called the size function 80,009 times with changing results. Lookups 80,010 → 2. Checked clean and previously patched DXVK sources, the rotation case and reapplying the patch. NDK ARM64 DXVK build, 74 quick, 761/764 extended with three private skips and native checks passed. No phone result on this revision yet.
+
 <a id="lab-z-proof"></a>
 ## 30 December 2026 · Compare paired clears through the fourth cascade
 
