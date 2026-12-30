@@ -121,7 +121,7 @@ static uint32_t fold_cab_passenger(struct fold_drive_call *d, uint32_t vehicle) 
 /* During the scripted return a role can outlive its ped. A different
  * passenger still has to pass all seat, life, model and ownership checks.
  * Bind once, only after seeing the old pool tag retired and the unique new
- * Roman on foot at the empty cab while the mission has control. */
+ * Roman beside the empty cab while the mission has control. */
 static void fold_cab_rejoin(struct fold_drive_call *d, uint32_t vehicle, uint32_t passenger) {
     uint32_t pool=rd32(GVA(0x02246F1Cu)), list=rd32(GVA(0x01C4D0C4u));
     if (!fold_trip_readable(pool,16) || !fold_trip_readable(list,4+256*44)) {
@@ -150,7 +150,7 @@ static void fold_cab_rejoin(struct fold_drive_call *d, uint32_t vehicle, uint32_
     if (passenger) {
 #if defined(__ANDROID__)
         __android_log_print(ANDROID_LOG_INFO,"FoldDrive",
-            "cab rejoin old=%u tag=%u roles=%u approach=%u foot=%u seat=%u owner=%u",
+            "cab rejoin old=%u tag=%u roles=%u approach=%u near=%u seat=%u owner=%u",
             story.roman,tag,matches,story.warn.approach,story.warn.successor,passenger,story.owner);
 #endif
         if (unique && passenger==candidate && passenger==story.warn.successor) {
@@ -172,7 +172,13 @@ static void fold_cab_rejoin(struct fold_drive_call *d, uint32_t vehicle, uint32_
     if (!(gap>=1.f && gap<20.f) || !fold_trip_readable(rd32(ped+0x224),0x2ef) ||
         !FD(DOES_CHAR_EXIST,candidate) || FD(IS_CHAR_DEAD,candidate)) return;
     story.warn.approach|=16;
-    if (FD(IS_CHAR_ON_FOOT,candidate)) story.warn.successor=candidate;
+    /* 01538E10 rejects an active entry task (0x2de) before the seat
+     * fills. Use the actual link (01538A30) and reject any conflicting
+     * car or already seated state. Only a later poll can prove boarding. */
+    uint32_t link=rd32(ped+0xb30);
+    if (link && link!=vehicle) return;
+    if ((rd8(ped+0x26c)&4) && (!link || FD(IS_CHAR_SITTING_IN_CAR,candidate,fd_state.car))) return;
+    story.warn.successor=candidate;
 }
 
 /* Task IDs from 01553D20 / 0154CB60. Leave cutscene and replacement
