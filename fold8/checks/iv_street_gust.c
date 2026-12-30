@@ -39,14 +39,14 @@ static void pushf(float value) {
 }
 
 #ifdef GTA4_MAC_CITY
-static void jet(unsigned ms, int hit) {
+static void jet(uint32_t fx, unsigned ms, int hit) {
     wr32(CLOCK, ms);
-    cpu.ecx = FX;
+    cpu.ecx = fx;
     pushf(hit ? 1.f : 0.f);
     push32(&cpu, hit ? 0x1854E3C : 0x1854E48);
     push32(&cpu, hit ? 0x015A905F : 0x015A9078);
     __wrap_L_00F97490(&cpu);
-    assert(cpu.esp == 0x10000 && rdf32(FX+0x1a4) == (float)hit);
+    assert(cpu.esp == 0x10000 && rdf32(fx+0x1a4) == (float)hit);
 }
 #endif
 
@@ -132,16 +132,25 @@ int main(void) {
     gta4_street_fx_report(3100); /* Off. */
     gta4_street_wake_start(0);
     wrf32(FX+0xd0,934.642f); wrf32(FX+0xd4,-562.139f); wrf32(FX+0xd8,13.04f);
-    jet(3200,0); /* Off. */
+    jet(FX,3200,0); /* Off. */
     gta4_street_fx_probe(1);
-    jet(3300,1); /* hit=1 bound=1 */
-    jet(3400,1); /* No change. */
+    jet(FX,3300,1); /* hit=1 bound=1 slot=0 */
+    jet(FX,3400,1); /* No change. */
     wr32(0x23100,0);
-    jet(3500,1); /* hit=1 bound=0 even though the old slot still holds 1. */
+    jet(FX,3500,1); /* hit=1 bound=0 even though the old slot still holds 1. */
     wr32(0x23100,0x24000);
-    jet(3600,0); /* hit=0 bound=1 */
+    jet(FX,3600,0); /* hit=0 bound=1 */
     wrf32(FX+0xd0,936.f);
-    jet(3700,1); /* Another site. */
+    jet(FX,3700,1); /* Another site. */
+    gta4_street_fx_probe(1);
+    enum { SECOND = 0x25000 };
+    wrf32(FX+0xd0,934.642f); wrf32(FX+0xd8,12.897f);
+    wrf32(SECOND+0xd0,934.642f); wrf32(SECOND+0xd4,-562.139f); wrf32(SECOND+0xd8,12.979f);
+    for (unsigned ms=3800; ms<4200; ms+=33) {
+        jet(FX,ms,0);     /* Only at 3800, slot=0 bound=1. */
+        jet(SECOND,ms,0); /* Only at 3800, slot=1 bound=0. */
+    }
+    jet(FX,4200,1); /* Real transition on slot 0. */
     gta4_street_fx_probe(0);
 #endif
     /* Sample the full eight-slot cycle at an unclipped wind speed. The

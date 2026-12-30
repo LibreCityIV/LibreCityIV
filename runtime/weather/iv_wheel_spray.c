@@ -86,11 +86,14 @@ enum { FX_UNCHANGED, FX_ROAD, FX_PUDDLE, FX_MIST, FX_DEBRIS, FX_STEAM, FX_LITTER
 #include "../host/fold8_trial.h"
 #include <string.h>
 
-static unsigned probing, changes[FX_GROUPS], jet_state;
+static unsigned probing, changes[FX_GROUPS];
+enum { JET_SLOTS = 4 };
+static uint64_t jets[JET_SLOTS];
 
 void gta4_street_fx_probe(int on) {
     if (on) {
-        __atomic_store_n(&jet_state, 0, __ATOMIC_RELAXED);
+        for (unsigned i = 0; i < JET_SLOTS; i++)
+            __atomic_store_n(jets+i, 0, __ATOMIC_RELAXED);
         for (unsigned i = 0; i < FX_GROUPS; i++)
             __atomic_store_n(changes+i, 0, __ATOMIC_RELAXED);
     }
@@ -111,10 +114,20 @@ static unsigned changed(unsigned group) {
 static void jet_result(uint32_t fx, int hit, int bound) {
     float x = rdf32(fx+0xd0), y = rdf32(fx+0xd4), z = rdf32(fx+0xd8);
     if (!(fabsf(x-934.642f) < 1 && fabsf(y+562.139f) < 1 && fabsf(z-13.04f) < 1)) return;
-    unsigned state = 1u + 2u*hit + bound;
-    if (__atomic_exchange_n(&jet_state, state, __ATOMIC_RELAXED) != state)
-        GTA4_TRIAL_LOG("city_jet ms=%u hit=%d bound=%d x=%.3f y=%.3f z=%.3f",
-                       rd32(GVA(0x01B035B4u)), hit, bound, x, y, z);
+    /* Two emitters can alternate at the same XY in a single frame.
+     * The address is an identity token only, never followed or logged. */
+    uint64_t state = ((uint64_t)fx << 32) | (unsigned)(2*hit + bound);
+    for (unsigned i = 0; i < JET_SLOTS; ++i) {
+        uint64_t old = __atomic_load_n(jets+i, __ATOMIC_RELAXED);
+        if (old && (old >> 32) != fx) continue;
+        if (old == state) return;
+        if (__atomic_compare_exchange_n(jets+i, &old, state, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
+            GTA4_TRIAL_LOG("city_jet ms=%u hit=%d bound=%d x=%.3f y=%.3f z=%.3f slot=%u",
+                           rd32(GVA(0x01B035B4u)), hit, bound, x, y, z, i);
+            return;
+        }
+        if ((old >> 32) == fx) return;
+    }
 }
 
 void gta4_street_fx_report(unsigned ms) {
