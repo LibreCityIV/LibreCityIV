@@ -4,6 +4,15 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="r4-mac-sessions"></a>
+## 30 December 2026 · Independent Mac diagnostics
+
+Local Mac Visual pilot on `dde84d5` with `447a0a4` and `68970e7`. The first pair with DXVK `1e6fac6222ce` had a Vulkan device loss and was discarded. This library also failed the logical addressing probe. Both libraries passed the simple color test. Reused the [existing Apple change](../tools/macos/apply_dxvk_macos_patch.py) from `0d7e098` and the checked `f197464e0988` library in the separate technical kits. Device loss had also occurred alone. Cause unknown.
+
+All nine transition scenes passed on the updated kits. With two, three and four participants, common host overlap was 42.501, 32.149 and 24.677 s. Peak sampled total RSS was 2,445, 29,882 and 4,856 MiB respectively. During the triple run one participant briefly reported 29,335,008 KiB. Memory pressure stayed normal and swap zero. Retain the anomaly. These are functional checks only.
+
+Use [separate working directories](../tools/macos/RAGE.md), binaries and profiles for six roles. Share at most four unattended diagnostics, with physical pad input disabled. Ordinary sessions retain the exclusive lock. Keep timing and reproduction exclusive. Core verified the three aggregate checksums, active slot limits across processes, isolated pad and visibility fixtures at O2 and under ASan/UBSan. To revert to exclusive operation, set the local capacity to one when idle. Fold8 acceptance remains separate.
+
 <a id="lab-return-stop"></a>
 ## 30 December 2026 · The taxi completed the brake and lost the chase
 
@@ -16,7 +25,9 @@ The original 24/2 task entered maneuvers 31 and 32. With the same live pursuers,
 
 RAGE tested [Mac Visual](#r4-traversal) on `1c7227f` with a private job observer. A Vulkan device loss invalidated the first take. The same binary completed a 42 s transition with 1,272 Present intervals. Sampling whole jobs at nominal stride 16, exclude 118 of 643 small and 261 of 750 large jobs crossing a Present. Within each job compare the parent and view inputs for each LOD call to a FIFO of 16 parents. Only 390 of 19,996 calls on the small grid matched. On the large grid 17,064 of 24,273 matched, including 13,196 immediately preceding matches. Another 150 reused an address with different inputs.
 
-In CE tests, child field +50h changed admission and publication with the same parent inputs. A flag can suppress the arithmetic entirely. Keep both phase decisions, mutations and publication. Reconsider reuse only for a larger proven immutable region. In a separate ARM64 model, inlining just `01268560` and `013C2530` into `01477990` reduced instructions by 1.28–2.98% across eight large jobs, adding 144 bytes of named code. Across 44 jobs the ordered guest accesses matched. Both [signed USE builds](#lab-lift-use) call the two targets directly. Check their trained code before considering a larger experiment. Mac sample counts and modeled instructions do not measure phone time.
+In CE tests, child field +50h changed admission and publication with the same parent inputs. A flag can suppress the arithmetic entirely. Keep both phase decisions, mutations and publication. Reconsider reuse only for a larger proven immutable region. In a separate ARM64 model, inlining just `01268560` and `013C2530` into `01477990` reduced instructions by 1.28–2.98% across eight large jobs, adding 144 bytes of named code. Across 44 jobs the ordered guest accesses matched. Both [signed USE builds](#lab-lift-use) call the two targets directly.
+
+**Trained check.** Recompiled the complete caller unit with each original profile and flags. Both controls reproduced the function bytes and relocations in their USE objects. Forced inlining changed the control flow hash, so discarded that build. Making just the two definitions visible let Clang inline both calls while preserving the original entry bodies. Caller size grew 7,144 → 7,448 and 7,136 → 7,436 bytes. Linked those three trained bodies into the otherwise unchanged synthetic traversal. Across the same 44 jobs in each profile, cold and warm outcomes matched, including ordered guest accesses (112,865 warm per arm), stack, object windows, queues and callback checkpoints. No instruction regression, eight ties. The eight larger jobs saved 1.15–2.63% of modeled instructions and 13.46–23.62% of native stack bytes. This partial model does not measure phone time. Defer a separate drive unless the scope expands.
 
 <a id="lab-contact-use"></a>
 ## 30 December 2026 · Trained contact searches on the road

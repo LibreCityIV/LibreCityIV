@@ -71,14 +71,22 @@ def counts(path, stride, first, last, stop):
     return dict(total)
 
 
-def finish(path, case, stride, *, replay=False):
+def finish(path, case, stride, *, replay=False, sessions=0):
     log = path/"main.log"
     done = []
+    slot = None
+    require(type(sessions) is int and 0 <= sessions <= 4, "invalid session limit")
     with log.open("rb") as stream:
         for line in stream:
             require(DEVICE_LOST not in line, "Vulkan device lost")
+            if line.startswith(b"MacVisual admitted"):
+                match = re.fullmatch(rb"MacVisual admitted limit=([1-4]) slot=([0-3]) pad=off", line.strip())
+                require(match and slot is None and int(match[1]) == sessions and int(match[2]) < sessions,
+                        "wrong session admission")
+                slot = int(match[2])
             if line.startswith((b"MacVisual done=", b"[host] Reached --max-frames")):
                 done.append(line.strip())
+    require(not sessions or slot is not None, "missing session admission")
     stop = re.fullmatch(rb"\[host\] Reached --max-frames ([1-9][0-9]*) cleanly; exiting with code 0\.",
                         done[0]) if len(done) == 1 else None
     require(stop, "unclean MacVisual completion")
@@ -98,7 +106,7 @@ def finish(path, case, stride, *, replay=False):
     first, last = cut["first"], cut["last"]
     data = counts(output, stride, first, last, int(stop[1]))
     hashes = None if replay else {f: checksum(path/f) for f in FILES}
-    return hashes, first, last, data
+    return hashes, first, last, data, slot
 
 
 def report(path):
@@ -117,7 +125,8 @@ def report(path):
             and all(isinstance(inputs[k], str) and re.fullmatch("[a-f0-9]{64}", inputs[k])
                     for k in ("binary", "driver")),
             "unexpected inputs")
-    _, first, last, data = finish(path, case, stride, replay=True)
+    sessions = inputs.get("sessions", 0)
+    _, first, last, data, slot = finish(path, case, stride, replay=True, sessions=sessions)
     log = (path/"main.log").read_text(errors="replace")
     d3d9 = re.findall(r"Requested Presentation Parameters\s+info:\s+- Width:\s+(\d+)\s+info:\s+- Height:\s+(\d+)", log)
     buffers = re.findall(r"info:\s+Buffer size:\s+(\d+)x(\d+)", log)
@@ -127,7 +136,8 @@ def report(path):
                 last_d3d9_request=list(map(int, d3d9[-1])) if d3d9 else None,
                 last_swapchain=list(map(int, buffers[-1])) if buffers else None,
                 cpu_intervals=last-first-1, first=first+1, last=last-1,
-                measured_nonempty=bool(data["calls"]), counts=data)
+                measured_nonempty=bool(data["calls"]), counts=data,
+                **(dict(session_limit=sessions, session_slot=slot, physical_pad=False) if sessions else {}))
 
 
 def paired(sample, control):

@@ -1,6 +1,24 @@
 # Mac experiments for RAGE
 
-RAGE owns the technical Mac session. Coordinate one running game per Mac user. Use completed takes, native tests and offline analysis concurrently. Only Core operates the phone. Keep private inputs, builds, profiles and captures outside Git.
+Give each technical owner a separate build, configuration, isolated game tree and runs directory. RAGE owns the engine experiment. Other owners can run their own diagnostics. Only Core operates the phone. Keep private inputs, builds, profiles and captures outside Git.
+
+## Scheduling across checkouts
+
+The regular launcher and existing scripts keep exclusive access. An instrumented build accepts an explicit unattended request through `rage_run.py`.
+
+| Argument | Session |
+| --- | --- |
+| Omitted | Existing exclusive behaviour. Fail immediately if busy. |
+| `--sessions 1` | Queue for exclusive access. Use for timing, reference comparisons and reproducing a failure. |
+| `--sessions 2` to `--sessions 4` | Queue for a shared diagnostic. Use the capacity verified on this Mac. |
+
+Use the team launcher for the current local limit. Choose a lower limit or exclusive access if increasing contention changes a result. Test a new capacity by repeating the same verified scene on independent profiles. Compare actual overlap using `host_ms` from the same boot, scene triggers, observer coverage, total elapsed time, memory pressure and driver health. A queue of processes alone does not demonstrate simultaneous scene progress.
+
+With an explicit session count the host disables physical controllers including hotplug. Guest input injection remains available. Manual input, watches and video stay exclusive. The supervisor gives admission a separate `--wait` budget (600 seconds by default). Run time starts on admission. Cancel with the stop command for this profile even when waiting. A second supervisor using the same profile fails immediately.
+
+The [host](../../host_pc/visual/session_lock.h) shares the original per-user lock only for unattended diagnostics. A gate serializes admission, so a waiting exclusive job that holds the gate drains earlier jobs. Numbered locks bound concurrency. Each admitted process blocks higher slots above its requested capacity until exit. The kernel releases all locks on exit. Never delete a lock file to resolve contention.
+
+The reader checks the host receipt, physical input mode and slot range and includes the requested capacity in the input signature. A configured `dxvk` path also contributes its library digest. Verify actual library loading when changing builds. A shared receipt records permission to overlap. It cannot certify any timing comparison. Use `tools/macos/check_d3d9.sh --logical` to test the Apple DXVK addressing fix against the local Vulkan loader and ICD before a series. A device loss invalidates the take.
 
 ## First experiment
 
@@ -44,7 +62,12 @@ The runner prints the take directory when it starts. Wait for success before rea
 python3 -B tools/macos/rage_run_test.py
 python3 -B tools/macos/rage_report_test.py
 python3 -B tools/macos/scenes_test.py
+python3 -B tools/macos/session_test.py
 T=$(mktemp -d)
+clang -std=c11 -DGTA4_MAC_VISUAL=1 -DGTA4_FOLD8_CE=1 -I"$PREFIX/include/SDL2" \
+    -O1 -fsanitize=address,undefined -fno-sanitize-recover=all tools/macos/pad_test.c \
+    -L"$PREFIX/lib" -Wl,-rpath,"$PREFIX/lib" -lSDL2 -framework Foundation -o "$T/pad"
+"$T/pad"
 clang -std=c11 -DGTA4_FOLD8_CE=1 -Iruntime/core -O1 -fsanitize=address,undefined \
     -fno-sanitize-recover=all tools/macos/visibility_test.c -o "$T/visibility"
 "$T/visibility"
