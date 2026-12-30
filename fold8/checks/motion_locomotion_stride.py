@@ -265,22 +265,23 @@ def check(image, dll, memory, n, bind):
     # First two starts in city-stride-a1, speeds per 132 ms interval.
     # The log doesn't include gait or foot spacing. Vary them independently.
     for step in (16, 33, 50):
-        for foot, gait, delay, lock, flags in ((-.30, 3, 0, False, 16), (.30, 4, 0, False, 31),
-                                               (-.30, 3, 150, False, 16), (0., 3, 0, False, 16),
-                                               (.30, 2, 0, False, 16), (.30, 3, 0, True, 16),
-                                               (.30, 3, 0, False, 15)):
+        for foot, gait, delay, lock, flags, end in (
+                (-.30, 3, 0, False, 16, 580), (.30, 4, 0, False, 31, 580),
+                (-.30, 3, 150, False, 16, 580), (0., 3, 0, False, 16, 580),
+                (.30, 2, 0, False, 16, 580), (.30, 3, 0, True, 16, 580),
+                (.30, 3, 0, False, 15, 580), (-.30, 3, 0, False, 16, 220)):
             dll.gta4_stride_sample(0, 0, 0)
             memory[WORLD+6*64:WORLD+7*64] = matrix(12.2, 5+foot, 3.1)
             memory[PED+0x398:PED+0x39C] = words(C if lock else 0)
             y = peak = previous = 0.
             eligible = foot and gait >= 3 and not lock and flags & 16
             for t in range(-10*step, 580, step):
-                speed = .02 if t <= 0 else (.44, 1.33, 1.93, 2.44, 2.88)[(t-1)//132]
+                speed = .02 if t <= 0 or t > end else (.44, 1.33, 1.93, 2.44, 2.88)[(t-1)//132]
                 y += speed*step*.001
                 memory[MAT:MAT+64] = matrix(0, y, 0)
                 memory[PED+0xB80:PED+0xB84] = words(gait if t > delay else 1)
                 dll.gta4_stride_sample(PED, 1100+t, flags)
-                result = draw(None if eligible and delay < t < 440 else False)
+                result = draw(None if eligible and delay < t < min(440, end+150) else False)
                 if result[:32+48*7] != mem[OUT][:32+48*7] or result[32+48*10:] != mem[OUT][32+48*10:]:
                     raise ValueError("running start changed the trunk, feet or raised arm")
 
@@ -288,7 +289,9 @@ def check(image, dll, memory, n, bind):
                 if (abs(math.dist(a, b)-math.hypot(.25, .10)) > 1e-5 or
                         abs(math.dist(b, hand)-math.hypot(.29, .10)) > 1e-5 or
                         abs(hand[1]-previous) > .00155*step):
-                    raise ValueError("arm stretched or snapped into a late running start")
+                    raise ValueError(f"arm stretched or snapped at {t} ms of a {end} ms start")
+                if t > end and hand[1] > previous + 1e-5:
+                    raise ValueError("arm swung forward again after a cancelled start")
                 previous = hand[1]
                 peak = max(peak, -math.copysign(1, foot)*hand[1])
             if eligible and not (.08 if foot < 0 else .04) < peak < .18:
