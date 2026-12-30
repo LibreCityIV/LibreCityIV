@@ -1,5 +1,5 @@
 #pragma once
-/* Optional hands-on shelter take. Include after fold8_visual_shelter.h.
+/* Optional shelter takes. Include after fold8_visual_shelter.h.
  * The existing city cleanup owns fold_sign.brick. The shelter is never
  * claimed, marked, unpinned, damaged by script or passed to a native. */
 
@@ -71,11 +71,14 @@ static int fold_shelter_offer(struct fold_drive_call *d, uint32_t ms,
     if (holder) {
         if (!s->carried && holder==fd_state.ped) fold_shelter_parts(ms,"held");
         s->carried=holder==fd_state.ped;
+        s->departed=0;
         s->carried_ms=ms;
     } else if (s->carried) {
+        if (!s->departed) fold_shelter_parts(ms,"released");
+        s->departed=1;
         if (ms-s->carried_ms>1500) s->carried=0;
         else if (edge) {
-            s->carried=0;
+            s->carried=s->departed=0;
             fold_shelter_parts(ms,"contact");
             return 2;
         }
@@ -134,12 +137,126 @@ static inline int fold_dukes_step(struct fold_drive_call *d, uint32_t ms, uint32
     }
     int result=fold_shelter_offer(d,ms,x,y,ground_z);
     if (result==2) fold_sign.impact=ms;
-    if (result>0 && fold_sign.impact && ms-fold_sign.impact>=250) {
-        fold_sign.impact=0;
-        fold_shelter_parts(ms,"after");
+    /* A dropped brick and an unrecorded impact both need a control
+     * sample. Neither qualifies as a confirmed contact. */
+    int after=fold_sign.impact && ms-fold_sign.impact>=250;
+    if (result>0 && (after || (fold_sign.departed && !fold_sign.carried))) {
+        if (after) fold_sign.impact=0;
+        else fold_sign.departed=0;
+        fold_shelter_parts(ms,after ? "after" : "unconfirmed");
         fold_shelter_seen.probed=0;
         fold_shelter_glass(d,ms);
     }
     return d->failed ? -1 : result;
+}
+
+/* An isolated speed comparison for a take without manual input. One
+ * private brick per fresh scene. No pickup, weapon or scripted damage.
+ * The ordinary hands-on path above never calls this function. */
+static inline int fold_dukes_test(struct fold_drive_call *d, uint32_t ms, uint32_t elapsed,
+                                  int east, unsigned mode, int play) {
+    struct fold_sign_state *s=&fold_sign;
+    struct fold_sign_part *p=&s->brick;
+    const struct fold_shelter_site *site=&fold_dukes_stop;
+    if (!d || d->failed || play || (mode!=4 && mode!=8) || !fd_state.ped) return -1;
+    if (!elapsed && !s->mode) {
+        if (p->model || s->board.model) return -1;
+        s->mode=mode;
+        fold_shelter_observe_at(d,ms,site);
+    }
+    if (s->mode!=mode || fold_shelter_seen.site.model!=site->model) return -1;
+    if (s->phase==3) return 1;
+    if (elapsed<5000) return 0; /* Allow the stock street fade to finish. */
+    /* A stationary observer at +/-3 m never crosses the walking gate. */
+    if (!fold_shelter_seen.object && !fold_shelter_seen.retried) {
+        fold_shelter_seen.retried=1;
+        fold_shelter_pool(ms,rd32(GVA(0x01FC2C60u)),0);
+    }
+    uint32_t obj=fold_shelter_seen.object;
+    if (!obj || fold_sign_object(fold_shelter_seen.handle)!=obj) {
+        PASS953_LOG("dukes_test ms=%u event=no_object",ms);
+        return -1;
+    }
+    if (!p->model) {
+        static const uint32_t handlers[]={
+            FD_SIGN_MODEL,FD_SIGN_CREATE,FD_SIGN_DELETE,FD_SIGN_BODY,FD_SIGN_FREEZE,
+            FD_SIGN_INVINCIBLE,FD_SIGN_COLLISION,FD_SIGN_WAKE,FD_SIGN_DYNAMIC,
+            FD_SIGN_VELOCITY,FD_SIGN_RECORD,FD_SIGN_HOLDER,FD_SIGN_RETURN
+        };
+        for (unsigned i=0;i<sizeof(handlers)/sizeof(handlers[0]);++i)
+            if (!gta4_dispatch_lookup(handlers[i])) return -1;
+        p->model=0xfe520830u;
+        s->began=ms;
+        FD(REQUEST_MODEL,p->model);
+        return d->failed ? -1 : 0;
+    }
+    if (!p->object) {
+        if (ms-s->began>5000) return -1;
+        if (!FD(HAS_MODEL_LOADED,p->model)) return d->failed ? -1 : 0;
+        if (FD0(GET_MISSION_FLAG) || !FD(IS_CHAR_ON_FOOT,fd_state.ped) ||
+            fold_drive_out(d,FD_GET_CURRENT_CHAR_WEAPON,fd_state.ped) || d->failed) return -1;
+        fold_shelter_glass(d,ms);
+        /* The back wall is .70 m east of the centre. The walking survey
+         * deliberately stops halfway, so aim across the full width here.
+         * Never substitute the central post or the other pane. */
+        float side=east ? 1.f : -1.f, x=site->x, y=site->y-site->bay, z=site->probe_z;
+        float from=x+side*1.5f, to=x-side*1.5f;
+        struct fold_shelter_hit hit;
+        int group,bone;
+        uint32_t type;
+        if (fold_shelter_ray(d,from,y,z,to,y,z,&hit)!=1 || fabsf(hit.x-x)>.85f ||
+            fold_shelter_tag(hit.body,hit.part,&group,&bone,&type)!=6512 || group<=0) {
+            PASS953_LOG("dukes_test ms=%u event=no_target east=%d",ms,east);
+            return -1;
+        }
+        for (int j=-1;j<=1;j+=2) {
+            struct fold_shelter_hit edge;
+            float v=y+j*.10f;
+            if (fold_shelter_ray(d,from,v,z,to,v,z,&edge)!=1 ||
+                edge.part!=hit.part || fabsf(edge.x-hit.x)>.03f) return -1;
+        }
+        if (!fold_drive_vacant(d,x,y,site->z,1.8f,.75f)) return -1;
+        fold_shelter_parts(ms,"test_before");
+        if (!fold_sign_spawn(d,p,hit.x+side*.50f,y,z-.035f)) return -1;
+        fold_sign_unpin(d,p->handle);
+        FD(SIGN_RECORD,p->handle,1);
+        if (d->failed || !fold_trip_readable(p->object,0x16c) ||
+            rd8(p->object+0x150) || fold_shelter_contact(p->object,obj)!=0) return -1;
+        /* IDE length .215 m, centre .035 above origin. Aim for the
+         * same height over ~.39 m of free travel at either speed. */
+        float speed=mode==4 ? 3.f : 6.f;
+        FD(SIGN_VELOCITY,p->handle,FD_F(-side*speed),FD_F(0.f),FD_F(1.92f/speed));
+        if (d->failed) return -1;
+        PASS953_LOG("dukes_test ms=%u event=launch speed=%.1f east=%d bay=-1 "
+                    "part=%u tag=6512 x=%.4f",ms,speed,east,hit.part,hit.x);
+        s->began=s->last=ms;
+        s->phase=1;
+        return 1;
+    }
+    if (!fold_sign_owned(d,p) || !fold_trip_readable(p->object,0x16c)) return -1;
+    uint32_t age=ms-s->began;
+    if (s->phase==1 && age<=500 && ms!=s->last) {
+        int list=fold_shelter_contact(p->object,obj);
+        if ((age<=250 || list==1) && fold_sign_has_matrix(p->object)) {
+            uint32_t pos=rd32(p->object+0x20)+0x30;
+            PASS953_LOG("dukes_test ms=%u event=flight age=%u dt=%u list=%d x=%.4f y=%.4f z=%.4f",
+                        ms,age,ms-s->last,list,rdf32(pos),rdf32(pos+4),rdf32(pos+8));
+        }
+        if (ms-s->last>125 || list<0) s->clipped=1;
+        s->last=ms;
+        if (list==1 && !s->clipped) {
+            fold_shelter_parts(ms,"test_contact");
+            s->impact=ms;
+            s->phase=2;
+            return 2;
+        }
+    }
+    if ((s->phase==2 && ms-s->impact>=250) || (s->phase==1 && age>=750)) {
+        fold_shelter_parts(ms,s->phase==2 ? "test_after" : "test_unconfirmed");
+        fold_shelter_seen.probed=0;
+        fold_shelter_glass(d,ms);
+        s->phase=3;
+    }
+    return d->failed ? -1 : 1;
 }
 #endif

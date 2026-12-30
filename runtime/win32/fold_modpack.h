@@ -263,6 +263,18 @@ int gta4_win32_modpack_path(const char *relative, char *out, size_t capacity) {
     return 1;
 }
 
+/* A PS read through the host never passes through CE's FXC loader.
+ * Pin these exact bytes before passing them to D3D9. */
+int gta4_mac_xenon_code(void **out) {
+    char file[1024];
+    *out = NULL;
+    if (!g_pack || !g_pack->shaders) return 0;
+    int found = gta4_win32_modpack_path("update/common/shaders/ff_xenon.ps", file, sizeof(file));
+    if (found != 1) return found;
+    *out = pack_read(file, 852, "5540e57adf069805e44bc0f63285ad74e03a4cb392e811000eff963cfc0f8762");
+    return *out ? 1 : -1;
+}
+
 static int pack_read_only(const char *host) {
     if (!g_pack) return 0;
     size_t n = strlen(g_pack->root);

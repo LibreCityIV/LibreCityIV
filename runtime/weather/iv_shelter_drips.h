@@ -21,9 +21,14 @@ static inline uint32_t gta4_shelter_drips_start(struct fold_drive_call *d,
     /* The shelter observation already matched the live model. Aim 2 cm
      * beyond the sign.ide half-width (.728 m in queens_m, .906 m in
      * manhat08). Verify both sides even with a replacement WFT. */
-    float offset;
+    float offset, scale=1.f;
     switch (fold_shelter_seen.site.model) {
-        case 0x4bca75efu: offset=.75f; break; /* bm_busstop5 */
+        case 0x4bca75efu: /* bm_busstop5 */
+            offset=.75f;
+            /* A falling drop at the Dukes start occupies one pixel at
+             * 540p. Try the native scale on this loop only. */
+            scale=2.f;
+            break;
         case 0xd52508a6u: offset=.93f; break; /* bm_busstop7 */
         default: return 0;
     }
@@ -45,10 +50,10 @@ static inline uint32_t gta4_shelter_drips_start(struct fold_drive_call *d,
     memcpy(GTA4_PTR(d->ctx+96),name,sizeof(name));
     float lip=x+side*offset;
     uint32_t fx=FD(START_PTFX,d->ctx+96,FD_F(lip),FD_F(y),FD_F(roof.z-.06f),
-                   0,0,0,FD_F(1.f));
+                   0,0,0,FD_F(scale));
 #ifdef PASS953_LOG
-    PASS953_LOG("shelter_drips ms=%u part=%u x=%.4f y=%.4f roof_z=%.4f started=%d",
-                rd32(GVA(0x01B035B4u)),roof.part,lip,y,roof.z,!!fx);
+    PASS953_LOG("shelter_drips ms=%u part=%u x=%.4f y=%.4f roof_z=%.4f started=%d scale=%.2f",
+                rd32(GVA(0x01B035B4u)),roof.part,lip,y,roof.z,!!fx,scale);
 #endif
     return fx;
 }
@@ -61,9 +66,20 @@ static inline void gta4_shelter_drips_stop(struct fold_drive_call *d, uint32_t f
  * fold_shelter_step, once per tick of an opted-in walk. Only the first live
  * sample may cast rays or start a loop. Release on the street thread. */
 static struct {
-    uint32_t owner, fx;
+    uint32_t owner, fx, last_lookup;
     int checked;
 } shelter_drips;
+
+/* Outside the footprint fold_shelter_step skips the pool check and
+ * leaves a cached object. Revalidate only this slot at most 4 Hz. */
+static inline int gta4_shelter_drips_live(uint32_t obj, uint32_t owner) {
+    if (!obj || owner!=shelter_drips.owner) return 0;
+    if (fold_shelter_seen.last_list!=-2) return 1;
+    uint32_t now=rd32(GVA(0x01B035B4u));
+    if (now-shelter_drips.last_lookup<250u) return 1;
+    shelter_drips.last_lookup=now;
+    return pass953_object(rd32(GVA(0x01FC2C60u)),owner)==obj;
+}
 
 static inline void gta4_shelter_drips_release(struct fold_drive_call *d) {
     gta4_shelter_drips_stop(d,shelter_drips.fx);
@@ -73,7 +89,7 @@ static inline void gta4_shelter_drips_release(struct fold_drive_call *d) {
 static inline void gta4_shelter_drips_step(struct fold_drive_call *d, int from_east) {
     uint32_t obj=fold_shelter_seen.object, owner=fold_shelter_seen.handle;
     if (shelter_drips.checked) {
-        if (shelter_drips.fx && (!obj || owner!=shelter_drips.owner || !gta4_shelter_drips_wet())) {
+        if (shelter_drips.fx && (!gta4_shelter_drips_wet() || !gta4_shelter_drips_live(obj,owner))) {
             gta4_shelter_drips_stop(d,shelter_drips.fx);
             shelter_drips.fx=0;
         }
@@ -82,6 +98,7 @@ static inline void gta4_shelter_drips_step(struct fold_drive_call *d, int from_e
     if (!obj || d->failed) return;
     shelter_drips.checked=1;
     shelter_drips.owner=owner;
+    shelter_drips.last_lookup=rd32(GVA(0x01B035B4u));
     if (pass953_object(rd32(GVA(0x01FC2C60u)),owner)!=obj || !fold_trip_readable(obj,0x24)) return;
     uint32_t m=rd32(obj+0x20);
     if (!m || !fold_trip_readable(m,0x40)) return;
