@@ -12,7 +12,9 @@ export PYTHONPATH="$PWD/fold8/checks:$PWD/tools/motion:$PWD:${PYTHONPATH:-}"
 export LC_ALL=en_US.UTF-8
 export PYTHONDONTWRITEBYTECODE=1
 echo
-echo 'LIBERTY CITY    /    Брокер, Дюкс и Бохан  ·  04'
+echo 'LIBERTY CITY    /    Брокер, Дюкс и Бохан  ·  05'
+echo 'Подключите геймпад. После загрузки сделайте окно игры активным.'
+echo 'Четыре нажатия Enter дают пять минут свободной игры в Remake.'
 echo '1    Vanilla        Обычная IV в порте'
 echo '2    Enhanced       FusionFix №2 и Various Fixes'
 echo '3    Experimental   IV с изменениями поведения'
@@ -28,9 +30,10 @@ case "${choice:-4}" in
   *) exit 1 ;;
 esac
 echo
-echo '12   Свободная игра на Диллон-стрит, пешком или на машине'
+echo '12   Свободная игра в Брокере, пешком или на машине'
+echo '13   За руль у перекрёстка, одна минута'
 echo '11   Гидрант под эстакадой, закат'
-echo '1    Диллон-стрит ночью, одна минута пешком'
+echo '1    Ночная улица в Брокере, одна минута пешком'
 echo '2    Разбег и остановка'
 echo '3    Вывеска на тротуаре'
 echo '4    Уличный бой'
@@ -48,6 +51,11 @@ street=along
 rules=stock
 place=${choice:-12}
 case "$place" in
+  13) scene=parked; mode=$((own*7))
+      echo 'Пустой Sultan стоит чуть левее впереди. Подойдите к правой двери.'
+      echo 'Xbox   нажмите Y и дождитесь посадки. RT разгон, отпустите RT, тормозите LT.'
+      echo 'После остановки отпустите LT и нажмите Y для выхода.'
+      echo 'Посмотрите на светофор над дорогой до старта и после выхода.' ;;
   12) scene=avenue; mode=$((own*7))
       read -r -p 'Сколько минут играть?  1, 5 или 15 [5]  ' minutes
       case "${minutes:-5}" in 1|5|15) opts+=(--roam-minutes "${minutes:-5}") ;; *) exit 1 ;; esac
@@ -104,19 +112,23 @@ case "$place" in
      echo 'Идите по мокрому тротуару. Через несколько секунд мимо пешехода проедет машина.' ;;
   *) exit 1 ;;
 esac
-if (( own )) && [[ $scene == avenue || $scene == crossing ]]; then
+if (( own )) && [[ $scene == avenue || $scene == crossing || $scene == parked ]]; then
     host=$host-fight; rules=contact; opts+=(--left-only)
 fi
 if [[ $scene != play ]]; then opts+=(--hands-on --city-mode "$mode"); fi
 if (( pack )); then
-  echo '1    Облегчённый FF №2'
+  wet=0
+  if [[ $scene == rain || $scene == avenue || $scene == crossing || $scene == parked ]]; then
+    wet=1
+    echo '1    Облегчённый FF №2 с исправлением светофоров'
+  else
+    echo '1    Облегчённый FF №2'
+  fi
   echo '2    Тот же профиль со SMAA'
   echo '3    Тот же профиль с FXAA'
   echo '4    Гамма Xbox 360, темнее в тенях'
   echo '5    Объёмный туман'
-  wet=0
-  if [[ $scene == rain || $scene == avenue || $scene == crossing ]]; then
-    wet=1
+  if (( wet )); then
     echo '6    Дождь в свете фар, 4096 частиц'
     echo '7    Более густой дождь, 8192 частицы'
     echo '8    Ливень, 16 384 частицы'
@@ -135,6 +147,7 @@ if (( pack )); then
     echo '15   Очень высокие тени с фильтром CHSS'
     echo '16   Очень высокие тени без CHSS'
   fi
+  if (( wet )); then echo '17   Для сравнения с 1, прежний FF №2 без исправления светофоров'; fi
   read -r -p 'Графика [1]  ' gfx
   case "${gfx:-1}" in
     1) preset=shaders ;;
@@ -155,11 +168,15 @@ if (( pack )); then
         preset=sharp
         if [[ $gfx == 15 ]]; then preset=chss; fi
         opts+=(--high-shadows) ;;
+    17) ((wet)) || exit 1; preset=shaders ;;
     *) exit 1 ;;
   esac
+  if (( wet )) && [[ ${gfx:-1} != 17 ]]; then opts+=(--ff-emissive); fi
   opts+=(--mod-pack "$CITY_PACKS/ce-$preset-both")
 fi
-if [[ $place != 12 ]]; then echo 'На этой улице оставайтесь пешком. Для машины выберите место 12.'; fi
+if [[ $place != 12 && $place != 13 ]]; then
+  echo 'На этой улице оставайтесь пешком. Для машины выберите 12 или 13.'
+fi
 echo 'Загрузка занимает около минуты. Для выхода закройте окно.'
 echo 'Используется новая копия сохранения. Запись изображения и звука выключена.'
 # Respect an active capture. The Mac host also locks before starting.
