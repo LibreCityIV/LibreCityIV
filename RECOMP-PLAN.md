@@ -222,9 +222,9 @@ Follow the [zlib-ng bridge](runtime/native_overrides/zlib_ng_bridge.c) for priva
 
 The [M1 audit](fold8/STATUS.md#lab-visual) found that High textures alone restore nearby asphalt detail at a matched intersection. When a comparable parked-car view is available at a future milestone, check it from the same distance and angle. Preserve existing player settings.
 
-**If postprocessing is expensive.** Test the [PS12 specialization](fold8/checks/gpu_shader_post.py) behind one switch in the same APK. The [earlier three frames](fold8/evidence/gpu-post-check.csv) matched. The [drive comparison](fold8/evidence/gpu-triples.csv) has only four windows matched for speed and GPU frequency, about 6.8 seconds per variant. Those rows do not identify the active shader.
+**Postprocessing.** Prioritize the [256² composite after PS12](fold8/STATUS.md#lab-tail-repeat). An extra copy of the draw costs 1.14 ms at rest. Find the first real consumer or a complete overwrite across frames, camera changes, pause and story transitions. Preserve any output with uncertain use. Measure the opportunity on the road, checking both per-pass time and the whole frame. Keep [PS12](fold8/checks/gpu_shader_post.py) as a separate control.
 
-Verify the exact program, inputs and `c79.w = +1` before selecting it. Count activations and return to the original shader on any mismatch. Separate image readback from timed runs. Compare output channels, final and subsequent frames, camera cuts, headlights, rain, interiors, exposure, focus, changed materials and switching back. Track variant count, misses, GPU time and energy. Only then extend dependency analysis to expensive output channels using dxbc-spirv and SPIRV-Tools.
+For PS12 verify the exact program, inputs and `c79.w = +1` before selecting it. Count activations and return to the original shader on any mismatch. Separate image readback from timed runs. Compare output channels, final and subsequent frames, camera cuts, headlights, rain, interiors, exposure, focus, changed materials and switching back. Track variant count, misses, GPU time and energy. Only then extend dependency analysis to expensive output channels using dxbc-spirv and SPIRV-Tools.
 
 | Area | Work to authorize after attribution | Proof or reason to stop |
 | --- | --- | --- |
