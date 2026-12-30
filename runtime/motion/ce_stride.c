@@ -594,10 +594,12 @@ int gta4_stride_receive(uint32_t player, uint32_t actor, uint32_t result,
 }
 
 static int blend_hit(uint32_t task, uint32_t attacker, uint32_t expected) {
+    /* Hit_Hook_R plays at 1.2 in IV. Preserve its authored speed. */
+    const float playback = expected == 0x41b7e5cdu ? 1.2f : 1.f;
     if (!range_ok(task, 0x50, GTA4_PROT_RW) || rd32(task) != GVA(0x0186a96cu)
             || rd32(task+0x1c) != attacker || !rd8(task+0x21) || rd32(task+0x24)
             || rd32(task+0x34) == UINT32_MAX || rd32(task+0x38) == UINT32_MAX
-            || rd32(task+0x3c) || rdf32(task+0x40) != 0 || rdf32(task+0x44) != 1
+            || rd32(task+0x3c) || rdf32(task+0x40) != 0 || rdf32(task+0x44) != playback
             || rdf32(task+0x4c) != 1000.f) return 0;
     uint32_t result = rd32(task+0x14);
     if (!range_ok(result, 4, GTA4_PROT_READ) || rd32(result) != expected) return 0;
