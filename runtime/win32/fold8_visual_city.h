@@ -354,6 +354,9 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
     if (!city.began) {
         city.began=ms;
         PASS953_LOG("city_start ms=%u name=%s mode=%d across=%d",ms,name,city.mode,duel.across);
+        /* Observe the same vehicle-up ray that gates the water effect.
+         * rain_release stops the observation at teardown. */
+        if (city.scene==CITY_HYDRANT && !city.play) gta4_street_fx_probe(1);
         if (city.scene==CITY_PUDDLE && !city_puddle(d,ms,0)) {fold_drive_fail("puddle-floor");return;}
         if (city.scene==CITY_SHELTER) fold_shelter_observe(d,ms);
         if (city.scene==CITY_AVENUE) {
