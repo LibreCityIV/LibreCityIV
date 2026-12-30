@@ -23,22 +23,19 @@ static int fold_shelter_touch(uint32_t object) {
     return rd32(p+0xab4)==object ? 1 : fold_shelter_contact(p,object);
 }
 
-static void fold_shelter_observe(struct fold_drive_call *d, uint32_t ms) {
-    /* Same type, radius and model as the CE nearest-object query, restricted
-     * to live CObject slots. Reacquire on both calls. Model indices can move. */
+static int fold_shelter_pool(uint32_t ms, uint32_t pool, int dummy) {
     const uint32_t model=0xd52508a6u; /* bm_busstop7 */
-    fold_shelter_seen.object=0;
-    uint32_t pool=d && !d->failed ? rd32(GVA(0x01FC2C60u)) : 0;
-    if (!fold_trip_readable(pool,16)) goto unavailable;
+    if (!fold_trip_readable(pool,16)) return 0;
     uint32_t base=rd32(pool), tags=rd32(pool+4), n=rd32(pool+8), step=rd32(pool+12);
     if (!base || !n || n>65536 || step<0x30 || !fold_trip_readable(tags,n) ||
-        (uint64_t)n*step>UINT32_MAX-base || !fold_trip_readable(base,n*step)) goto unavailable;
+        (uint64_t)n*step>UINT32_MAX-base || !fold_trip_readable(base,n*step)) return 0;
     uint32_t chosen=0, handle=0, index=0, matrix=0;
     uint32_t page=0, size=0;
     float x=0,y=0,z=0;
     for (uint32_t i=0;i<n;++i) {
         uint32_t tag=rd8(tags+i), obj=base+i*step;
-        if ((tag&0x80) || (rd32(obj+0x28)&0x3c0)!=0x100) continue;
+        if ((tag&0x80) || (rd32(obj+0x28)&0x3c0)!=(dummy ? 0x140 : 0x100)) continue;
+        if (dummy && rd32(obj)!=GVA(0x0183F554u)) continue;
         uint32_t id=rd16(obj+0x2e);
         if (id>=0x8000) continue;
         /* GET_OBJECT_MODEL, 013947F0. */
@@ -63,20 +60,34 @@ static void fold_shelter_observe(struct fold_drive_call *d, uint32_t ms) {
         if (!(dx*dx+dy*dy+dz*dz<1.f)) continue;
         if (chosen) {
             PASS953_LOG("shelter_instance ms=%u state=ambiguous model=%08x",ms,model);
-            return;
+            return 1;
         }
         chosen=obj; handle=(i<<8)|tag; index=id; matrix=m;
         x=px; y=py; z=pz;
     }
-    if (!chosen || pass953_object(pool,handle)!=chosen) goto unavailable;
+    if (!chosen || pass953_object(pool,handle)!=chosen) return 0;
     float side=matrix ? rdf32(matrix+0x10) : 0.f;
     int valid=matrix && isfinite(side) && fabsf(side)<=1.001f;
-    fold_shelter_seen.object=chosen;
-    fold_shelter_seen.handle=handle;
-    PASS953_LOG("shelter_instance ms=%u state=found model=%08x index=%u handle=%u "
-                "x=%.5f y=%.5f z=%.5f matrix=%d m10=%.6f touch=%d",
-                ms,model,index,handle,x,y,z,valid,valid ? side : 0.f,fold_shelter_touch(chosen));
-    return;
-unavailable:
-    PASS953_LOG("shelter_instance ms=%u state=unavailable model=%08x",ms,model);
+    if (!dummy) {
+        fold_shelter_seen.object=chosen;
+        fold_shelter_seen.handle=handle;
+    }
+    float yaw=matrix ? 0.f : rdf32(chosen+0x1c);
+    PASS953_LOG("shelter_instance ms=%u state=%s model=%08x index=%u handle=%u "
+                "x=%.5f y=%.5f z=%.5f matrix=%d m10=%.6f touch=%d simple=%d yaw_rad=%.6f",
+                ms,dummy ? "dummy" : "found",model,index,handle,x,y,z,valid,valid ? side : 0.f,
+                dummy ? -1 : fold_shelter_touch(chosen),!matrix && isfinite(yaw),
+                isfinite(yaw) ? yaw : 0.f);
+    return 1;
+}
+
+static void fold_shelter_observe(struct fold_drive_call *d, uint32_t ms) {
+    /* Prefer a live CObject. CE 014E89A0 walks the second pool with the
+     * same tag rule. Its CDummyObject key is local to that pool and must
+     * never reach any object native, contact probe or throw. */
+    fold_shelter_seen.object=0;
+    if (d && !d->failed &&
+        (fold_shelter_pool(ms,rd32(GVA(0x01FC2C60u)),0) ||
+         fold_shelter_pool(ms,rd32(GVA(0x01FFD9ECu)),1))) return;
+    PASS953_LOG("shelter_instance ms=%u state=unavailable model=d52508a6",ms);
 }
