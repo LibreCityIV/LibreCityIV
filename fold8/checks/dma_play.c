@@ -17,6 +17,92 @@ static ALint offset(ALuint src) {
     return x;
 }
 
+static void check_recovery(uint64_t stale, uint64_t stopped, uint64_t refills,
+                           uint64_t requested, uint64_t queued) {
+    gta4_audio_dma_stats_t stats;
+    gta4_audio_get_dma_stats(&stats);
+    assert(stats.underruns == stale + refills);
+    assert(g_dma_recovery.stale_pulls == stale && g_dma_recovery.al_stopped == stopped);
+    assert(g_dma_recovery.stop_refills == refills);
+    assert(g_dma_recovery.silence_requested == requested && g_dma_recovery.silence_queued == queued);
+}
+
+static void check_report(void) {
+    FILE *f = tmpfile();
+    assert(f);
+    dma_report_locked(f);
+    rewind(f);
+    char line[512];
+    assert(fgets(line, sizeof(line), f) && fgetc(f) == EOF);
+    assert(!strncmp(line, "[audio/dma] rms_dbfs=", sizeof("[audio/dma] rms_dbfs=") - 1));
+    assert(strstr(line, " underruns=2 out_of_order=0 deadlocks=0 al_err=0"
+                        " stale_pulls=1 al_stopped=1 stop_refills=1"
+                        " silence_requested=5 silence_queued=5 output_xruns=na\n"));
+    fclose(f);
+}
+
+static void drain(ds_buffer_t *b, int expect_marker) {
+    float out[256 * 6 * 2];
+    assert(b->al_q_count == 6);
+    alcRenderSamplesSOFT(g_al_device, out, 256 * 6);
+    if (expect_marker) {
+        /* Verify at the loopback mixer, downstream of submission. Allow
+         * mixer latency at both edges of the first 256-frame buffer. */
+        int heard = 0;
+        for (unsigned i = 0; i < 512 * 2; i++) heard |= fabsf(out[i]) > 0.05f;
+        assert(heard);
+        for (unsigned i = 1024 * 2; i < 1536 * 2; i++) assert(fabsf(out[i]) < 0.001f);
+    }
+    ALint state = 0;
+    alGetSourcei(b->al_source, AL_SOURCE_STATE, &state);
+    assert(state == AL_STOPPED);
+    reclaim_stream_buffers_locked(b);
+    assert(!b->al_q_count && !g_dma_al_err);
+}
+
+static void check_restarts(ds_buffer_t *b) {
+    drain(b, 1);
+    /* With no queue there is no state query. A full refill then sees a
+     * stopped source but needs no extra silence and charges no underrun. */
+    dma_restart_locked(b, 0);
+    check_recovery(1, 1, 1, 5, 5);
+    for (int i = 0; i < 6; ++i) {
+        b->dma_slice_fresh[b->dma_pull_pos / b->dma_slice_bytes] = 1;
+        assert(dma_pull_one_slice_locked(b, 1));
+    }
+    dma_restart_locked(b, 0);
+    check_recovery(1, 2, 1, 5, 5);
+    alSourcePause(b->al_source);
+    dma_restart_locked(b, 6);
+    check_recovery(1, 2, 1, 5, 5);
+    drain(b, 0);
+
+    /* Both causes can coincide. A missing slot limits the silence added. */
+    assert(dma_pull_one_slice_locked(b, 1));
+    unsigned gap = (b->al_q_tail + 2) % GTA4_DS_STREAM_QUEUE_BUFS;
+    ALuint saved = b->al_queue_bufs[gap];
+    b->al_queue_bufs[gap] = 0;
+    dma_restart_locked(b, 0);
+    b->al_queue_bufs[gap] = saved;
+    assert(b->al_q_count == 3 && !g_dma_al_err);
+    check_recovery(2, 3, 2, 10, 7);
+    /* Another observation of the same stop, not a distinct outage. */
+    dma_restart_locked(b, 0);
+    assert(b->al_q_count == 6 && !g_dma_al_err);
+    check_recovery(2, 4, 3, 13, 10);
+
+    /* A rejected AL submission still advances the legacy software queue.
+     * Use a disposable copy so the normal resume check keeps a valid ring. */
+    ds_buffer_t bad = *b;
+    assert(!alIsBuffer(UINT32_MAX));
+    bad.al_queue_bufs[bad.al_q_tail] = UINT32_MAX;
+    assert(!dma_prime_silence_locked(&bad, 1));
+    ALint actual = 0;
+    alGetSourcei(b->al_source, AL_BUFFERS_QUEUED, &actual);
+    assert(actual == 6 && bad.al_q_count == 7 && g_dma_al_err == 1);
+    assert(alGetError() == AL_NO_ERROR);
+}
+
 static int pause_on_query(uint32_t event) {
     assert(event == 7 || event == 8);
     gta4_audio_set_paused(1);
@@ -164,6 +250,8 @@ int main(void) {
     wr32(sp + 16, DSBPLAY_LOOPING);
     CPU c = {.esp = sp};
     dsbuf_Play(&c);
+    assert(b->al_q_count == 8);
+    check_recovery(0, 0, 0, 0, 0);
     /* A secondary format change would mix incompatible queued OpenAL buffers.
      * The same PCM request must still reach a primary buffer. */
     const uint32_t wfx = 0x13000;
@@ -201,7 +289,9 @@ int main(void) {
     wr32(sp + 8, b->buf_bytes - 1);
     dsbuf_SetCurrentPosition(&c);
     uint32_t pos = b->dma_pull_pos;
-    dma_pull_one_slice_locked(b, 1);
+    assert(dma_pull_one_slice_locked(b, 1));
+    dma_restart_locked(b, 8);
+    check_recovery(1, 0, 0, 0, 0);
     printf("Play=%d->%d resume=%d seek=%u pulled=%llu\n", before, after, resumed, pos,
            (unsigned long long)b->dma_last_pull_bytes);
     int ok = before == 384 && after == before && resumed == before && preserved && pos == 7164 &&
@@ -243,6 +333,7 @@ int main(void) {
     uint64_t completed = b->stream_completed_bytes;
     alcRenderSamplesSOFT(g_al_device, samples, 384);
     b->src_bits = 16;
+    memset(GTA4_PTR(b->guest_buf_va), 0x20, b->dma_slice_bytes);
     assert(previous == 1 && dma_pull_one_slice_locked(b, 1));
     alGetSourcei(b->al_source, AL_BUFFERS_PROCESSED, &processed);
     assert(processed == 2);
@@ -250,7 +341,11 @@ int main(void) {
     alGetSourcei(b->al_source, AL_SOURCE_STATE, &state);
     assert(state == AL_PLAYING && b->stream_completed_bytes == completed + 1024 &&
            b->al_q_count == 6 && !g_dma_al_err);
+    check_recovery(1, 1, 1, 5, 5);
+    check_report();
+    check_restarts(b);
     check_resume(b);
+    check_recovery(0, 0, 0, 0, 0);
     munmap(g_gta4_mem_base, obj + 16384);
     return ok ? 0 : 1;
 }
