@@ -33,9 +33,9 @@ enum fold_sign_native {
 
 struct fold_sign_part { uint32_t model, handle, object; };
 static struct fold_sign_state {
-    struct fold_sign_part crate, board, brick;
+    struct fold_sign_part board, brick;
     uint32_t began, last, impact;
-    float x, y, floor, top;
+    float x, y, floor;
     unsigned mode;
     int phase, touched, rearmed, settled;
     uint32_t car, vehicle, sample_ms;
@@ -60,7 +60,7 @@ static int fold_sign_owned(struct fold_drive_call *d, const struct fold_sign_par
 }
 
 static void fold_visual_sign_finish(struct fold_drive_call *d) {
-    struct fold_sign_part *pieces[]={ &fold_sign.brick, &fold_sign.board, &fold_sign.crate };
+    struct fold_sign_part *pieces[]={ &fold_sign.brick, &fold_sign.board };
     for (unsigned i=0;i<sizeof(pieces)/sizeof(pieces[0]);++i) {
         struct fold_sign_part *p=pieces[i];
         if (fold_sign_owned(d,p)) {
@@ -92,26 +92,31 @@ static int fold_sign_spawn(struct fold_drive_call *d, struct fold_sign_part *p,
 
 /* The sign includes its own legs. The free take settled with its origin
  * .680 m above the road, well beyond the panel's IDE half-height .319.
- * Rock away and sideways about the right foot so the lean reads from -Y.
- * Absolute time avoids integrating a missed frame as an extra impulse. */
+ * Tip onto the right pair of feet. The left pair swings away from the
+ * player and lands on the road again, leaving the sign turned, not aloft. */
 static void fold_sign_swing(struct fold_drive_call *d, uint32_t elapsed) {
     struct fold_sign_state *s=&fold_sign;
     if (s->settled) return;
-    s->settled=elapsed>=1400;
+    s->settled=elapsed>=800;
     float t=.001f*(float)elapsed;
-    float a=.18f;
-    if (!s->settled) a+=expf(-3.9f*t)*(.44f*sinf(11.f*t)-.18f*cosf(11.f*t));
-    float roll=.8f*a, pitch=.35f*a;
-    float x=s->x+.46f*(1.f-cosf(roll))+.68f*sinf(roll);
-    float height=.46f*sinf(roll)+.68f*cosf(roll);
-    float y=s->y+.130136f*(1.f-cosf(pitch))+height*sinf(pitch);
-    float z=s->top+.130136f*sinf(pitch)+height*cosf(pitch);
+    float u=fminf(1.f,t/.8f);
+    float turn=u*u*(3.f-2.f*u);
+    float roll=0;
+    if (!s->settled) {
+        float a=.18f+expf(-3.9f*t)*(.44f*sinf(11.f*t)-.18f*cosf(11.f*t));
+        roll=.8f*a*(1.f-turn*turn);
+    }
+    float yaw=.21f*turn;
+    float arm=.46f*cosf(roll)-.68f*sinf(roll);
+    float x=s->x+.46f-arm*cosf(yaw);
+    float y=s->y+arm*sinf(yaw);
+    float z=s->floor+.46f*sinf(roll)+.68f*cosf(roll);
     uint32_t h=s->board.handle;
     FD(SIGN_MOVE,h,FD_F(x),FD_F(y),FD_F(z));
-    /* Rx(-pitch) Ry(roll). The lettering faces -Y in the spawn pose. */
+    /* Rz(-yaw) Ry(roll). The lettering faces -Y in the spawn pose. */
     float sr=sinf(.5f*roll), cr=cosf(.5f*roll);
-    float sp=sinf(.5f*pitch), cp=cosf(.5f*pitch);
-    FD(SIGN_QUATERNION,h,FD_F(-sp*cr),FD_F(cp*sr),FD_F(-sp*sr),FD_F(cp*cr));
+    float sy=sinf(.5f*yaw), cy=cosf(.5f*yaw);
+    FD(SIGN_QUATERNION,h,FD_F(sy*sr),FD_F(cy*sr),FD_F(-sy*cr),FD_F(cy*cr));
 }
 
 static void fold_sign_unpin(struct fold_drive_call *d, uint32_t h) {
@@ -158,8 +163,7 @@ static int fold_visual_sign_step(struct fold_drive_call *d, uint32_t ms, unsigne
         !FD(IS_CHAR_ON_FOOT,fd_state.ped)) return -1;
     if (!s->mode) {
         if (!isfinite(x) || !isfinite(y) || !isfinite(ground_z)) return -1;
-        /* A missing lifted handler aborts FoldDrive before its cleanup.
-         * Check every new dependency before acquiring either object. */
+        /* A missing lifted handler aborts FoldDrive before its cleanup. */
         static const uint32_t handlers[]={
             FD_SIGN_CREATE, FD_SIGN_DELETE, FD_SIGN_MODEL, FD_SIGN_BODY, FD_SIGN_FREEZE,
             FD_SIGN_INVINCIBLE, FD_SIGN_COLLISION, FD_SIGN_TOUCH, FD_SIGN_MOVE,
@@ -176,23 +180,16 @@ static int fold_visual_sign_step(struct fold_drive_call *d, uint32_t ms, unsigne
         s->x=x;
         s->y=y;
         s->floor=ground_z;
-        s->top=ground_z+.674f;
-        s->crate.model=0xCF2CAF3Au; /* cj_jojo_box1, single group and child */
         s->board.model=0x2A839A55u; /* caution_sign */
-        FD(REQUEST_MODEL,s->crate.model);
         FD(REQUEST_MODEL,s->board.model);
         return d->failed ? -1 : 0;
     }
     if (mode!=s->mode) return -1;
     if (!s->phase) {
         if (ms-s->began>5000) return -1;
-        if (!FD(HAS_MODEL_LOADED,s->crate.model) || !FD(HAS_MODEL_LOADED,s->board.model))
-            return d->failed ? -1 : 0;
-        if (!fold_drive_vacant(d,s->x,s->y+.65f,s->top,.85f,1.35f)) return -1;
-        /* One .969 x .807 m box, local Z bounds [-.320,+.351].
-         * Keep its near edge just behind the face of the sign. */
-        if (!fold_sign_spawn(d,&s->crate,s->x,s->y+.315f,s->floor+.320f) ||
-            !fold_sign_spawn(d,&s->board,s->x,s->y,s->top+.68f)) return -1;
+        if (!FD(HAS_MODEL_LOADED,s->board.model)) return d->failed ? -1 : 0;
+        if (!fold_drive_vacant(d,s->x,s->y+.65f,s->floor,.85f,1.35f)) return -1;
+        if (!fold_sign_spawn(d,&s->board,s->x,s->y,s->floor+.68f)) return -1;
         if (mode==3) {
             fold_sign_unpin(d,s->board.handle);
             if (d->failed) return -1;
@@ -203,7 +200,7 @@ static int fold_visual_sign_step(struct fold_drive_call *d, uint32_t ms, unsigne
     }
     if (ms==s->last) return s->phase;
     s->last=ms;
-    if (!fold_sign_owned(d,&s->board) || !fold_sign_owned(d,&s->crate)) return -1;
+    if (!fold_sign_owned(d,&s->board)) return -1;
     uint32_t h=s->board.handle;
     if (s->phase==3) return 3;
     int touch=!!FD(SIGN_TOUCH,fd_state.ped,h);
@@ -336,7 +333,7 @@ static inline void fold_visual_sign_watch(struct fold_drive_call *d, uint32_t ms
     float dx=x-s->x, dy=y-s->y;
     /* Even at peak tilt the mounted centre stays within 30 cm in plan. */
     if (!isfinite(x) || !isfinite(y) || !isfinite(z) ||
-        (dx*dx+dy*dy<.09f && z>s->top+.48f)) return;
+        (dx*dx+dy*dy<.09f && z>s->floor+.48f)) return;
     s->departed=1;
     PASS953_LOG("sign_departed ms=%u dx=%.2f dy=%.2f z=%.2f",ms,dx,dy,z);
     if (!npc || npc==fd_state.ped || !original ||
