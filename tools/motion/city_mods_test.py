@@ -101,15 +101,35 @@ class Content(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "complete FF2"):
                         mods.select(None,None,tier,provider,None,variant)
 
-    def test_isolated_profile_changes_only_one_digit(self):
+    def test_road_controls_only_change_the_intended_sources(self):
+        baseline = (b"[MISC]\r\nConsoleCarReflectionsAndDirt = 1  // cars\r\n"
+                    b"[FOG]\r\nVolFogFarClip = 4500.0   // metres\r\n")
+        self.assertEqual(set(mods.edits("pc-cars")), {mods.INI})
+        self.assertEqual(set(mods.edits("fog-1500")), {mods.INI, mods.SETTINGS})
+        self.assertEqual(mods.edits("fog-1500")[mods.SETTINGS], (mods.single_effect, "fog"))
+        for variant, (before, after, _) in mods.INI_EFFECTS.items():
+            good = mods.ini_setting(baseline, variant)
+            self.assertEqual(good, baseline.replace(before, after))
+            for bad in (b"", baseline*2, good, baseline.replace(before, before+b"0"),
+                        baseline+before.split()[0]+b"=1\r\n"):
+                with self.assertRaises(ValueError):
+                    mods.ini_setting(bad, variant)
+            with self.assertRaisesRegex(ValueError, "complete FF2"):
+                mods.select(None, None, "data", "both", None, variant)
+
+    def test_isolated_profile_changes_only_one_setting(self):
         baseline = (b"[FOG]\r\nVolumetricFog=0\r\n[MISC]\r\nSunShafts=0\r\n"
                     b"AmbientOcclusion= 0\r\nAntialiasing=0\r\nToneMapping=1\r\n"
                     b"[SHADOWS]\r\nShadowFilter=1\r\n")
         generated = set()
         for name in mods.EFFECTS:
             alternate = mods.single_effect(baseline, name)
-            self.assertEqual(len(baseline), len(alternate))
-            self.assertEqual(sum(a != b for a, b in zip(baseline, alternate)), 1)
+            if name == "pc-exposure":
+                self.assertEqual(alternate, baseline.replace(b"[MISC]\r\n",
+                                 b"[MISC]\r\nConsoleAutoExposure=0\r\n"))
+            else:
+                self.assertEqual(len(baseline), len(alternate))
+                self.assertEqual(sum(a != b for a, b in zip(baseline, alternate)), 1)
             generated.add(alternate)
             for bad in (b"", baseline*2, alternate):
                 with self.assertRaises(ValueError):
@@ -165,6 +185,26 @@ class Content(unittest.TestCase):
         mods.check_renderer(actual, opened)
         base = actual.rstrip()+" no_shift=1 bias=8 chss=0\n"
         mods.check_renderer(base, opened)
+        cars = base.replace("dirt=1", "dirt=0")
+        short = base.replace("fog=0", "fog=1").replace("volume=0", "volume=1")
+        mods.check_renderer(cars, opened, "pc-cars")
+        mods.check_renderer(short, opened, "fog-1500")
+        for sample, effect in ((cars, None), (base, "pc-cars"), (short, "pc-cars"),
+                               (short.replace("ratio=30000", "ratio=90000"), "fog-1500"),
+                               (short.replace("volume=1", "volume=0"), "fog-1500")):
+            with self.assertRaises(ValueError):
+                mods.check_renderer(sample, opened, effect)
+        shaders = opened+[root+"rage_postfx.fxc"]
+        console = base.rstrip()+" exposure=0.11111111\n"
+        pc = base.rstrip()+" exposure=0.0625\n"
+        mods.check_renderer(console, shaders)
+        mods.check_renderer(pc, shaders, "pc-exposure")
+        for text, files, effect in ((pc, shaders, None), (console, shaders, "pc-exposure"),
+                                    (pc, opened, "pc-exposure"), (base, shaders, "pc-exposure"),
+                                    (console+pc.splitlines()[-1], shaders, "pc-exposure"),
+                                    (pc.replace("0.0625", "nan"), shaders, None)):
+            with self.assertRaisesRegex(ValueError, "exposure"):
+                mods.check_renderer(text, files, effect)
         options = dict(scene_hour=21, high_shadows=True)
         timed = base.rstrip()+" shadows=4 clock=1 scene_h=21 scene_m=49 base_h=8 base_m=45\n"
         mods.check_renderer(timed, opened, **options)

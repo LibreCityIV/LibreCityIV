@@ -54,7 +54,7 @@ footer{margin-top:24px;padding-top:16px;border-top:1px solid var(--line)}
 @media(max-width:560px){body{font-size:15px}main{padding-top:14px}nav button,button,.side{font-size:14px;padding:7px 10px}nav{gap:6px;margin-bottom:12px}#question{font-size:16px}#help{display:none}header b{font-size:13px}}
 </style>
 <main>
-<header><b>IV　 Liberty City</b><span id="edition"></span></header>
+<header><b>IV　 Liberty City</b><a id="library" hidden href="../index.html">← Все сцены</a><span id="edition"></span></header>
 <h1 id="title"></h1>
 <p class="desc" id="intro"></p>
 <nav id="chapters" aria-label="Сюжеты"></nav>
@@ -154,12 +154,21 @@ function selectSide(j,same=true){
  }
  if(play)run()
 }
-function selectChapter(i){
+function selectChapter(i,initial=0,at=0){
  chapter=i;
  focusRegion(false);
  Array.from($("chapters").children).forEach((b,j)=>pressed(b,i===j));
  label("question",pair().question);label("note",pair().note);
- selectSide(0,false)
+ selectSide(initial,false);
+ if(at>0)jump(at)
+}
+function openChapter(){
+ const match=/^#([1-9]\d*)\/([12])\/(\d+(?:\.\d+)?)$/.exec(location.hash);
+ if(match){
+  const i=Number(match[1])-1,j=Number(match[2])-1,t=Number(match[3]);
+  if(t<meta.pairs[i]?.clips[j]?.seconds)return selectChapter(i,j,t)
+ }
+ selectChapter(meta.start||0)
 }
 video.onloadedmetadata=()=>{
  if(!Number.isFinite(video.duration)||Math.abs(video.duration-here().seconds)>.12)
@@ -199,6 +208,8 @@ for(const [i,row] of meta.pairs.entries()){
 for(const key of ["edition","title","intro","foot"])label(key,meta[key]);
 $("blind").hidden=!meta.blind;
 if(meta.blind)$("blind").href=meta.blind;
-selectChapter(meta.start||0)
+$("library").hidden=meta.library!==true;
+window.addEventListener("hashchange",openChapter);
+openChapter()
 </script>
 </html>

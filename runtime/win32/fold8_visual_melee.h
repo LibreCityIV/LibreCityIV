@@ -23,13 +23,13 @@ enum fold_duel_native {
 
 static struct fold_duel_state {
     uint32_t model, npc, object, weapon;
-    uint32_t born, start, release, next, fallen;
+    uint32_t born, start, release, next, fallen, watch;
     uint32_t last, answer, react;
     uint32_t health_ms, previous_player, previous_target;
     unsigned previous_h, previous_k;
     unsigned presses;
     int pad, button, counter, early, delayed, jab, right, reply, feint, transfer;
-    int street, across, exchange, play, hold_lock, guard_motion, run_in, entered;
+    int street, across, exchange, play, hold_lock, guard_motion, run_in, entered, arm_frames;
 } duel;
 
 /* Only the result (e.g. Block_High) survives into the task. Record the
@@ -80,6 +80,10 @@ void __wrap_L_01732050(CPU *c) {
 
 /* IV passes multiple candidate contacts for a single strike. A call alone
  * is not a hit. Keep the two history flags, then measure health separately. */
+#if defined(GTA4_MAC_CITY) && defined(GTA4_MAC_VISUAL)
+static int fold_shelter_tag(uint32_t body, unsigned part, int *group, int *bone,
+                            uint32_t *fragment);
+#endif
 void __real_L_01665A30(CPU *c);
 void __wrap_L_01665A30(CPU *c) {
     uint32_t npc=__atomic_load_n(&duel_participants[1],__ATOMIC_ACQUIRE);
@@ -88,9 +92,25 @@ void __wrap_L_01665A30(CPU *c) {
         const uint32_t sp=STACK_BASE(c)+c->esp, actor=rd32(sp+4), target=rd32(sp+8), hit=rd32(sp+12);
         if (((actor==player && target==npc) || (actor==npc && target==player)) &&
             fold_trip_readable(hit,0x54)) {
-            PASS953_LOG("duel_contact ms=%u npc=%d part=%u known=%u paired=%u",
-                rd32(GVA(0x01B035B4u)),actor==npc,(unsigned)rd16(hit+0x52),
-                (unsigned)rd8(sp+16),(unsigned)rd8(sp+20));
+            /* The same child number can denote different surfaces. Keep the
+             * material, witness point and normal used by this IV contact.
+             * Only resolve a bone on the target's own live fragment. */
+            unsigned part=rd16(hit+0x52);
+            int same=0, tag=-1;
+#if defined(GTA4_MAC_CITY) && defined(GTA4_MAC_VISUAL)
+            uint32_t body=fold_trip_readable(target,0x7b8) ? rd32(target+0x7b4) : 0;
+            if (body && body==rd32(hit) && fold_trip_readable(body,0x70) && rd32(body+12)==target) {
+                int group,bone;
+                uint32_t fragment;
+                same=1;
+                if (rd32(body+0x64)) tag=fold_shelter_tag(body,part,&group,&bone,&fragment);
+            }
+#endif
+            PASS953_LOG("duel_contact ms=%u npc=%d part=%u known=%u paired=%u mat=%u same_body=%d tag=%d "
+                        "point=%.4f,%.4f,%.4f normal=%.4f,%.4f,%.4f",
+                rd32(GVA(0x01B035B4u)),actor==npc,part,(unsigned)rd8(sp+16),(unsigned)rd8(sp+20),
+                (unsigned)rd8(hit+0x48),same,tag,rdf32(hit+16),rdf32(hit+20),rdf32(hit+24),
+                rdf32(hit+32),rdf32(hit+36),rdf32(hit+40));
         }
     }
     __real_L_01665A30(c);
@@ -110,6 +130,7 @@ static void fold_visual_melee_reset(void) {
 #ifdef GTA4_MAC_CITY
     __atomic_store_n(&duel_receive_npc,0,__ATOMIC_RELEASE);
     __atomic_store_n(&duel_trade,0,__ATOMIC_RELEASE);
+    if (duel.arm_frames) gta4_stride_probe_arm(0,0);
     if (duel.guard_motion) gta4_stride_guard(0,0,0,0);
 #endif
     duel_release_input();
@@ -366,6 +387,13 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
             if (!duel.street || duel.play || strcmp(hold,"1")) {fold_drive_fail("hold-input");return;}
             duel.hold_lock=1;
         }
+#ifdef GTA4_MAC_CITY
+        const char *frames=getenv("GTA4_MAC_ARM_FRAMES");
+        if (frames) {
+            if (!duel.street || duel.play || strcmp(frames,"1")) {fold_drive_fail("arm-input");return;}
+            duel.arm_frames=1;
+        }
+#endif
         const char *guard=getenv("GTA4_MAC_GUARD_MOTION");
         if (guard) {
 #ifdef GTA4_MAC_CITY
@@ -474,6 +502,10 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
     int block=!dead && FD(IS_CHAR_PLAYING_ANIM,npc,out,out+20);
     uint32_t own=duel_result(duel_object(ped)), other=duel_result(duel.object);
 #ifdef GTA4_MAC_CITY
+    /* Read the target's actual draw on the short left and its follow-through,
+     * even if all optional animation edits are off. */
+    if (duel.arm_frames)
+        gta4_stride_probe_arm(own==0x72f4ac31u || own==0x695f51e9u ? duel.object : 0,ms);
     if (duel.guard_motion) {
         /* Use only the first unarmed approach. A reaction also ends it,
          * including a hit the player takes without locking on. */
@@ -542,6 +574,18 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
      * correction to their input is allowed in this path. */
     if (duel.play) {
         if (h<=55 || ms-duel.start>=45000) s->complete=1;
+        return;
+    }
+    /* A head hit can leave a living opponent below 100 HP and out
+     * of melee. Watch IV's response without sending a follow-up at
+     * the floor. This is a recording cue, not a verdict on a KO. */
+    if (duel.exchange && (duel.watch || (!b && k<100))) {
+        if (!duel.watch) {
+            duel.watch=ms;
+            if (!duel.hold_lock) duel_release_input();
+            PASS953_LOG("duel_watch ms=%u held=%d",ms,duel.pad);
+        }
+        if (ms-duel.watch>=5500 || h<=55) s->complete=1;
         return;
     }
     /* Stop sending inputs at the deadline. The receiver can still be

@@ -67,6 +67,35 @@ static int rain_ground(struct fold_drive_call *d, float *v,float u,float r) {
     return 1;
 }
 
+/* The dry drive-by uses the same cast and lifetime, without the lights
+ * override, rain callbacks or a walker on the sidewalk. */
+static int street_driver(struct fold_drive_call *d,const float *v,float heading) {
+    struct fold_drive_state *s=&fd_state;
+    const uint32_t out=d->ctx+96;
+    wr32(out,0);
+    FD(CREATE_CAR,s->model,FD_F(v[0]),FD_F(v[1]),FD_F(v[2]+.55f),out,1);
+    s->car=rd32(out);
+    pass953.vehicle=pass953_object(rd32(GVA(0x01C722A4u)),s->car);
+    if (!rain_car(d) || fold_drive_out(d,FD_GET_DRIVER_OF_CAR,s->car)) {
+        fold_drive_fail("rain-car");return 0;
+    }
+    FD(SET_CAR_HEADING,s->car,FD_F(heading));
+    FD(SET_CAR_ON_GROUND_PROPERLY,s->car);
+    FD(CHANGE_CAR_COLOUR,s->car,27,27);
+    wr32(out,0);
+    FD(CREATE_CHAR_INSIDE_CAR,s->car,4,duel.model,out);
+    rain_take.driver=rd32(out);
+    rain_take.object=duel_object(rain_take.driver);
+    if (!rain_driver(d)) {fold_drive_fail("rain-driver");return 0;}
+    return 1;
+}
+
+static int street_driver_valid(struct fold_drive_call *d) {
+    uint32_t car=fd_state.car, driver=rain_take.driver;
+    return rain_car(d) && rain_driver(d) && !FD(IS_CHAR_DEAD,driver) &&
+           FD(IS_CHAR_SITTING_IN_CAR,driver,car) && fold_drive_out(d,FD_GET_DRIVER_OF_CAR,car)==driver;
+}
+
 static int rain_spawn(struct fold_drive_call *d) {
     struct fold_drive_state *s=&fd_state;
     const uint32_t out=d->ctx+96;
@@ -78,21 +107,7 @@ static int rain_spawn(struct fold_drive_call *d) {
         !fold_drive_vacant(d,v[0],v[1],v[2],2.35f,2.85f)) {
         fold_drive_fail("rain-occupied");return 0;
     }
-    wr32(out,0);
-    FD(CREATE_CAR,s->model,FD_F(v[0]),FD_F(v[1]),FD_F(v[2]+.55f),out,1);
-    s->car=rd32(out);
-    pass953.vehicle=pass953_object(rd32(GVA(0x01C722A4u)),s->car);
-    if (!rain_car(d) || fold_drive_out(d,FD_GET_DRIVER_OF_CAR,s->car)) {
-        fold_drive_fail("rain-car");return 0;
-    }
-    FD(SET_CAR_HEADING,s->car,FD_F(180.f));
-    FD(SET_CAR_ON_GROUND_PROPERLY,s->car);
-    FD(CHANGE_CAR_COLOUR,s->car,27,27);
-    wr32(out,0);
-    FD(CREATE_CHAR_INSIDE_CAR,s->car,4,duel.model,out);
-    rain_take.driver=rd32(out);
-    rain_take.object=duel_object(rain_take.driver);
-    if (!rain_driver(d)) {fold_drive_fail("rain-driver");return 0;}
+    if (!street_driver(d,v,180.f)) return 0;
     FD(FORCE_CAR_LIGHTS,s->car,2);
     wr32(out,0);
     FD(CREATE_CHAR,4,duel.model,FD_F(p[0]),FD_F(p[1]),FD_F(p[2]+1.f),out,1);
@@ -140,9 +155,7 @@ static int rain_scene(struct fold_drive_call *d,uint32_t ms) {
         if (!FD(HAS_MODEL_LOADED,duel.model) || !FD(HAS_MODEL_LOADED,s->model)) return 0;
         return rain_spawn(d);
     }
-    if (!rain_car(d) || !rain_driver(d) || !duel_owns(d) || FD(IS_CHAR_DEAD,duel.npc) ||
-        FD(IS_CHAR_DEAD,rain_take.driver) || !FD(IS_CHAR_SITTING_IN_CAR,rain_take.driver,s->car) ||
-        fold_drive_out(d,FD_GET_DRIVER_OF_CAR,s->car)!=rain_take.driver) {
+    if (!street_driver_valid(d) || !duel_owns(d) || FD(IS_CHAR_DEAD,duel.npc)) {
         fold_drive_fail("rain-actors");return 0;
     }
     if (!city.began) {

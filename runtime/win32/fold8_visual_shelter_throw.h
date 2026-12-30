@@ -181,7 +181,17 @@ static inline void fold_dukes_stand(float p[3], int east) {
     p[2]=fold_dukes_stop.z+1.06f;
 }
 
-/* Hands-on only. The caller owns the ordinary on-foot checks, game
+/* A stationary observer at +/-3 m never crosses the 1.8 m walking gate.
+ * If the street streamed a dummy, check the physical pool once, without
+ * passing the dummy handle to a CObject operation. */
+static void fold_dukes_recheck(uint32_t ms) {
+    if (!fold_shelter_seen.object && !fold_shelter_seen.retried) {
+        fold_shelter_seen.retried=1;
+        fold_shelter_pool(ms,rd32(GVA(0x01FC2C60u)),0);
+    }
+}
+
+/* Manual and recorded pickup. The caller owns the ordinary on-foot checks, game
  * input and fold_visual_sign_finish. No island visit or scripted walk.
  * 0 waiting, 1 active, 2 fresh contact after release, -1 stop. */
 static inline int fold_dukes_step(struct fold_drive_call *d, uint32_t ms, uint32_t elapsed,
@@ -190,6 +200,12 @@ static inline int fold_dukes_step(struct fold_drive_call *d, uint32_t ms, uint32
     if (!d || d->failed || !fd_state.ped || (offer!=0 && offer!=1)) return -1;
     if (!elapsed) fold_shelter_observe_at(d,ms,site);
     if (fold_shelter_seen.site.model!=site->model) return -1;
+    if (!fold_shelter_seen.object && !fold_shelter_seen.retried) {
+        /* Allow the street to settle as for the walking scene. The
+         * recorded approach starts at 3300 ms and needs a loose brick. */
+        if (elapsed<1500) return 0;
+        fold_dukes_recheck(ms);
+    }
     fold_shelter_step(d,ms);
     if (!fold_shelter_seen.object) return fold_shelter_seen.retried ? -1 : 0;
     if (offer && !fold_dukes_display(d,ms)) return -1;
@@ -241,11 +257,7 @@ static inline int fold_dukes_test(struct fold_drive_call *d, uint32_t ms, uint32
     if (s->mode!=mode || fold_shelter_seen.site.model!=site->model) return -1;
     if (s->phase==3) return 1;
     if (elapsed<5000) return 0; /* Allow the stock street fade to finish. */
-    /* A stationary observer at +/-3 m never crosses the walking gate. */
-    if (!fold_shelter_seen.object && !fold_shelter_seen.retried) {
-        fold_shelter_seen.retried=1;
-        fold_shelter_pool(ms,rd32(GVA(0x01FC2C60u)),0);
-    }
+    fold_dukes_recheck(ms);
     uint32_t obj=fold_shelter_seen.object;
     if (!obj || fold_sign_object(fold_shelter_seen.handle)!=obj) {
         PASS953_LOG("dukes_test ms=%u event=no_object",ms);

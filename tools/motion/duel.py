@@ -126,6 +126,76 @@ def fall_summary(events):
                 wrist_step=wrist_step(fall, events["duel_pose"]))
 
 
+def street_props(events, name):
+    """Keep live objects distinct from apparent placements in the dummy pool."""
+    model = f"{model_id(name[:-4]):08x}"
+    scans = events.get("street_scan", [])
+    limits = [events[k][0]["ms"] for k in ("city_start", "city_end")]
+    bench.require([r["ms"] for r in scans] == limits and all(
+        r["model"] == model and r["objects"] == r["dummies"] == "1" for r in scans),
+        "incomplete street prop observation")
+    seen = set()
+    props = events.get("street_prop", [])
+    for row in props:
+        key = row["ms"], row["dummy"], row["handle"]
+        bench.require(row["ms"] in limits and row["model"] == model and row["dummy"] in ("0", "1")
+                      and key not in seen and all(math.isfinite(float(row[k])) for k in "xyz"),
+                      "invalid street prop placement")
+        seen.add(key)
+    return props
+
+
+def exchange_watch(events, hold_lock=False):
+    """Audit the recording cue separately from IV's zero-health or death path."""
+    rows = events["duel"]
+    falls = events.get("duel_fall", [])
+    cue = next((r["ms"] for r in rows if (not falls or r["ms"] < falls[0]["ms"]) and
+                r["fight"] in ("10", "00") and 0 < int(r["hp"].split(",")[1]) < 100), None)
+    markers = events.get("duel_watch", [])
+    if cue is None:
+        bench.require(not markers, "unexpected end of exchange")
+        return None
+    bench.require(len(markers) == 1 and markers[0]["ms"] == cue and
+                  markers[0]["held"] == str(int(hold_lock)), "missing exchange release")
+    bench.require(all(r["ms"] < cue for r in events["duel_key"]), "input after end of exchange")
+    elapsed = rows[-1]["ms"] - cue
+    bench.require(elapsed >= 5500 or int(rows[-1]["hp"].split(",")[0]) <= 55,
+                  "short exchange follow-through")
+    return dict(start=cue, elapsed=elapsed)
+
+
+def contact_surfaces(events):
+    """Keep candidate surfaces separate from actual loss of health in the same game tick."""
+    hits = events.get("duel_contact", [])
+    fields = {"mat","same_body","tag","point","normal"}
+    if not any(fields.intersection(r) for r in hits):
+        return None  # Older takes only recorded the part number.
+    rows = events["duel"]
+    losses = {}
+    for before, after in zip(rows, rows[1:]):
+        for i, (a, b) in enumerate(zip(before["hp"].split(","), after["hp"].split(","))):
+            if int(a) > int(b):
+                losses[after["ms"],i] = int(a)-int(b)
+    groups = {}
+    for r in hits:
+        bench.require(fields.issubset(r) and r["npc"] in ("0","1") and r["known"] in ("0","1")
+                      and r["same_body"] in ("0","1") and 0 <= int(r["mat"]) <= 255 and
+                      -1 <= int(r["tag"]) < 65536 and (r["tag"] == "-1" or r["same_body"] == "1"),
+                      "invalid contact surface")
+        point = tuple(map(float,r["point"].split(",")))
+        normal = tuple(map(float,r["normal"].split(",")))
+        bench.require(len(point) == len(normal) == 3 and all(map(math.isfinite,point+normal)),
+                      "invalid contact vector")
+        if r["known"] == "0":
+            # npc is the attacker. Do not select a single cause when IV
+            # reported multiple contacts for the same target in a tick.
+            groups.setdefault((r["ms"],1-int(r["npc"])),[]).append(
+                dict(part=int(r["part"]),material=int(r["mat"]),same_body=r["same_body"]=="1",
+                     bone_tag=int(r["tag"]),point=point,normal=normal))
+    return [dict(ms=ms,target="npc" if i else "player",loss=losses.get((ms,i),0),surfaces=surfaces)
+            for (ms,i),surfaces in groups.items()]
+
+
 def summarize(events, trial, after_block=False, feint=False, *, contact=False):
     iv_trial.startup(events, "stock")
     bench.require(len(events["duel_spawn"]) == 1, "expected one scripted opponent")
@@ -161,6 +231,7 @@ def summarize(events, trial, after_block=False, feint=False, *, contact=False):
                 straight_to_guard_ms=[r["ms"] for r in straight if r["after"] == intro],
                 pose_samples=len(events["duel_pose"]), contacts=len(events["duel_contact"]),
                 fresh_ms=[r["ms"] for r in events["duel_contact"] if r["known"] == "0"],
+                contact_ticks=contact_surfaces(events),
                 health_change_ms=changes, fall=fall_summary(events),
                 health=[rows[0]["hp"],rows[-1]["hp"]])
 
@@ -197,7 +268,7 @@ def input_hooks(symbols, mode, adaptive):
 
 OPPONENTS = {"factory": "M_M_FACTORY_01", "bouncer": "M_Y_BOUNCER_01", "builder": "M_Y_CONSTRUCT_01"}
 CITY_LIMITS = {"stride": 31, "sign": 4, "rain": 127, "shelter": 1, "dukes": 16,
-               "crossing": 47, "avenue": 39, "puddle": 2}
+               "crossing": 47, "avenue": 39, "puddle": 2, "hydrant": 0}
 RAIN_ACTORS = ("rain", "crossing")
 WET_STREETS = (*RAIN_ACTORS, "avenue", "puddle")
 
@@ -340,6 +411,53 @@ def dukes_display(events, parts, physical):
     return [int(setting["right"]), int(setting["left"])]
 
 
+def hydrant_result(events, start, end, across, manual):
+    """Report independent evidence. Missing bodies and occlusion never count as a clear ray."""
+    site, = events["hydrant_site"]
+    fixture, = events["shelter_instance"]
+    drive, = events["hydrant_drive"]
+    touches = events.get("hydrant_touch", [])
+    walk = events.get("hydrant_walk", [])
+    bench.require(site["gap"] == ("2.75" if across == "1" else "0.65") and
+                  site["ms"] <= start["ms"] < fixture["ms"] < drive["ms"] < end["ms"] and
+                  fixture["state"] == "found" and fixture["model"] == "57f336ca" and
+                  fixture["index"] == "1031" and math.dist([float(fixture[k]) for k in ("x","y","z")],
+                  [934.64178,-562.13879,13.04]) < .2, "wrong curb object")
+    bench.require(len(walk) == int(end["commands"]) <= int(not manual) and
+                  all(drive["ms"] < r["ms"] < end["ms"] for r in walk) and
+                  not events.get("rain_pass") and not events.get("duel_key"), "unexpected street input")
+    handle = fixture["handle"]
+    probes, parts = events["hydrant_probe"], events["shelter_parts"]
+    order = ["before"] + (["contact"] if touches else []) + ["after","late"]
+    bench.require([r["event"] for r in probes] == order and
+                  [(r["ms"],r["event"]) for r in parts] == [(r["ms"],r["event"]) for r in probes] and
+                  probes[0]["ms"] == fixture["ms"] and drive["ms"] < probes[-2]["ms"] < probes[-1]["ms"]
+                  <= end["ms"] and all(r["ray"] in ("-2","-1","0","1") for r in probes) and
+                  len(touches) <= 1 and all(r["handle"] == handle and
+                  drive["ms"] <= r["ms"] == probes[1]["ms"] < probes[-2]["ms"] for r in touches),
+                  "inconsistent curb observations")
+    masks = []
+    for r in parts:
+        if r.get("state") == "unknown":
+            masks.append(None)
+            continue
+        n, mask = int(r["n"]), int(r["live"],16)
+        bench.require(r["handle"] == handle and 0 < n <= 64 and 0 <= mask < 1<<n, "invalid hydrant slots")
+        masks.append(mask)
+    lost = None
+    if None not in (masks[0],*masks[-2:]) and parts[0]["n"] == parts[-2]["n"] == parts[-1]["n"]:
+        lost = (masks[0] & ~(masks[-2] | masks[-1])).bit_count()
+    cars = events["hydrant_car"]
+    bench.require(cars and all(r["fall"] in ("0","1") and r["rise"] in ("0","1") and
+                  start["ms"] < r["ms"] <= end["ms"] and all(math.isfinite(float(r[k]))
+                  for k in ("x","y","z","speed","heading")) for r in cars) and
+                  any(drive["ms"] <= r["ms"] < probes[-2]["ms"] and float(r["speed"]) >= 5
+                      for r in cars), "no moving car")
+    return dict(listed_contact=bool(touches), lost_slots=lost, walk=bool(walk),
+                clear_ray=[probes[i]["ray"] for i in (0,-2,-1)] == ["1","0","0"],
+                ragdoll=any(r["fall"] == "1" for r in cars))
+
+
 def city_result(events, street, name, mode, *, hands_on=False, sunset=False, display_glass=False):
     bench.require(display_glass == bool(events.get("dukes_display")) and
                   (not display_glass or name == "dukes" and mode in (1,3,4,8,16)),
@@ -392,6 +510,8 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False, dis
     bench.require((name in ("stride", "crossing", "avenue") and mode) or not moves, "unexpected skin changes")
     summary = dict(elapsed_ms=duration, palettes=moves, sign_contacts=len(events.get("sign_touch", [])),
                    detached=bool(events.get("sign_release")), departed=bool(events.get("sign_departed")))
+    if name == "hydrant":
+        summary.update(hydrant_result(events, start, end, across, hands_on))
     if name == "puddle":
         from scenes import water
         left, = events["puddle_start"]
@@ -518,6 +638,8 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False, dis
                       "unexpected Dukes placement")
         summary["physical_shelter"] = bool(physical)
         summary["brick_ready"] = any(p["event"] == "ready" for p in parts)
+        if hands_on and mode & 1:
+            bench.require(summary["brick_ready"], "missing loose brick at the Dukes shelter")
         summary["brick_held"] = any(p["event"] == "held" for p in parts)
         summary["brick_released"] = "released" in sequence
         summary["brick_contact"] = any(p["event"] == "contact" for p in parts)
@@ -736,7 +858,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         street=None, opponent="factory", wave=False, left_only=False, city_mode=None,
         hold_lock=False, guard_motion=0, layer=None, mod_pack=None, watch=None, sunset=False,
         hands_on=False, run_in=False, scene_clock=False, high_shadows=False, foot_frames=False,
-        display_glass=False):
+        display_glass=False, arm_frames=False):
     bench.require("GTA4_MAC_MANUAL" not in os.environ, "unset GTA4_MAC_MANUAL")
     bench.require(not out.is_symlink(), "use a new directory")
     out = out.resolve()
@@ -756,6 +878,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     bench.require(drill != "play" or (street and not wave), "use --input play with --street and no --wave")
     bench.require(not run_in or drill == "play", "use --run-in only with --input play")
     city = drill in CITY_LIMITS
+    bench.require(not arm_frames or (street and not city and drill != "play" and
+                  " T _gta4_stride_probe_arm\n" in symbols), "arm frames require a recorded street fight on a city host")
     bench.require(not foot_frames or (drill == "puddle" and not hands_on),
                   "foot frames require a recorded puddle walk")
     if display_glass:
@@ -765,7 +889,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     bench.require(not (hands_on and drill == "shelter"), "shelter is a scripted map comparison")
     bench.require(not hands_on or (city and street and not wave and not watch),
                   "use --hands-on only on a street without --wave or --watch-member")
-    bench.require(not sunset or drill in ("sign", "stride", "shelter", "dukes"), "use --sunset for a dry street")
+    bench.require(not sunset or drill in ("sign", "stride", "shelter", "dukes", "hydrant"), "use --sunset for a dry street")
     bench.require(not hold_lock or (street and drill != "play" and not city),
                   "hold LT only in a scripted street fight")
     bench.require(not guard_motion or (guard_motion in range(1,128) and street and not city and
@@ -801,7 +925,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
                                                    "GTA4_MAC_HOLD_LOCK", "GTA4_MAC_GUARD_MOTION",
                                                    "GTA4_MAC_SUNSET", "GTA4_MAC_RUN_IN", "FOLD_MOD_WATCH",
                                                    "GTA4_MAC_FF_SCENE_CLOCK", "GTA4_MAC_FF_HIGH_SHADOWS",
-                                                   "GTA4_MAC_FOOT_TRACE", "GTA4_MAC_DISPLAY_GLASS")),
+                                                   "GTA4_MAC_FOOT_TRACE", "GTA4_MAC_DISPLAY_GLASS",
+                                                   "GTA4_MAC_WATCH_PROP", "GTA4_MAC_ARM_FRAMES")),
                   "choose street options on the command line")
     if watch is not None:
         city_mods.watch_name(watch)
@@ -850,6 +975,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         inputs["sunset"] = sunset
         inputs["hands_on"] = hands_on
         inputs.update(settings)
+    if arm_frames:
+        inputs["arm_frames"] = True
     if watch:
         inputs["member"] = watch
     if same_sample:
@@ -861,12 +988,16 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         environment["GTA4_MAC_MODS"] = str(mod_pack.resolve())
     if watch:
         environment["FOLD_MOD_WATCH"] = watch
+        if drill == "stride" and watch.lower().endswith(".wft"):
+            environment["GTA4_MAC_WATCH_PROP"] = f"{model_id(watch[:-4]):08x}"
     if sunset:
         environment["GTA4_MAC_SUNSET"] = "1"
     if high_shadows:
         environment["GTA4_MAC_FF_HIGH_SHADOWS"] = "1"
     if scene_clock:
         environment["GTA4_MAC_FF_SCENE_CLOCK"] = "1"
+    if arm_frames:
+        environment["GTA4_MAC_ARM_FRAMES"] = "1"
     if foot_frames:
         environment["GTA4_MAC_FOOT_TRACE"] = "1"
     if display_glass:
@@ -909,6 +1040,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         events = iv_trial.parse(log.splitlines())
         if city:
             summary = city_result(events, street, drill, city_mode, sunset=sunset, display_glass=display_glass)
+            if "GTA4_MAC_WATCH_PROP" in environment:
+                summary["placements"] = street_props(events, watch)
             if drill == "puddle":
                 if not foot_frames:
                     bench.require(not events.get("foot_capture") and not events.get("ripple_pixels")
@@ -924,6 +1057,12 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         else:
             summary = summarize(events, *guard.options(mode), contact=mode in guard.SLIP_HOOK)
             check_view(events, street, opponent, hold_lock, guard_motion)
+            if drill == "exchange":
+                summary["watch"] = exchange_watch(events, hold_lock)
+            if arm_frames:
+                summary["arm_frames"] = len({r["host_frame"] for r in events.get("duel_arm", [])})
+            else:
+                bench.require(not events.get("duel_arm"), "unexpected arm recording")
             if guard_motion:
                 summary["guard_palettes"] = int(events["duel_guard"][-1]["applied"])
             if guard_motion & EDGES:
@@ -968,6 +1107,7 @@ if __name__ == "__main__":
     p.add_argument("--sunset", action="store_true", help="sunny 17:49 control for a dry street")
     p.add_argument("--scene-clock", action="store_true", help="use CE forced time for FF weather too")
     p.add_argument("--foot-frames", action="store_true", help="capture the first valid puddle step, may stall")
+    p.add_argument("--arm-frames", action="store_true", help="trace NPC arm matrices during a short left, may stall")
     p.add_argument("--display-glass", action="store_true",
                    help="try IV shop-window strength on two upper panels in a private Dukes brick scene")
     p.add_argument("--high-shadows", action="store_true", help="request and verify CE Very High shadows")
@@ -986,7 +1126,8 @@ if __name__ == "__main__":
                    "or a recorded IV collision test (4 slow, 8 fast, 16 controller replay). "
                    "Crossing 0 original, 47 rain plus gait and contact melee. Both use a free sign. "
                    "Avenue with native traffic and no staged actors: 0 original, 39 enhanced. "
-                   "Puddle 0 original, 1 foot rings, 2 stronger rings, recorded or hands-on")
+                   "Puddle 0 original, 1 foot rings, 2 stronger rings, recorded or hands-on. "
+                   "Hydrant 0 uses a real curb object. Across shifts the driver away from it.")
     p.add_argument("--street", choices=("along", "across"), help="IV camera and normal targeting at 960 x 540")
     p.add_argument("--opponent", choices=OPPONENTS, default="factory")
     p.add_argument("--wave", action="store_true", help="save the game's OpenAL mix in the private take")
@@ -1005,7 +1146,8 @@ if __name__ == "__main__":
                        city_mode=args.city_mode, hold_lock=args.hold_lock, guard_motion=args.guard_motion,
                        layer=args.layer, mod_pack=args.mod_pack, watch=args.watch_member, sunset=args.sunset,
                        hands_on=args.hands_on, run_in=args.run_in, scene_clock=args.scene_clock,
-                       high_shadows=args.high_shadows, foot_frames=args.foot_frames, display_glass=args.display_glass)
+                       high_shadows=args.high_shadows, foot_frames=args.foot_frames, display_glass=args.display_glass,
+                       arm_frames=args.arm_frames)
         print(json.dumps(observed, indent=2))
     except (OSError, ValueError, RuntimeError, KeyError, TypeError, IndexError, subprocess.SubprocessError) as error:
         p.error(str(error))

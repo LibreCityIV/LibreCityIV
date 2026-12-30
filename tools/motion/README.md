@@ -19,6 +19,11 @@ cue from the captured frame times and the trim, since the guest clock and
 the delivered video do not start together. Keep the original questionnaire
 and anonymous takes unchanged. This page embeds the key even when hidden.
 
+A link ending in `#2/1/4.37` opens the second pair, first clip, paused
+at 4.37 seconds of exported time. Invalid cues fall back to the normal
+opening clip. A cue never reveals the labels. For a set of galleries with
+a shared parent `index.html`, set `library=True` in the deck to link back.
+
 For private exports outside the clone, use the following Python fragment
 from the repository root. Replace the sample cues with observed events.
 Use adjacent local MP4 files and an optional sibling questionnaire.
