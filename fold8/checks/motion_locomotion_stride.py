@@ -249,6 +249,64 @@ def check(image, dll, memory, n, bind):
                         raise ValueError("lock interrupted or amplified an existing stop")
                     previous = head
     print("target before stop, during lean and release passed")
+    # In the street preview LT can precede the player's first action.
+    # Turn to face the opponent while braking across the previous heading.
+    for step in (16, 33, 50):
+        for speed, rival, delay, side, expected in (
+                (3.6, 1, 0, 1, True), (3.6, 1, 100, -1, True),
+                (3.6, 0, 0, 1, False), (1.5, 1, 0, 1, False), (3.6, 1, 500, 1, False)):
+            dll.gta4_stride_guard(0, 0, 0, 0)
+            memory[PED+0x398:PED+0x39C] = words(0)
+            for i in range(-12, 1):
+                memory[MAT:MAT+64] = matrix(side*speed*i*step*.001, 0, 0)
+                dll.gta4_stride_approach(PED, 1000+i*step, 0)
+            draw(False)
+            memory[PED+0x398:PED+0x39C] = words(C)
+            coast = (delay//step)*step
+            for t in range(step, coast+1, step):
+                memory[MAT:MAT+64] = matrix(side*speed*t*.001, 0, 0)
+                dll.gta4_stride_approach(PED, 1000+t, rival)
+                draw(False)
+            # Sample the apex, then let go and re-lock without running.
+            apex = round(140/step)*step
+            for t in range(step, 440, step):
+                target = t < 300 or t >= 370
+                memory[PED+0x398:PED+0x39C] = words(C if target else 0)
+                dll.gta4_stride_approach(PED, 1000+coast+t, rival and target)
+                if expected and t == apex:
+                    result = draw(True)
+                    head = struct.unpack_from("<12f", result, 32+4*48)
+                    if not .080 < side*head[3] < .085 or abs(head[7]) > .0001:
+                        raise ValueError(f"unexpected stance entry {head}")
+                    if side < 0:
+                        # The opening jab owns the pose, even at peak lean.
+                        dll.gta4_stride_guard(PED, 1000+coast+t+step, 0xC43CA0E8, 3)
+                        draw(False)
+                        dll.gta4_stride_guard(PED, 1000+coast+t+2*step, 0x2A8B556E, 3)
+                        draw(False)
+                        dll.gta4_stride_guard(PED, 1000+coast+t+3*step, 0x2A8B556E, 3)
+                        draw(True)
+                        break
+                elif not expected or t >= 280:
+                    draw(False)
+        print("approach", step, "ms, both sides, walk, wrong target, late stop and re-lock passed")
+    # First city stop, segment speeds interpolated on the 33 ms tick.
+    # Change direction during the same interval for the negative control.
+    for turn in (False, True):
+        dll.gta4_stride_guard(0, 0, 0, 0)
+        x = y = 0.
+        for i, speed in enumerate([3.83]*9 + [3.91]*4 + [2.44]*4 + [1.33]*4):
+            lock = i > 8
+            if turn and lock:
+                x += speed*.033
+            else:
+                y += speed*.033
+            memory[MAT:MAT+64] = matrix(x, y, 0)
+            memory[PED+0x398:PED+0x39C] = words(C if lock else 0)
+            dll.gta4_stride_approach(PED, 2640+33*i, lock)
+        head = struct.unpack_from("<f", draw(not turn), 32+4*48+28)[0]
+        if not turn and not .056 < head < .060:
+            raise ValueError(f"unexpected braking into lock {head}")
     memory[PED+0x398:PED+0x39C] = words(C)  # Keep the target for guard and dodge.
     for step in (16, 33, 50):
         for reaction, side in ((0x2A8B556E, 1), (0x167CD08F, -1), (0x98C68CB2, 0),

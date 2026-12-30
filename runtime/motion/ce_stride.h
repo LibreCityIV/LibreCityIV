@@ -16,6 +16,11 @@ enum {
 };
 void gta4_stride_sample(uint32_t ped, uint32_t ms, int flags);
 
+/* Instead of sample during a free, unarmed approach. Pass the current
+ * IS_PLAYER_TARGETTING_CHAR for the opponent. Switch to guard (or clear)
+ * on the player's first action, including a hit without a target. */
+void gta4_stride_approach(uint32_t ped, uint32_t ms, int lock);
+
 /* Instead of the walking sample, for one seated occupant of a forward
  * moving car. Pass the current GET_CAR_SPEED (m/s). Disable at exit,
  * crash, aiming, ragdoll or any loss of IS_CHAR_SITTING_IN_CAR. */

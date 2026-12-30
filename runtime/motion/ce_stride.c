@@ -86,7 +86,8 @@ typedef struct {
     uint32_t ped, skel, ms, run_ms, slow_ms, stop_ms;
     Vec pos;
     float dx, dy, speed, braking, lean_x, lean_y;
-    int flags, free_arms;
+    int flags, free_arms, brace;
+    uint32_t approach_ms;
     uint32_t level_ms, step_ms;
     float step_x, step_y;
     float fx, fy, rest;
@@ -137,6 +138,7 @@ static void down_step(Stride *s, Vec delta, float length, float speed) {
     float roll = copysignf(.077f, l < r ? -side : side);
     s->lean_x = dx*.035f + dy*roll;
     s->lean_y = dy*.035f - dx*roll;
+    s->brace = 0;
     s->free_arms = 0;
     s->stop_ms = s->ms;
 }
@@ -195,6 +197,7 @@ static void brake(Stride *s, Vec delta, float length, float speed, uint32_t dt) 
     }
     s->run_ms = 0;
     s->braking = speed;
+    s->brace = 0;
     s->free_arms = s->flags & GTA4_STRIDE_ARMS;
     float peak = fminf(.17f, .046f*(s->speed-speed));
     s->lean_x = peak*s->dx;
@@ -203,17 +206,32 @@ static void brake(Stride *s, Vec delta, float length, float speed, uint32_t dt) 
 
 /* Preserve the direction at the start of braking. A new stick direction
  * must not rotate the remaining motion into the next stride. */
-static uint64_t advance(Stride *s, Vec delta, uint32_t dt, float length, uint32_t mat) {
+static uint64_t advance(Stride *s, Vec delta, uint32_t dt, float length, uint32_t mat, int rival) {
     const float speed = 1000.f*length/dt;
     /* CE IS_PLAYER_TARGETTING_ANYTHING (015425D0). A lock can precede
      * the melee task by many ticks. Let the existing lean settle, without
      * opening the elbows again as the player comes to a fighting stance. */
     const int locked = rd32(s->ped+0x398) != 0;
     if (locked) {
+        /* Carry the preceding free run only through the first stop.
+         * Discard it on a new heading, strafe or target switch. */
+        if (!rival || s->ms+dt-s->approach_ms > 450 ||
+                (speed >= 2.f && delta.x*s->dx + delta.y*s->dy < .7f*length))
+            s->approach_ms = 0;
+        if (s->approach_ms && speed < 2.f) {
+            float peak = fminf(.13f, .036f*(s->speed-speed));
+            s->lean_x = peak*s->dx;
+            s->lean_y = peak*s->dy;
+            s->stop_ms = s->ms;
+            s->free_arms = 0;
+            s->brace = 1;
+            s->approach_ms = 0;
+        }
         s->run_ms = s->slow_ms = s->step_ms = s->level_ms = 0;
         s->braking = 0;
     } else {
         if (s->flags & GTA4_STRIDE_STOP) brake(s, delta, length, speed, dt);
+        s->approach_ms = s->run_ms >= 150 && speed >= 2.6f ? s->ms+dt : 0;
         if (s->flags & GTA4_STRIDE_CURB) down_step(s, delta, length, speed);
     }
     float roll = 0, breath = 0;
@@ -244,14 +262,20 @@ static uint64_t advance(Stride *s, Vec delta, uint32_t dt, float length, uint32_
      * Re-acceleration fades the residual without steering IV. */
     const uint32_t age = s->ms + dt - s->stop_ms;
     float x = 0, y = 0, ax = 0, ay = 0;
-    if (age < 720 && (s->lean_x || s->lean_y)) {
-        if (locked || speed >= 2.f) {
+    if (age < (s->brace ? 280u : 720u) && (s->lean_x || s->lean_y)) {
+        int release = s->brace ? !(locked && rival) : locked;
+        if (release || speed >= 2.f) {
             const float fade = expf(-.018f*dt);
             s->lean_x *= fade;
             s->lean_y *= fade;
         }
         float t = age/120.f;
-        float scale = t*expf(1.f-t);
+        float scale;
+        if (s->brace) {
+            float phase = age/280.f;
+            float weight = 4.f*phase*(1.f-phase);
+            scale = weight*weight;
+        } else scale = t*expf(1.f-t);
         x = s->lean_x*scale;
         y = s->lean_y*scale;
         if (s->free_arms) {
@@ -302,7 +326,7 @@ static uint32_t render_skeleton(uint32_t ped) {
     return range_ok(cache, 0x164, GTA4_PROT_READ) ? rd32(cache+0x160) : 0;
 }
 
-void gta4_stride_sample(uint32_t ped, uint32_t ms, int flags) {
+static void sample(uint32_t ped, uint32_t ms, int flags, int rival) {
     Stride s = walking;
     guard.ped = 0;
     seated = (Seat){0};
@@ -327,12 +351,20 @@ void gta4_stride_sample(uint32_t ped, uint32_t ms, int flags) {
                 || !(fabsf(delta.z) < .08f))
             s = (Stride){.ped=ped, .skel=skel, .flags=flags};
         else
-            value = advance(&s, delta, dt, length, mat);
+            value = advance(&s, delta, dt, length, mat, rival);
         s.ms = ms;
         s.pos = pos;
     }
     walking = s;
     __atomic_store_n(&published, value, __ATOMIC_RELEASE);
+}
+
+void gta4_stride_sample(uint32_t ped, uint32_t ms, int flags) {
+    sample(ped, ms, flags, 0);
+}
+
+void gta4_stride_approach(uint32_t ped, uint32_t ms, int lock) {
+    sample(ped, ms, GTA4_STRIDE_STOP | GTA4_STRIDE_TURN | GTA4_STRIDE_ARMS, lock);
 }
 
 /* Follow the active players like 014E5E40 without touching its iterator.
