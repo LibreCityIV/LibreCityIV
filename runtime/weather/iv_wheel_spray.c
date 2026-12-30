@@ -76,41 +76,79 @@ static void pass_vent(uint32_t wheel, float speed, float wet, float scale) {
     }
 }
 
+enum { FX_UNCHANGED, FX_ROAD, FX_PUDDLE, FX_MIST, FX_DEBRIS, FX_STEAM, FX_LITTER, FX_VENT, FX_WAKE, FX_GROUPS };
+
+#ifdef GTA4_MAC_CITY
+#include "../host/fold8_trial.h"
+#include <string.h>
+
+static unsigned probing, changes[FX_GROUPS];
+
+void gta4_street_fx_probe(int on) {
+    if (on) {
+        for (unsigned i = 0; i < FX_GROUPS; i++)
+            __atomic_store_n(changes+i, 0, __ATOMIC_RELAXED);
+    }
+    __atomic_store_n(&probing, !!on, __ATOMIC_RELEASE);
+}
+
+static int counting(void) {
+    return __atomic_load_n(&probing, __ATOMIC_ACQUIRE);
+}
+
+static void changed(unsigned group) {
+    __atomic_fetch_add(changes+group, 1, __ATOMIC_RELAXED);
+}
+
+void gta4_street_fx_report(unsigned ms) {
+    if (!counting()) return;
+    unsigned n[FX_GROUPS];
+    for (unsigned i = 0; i < FX_GROUPS; i++)
+        n[i] = __atomic_load_n(changes+i, __ATOMIC_RELAXED);
+    /* Steam includes vents. Wake counts vents affected by a tyre. */
+    unsigned vents = n[FX_VENT]+n[FX_WAKE];
+    GTA4_TRIAL_LOG("city_fx ms=%u road=%u puddle=%u mist=%u debris=%u steam=%u litter=%u wake=%u vent=%u",
+                   ms, n[FX_ROAD], n[FX_PUDDLE], n[FX_MIST], n[FX_DEBRIS],
+                   n[FX_STEAM]+vents, n[FX_LITTER], n[FX_WAKE], vents);
+}
+#endif
+
 /* 015B7310 supplies rain mist and wind-blown debris near the camera.
  * 016B3C10 has already applied the placement's entityFx.dat gates.
  * Let the rain lead, followed by steam, then heavier street litter.
  * Share the rain envelope, leaving direction and shelter to IV. */
-static void street_wind(CPU *c) {
-    unsigned lag;
-    int manhole = 0;
+static unsigned street_wind(CPU *c) {
+    unsigned lag, group;
     switch (rd32(c->esp)) {
-        case 0x016EDB7Du: lag = 0; break;   /* rain_mist: wind */
-        case 0x016EDD64u: lag = 260; break; /* wind_debris: wind */
+        case 0x016EDB7Du: group = FX_MIST; lag = 0; break;   /* rain_mist: wind */
+        case 0x016EDD64u: group = FX_DEBRIS; lag = 260; break; /* wind_debris: wind */
         case 0x016B410Cu:
             switch (rd32(c->esi + 4)) {
                 case 0x3FBF47D4u: /* ambient_steam_manhole */
-                    manhole = 1;
+                    group = FX_VENT;
                     lag = 140;
                     break;
                 case 0x4EE615E9u: /* ambient_steam_exhaust */
                 case 0xD8FB9298u: /* ambient_hotdogstand */
+                    group = FX_STEAM;
                     lag = 140;
                     break;
                 case 0x431A6FA3u: /* ambient_rubbish_windy */
                 case 0xB51546E6u: /* ambient_leaves_windy */
+                    group = FX_LITTER;
                     lag = 260;
                     break;
-                default: return;
+                default: return FX_UNCHANGED;
             }
             break;
-        default: return;
+        default: return FX_UNCHANGED;
     }
-    if (!street_gusts && !manhole) return;
+    if (!street_gusts && group != FX_VENT) return FX_UNCHANGED;
 
     /* Each caller pushes a by-value copy. Keep zero exposure, abnormal
      * mod ranges and mission weather intact. Fade in with the rain. */
-    float wind = rdf32(c->esp + 8), rain = rdf32(GVA(0x01C6DEACu));
-    if (!(wind > 0 && wind <= 1 && rain > 0 && rain <= 1) || rd8(GVA(0x01B6923Cu))) return;
+    float original = rdf32(c->esp + 8), wind = original, rain = rdf32(GVA(0x01C6DEACu));
+    if (!(wind > 0 && wind <= 1 && rain > 0 && rain <= 1) || rd8(GVA(0x01B6923Cu))) return FX_UNCHANGED;
     uint32_t now = rd32(GVA(0x01B035B4u));
     if (street_gusts) {
         float crest = gta4_gust_gain(now - lag);
@@ -119,9 +157,12 @@ static void street_wind(CPU *c) {
     }
     /* World position supplied to IV's wind grid at 016B3F49. The
      * setter's return address and two arguments add 12 bytes. */
-    if (wake && manhole)
+    float gust = wind;
+    if (wake && group == FX_VENT)
         wind += (1 - wind) * at_vent(c->esp + 0x4c, now);
+    if (wind == original) return FX_UNCHANGED;
     wrf32(c->esp + 8, wind);
+    return wind != gust ? FX_WAKE : group;
 }
 
 static void deflect(uint32_t matrix, float speed, float wet, int puddle) {
@@ -141,6 +182,11 @@ static void deflect(uint32_t matrix, float speed, float wet, int puddle) {
     float t = copysignf(puddle ? .34f : .24f, side) * across * gain;
     float s = (2*t) / (1 + t*t), c = 1 - s*t;
     float yaw = puddle ? -s : s;
+#ifdef GTA4_MAC_CITY
+    unsigned char before[48];
+    int measure = counting();
+    if (measure) memcpy(before, GTA4_PTR(matrix), sizeof(before));
+#endif
     for (unsigned i = 0; i < 12; i += 4) {
         float x = rdf32(matrix + i), y = rdf32(matrix + 0x10 + i);
         float z = rdf32(matrix + 0x20 + i);
@@ -149,13 +195,32 @@ static void deflect(uint32_t matrix, float speed, float wet, int puddle) {
         wrf32(matrix + 0x10 + i, c*y - yaw*x);
         wrf32(matrix + 0x20 + i, c*z + s*outward);
     }
+#ifdef GTA4_MAC_CITY
+    if (measure && memcmp(before, GTA4_PTR(matrix), sizeof(before)))
+        changed(puddle ? FX_PUDDLE : FX_ROAD);
+#endif
 }
 
 /* 0145FD10 -> 015E41D0 or 015E4830 -> "speed". Both callers have
  * already established contact and a live emitter. Water shares an
  * event name with puddles, so also check the material used at 0145FF4A. */
 void __wrap_L_00F97490(CPU *c) {
-    if (street_gusts || wake) street_wind(c);
+    unsigned group = (street_gusts || wake) ? street_wind(c) : FX_UNCHANGED;
+#ifdef GTA4_MAC_CITY
+    if (group && counting()) {
+        /* Changing an argument isn't enough. 00F97490 skips the write
+         * without a parameter table or when the effect lacks "wind".
+         * 00F974B7 uses the returned index only after both checks. */
+        uint32_t fx = c->ecx, rule = rd32(fx+0x78), value = rd32(c->esp+8);
+        int bound = rule && rd32(rule+0x100);
+        __real_L_00F97490(c);
+        if (bound && (int32_t)c->eax >= 0 && rd32(fx+0x1a4+4*c->eax) == value)
+            changed(group);
+        return;
+    }
+#else
+    (void)group;
+#endif
     uint32_t pc = (enabled || wake) ? rd32(c->esp) : 0;
     if (pc == 0x015E463Au &&
         rd32(c->ebp + 4) == 0x0145FE44u && rd8(c->ebp + 0x20) &&

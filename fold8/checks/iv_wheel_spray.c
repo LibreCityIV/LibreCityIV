@@ -190,6 +190,9 @@ int main(void) {
     wrf32(WHEEL+0x94, 1.3f); wrf32(WHEEL+0x98, -.25f);
     wrf32(WHEEL+0xc8, 1); wr32(WHEEL+0xd8, 8); wrf32(WHEEL+0x160, 1);
     wrf32(RULE+0x30, .1f); wrf32(RULE+0x38, 1.f/9.9f);
+#ifdef GTA4_MAC_CITY
+    gta4_street_fx_probe(1);
+#endif
     for (int side = -1; side <= 1; side += 2) {
         for (int dir = -1; dir <= 1; dir += 2) {
             float x = side*.8f, speed = dir*10.f;
@@ -223,6 +226,9 @@ int main(void) {
     run(1, .8f, 0, 1, hard_wet);
     puddle();
     two_vents();
+#ifdef GTA4_MAC_CITY
+    gta4_street_fx_report(2600);
+#endif
     free(g_gta4_mem_base);
     puts("IV wheel spray: road, puddle, open water and passing two vents");
 }
