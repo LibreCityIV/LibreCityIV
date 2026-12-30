@@ -139,11 +139,12 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
     if (!city.scene) {
         const char *option=getenv("GTA4_MAC_CITY_MODE");
         if (!option || !*option || strspn(option,"0123456789")!=strlen(option) ||
-            strlen(option)>2) {fold_drive_fail("city-mode");return;}
+            strlen(option)>3) {fold_drive_fail("city-mode");return;}
         city.mode=atoi(option);
         if (!strcmp(name,"stride") && city.mode<=31) city.scene=CITY_STRIDE;
         else if (!strcmp(name,"sign") && city.mode<=4) city.scene=CITY_SIGN;
-        else if (!strcmp(name,"rain") && city.mode<=63) city.scene=CITY_RAIN;
+        else if (!strcmp(name,"rain") && city.mode<=127 &&
+                 (!(city.mode&64) || (city.mode&8))) city.scene=CITY_RAIN;
         else if (!strcmp(name,"shelter") && !city.mode) city.scene=CITY_SHELTER;
         else {fold_drive_fail("city-name");return;}
         const char *input=getenv("GTA4_MAC_DUEL_INPUT");

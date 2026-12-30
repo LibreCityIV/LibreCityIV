@@ -144,6 +144,24 @@ class BenchTest(unittest.TestCase):
         self.assertFalse(result()["splash"])
         self.assertTrue(result(rain_splash=[look])["look_request"])
         self.assertFalse(result(rain_splash=[busy])["look_request"])
+        early = dict(look, ms=5280, x="1266", y="50", z="36")
+        with self.assertRaises(ValueError):
+            result(rain_glance=[early])
+        armed = dict(events, city_start=[dict(events["city_start"][0], mode="95")])
+
+        def reaction(at, hit):
+            return duel.city_result(dict(armed, rain_glance=at, rain_splash=hit), "along", "rain", 95)
+
+        late = dict(look, request="0")
+        self.assertTrue(reaction([early], [late])["approach_request"])
+        self.assertTrue(reaction([early], [late])["splash"])
+        self.assertFalse(reaction([early], [])["splash"])
+        self.assertFalse(reaction([], [])["look_request"])
+        self.assertTrue(reaction([dict(early, free="0", request="0")], [look])["look_request"])
+        for at, hit in (([early], [look]), ([early, early], [late]), ([dict(early, ms=5580)], [late]),
+                        ([dict(early, free="0")], [late]), ([dict(early, y="nan")], [late])):
+            with self.assertRaises(ValueError):
+                reaction(at, hit)
         for change in (dict(rain_drive=[]), dict(rain_pass=[dict(ms=4888, speed=0)]),
                        dict(ripple_start=[dict(enabled="0")]), dict(rain_splash=[look, look]),
                        dict(rain_splash=[dict(look, ms=50)]), dict(rain_splash=[dict(busy, request="1")])):

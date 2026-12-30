@@ -196,7 +196,7 @@ def input_hooks(symbols, mode, adaptive):
 
 
 OPPONENTS = {"factory": "M_M_FACTORY_01", "bouncer": "M_Y_BOUNCER_01", "builder": "M_Y_CONSTRUCT_01"}
-CITY_LIMITS = {"stride": 31, "sign": 4, "rain": 63, "shelter": 0}
+CITY_LIMITS = {"stride": 31, "sign": 4, "rain": 127, "shelter": 0}
 
 
 def city_result(events, street, name, mode, *, hands_on=False, sunset=False):
@@ -260,15 +260,23 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False):
         summary["shelter_side"] = (1 if side > 0 else -1) if .99 <= abs(side) <= 1.001 else None
     if name == "rain":
         hits = events.get("rain_splash", [])
+        approach = events.get("rain_glance", [])
         passage = events["rain_pass"]
         bench.require(ready["ms"] == start["ms"] < drive["ms"] < end["ms"] and
                       any(drive["ms"] < r["ms"] <= end["ms"] and float(r["speed"]) >= 5
                           for r in passage), "missing moving car")
+        bench.require(len(approach) <= 1 and all(mode & 64 and mode & 8 and
+                      drive["ms"] <= r["ms"] < (hits or [end])[0]["ms"] and
+                      r["free"] in ("0", "1") and r["request"] == r["free"] and
+                      all(math.isfinite(float(r[k])) for k in ("x", "y", "z"))
+                      for r in approach), "bad approach glance")
+        early = bool(approach and approach[0]["request"] == "1")
         bench.require(len(hits) <= 1 and all(drive["ms"] <= r["ms"] < end["ms"] and
                       r["free"] in ("0", "1") and
-                      r["request"] == str(int(bool(mode & 8) and r["free"] == "1"))
+                      r["request"] == str(int(not early and bool(mode & 8) and r["free"] == "1"))
                       for r in hits), "bad look request")
-        summary.update(splash=bool(hits), look_request=bool(hits and hits[0]["request"] == "1"))
+        summary.update(splash=bool(hits), approach_request=early,
+                       look_request=early or bool(hits and hits[0]["request"] == "1"))
     return summary
 
 
@@ -373,6 +381,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
                       and city_mode is not None and 0 <= city_mode <= CITY_LIMITS[drill],
                       "use --street with stock melee and an explicit street mode")
         bench.require(all(" T ___wrap_"+h+"\n" in symbols for h in CITY), "build --duel --city")
+        bench.require(drill != "rain" or not city_mode & 64 or city_mode & 8,
+                      "early glance requires pedestrian reactions")
     else:
         bench.require(city_mode is None, "unexpected street mode")
     bench.require(not any(k in os.environ for k in ("GTA4_MAC_STREET", "GTA4_MAC_WAVE", "GTA4_MAC_MODS",
