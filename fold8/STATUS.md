@@ -1826,6 +1826,12 @@ substitute for missing phase metadata or a new phone trace.
 * The first dry contact could suppress a later wet one on a diagonal edge. Repeated the counterexample before/after `05730a9` with both foot orders on 65,536 shapes. After the fix 60,416 admit both, 1,280 only wet-first, zero only dry-first and 3,840 neither, with nine probes. Lifted CE contact and render checks passed with and without PASS953. Historical `water5` and `water6` differ by up to 12.8 cm at the compared points and by activated feet. Do not rank the two from the images. Keep the recorded bone height and ripple center separate.
 * Next, assess normal camera fights and wet traffic before spending more time on special cases. No phone use, production table change or Core checkout change.
 
+## 30 December 2026 UTC · Broker hydrant in three map configurations
+
+* Private Mac CE, street survey `123ddee`. At the start and end of all three 15 s runs `bm_ny_fire_h.wft` was resident via `amenitie.img`, id 17801, 29,710 bytes, model 57f336ca, index 1031. One physical object and one dummy within the 32 m window shared (934.64178, -562.13879). Kept the two pools separate.
+* `hydrant-h-v1` on IV, slot 82, z 13.08960. `hydrant-h-z1` with just the 30 Various Fixes files on the same host, slot 84, z 12.97942. `hydrant-h-a1` with FF2 and Various Fixes, slot 86, z 12.97942. The 110.18 mm drop follows the map data, consistent with [Various Fixes 96](https://github.com/valentyn-l/GTAIV.EFLC.Various.Fixes/issues/96). No inference about the gap to the pavement or water from the transform alone.
+* Next, drive past and into the original base in the same lane. Reuse the IV car, collision slots and water effect from `entityFx.dat` before considering any additional physics. No manual damage, removal or replacement hydrant.
+
 ## 30 December 2026 UTC · ten playable Mac scenes
 
 * [Play City 03](../docs/immersion-city-mods.ru.md#play03) in the private lab. First build `bf48d90` passed the 220 menu combinations through validation. Hidden manual sessions for Bohan lasted 60,027 ms for both profiles tested. No movement, water draws or commands. In `manual-03-entry-r1` and `manual-03-melee-x1` the opponent fought while the player did nothing. Neither session reported a scripted key or a player press. Enhanced in rain and Remake at sunset both placed the Dukes brick.
