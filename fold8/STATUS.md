@@ -11,6 +11,13 @@ The [timed control](#lab-lit-cost) skipped 403,741,100 of 564,081,797 submitted 
 
 Mac ARM64 only. Compared a range test and four-register NEON masks to the original mirror. State, valid and dirty bits and counters matched in 6,000 ASan/UBSan examples including aliases. With about 71% of registers unchanged, four-register calls with scattered changes took 5.40 ns for NEON and 5.31 ns for a range test against 4.25 ns for the original. Sixteen-register calls with whole-range repeats favored NEON at 8.98 vs 14.45 ns. Synthetic inputs do not establish the distribution on the phone. Keep the existing setter until the workload justifies bypassing an entire update or specializing long ranges.
 
+<a id="lab-store-inactive"></a>
+## 30 December 2026 · No depth-store discard activated in the parked trial
+
+Fold8 USB Lab `r3discard01`, `6b03e1f`, APK SHA-256 `818c7415617061d94d0ab79074531d0a87995b68a1bc44604232d44127a90f1a`. Main IV, isolated copied save, 2040×1540 High, PS12, Turnip, 60 Hz layer, reserve, absolute sleep, R32, known stencil, navigation wake and Clip Capture off. The candidate requests DXVK's [native discard](https://github.com/doitsujin/dxvk/blob/19ed75f1c86109b3a4b9dddf1937d12fc32230e3/src/dxvk/dxvk_context.cpp#L2345-L2379) before reducing the shadow tile only if a later full depth and stencil clear is confirmed in the same unpublished command chunk with no intervening consumer. Host checks passed including 72 quick, 760/763 extended, three private skips, native, 16 targeted and 1,376,256 synthetic binding cases with sanitizers.
+
+**Activation failed.** 450 parked polls completed, both clear counters active, zero confirmed discard requests, zero confirmed store changes. 511 display intervals at 30.00 FPS, max 41.67 ms. No cost comparison. Live startup 35.3 °C, peak guard 38.0 °C, status 0. Clean F10, slot, settings and protected originals verified. Inspect the first rejected prerequisite and the actual command sequence. Keep the existing stores whenever reuse or intervening access is uncertain.
+
 <a id="lab-gather-cost"></a>
 ## 30 December 2026 · Single gather does not beat the route control
 
