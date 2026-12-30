@@ -27,6 +27,15 @@ In [A38](#lab-selected-cost), three 58.31 ms intervals followed two displaced di
 
 Only A38 had the 16.67 → 50 ms pair within ten requests (±0.1 ms) in 183,595 intervals of 36 short histories. None in 163,294 intervals across sz02, sz05, scene01, joint03 and lap01. These include unsuccessful drives for event detection only. Performance replayed the [clock](../tools/android/fold8_clock.h) on the host. A third off-phase report before reset prevented the three shifts in the reconstruction. A real −4.167 ms phase change and 7.5 ms preparation gave a counterexample, changing a 29.167 ms step to 16.667 → 45.833. Keep the existing behavior. Revisit only if the pattern recurs with internal decision timestamps. The inferred submissions preceded Queue by 125–270 µs.
 
+<a id="lab-tail-repeat"></a>
+## 30 December 2026 · A 256² postprocess draw costs about 1.14 ms in the parked scene
+
+Fold8 USB Lab `r3tail01`, private `3e40fab`, SHA-256 `0a842e6c052e0d9b678d5226a73f614bfbbb87ac2919b13570fe33ad5a8f7381`. Same [integrated High configuration](#lab-corelive-road), IV with Clip Capture off, [regular Turnip](#lab-gmem-clear), pass tracing, no pixel readback. 74 quick, 764/767 extended and native passed, three private skips. Host ASan/UBSan verified 6,144 commands and 73 refusal paths. In 17 earlier frames across nine sets a single `rage_postfx` VS0/PS11 draw followed PS12. Five linked samplers and no observed same-frame sampler of the ARGB8 destination.
+
+* Repeat the exact draw once or three times total in blocks of 48 eligible calls (1, 3, 3, 1). Keep the original write, state, inputs and output. Require exact shaders, viewport, format and a single target with no input alias, blend, depth, query or conditional draw. 20 blocks started, an ordinary fallback was observed. All 2,195 driver frames aligned to Present. 450 scripted samples, 28 outside meter coverage. Trim 30 at entry and 20 at exit, exclude two atypical MRT frames. Cross-check draw counts with the three net deletions from R32 plus the extra draws.
+* Median single vs triple (206/192 frames), in ms. Preceding full size pass 0.575 → 0.571, 256² pass 1.182 → 3.464, following pass 0.533 → 0.530, swap 0.755 → 0.753. Whole driver sum 23.961 → 26.164. **1.141 ms per extra draw** with warm inputs. Cost is local even if some of the first draw includes a dependency. No bind, source copy, readback or lock caught on the marked texture. This does not cover every consumer, later use or another scene. Establish who needs the result and what overwrites it before removing any work.
+* 511 displayed intervals at 30.00 FPS, max 37.50 ms, estimated 7.47 GPU Mcycles per display at 295 MHz across both modes. Live start 35.3 °C, peak 38.3, status 0. Clean F10, copy and settings unchanged, older Lab, trial and reference 150 verified. No baseline savings or heat claim.
+
 <a id="lab-story-seat"></a>
 ## 30 December 2026 · A second actor reached the cab without an on-foot witness
 
