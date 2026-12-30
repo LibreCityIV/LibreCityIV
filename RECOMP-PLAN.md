@@ -30,7 +30,9 @@ The [same High build](fold8/STATUS.md#lab-repeat-high) finished 21 minutes once,
 
 **First choice.** Does the [paired WVP update](fold8/STATUS.md#lab-wvp-road) reduce render-thread CPU across the frame? Test without the call-level observer. Balance the twelve observed CPU phases, use a same-path control and compare both orders. Keep the original [shadow streams](fold8/STATUS.md#lab-xyz-time), [material discard](fold8/STATUS.md#lab-fragment-grid), [trees](fold8/STATUS.md#lab-lrz-mask), [lighting](fold8/STATUS.md#lab-r4-range-cost) and [depth clears](fold8/STATUS.md#lab-repeat-depth).
 
-**In parallel.** Identify the [object blocking the taxi](fold8/STATUS.md#lab-return-line) before changing the Roman2 manoeuvre. Require a new automatic save and independent cold load. Retain the [mixer candidate](fold8/STATUS.md#lab-mixer-live) for integrated tests. Preserve [sound](fold8/STATUS.md#lab-dma-observed) and [static DXT copies](fold8/STATUS.md#lab-r4-held). Train separate lift profiles with the [return-stack fix](fold8/STATUS.md#lab-ret-esp), with and without [contact K](fold8/STATUS.md#lab-contact-chain).
+**M3 in parallel.** RAGE and Graphics own [demand before FullScreenCopy2](#architecture-trial). Predict which version PS11 consumers need, including on the next frame. First reproduce the [1303 → 1304 reader and its counterexamples](fold8/STATUS.md#lab-front-order). Unknown demand keeps the original. This work proceeds independently of M2 and M4.
+
+**Gameplay and integration.** Scenarios owns the [taxi probe](fold8/STATUS.md#lab-return-line), a new automatic save and independent cold load. Keep the [mixer](fold8/STATUS.md#lab-mixer-live) fixed across WVP tests. Verify the separately trained [return-stack fix](fold8/STATUS.md#lab-ret-esp) with and without [contact K](fold8/STATUS.md#lab-contact-chain). Preserve [sound](fold8/STATUS.md#lab-dma-observed) and [static DXT copies](fold8/STATUS.md#lab-r4-held).
 
 **Control.** Use the exact recorded APK, switches and inputs for each comparison. Preserve Turnip, PS12, [both clears](fold8/STATUS.md#lab-native-pair), reserve, absolute sleep, [separate training](fold8/STATUS.md#lab-separate-use) and [navigation wake](fold8/STATUS.md#lab-nav-witness) in the integrated Lab control. Verify them on the tested build. Smaller images are diagnostic. Match light, motion, traffic, start temperatures, power state and observer cost. [Rails were unavailable](fold8/STATUS.md#lab-power-channels). Track work per actual display, caps and early and late heating separately. Recheck under natural clocks with light collection.
 
@@ -62,11 +64,21 @@ At a milestone or when stuck, ask a fresh reviewer how they would solve the play
 | [M0 · host checks passed](fold8/STATUS.md#host-m0) | Trustworthy host checks and a reproducible build | The A1–A3 and B1–B3 host checks pass, including failure and fallback cases. C1 reproduces the package inputs. Remaining device claims are explicit. |
 | [M1 · control established](fold8/STATUS.md#lab-control) | Known playable baseline | One identified native build completes the opening IV mission, both cold loads, lifecycle checks and independent control runs (A/A). Record variation, missing coverage and a breakdown of delays. |
 | **M2 · active** | Decide which change improves play | A candidate beats A/A variation in both orders, passes [promotion](#promotion) and survives a sustained session. If the control already meets the goals, test it directly at M4. A failed trial earns no performance claim. |
-| **M3** | Decide whether to replace a subsystem | If the measured cost justifies it, qualify a [native module](#native) against a simpler alternative. Require safe unload/reuse, differential tests and a whole-session gain. Otherwise retain the simpler path and record what would reopen the question. |
+| **M3 · active** | Decide whether to replace a subsystem | If the measured cost justifies it, qualify a [native module](#native) against a simpler alternative. Require safe unload/reuse, differential tests and a whole-session gain. Otherwise retain the simpler path and record what would reopen the question. |
 | **M4 · trials** | Sustained play in IV | Run the [sustained test](#sustained) on the integrated candidate. Compare with stock and each parent before promotion. Isolate regressions by disabling or reverting one change at a time. |
 | **M5** | Reproducible campaign and distribution decision | Record [coverage](#release), remaining defects, recovery procedure and what may be shared. Qualify each device independently. |
 
 Host analysis and synthetic tests of the base game can proceed at any milestone. M1 precedes claims of device improvement. M3 prototypes can start from M1 traces without waiting for unrelated M2 work. M4 and M5 do not require every research idea to ship.
+
+<a id="architecture-trial"></a>
+### What work can the engine avoid before submission?
+
+Keep a live M3 question in [the current decision](#first) when a device series changes. Name its owner and next observation. If paused, record why and what would reopen it. Start from the [R4 host evidence](fold8/STATUS.md#r4-host) and check existing engine and renderer solutions first.
+
+1. RAGE traces demand through the game queues. Graphics follows the PS11 inputs, target and overwritten versions. Before FullScreenCopy2, can the engine rule out a reader of this generation across the next frame, including an earlier sprite, absent scene, camera, load and pause? Test against the [observed order](fold8/STATUS.md#lab-front-order) and opposite cases. An unmatched alias, incomplete lifetime or unknown reader preserves the original operation. Check whether the same proof applies to G-buffer and lighting work.
+2. A second candidate is shared preparation of immutable visibility inputs. Each phase keeps its own visibility decision. Invalidate on a change of identity, generation or inputs. Runtime independently follows entire CPU call chains, including guest state and callbacks.
+
+Prototype in isolation. Keep a replacement only after equivalence, a measurable overall benefit and a tested rollback. At each series boundary check applicability to the intended build. Drop an uneconomic prototype and retain the verified method, result and condition for another attempt.
 
 <a id="controls"></a>
 ## Controls and reasons to reopen a rejected path
@@ -305,17 +317,20 @@ Resolve [permissions](notices/README.md) per component before redistribution. Ke
 <a id="team"></a>
 ## Working in parallel
 
-Five independent chats and worktrees. Give the owner a goal, fresh evidence, a write boundary and what would change the decision. Owners take the technical question through investigation, implementation, verification and rollback. They can challenge the premise, explore a different architecture and remove ineffective work. Reuse existing permissions within scope.
+Six independent chats and worktrees. Give the owner a goal, fresh evidence, a write boundary and what would change the decision. Owners take the technical question through investigation, implementation, verification and rollback. They can challenge the premise, explore a different architecture and remove ineffective work. Reuse existing permissions within scope.
 
 | Owner | Decision and write boundary |
 | --- | --- |
 | Core | Select the experiment, control and rollback. Own the phone, signing, integration, plan, log, shared build files, JNI, MainActivity and shared drive code. Check the combined cost and spot-check decisive claims. |
 | Graphics | Remove work in the renderer. Own shaders, D3D9, DXVK, graphics probes and GPU experiments. Check output, fallback and whole-frame cost. |
-| RAGE & Scenarios (benchmarks) | Establish what IV requested and why. Own guest-side phase and object identification, script and mission observations, workload design, input replay and holdouts. Test that the event happened and identify counterexamples. |
+| RAGE & Architecture | Establish what IV requested and why. Own engine contracts, reverse engineering and REA, object lifetimes, phase order and queues. Test predictions against observed work and counterexamples. |
+| Scenarios & Gameplay | Own campaign scenarios, ordinary input, mission observations, autosave and cold reload, control scenes and holdouts. Verify that the intended event happened and that progress survived. |
 | Runtime | Remove CPU work, copies and wakeups. Own the lift, guest ABI, native execution, Win32, allocation, streaming and audio. Validate state, lifetimes and fallback. |
 | Performance | Independently assess comparability and player impact. Own clocks, frame timing, limiter, Perfetto and system analysis. Separate thermal trends, stalls and observer cost. Challenge findings on held-out data. |
 
 Agree one writer per file. Talk directly within the team and use local project tools, builds and experiments independently. Coordinate heavy jobs and shared writes with Core. Light work can continue throughout a device trial. Core selects one device experiment at a time and retains signing, integration, the phone and protection of private data. Keep the [frame sources](#measure) and [clock mapping](fold8/STATUS.md#lab-road-clock).
+
+For two series, try roughly 40% of effort on architecture, 30% on local experiments, 20% on gameplay and 10% on tools. Use this to choose work without quotas or time tracking. Reassess the split against what changed on the target build.
 
 Share finished, de-identified evidence in the local Research area outside Git. Keep its build, control, active options, analysis version, claim and limits alongside it. Source permissions stay unchanged. Hand off the result once with tested revisions, checks, skips and rollback. Preserve independent evidence and compare each parent with the combination. Core verifies decisive claims and revisits a question when new evidence warrants it. Avoid a backlog of untested changes.
 

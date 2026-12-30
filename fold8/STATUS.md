@@ -16,10 +16,12 @@ Fold8 USB Lab3 High 2040×1540 `r4gate29`. Private `d351978` with Runtime `72c62
 | ABBA | 2,448 | 272.39 / 165.31 | 121.16 | 117.74 |
 | BAAB | 2,480 | 271.96 / 157.20 | 114.40 | 110.88 |
 | Both orders | 4,928 | 272.17 / 161.23 | 118.13 | 113.71 |
-| A only, outside vs inside | 805 | 262.68 / 258.96 | 0.80 | −3.03 |
-| B only, outside vs inside | 885 | 145.43 / 169.52 | 1.66 | −0.11 |
+| A only, randomized labels | 805 | 262.68 / 258.96 | 0.80 | −3.03 |
+| B only, randomized labels | 885 | 145.43 / 169.52 | 1.66 | −0.11 |
 
-The reader replays the seeded schedule and uses 24 chronological batches per comparison. Mean changed-register counts on mixed orders were 7.75 and 7.80. Projecting 118.13 ns over the eligible call count gives **0.287 ms elapsed per display**. This passes the local screening target of 0.104 ms. Measure net thread and process CPU and thermal effects independently. Keep the two null controls and check tails.
+The reader replays the seeded schedule and uses 24 chronological batches per comparison. In the two same-path controls the first label is randomized. Grouping by actual outer and inner positions instead gives 264.71 / 256.92 ns for A and 147.29 / 167.66 ns for B, with median differences of 4.71 and 3.97 ns. The B-only group includes one 45,052 ns call. Retain all tails.
+
+Mean changed-register counts on mixed orders were 7.75 and 7.80. Projecting 118.13 ns over the eligible call count gives **0.287 ms elapsed per display**. Using raw sums gives 110.95 ns or 0.269 ms. Both pass the local screening target of 0.104 ms. Measure net thread and process CPU and thermal effects independently.
 
 Added two histories before the central 100 windows and ten after them. All 113 histories overlapped by at least 12 distinct display times. The monotonic drive interval of 190,133 ms included 5,704 distinct completed displays and the same guest frame delta, unchanged under ±5 ms boundary shifts. 30.000 FPS, p99 33.333 ms and one 50 ms interval. The central 5,099 intervals contained 5,098 Present starts. GPU 7.2256 million cycles per display at 289.05 MHz. In 124 DMA reports queue depth 7–10, seven stale pulls at both ends, no other recovery. Clean F10, unchanged slots and restored profile and settings, peak 39.2 °C, status 0.
 
