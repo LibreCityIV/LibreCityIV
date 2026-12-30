@@ -722,10 +722,12 @@ void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags) {
     /* A task has to start while observed. A held block, a pre-existing
      * reaction or a repeated tick is not a new impact. */
     const int jab = result == 0xc43ca0e8;
-    /* Both straights, both body punches and Block_High_Intro start
-     * at zero weight and take 125 ms to blend in. */
+    /* The long hooks can replace the straights on either button.
+     * Like the body punches and Block_High_Intro, they blend at 8/s.
+     * Short hooks from a dodge have a different entry. */
     const int opening = jab || result == cross_r || result == lowblow_l ||
-                        result == lowblow_r || result == 0xe015df2bu;
+                        result == lowblow_r || result == 0xe015df2bu ||
+                        result == 0xd89a7251u || result == 0xb386984eu;
     const int low_hit = result == hit_lowblow_l;
     uint64_t value = 0;
     flags &= ~GTA4_GUARD_RECEIVE;
