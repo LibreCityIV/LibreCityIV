@@ -62,6 +62,11 @@ Host replay and existing samples. [DXVK](https://github.com/doitsujin/dxvk/blob/
 
 Of those 1,470, 1,464 also changed statically read VS data and six switched VS. In a [merged layout](https://github.com/doitsujin/dxvk/blob/19ed75f1c86109b3a4b9dddf1937d12fc32230e3/src/dxvk/dxvk_pipelayout.cpp#L914-L935) both update the same buffer descriptor set. Independent layouts differ. In the archived High profile `r3corelive02`, 144 of 65,608 process samples hit the inlined PS update or calls from it (verified AArch64 `PrepareDraw` 0x181d84…0x181e3f), 472 hit VS. All PS uploads together account for about 0.11 CPU ms/display on Render under proportional sampling. No estimate of driver work avoided. Defer a separate APK. If a larger change reopens this path, keep the full API mirror and existing dirty bits, skip setting a new bit only for a proven unused prefix in a static layout. Deferral in the bridge lost an unrelated write on a partial state block Apply in Runtime's host test.
 
+<a id="host-compositor"></a>
+## 30 December 2026 · SurfaceFlinger did not report an extra GPU composition
+
+[Existing analyzer](checks/composition.py) with the isolated package identifier and Trace Processor 60. In each of `r3corelive02` and `r3ready01` all 5,101 game display times including the initial point matched DisplayFrames. Largest skew 27,735 and 79 ns. No DisplayFrame in either measured set marked GPU composition. [AOSP](https://android.googlesource.com/platform/frameworks/native/+/refs/heads/main/services/surfaceflinger/FrameTimeline/FrameTimeline.cpp#1360) derives the display flag from the GPU fence. No positive control within either whole trace, per-layer SurfaceFrames, latch or HWC snapshot. This does not establish a specific composition mode for the app. Keep the final rotation and presentation path. Revisit gralloc or an extra compositor pass only with layer evidence.
+
 <a id="lab-low-match"></a>
 ## 30 December 2026 · A second pixel contrast separates skin temperature and CPU caps
 
