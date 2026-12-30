@@ -196,7 +196,12 @@ def contact_surfaces(events):
             for (ms,i),surfaces in groups.items()]
 
 
-def summarize(events, trial, after_block=False, feint=False, *, contact=False):
+def slip_commands(profile):
+    """One cloned follow-up per ordinary dodge side in the selected table."""
+    return 2 if profile == "contact-both" else int(profile in guard.SLIP_HOOK)
+
+
+def summarize(events, trial, after_block=False, feint=False, *, contact=0):
     iv_trial.startup(events, "stock")
     bench.require(len(events["duel_spawn"]) == 1, "expected one scripted opponent")
     spawn = events["duel_spawn"][0]
@@ -1209,7 +1214,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
             first = int(events["city_start"][0]["host_frame"])
             last = int(events["city_end"][0]["host_frame"])
         else:
-            summary = summarize(events, *guard.options(mode), contact=mode in guard.SLIP_HOOK)
+            summary = summarize(events, *guard.options(mode), contact=slip_commands(mode))
             check_view(events, street, opponent, hold_lock, guard_motion, sleeve=sleeve)
             if sleeve:
                 summary["sleeve_repairs"] = len(events.get("duel_sleeve", []))
@@ -1274,7 +1279,7 @@ if __name__ == "__main__":
                    help="walk or drive with live traffic on a playable avenue")
     p.add_argument("--guard", action="store_true")
     p.add_argument("--after-block", action="store_true", help="enable player replies in the action table")
-    p.add_argument("--profile", choices=["stock", *guard.TABLES, "contact", "early-cover", "hook-blend", "long-hook"],
+    p.add_argument("--profile", choices=["stock", *guard.TABLES, *guard.SLIP_HOOK],
                    help="one table, replaces --guard/--after-block")
     p.add_argument("--input", choices=("early", "close", "counter", "read", "read-jab", "read-left",
                                        "read-right", "reply", "release", "release-y", "feint", "exchange",

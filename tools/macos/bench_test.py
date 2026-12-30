@@ -789,10 +789,15 @@ class BenchTest(unittest.TestCase):
         events["duel"].extend(dict(ms=i+80,moves=m+",00000000",hp="99,99",block="0")
                               for i,m in enumerate(("c43ca0e8","e015df2b","9c896fef","00000000","e015df2b")))
         for mode, count in (("full",1195), ("full-control",1195), ("guard",1191),
-                            ("contact",1196), ("early-cover",1196), ("hook-blend",1196), ("long-hook",1196)):
+                            ("contact",1196), ("early-cover",1196), ("hook-blend",1196), ("long-hook",1196),
+                            ("contact-both",1197)):
             events["duel_spawn"][0]["rules"]=str(count)
-            report=duel.summarize(events,*duel.guard.options(mode),contact=mode in duel.guard.SLIP_HOOK)
+            report=duel.summarize(events,*duel.guard.options(mode),contact=duel.slip_commands(mode))
             self.assertEqual(report["straight_to_guard_ms"], [81])
+        for mode, count in (("contact",1197), ("contact-both",1196)):
+            events["duel_spawn"][0]["rules"]=str(count)
+            with self.assertRaisesRegex(ValueError, "action count"):
+                duel.summarize(events,*duel.guard.options(mode),contact=duel.slip_commands(mode))
         with self.assertRaisesRegex(ValueError, "action count"):
             duel.summarize(events, *duel.guard.options("full"))
 
