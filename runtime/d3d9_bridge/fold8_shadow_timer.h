@@ -89,6 +89,11 @@ public:
     ShadowTimer &operator=(const ShadowTimer &) = delete;
     ~ShadowTimer() { reset(); }
 
+#ifdef GTA4_FOLD_BOX
+    IDirect3DQuery9 *clockFor(uint32_t frame) const {
+        return recording && recording->frame == frame && recording->phases ? recording->disjoint : nullptr;
+    }
+#endif
     void reset() {
         abandon();
         for (auto &s : slots) s.clear();

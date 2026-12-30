@@ -25,7 +25,16 @@ struct Box {
 
 inline bool bounded(float x) {
     // Reject even with fast-math. All products below stay in FP32 range.
+#if __cplusplus >= 202002L
     return (std::bit_cast<U>(x) & 0x7fffffffu) <= std::bit_cast<U>(1e6f);
+#else
+    // The pinned DXVK is built as C++17.
+    U bits, limit;
+    constexpr float maxValue = 1e6f;
+    std::memcpy(&bits,&x,sizeof bits);
+    std::memcpy(&limit,&maxValue,sizeof limit);
+    return (bits & 0x7fffffffu) <= limit;
+#endif
 }
 
 struct Projection {

@@ -100,6 +100,11 @@ class Submitter {
     uint32_t cut = 0, foreign = 0, notices = 0;
     PackStream stream{resources};
     PackProof proof{stream, resources};
+#ifdef GTA4_FOLD_BOX
+    box::Counts boxes;
+    bool placebo = false;
+    uint64_t changed = 0, observed = 0, expectedCS = 0;
+#endif
 #endif
     DrawQueue queue;
     Sources pending;
@@ -247,9 +252,14 @@ class Submitter {
             if (std::fputs(header, f) < 0) { std::fclose(f); return nullptr; }
             return f;
         };
+#ifdef GTA4_FOLD_BOX
+        log = writer("draw", "frame,ordinal,arm,placebo,hr,errors,passes,draws,indexed,total,program,layout,"
+                     "ready,triangles,outside,culled,skipped,scanned,cold,capped,cut,foreign,missed,cascades_cpu_ns\n");
+#else
         log = writer("draw", "frame,ordinal,b,hr,errors,passes,draws,indexed,selected,stride36,ready,bound,"
                      "triangles,vertices,uploads,bytes,grown,capped,evicted,resident,peak,held,high,refused,"
                      "shader_checks,stream_checks,cut,foreign,missed,cascades_cpu_ns\n");
+#endif
         timings = writer("time", "frame,begin_ticks,end_ticks,frequency_hz,disjoint,gpu_ns,valid\n");
         phases = writer("phase", "frame,rt_ticks,begin_ticks,c1_ticks,c2_ticks,c3_ticks,end_ticks,"
                         "backbuffer_ticks,present_ticks,frequency_hz,disjoint,backbuffer,valid\n");
@@ -257,6 +267,33 @@ class Submitter {
     }
     void presentPace(uint32_t n, uint32_t hr, uint32_t count, bool called) {
         if (measuring) {
+#ifdef GTA4_FOLD_BOX
+            using T = box::Trial;
+            const auto arm = T::arm(elapsed);
+            const auto &a = boxes;
+            expectedCS += a.sentEmpty;
+            if (elapsed >= T::warm && arm == T::Observe) observed += a.outside;
+            if (elapsed >= T::warm) changed += a.sentEmpty;
+            const bool validSpan = window && window->started == pass && window->ended == pass &&
+                (missed ? pass < 4 : pass == 4 && cpu.reads == 2 && window->ns);
+            if (!called || hr || n != frame || errors || cpu.invalid || !validSpan ||
+                a.sentEmpty != (!placebo && arm == T::Remove ? a.outside : 0u) ||
+                ((placebo || arm == T::Stock) && (a.ready || a.scanned)) ||
+                sampleThread != std::this_thread::get_id() || cut > pass || foreign > cut ||
+                (elapsed + 1 == T::total && !placebo && (!changed || !observed))) fail("box_frame");
+            if (std::fprintf(log, "%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%llu\n",
+                             n,elapsed,unsigned(arm),unsigned(placebo),hr,errors,pass,count,a.indexed,a.total,
+                             a.program,a.layout,a.ready,a.triangles,a.outside,a.culled,a.sentEmpty,a.scanned,
+                             a.cold,a.capped,cut,foreign,missed,
+                             (unsigned long long)(!missed && window ? window->ns : 0)) < 0) fail("box_log");
+            boxes = {};
+            if (++elapsed == T::total || broken) {
+                measuring = false;
+                std::fflush(log);
+                __android_log_print(ANDROID_LOG_INFO, "FoldBox", "finished frames=%u placebo=%u ok=%u",
+                                    elapsed, unsigned(placebo), unsigned(!broken));
+            }
+#else
             auto &a = stream.stats;
             const bool packed = Pace::packed(elapsed);
             const bool validSpan = window && window->started == pass && window->ended == pass &&
@@ -285,10 +322,24 @@ class Submitter {
                                     elapsed, unsigned(!broken));
                 stream.reset();
             } else stream.advance();
+#endif
         } else if (elapsed == 0 && !broken && called && !hr && requested(n)) {
             measuring = true;
+#ifdef GTA4_FOLD_BOX
+            expectedCS = fold8_box_removed_v1();
+#endif
             __android_log_print(ANDROID_LOG_INFO, "FoldPace", "first frame=%u", n+1);
         }
+#ifdef GTA4_FOLD_BOX
+        // Never wait on the CS thread. A successful timing run also needs
+        // this terminal receipt, which can arrive on a later Present.
+        if (elapsed == box::Trial::total && !broken && expectedCS != UINT64_MAX &&
+            fold8_box_removed_v1() == expectedCS) {
+            __android_log_print(ANDROID_LOG_INFO, "FoldBox", "csComplete=1 postWarm=%llu",
+                                (unsigned long long)changed);
+            expectedCS = UINT64_MAX;
+        }
+#endif
         enabled = measuring;
         frame = n + 1;
         pass = focused = errors = missed = cut = foreign = 0;
@@ -319,6 +370,15 @@ public:
     // The shim notifies Present after its Dispatch has already returned.
     // Do not allow the trace ordinal to reset during an in-flight sample.
     std::unique_lock<std::recursive_mutex> observeBoundary(bool resetDevice=false) {
+#ifdef GTA4_FOLD_BOX
+        if (resetDevice && active.load(std::memory_order_acquire)) {
+            std::unique_lock lock(gate);
+            if (mode == Mode::Pack || mode == Mode::Pace36) {
+                reset();
+                return lock;
+            }
+        }
+#endif
         if (!watching.load(std::memory_order_acquire)) return {};
         std::unique_lock lock(gate);
         if (resetDevice) samples.poll(true);
@@ -397,7 +457,12 @@ public:
         std::string_view value(buf, n);
         if (value.ends_with('\n')) value.remove_suffix(1);
 #ifdef GTA4_FOLD_PACK_PROOF
+#ifdef GTA4_FOLD_BOX
+        if (value == "boxcheck" || value == "box36" || value == "boxaa36") {
+            if (!fold8_box_v1 || !fold8_box_removed_v1) return;
+#else
         if (value == "pack36" || value == "pace36") {
+#endif
             if (!std::string_view(root).ends_with("/com.gta4recomp.fold8.lab3/files") ||
                 recorder.active || fold_alpha::session.active()) return;
             for (const char *name : {"/fold-watch", "/fold-batch", "/fold-r32", "/fold-z24",
@@ -405,16 +470,29 @@ public:
                                       "/fold-capture", "/fold-range"})
                 if (!access((std::string(root) + name).c_str(), F_OK)) return;
             request = std::string(root) + "/fold-measure";
+#ifdef GTA4_FOLD_BOX
+            if (value != "boxcheck") {
+                placebo = value == "boxaa36";
+#else
             if (value == "pace36") {
+#endif
                 if (!startPace(root)) { close(); return; }
                 mode = Mode::Pace36;
                 active.store(true, std::memory_order_release);
+#ifdef GTA4_FOLD_BOX
+                __android_log_print(ANDROID_LOG_INFO, "FoldBox", "armed placebo=%u", unsigned(placebo));
+#else
                 __android_log_print(ANDROID_LOG_INFO, "FoldPace", "armed mode=pace36");
+#endif
                 return;
             }
             mode = Mode::Pack;
             active.store(true, std::memory_order_release);
+#ifdef GTA4_FOLD_BOX
+            __android_log_print(ANDROID_LOG_INFO, "FoldBoxProof", "armed");
+#else
             __android_log_print(ANDROID_LOG_INFO, "FoldPackProof", "armed mode=pack36");
+#endif
             return;
         }
 #endif
@@ -498,6 +576,11 @@ public:
         proof.reset(true);
         stream.sources.peak = stream.sources.refused = 0;
         cut = foreign = missed = notices = 0;
+#ifdef GTA4_FOLD_BOX
+        boxes = {};
+        changed = observed = expectedCS = 0;
+        placebo = false;
+#endif
 #endif
         if (log) std::fclose(log);
         log = nullptr;
@@ -518,7 +601,10 @@ public:
 #endif
         std::lock_guard lock(resources);
         if (!active) return;
-#ifdef GTA4_FOLD_PACK_PROOF
+#ifdef GTA4_FOLD_BOX
+        // The native object owns its validation and lifetime.
+        if (mode == Mode::Pack || mode == Mode::Pace36) return;
+#elif defined(GTA4_FOLD_PACK_PROOF)
         if (mode == Mode::Pack || mode == Mode::Pace36) { f(stream.sources); return; }
 #endif
         f(cache);
@@ -827,6 +913,18 @@ public:
         }
 #ifdef GTA4_FOLD_PACK_PROOF
         if (mode == Mode::Pace36) {
+#ifdef GTA4_FOLD_BOX
+            ++boxes.indexed;
+            boxes.total += t;
+            const auto arm = box::Trial::arm(elapsed);
+            auto *clock = timer.clockFor(frame);
+            const bool eligible = !placebo && arm != box::Trial::Stock && clock &&
+                type == D3DPT_TRIANGLELIST && !base && !min && !start && v && t;
+            const HRESULT result = eligible ?
+                fold8_box_v1(dev,v,t,clock,arm == box::Trial::Remove,&boxes) : original();
+            if (FAILED(result)) fail("box_draw");
+            return result;
+#else
             ++focused;
             if (type != D3DPT_TRIANGLELIST || base || min || start || !v || !t ||
                 !validation.program(dev, &checks)) return original();
@@ -851,6 +949,7 @@ public:
             if (FAILED(result)) fail("draw");
             else ++stream.stats.bound;
             return result;
+#endif
         }
         if (mode == Mode::Pack) {
             const HRESULT result = original();

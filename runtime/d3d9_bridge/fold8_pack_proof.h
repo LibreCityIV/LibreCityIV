@@ -2,6 +2,15 @@
 #include <android/log.h>
 
 #include "fold8_pack_stream.h"
+#ifdef GTA4_FOLD_BOX
+#ifdef GTA4_FOLD_SPAN_PROOF
+#error Choose one shadow experiment
+#endif
+#include "fold8_shadow_box.h"
+extern "C" __attribute__((weak)) HRESULT fold8_box_v1(IDirect3DDevice9*, UINT, UINT,
+    IDirect3DQuery9*, UINT, fold_batch::box::Counts*);
+extern "C" __attribute__((weak)) uint64_t fold8_box_removed_v1();
+#endif
 #ifdef GTA4_FOLD_SPAN_PROOF
 #include "fold8_shadow_span.h"
 #endif
@@ -30,6 +39,11 @@ class PackProof {
     PackStream::Counts beforePass{};
     std::mutex &resources;
     bool convert = false;
+#ifdef GTA4_FOLD_BOX
+    box::Counts boxes;
+    uint64_t beforeCS = 0;
+    UINT frameChanges = 0;
+#endif
 #ifdef GTA4_FOLD_SPAN_PROOF
     // Compiled only for a dedicated Lab3 pack36 replay. No timing path.
     struct Work {
@@ -122,7 +136,17 @@ class PackProof {
                     break;
                 }
             }
-#ifdef GTA4_FOLD_SPAN_PROOF
+#ifdef GTA4_FOLD_BOX
+            // Only the replica invokes the same selector as the timed B arm.
+            if (q.indexed) {
+                ++boxes.indexed;
+                boxes.total += q.count;
+            }
+            const auto hr = !q.indexed ? d->DrawPrimitive(q.type, q.start, q.count) :
+                q.type == D3DPT_TRIANGLELIST && !q.base && !q.min && !q.start && q.vertices && q.count ?
+                fold8_box_v1(d,q.vertices,q.count,nullptr,1,&boxes) :
+                d->DrawIndexedPrimitive(q.type,q.base,q.min,q.vertices,q.start,q.count);
+#elif defined(GTA4_FOLD_SPAN_PROOF)
             const auto part = spanFor(d,q);
             if (part.valid && !part.count) continue;
             const auto hr = q.indexed ?
@@ -229,7 +253,10 @@ public:
         pair.reset();
         Pair::release(texture);
         if (frame) { Pair::release(atlas); Pair::release(replica); stream.reset(); }
-#ifdef GTA4_FOLD_SPAN_PROOF
+#ifdef GTA4_FOLD_BOX
+        boxes = {};
+        if (frame) frameChanges = 0;
+#elif defined(GTA4_FOLD_SPAN_PROOF)
         work = {};
         if (frame) frameChanges = 0;
 #endif
@@ -240,7 +267,10 @@ public:
     bool begin(IDirect3DDevice9 *d) {
         pair.dev.p = d;
         d->AddRef();
-#ifdef GTA4_FOLD_SPAN_PROOF
+#ifdef GTA4_FOLD_BOX
+        boxes = {};
+        beforeCS = fold8_box_removed_v1();
+#elif defined(GTA4_FOLD_SPAN_PROOF)
         work = {};
 #endif
         beforePass = stream.stats;
@@ -292,7 +322,22 @@ public:
         UINT diff = 0, varied = 0;
         const bool read = d == pair.dev.p && convert && pass <= 4 &&
             reduce(d, pass, diff, varied) && pair.readColor(r) && Pair::compare(pair.depth.p, pair.cloneDepth.p, true, z);
-#ifdef GTA4_FOLD_SPAN_PROOF
+#ifdef GTA4_FOLD_BOX
+        if (pass == 1) frameChanges = 0;
+        frameChanges += boxes.sentEmpty;
+        const bool same = read && r.varied && z.varied && !r.diff && !r.invalidA && !r.invalidB &&
+                          !z.diff && !z.stencilDiff && !diff && (pass != 4 || varied == 15);
+        const auto removed = fold8_box_removed_v1() - beforeCS;
+        const bool match = same && !boxes.capped && removed == boxes.sentEmpty && boxes.sentEmpty == boxes.outside &&
+                           (pass != 4 || frameChanges);
+        __android_log_print(ANDROID_LOG_INFO, "FoldBoxProof",
+            "frame=%u pass=%u indexed=%u program=%u layout=%u ready=%u skipped=%u cs=%llu"
+            " tris=%u readyTris=%u skipTris=%u scanned=%u cold=%u capped=%u"
+            " read=%d r32=%u z24=%u stencil=%u atlas=%u stripes=%u same=%d changes=%u match=%d",
+            frame,pass,boxes.indexed,boxes.program,boxes.layout,boxes.ready,boxes.sentEmpty,(unsigned long long)removed,
+            boxes.total,boxes.triangles,boxes.culled,boxes.scanned,boxes.cold,boxes.capped,
+            int(read),r.diff,z.diff,z.stencilDiff,diff,varied,int(same),frameChanges,int(match));
+#elif defined(GTA4_FOLD_SPAN_PROOF)
         if (pass == 1) frameChanges = 0;
         frameChanges += work.removed + work.shorter;
         const bool same = read && r.varied && z.varied && !r.diff && !r.invalidA && !r.invalidB &&
