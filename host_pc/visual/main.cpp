@@ -136,7 +136,7 @@ int main(int argc, char **argv) try {
     const char *input = getenv("GTA4_MAC_DUEL_INPUT");
     interactive = trial && input && !strcmp(input,"play") && watch && *watch == '1';
 #endif
-    // Only the visible user-controlled duel uses the normal output device.
+    // Only a visible, player-controlled street or duel uses normal audio.
     if (!interactive) setenv("ALSOFT_DRIVERS", "null", 1);
 #ifdef GTA4_MAC_DUEL_PROBE
     // Record this process's existing mix, never the microphone or system output.

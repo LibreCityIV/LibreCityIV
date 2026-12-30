@@ -72,6 +72,29 @@ class BenchTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             duel.city_result(events, "along", "sign", 3)
 
+    def test_manual_street_requires_control_and_a_matching_clock(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        lines = [
+            "weather gusts=0 reflections=0", "ripple_start enabled=0", "getup_start enabled=0",
+            "city_light hour=17 minute=49 weather=1", "street ms=11 camera=game across=0",
+            "city_start ms=55 name=sign mode=2 across=0", "city_play ms=55",
+            "city_end ms=60080 t=60025 applied=0 commands=0"]
+        events = scenes.iv_trial.parse("IvTrial: "+s for s in lines)
+        def verify(**change):
+            return duel.city_result({**events, **change}, "along", "sign", 2, hands_on=True, sunset=True)
+        self.assertEqual(verify()["elapsed_ms"], 60025)
+        end = events["city_end"][0]
+        for change in (dict(city_play=[]), dict(city_light=[]), dict(duel_key=[{}]), dict(sign_approach=[{}]),
+                       dict(city_end=[{**end, "commands":"1"}]),
+                       dict(city_end=[{**end, "ms":15080, "t":"15025"}])):
+            with self.assertRaises(ValueError):
+                verify(**change)
+        with self.assertRaisesRegex(ValueError, "wrong city light"):
+            duel.city_result(events, "along", "sign", 2, hands_on=True)
+        with self.assertRaisesRegex(ValueError, "unexpected player session"):
+            duel.city_result(events, "along", "sign", 2, sunset=True)
+
     def test_rain_takes_need_a_real_pass_and_yield_to_other_reactions(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
             import duel

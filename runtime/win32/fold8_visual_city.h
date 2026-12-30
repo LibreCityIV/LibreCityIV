@@ -24,7 +24,8 @@ static void city_usage(uint32_t ms) {
 
 enum { CITY_STRIDE=1, CITY_SIGN=2, CITY_RAIN=3 };
 static struct fold_city {
-    int scene, mode, run, task;
+    int scene, mode, run, task, play;
+    unsigned commands;
     uint32_t began, previous, usage;
     float x,y,z;
 } city;
@@ -32,6 +33,8 @@ static struct fold_city {
 #include "fold8_visual_rain.h"
 
 static void city_input(float x, float y, int run) {
+    if (city.play) return;
+    ++city.commands;
     gta4_input_inject_pad_axis(0,0,x);
     gta4_input_inject_pad_axis(0,1,y);
     if (run!=city.run) {
@@ -42,10 +45,10 @@ static void city_input(float x, float y, int run) {
 
 static void city_release(struct fold_drive_call *d) {
     if (!city.scene) return;
-    if (city.scene==CITY_STRIDE) city_input(0,0,0);
+    if (!city.play && city.scene==CITY_STRIDE) city_input(0,0,0);
     if (city.scene==CITY_RAIN) rain_release(d);
     gta4_stride_sample(0,0,0);
-    if (city.task && FD(DOES_CHAR_EXIST,fd_state.ped) && !FD0(GET_MISSION_FLAG))
+    if (city.task && !city.play && FD(DOES_CHAR_EXIST,fd_state.ped) && !FD0(GET_MISSION_FLAG))
         FD(CLEAR_CHAR_TASKS,fd_state.ped);
     fold_visual_sign_finish(d);
     city=(struct fold_city){0};
@@ -77,10 +80,11 @@ static int city_board(struct fold_drive_call *d, uint32_t ms) {
     if (!city.began) return 1;
     uint32_t t=ms-city.began;
     int task=(t>=900)+(t>=4300)+(t>=7600)+(t>=11100);
-    if (task!=city.task) {
+    if (!city.play && task!=city.task) {
         float x=city.x+(city.mode==4 ? 1.65f : duel.across && !(task&1) ? 1.45f : 0);
         float y=city.y+((task&1) ? 1.10f : -2.85f);
         FD(TASK_GO_STRAIGHT_TO_COORD,s->ped,FD_F(x),FD_F(y),FD_F(city.z+.98f),2,3000);
+        ++city.commands;
         city.task=task;
         PASS953_LOG("sign_approach ms=%u leg=%d",ms,task);
     }
@@ -107,7 +111,9 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
         else if (!strcmp(name,"sign") && city.mode<=4) city.scene=CITY_SIGN;
         else if (!strcmp(name,"rain") && city.mode<=63) city.scene=CITY_RAIN;
         else {fold_drive_fail("city-name");return;}
-        s->deadline=now+36000;
+        const char *input=getenv("GTA4_MAC_DUEL_INPUT");
+        city.play=input && !strcmp(input,"play");
+        s->deadline=now+(city.play ? 90000 : 36000);
         duel.weapon=fold_drive_out(d,FD_GET_CURRENT_CHAR_WEAPON,s->ped);
         if (duel.weapon) FD(SET_CURRENT_CHAR_WEAPON,s->ped,0,1);
         city.x=s->pos[0];city.y=s->pos[1]+3.1f;
@@ -128,19 +134,21 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
     if (!city.began) {
         city.began=ms;
         PASS953_LOG("city_start ms=%u name=%s mode=%d across=%d",ms,name,city.mode,duel.across);
+        if (city.play) PASS953_LOG("city_play ms=%u",ms);
 #ifdef GTA4_MAC_MODS
         gta4_win32_mod_selection_report();
 #endif
     }
     const uint32_t t=ms-city.began;
+    const uint32_t limit=city.play ? 60000 : 15000;
 #ifdef GTA4_MAC_MODS
-    if (!city.usage || ms-city.usage>=1000 || t>=15000) {
+    if (!city.usage || ms-city.usage>=1000 || t>=limit) {
         city_usage(ms);
         city.usage=ms;
     }
 #endif
     if (city.scene==CITY_STRIDE) {
-        city_stride(t,duel.across);
+        if (!city.play) city_stride(t,duel.across);
         int safe=FD(IS_PLAYER_CONTROL_ON,s->id) && !FD(IS_PED_RAGDOLL,s->ped) &&
                  !FD(IS_CHAR_IN_MELEE_COMBAT,s->ped) && !fold_drive_out(d,FD_GET_CURRENT_CHAR_WEAPON,s->ped);
         gta4_stride_sample(duel_object(s->ped),ms,safe ? city.mode : 0);
@@ -150,11 +158,11 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
                     ms,t,s->pos[0],s->pos[1],s->pos[2],gta4_stride_applied());
         city.previous=ms;
     }
-    if (t>=15000) {
+    if (t>=limit) {
 #ifdef GTA4_MAC_MODS
         gta4_win32_mod_selection_report();
 #endif
-        PASS953_LOG("city_end ms=%u t=%u applied=%u",ms,t,gta4_stride_applied());
+        PASS953_LOG("city_end ms=%u t=%u applied=%u commands=%u",ms,t,gta4_stride_applied(),city.commands);
         s->complete=1;
     }
 }
