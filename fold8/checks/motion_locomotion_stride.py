@@ -434,9 +434,12 @@ def check(image, dll, memory, n, bind):
             if eligible and not (.08 if foot < 0 else .04) < peak < .18:
                 raise ValueError(f"unexpected arm lead {peak}")
         # A lock at peak swing cancels the running start. A tap must
-        # finish releasing it too, without starting the swing again.
-        for foot, rival, release in ((-.3, True, 500), (.3, True, 500),
-                                     (-.3, True, 275), (-.3, False, 500)):
+        # finish releasing it too, as must a jab or block one tick later.
+        for foot, rival, release, move, target in (
+                (-.3, True, 500, 0, C), (.3, True, 500, 0, C),
+                (-.3, True, 275, 0, C), (-.3, False, 500, 0, C),
+                (-.3, True, 500, 0xC43CA0E8, C), (.3, True, 500, 0xE015DF2B, C),
+                (-.3, True, 500, 0xC43CA0E8, C+4), (-.3, True, 500, 0x93EA53DB, C)):
             dll.gta4_stride_sample(0, 0, 0)
             memory[WORLD+6*64:WORLD+7*64] = matrix(12.2, 5+foot, 3.1)
             y = 0.
@@ -444,15 +447,20 @@ def check(image, dll, memory, n, bind):
                 y += step*.001*(.02 if t <= 0 else (.44, 1.33, 1.93, 2.44)[(t-1)//132])
                 lock = 220 < t <= release
                 memory[MAT:MAT+64] = matrix(0, y, 0)
-                memory[PED+0x398:PED+0x39C] = words(C if lock else 0)
+                action = move != 0 and t > 220+step
+                memory[PED+0x398:PED+0x39C] = words((target if action else C) if lock else 0)
                 memory[PED+0xB80:PED+0xB84] = words(3)
-                dll.gta4_stride_approach(PED, 1100+t, rival and lock)
-                raw = draw(False if t >= 370 or (not rival and lock) else None)
+                if action:
+                    dll.gta4_stride_guard(PED, 1100+t, move, 4)
+                else:
+                    dll.gta4_stride_approach(PED, 1100+t, rival and lock)
+                cancel = action and (target != C or move == 0x93EA53DB)
+                raw = draw(False if cancel or t >= 370 or (not rival and lock) else None)
                 _, _, hand = free_arm(raw)
                 if 220-step < t <= 220 and abs(hand[1]) < .04:
                     raise ValueError("missed the swing before target lock")
-                if t > 220 and rival and (math.dist(previous, hand) > .0016*step or
-                                           abs(hand[1]) > abs(previous[1])+.0001):
+                if t > 220 and rival and not cancel and (
+                        math.dist(previous, hand) > .0016*step or abs(hand[1]) > abs(previous[1])+.0001):
                     raise ValueError("target lock interrupted or repeated the first swing")
                 previous = hand
     memory[PED+0xB80:PED+0xB84] = words(0)

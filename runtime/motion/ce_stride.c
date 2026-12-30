@@ -410,8 +410,8 @@ static Stride walking;
 static Seat seated;
 static struct {
     uint32_t ped, ms, result, start, skel, duration;
-    int flags, offhand;
-    float x, y;
+    int flags, arm_mode;
+    float x, y, torso_x, torso_y;
 } guard;
 
 /* CPed render submission at 01372E30 uses 00E4C9C0. Only a ped without a
@@ -742,7 +742,7 @@ void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags) {
     if (fresh || result != guard.result) {
         guard.skel = fresh ? 0 : start_guard(ped, result, flags);
         guard.start = ms;
-        guard.offhand = 0;
+        guard.arm_mode = 0;
         /* Finish a visible running stop from its last sample. */
         if ((opening || low_hit) && (flags & GTA4_GUARD_ENTRY) && ped &&
                 walking.ped == ped && walking.skel &&
@@ -750,14 +750,23 @@ void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags) {
                 walking.target && rd32(ped+0x398) == walking.target &&
                 render_skeleton(ped) == walking.skel) {
             uint64_t last = __atomic_load_n(&published, __ATOMIC_RELAXED);
-            /* A step under LT can leave the forearm partway down. */
+            int launch = opening && (last & 3u) == ARMS;
+            /* Keep only a running start or a prepared forearm, never
+             * the wide elbows of an unlocked stop. */
             if ((last >> 32) == (walking.skel | ARMS) &&
-                    (last & (READY | 3u)) == (READY | OFFHAND)) {
-                /* Hold through the zero-weight entry. Yield to an
-                 * incoming low hit on its first update. */
+                    (launch || (last & (READY | 3u)) == (READY | OFFHAND))) {
+                /* Yield the prepared forearm to an incoming low hit
+                 * on its first update after the zero-weight entry. */
                 guard.skel = walking.skel;
                 guard.duration = low_hit ? 1 : 125;
-                guard.offhand = READY;
+                guard.arm_mode = launch ? ARMS : READY;
+                if (launch) {
+                    /* LT already started releasing the first swing.
+                     * Continue from that sample, including any bank. */
+                    guard.start = walking.ms;
+                    guard.torso_x = (int8_t)(last >> 24)/700.f;
+                    guard.torso_y = (int8_t)(last >> 16)/700.f;
+                }
                 guard.x = (((last>>9)&127)-64.f)/220.f;
                 guard.y = (((last>>2)&127)-64.f)/220.f;
             } else if (opening && (last >> 32) == (walking.skel | TURN) &&
@@ -773,7 +782,7 @@ void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags) {
                 /* An actual first jab from rest. The approach is consumed
                  * below, so neither another jab nor a held input re-arms it. */
                 guard.skel = walking.skel;
-                guard.offhand = 1;
+                guard.arm_mode = OFFHAND;
                 guard.duration = 165;
                 guard.x = walking.fx;
                 guard.y = walking.fy;
@@ -785,9 +794,12 @@ void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags) {
     uint32_t age = ms-guard.start;
     if (guard.skel && age < guard.duration) {
         float t = (float)age/guard.duration;
-        if (guard.offhand == READY) {
+        if (guard.arm_mode == ARMS) {
+            value = pack_arms(guard.skel, ARMS, guard.torso_x*(1-t), guard.torso_y*(1-t),
+                              guard.x*(1-t), guard.y*(1-t));
+        } else if (guard.arm_mode == READY) {
             value = ready_arm(guard.skel, guard.x, guard.y, 1-t, 0, 0);
-        } else if (guard.offhand) {
+        } else if (guard.arm_mode == OFFHAND) {
             float amount = t*(1-t);
             value = pack_arms(guard.skel, OFFHAND, 0, 0, guard.x*amount, guard.y*amount);
         } else if (opening) value = pack(guard.skel, TURN, guard.x*(1-t), guard.y*(1-t));
