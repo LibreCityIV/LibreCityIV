@@ -396,6 +396,15 @@ class BenchTest(unittest.TestCase):
             return duel.hydrant_result({**events,**change},dict(ms=10),dict(ms=15010,commands="0"),"0",True)
 
         self.assertEqual(observed(),dict(listed_contact=True,lost_slots=3,clear_ray=True,walk=False,ragdoll=False))
+        car = dict(events["hydrant_car"][0], checked="18", unknown="2", single="3", body_hits="1")
+        self.assertEqual(observed(hydrant_car=[car])["ped_vehicle"],
+                         dict(checked=18, unknown=2, single=3, body_hits=1))
+        old = {k:v for k,v in car.items() if k != "single"}
+        self.assertNotIn("single", observed(hydrant_car=[old])["ped_vehicle"])
+        for bad in (dict(car, checked="17"), dict(car, unknown="3"), dict(car, single="4"),
+                    dict(car, body_hits="2"), old):
+            with self.assertRaises(ValueError):
+                observed(hydrant_car=[car,dict(bad,ms=3800)])
         self.assertFalse(observed(hydrant_probe=probes[:-1]+[dict(probes[-1],ray="-2")])["clear_ray"])
         self.assertIsNone(observed(shelter_parts=parts[:-1]+[dict(ms=13420,event="late",state="unknown")])["lost_slots"])
         no_hit = observed(hydrant_touch=[],hydrant_probe=[probes[0],*probes[2:]],

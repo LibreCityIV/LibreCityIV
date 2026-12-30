@@ -8,7 +8,7 @@ static const struct fold_shelter_site broker_hydrant={
 enum { FD_HYDRANT_ACTIVE=0x01562330 }; /* 47A77D2E IS_EXPLOSION_IN_SPHERE */
 static struct hydrant_take {
     int ready, touched, after, end, source;
-    unsigned samples, unknown, vehicle_hits;
+    unsigned samples, unknown, single, vehicle_hits;
 } hydrant;
 
 static int hydrant_live(void) {
@@ -110,6 +110,7 @@ static int hydrant_scene(struct fold_drive_call *d,uint32_t ms) {
             int on_car=fold_trip_readable(car,0x16c) ? fold_shelter_contact(car,ped) : -1;
             hydrant.vehicle_hits+=(on_ped==1 || on_car==1);
             hydrant.unknown+=(on_ped<0 && on_car<0);
+            hydrant.single+=((on_ped<0)!=(on_car<0));
         } else ++hydrant.unknown;
         ++hydrant.samples;
     }
@@ -121,8 +122,8 @@ static int hydrant_scene(struct fold_drive_call *d,uint32_t ms) {
         float heading=fold_drive_scalar(d,FD_GET_CAR_HEADING);
         int fall=!!FD(IS_PED_RAGDOLL,s->ped), rise=!!FD(IS_CHAR_GETTING_UP,s->ped);
         PASS953_LOG("hydrant_car ms=%u x=%.3f y=%.3f z=%.3f speed=%.3f heading=%.2f fall=%d rise=%d "
-                    "checked=%u unknown=%u body_hits=%u",ms,x,y,z,speed,heading,fall,rise,
-                    hydrant.samples,hydrant.unknown,hydrant.vehicle_hits);
+                    "checked=%u unknown=%u single=%u body_hits=%u",ms,x,y,z,speed,heading,fall,rise,
+                    hydrant.samples,hydrant.unknown,hydrant.single,hydrant.vehicle_hits);
         if (!city.play && !city.task && t>=7200) {
             /* The rectangular area query can reject the entire kerb.
              * Allow an ordinary approach to a car stopped to the side.

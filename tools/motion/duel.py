@@ -268,7 +268,7 @@ def input_hooks(symbols, mode, adaptive):
 
 OPPONENTS = {"factory": "M_M_FACTORY_01", "bouncer": "M_Y_BOUNCER_01", "builder": "M_Y_CONSTRUCT_01"}
 CITY_LIMITS = {"stride": 31, "sign": 4, "rain": 255, "shelter": 1, "dukes": 16,
-               "crossing": 47, "avenue": 39, "puddle": 2, "hydrant": 0}
+               "crossing": 47, "avenue": 39, "puddle": 2, "hydrant": 1}
 RAIN_ACTORS = ("rain", "crossing")
 WET_STREETS = (*RAIN_ACTORS, "avenue", "puddle")
 
@@ -459,6 +459,23 @@ def hydrant_result(events, start, end, across, manual):
     result = dict(listed_contact=bool(touches), lost_slots=lost, walk=bool(walk),
                   clear_ray=[probes[i]["ray"] for i in (0,-2,-1)] == ["1","0","0"],
                   ragdoll=any(r["fall"] == "1" for r in cars))
+    # Contact lists are optional in CE. A single readable list is weaker
+    # evidence than two. Do not equate missing counters with zero hits.
+    counters = ("checked", "unknown", "body_hits", "single")
+    if any(k in r for r in cars for k in counters):
+        if not any("single" in r for r in cars):
+            counters = counters[:-1]
+        previous = dict.fromkeys(counters, 0)
+        for r in cars:
+            bench.require(all(k in r for k in counters), "incomplete vehicle contact counts")
+            current = {k:int(r[k]) for k in counters}
+            d = {k:v-previous[k] for k,v in current.items()}
+            bench.require(min(d.values()) >= 0 and
+                          d["unknown"] + max(d["body_hits"], d.get("single", 0)) <= d["checked"] and
+                          (not d["checked"] or manual or (walk and r["ms"] > walk[0]["ms"])),
+                          "invalid vehicle contact counts")
+            previous = current
+        result["ped_vehicle"] = previous
     if walk and "parked" in walk[0]:
         r, = (r for r in cars if r["ms"] == walk[0]["ms"])
         x,y = float(r["x"]),float(r["y"])
@@ -532,7 +549,8 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False, dis
     else:
         bench.require(not events.get("city_play"), "unexpected player session")
     moves = int(end["applied"])
-    bench.require((name in ("stride", "crossing", "avenue") and mode) or not moves, "unexpected skin changes")
+    bench.require((name in ("stride", "crossing", "avenue", "hydrant") and mode) or not moves,
+                  "unexpected skin changes")
     summary = dict(elapsed_ms=duration, palettes=moves, sign_contacts=len(events.get("sign_touch", [])),
                    detached=bool(events.get("sign_release")), departed=bool(events.get("sign_departed")))
     if name == "hydrant":
@@ -1178,7 +1196,7 @@ if __name__ == "__main__":
                    "Crossing 0 original, 47 rain plus gait and contact melee. Both use a free sign. "
                    "Avenue with native traffic and no staged actors: 0 original, 39 enhanced. "
                    "Puddle 0 original, 1 foot rings, 2 stronger rings, recorded or hands-on. "
-                   "Hydrant 0 uses a real curb object. Across shifts the driver away from it.")
+                   "Hydrant 0 original, 1 gait on foot. Across shifts the driver away from the pipe.")
     p.add_argument("--street", choices=("along", "across"), help="IV camera and normal targeting at 960 x 540")
     p.add_argument("--opponent", choices=OPPONENTS, default="factory")
     p.add_argument("--wave", action="store_true", help="save the game's OpenAL mix in the private take")
