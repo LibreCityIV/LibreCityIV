@@ -4,6 +4,29 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-shadow-positions"></a>
+## 30 December 2026 · Dense position spans in two High shadow lists
+
+Fold8 USB Lab3, private `a79961b` from `ea4706c`, APK SHA-256 `935ddce6c5d93cd53cd2641da2f4d0aa0d6c0872904e1d18227255cecda8c0d9`. As in [r4gate12](#lab-peak-sections) with opt-in `fold-xyz` to count distinct indices in each submitted prefix and record buffer generations. Original draws, PS12, watch and alpha samples, both fast clears off. After installation `r4gate15` stopped before launch at 35.1 °C against the 35.0 gate. Settings restored. The same build started at 32.7 °C in `r4gate16`. Both 2040×1540 views had complete records and successful queries. There were no mesh capacity refusals.
+
+| Approx. road m | Events | All four cascades, draws / triangles | VS448 and PS156 draws | Verified draws / triangles | Indices | Distinct vertices summed over draws |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 324 | 55,384 | 1,661 / 811,076 | 1,413 | 1,304 / 525,117 | 1,575,351 | 770,111 |
+| 391 | 53,689 | 1,780 / 786,231 | 1,437 | 1,366 / 498,176 | 1,494,528 | 711,631 |
+
+Each verified static first generation had FLOAT3 POSITION0 at byte zero, stride 36 or 52. Every declared vertex was referenced in the submitted prefix. Keep stock for the 109 and 71 unresolved calls and all other programs. Nominal spans fell from 28,799,740 and 26,919,276 bytes to 9,241,332 and 8,539,572 at 12 bytes per vertex. One allocation up to the largest referenced end per generation, stride and offset would require 3,532,728 and 3,139,992 bytes. Of 459 and 429 keys, 198 appeared in both views, covering 770 and 815 draws. This estimates storage only. Actual fetch traffic, updates and net frame benefit are unknown. Compare the same lists on private targets with exact R32F, depth, stencil and atlas output before any timing.
+
+Before the first tree, [opaque candidates](#lab-alpha-samples) accounted for 2,422,986 of 3,572,230 and 2,813,695 of 3,766,556 passed samples. All 2,610 queries returned across the two full geometry passes. Seven stale pulls by first report, unchanged through 122 reports. Peak 39.7 °C, status 0. Clean F10, profile unchanged and settings restored.
+
+<a id="lab-ps3-isolated"></a>
+## 30 December 2026 · A fresh cache restores all eight Turnip controls
+
+Fold8 USB Lab3 `r4gate14`, private `8905471` (Graphics `4eb1e3f` applied to `47b875d`), APK SHA-256 `0a47f887ed622e75333ec0379b909ea8ceace14d48433f092eb7abe61074db0f`. Same High route, markers and unmodified gameplay as [r4gate13](#lab-ps3-driver). Each unbound copy now uses its own empty pipeline cache. Host tests included occupied and empty cache paths on the pinned Turnip code, 11 mock scenarios and 29 reader checks.
+
+All 32 copies compiled and returned three representations. All eight original instances matched indexed commands. For each of the four PS programs, counts of discard instructions in Final NIR and IR3 agreed for masks 0 through 3. **Specialized ALWAYS gave 1, 0, 1, 0. Dynamic libraries gave 2, 1, 1, 0.** Removing only the material demote leaves the dynamic alpha test. Pipeline statistics were enabled. No actual fragment invocation counts were collected here.
+
+All 566 sampled indexed records formed continuous prefixes at 1 and every 8,192 in each observed bucket. Over the whole process, specialized paired calls reached at least 3,579,904, including 368,640 for PS1232. Other specialized instances reached at least 958,464. The four dynamic buckets each logged only the initial sample. These counters do not identify eligible opaque draws or prove earlier depth rejection. Check color, depth and stencil on identical inputs before testing invocation savings. Guard peak 39.2 °C, status 0. Six stale pulls by first report, unchanged through 122 reports, no stopped source or inserted silence. Clean F10, profile unchanged and settings restored.
+
 <a id="r4-late-turn"></a>
 ## 30 December 2026 · Fix the late High comparison before changing code
 
