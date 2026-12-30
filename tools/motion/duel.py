@@ -453,9 +453,20 @@ def hydrant_result(events, start, end, across, manual):
                   for k in ("x","y","z","speed","heading")) for r in cars) and
                   any(drive["ms"] <= r["ms"] < probes[-2]["ms"] and float(r["speed"]) >= 5
                       for r in cars), "no moving car")
-    return dict(listed_contact=bool(touches), lost_slots=lost, walk=bool(walk),
-                clear_ray=[probes[i]["ray"] for i in (0,-2,-1)] == ["1","0","0"],
-                ragdoll=any(r["fall"] == "1" for r in cars))
+    result = dict(listed_contact=bool(touches), lost_slots=lost, walk=bool(walk),
+                  clear_ray=[probes[i]["ray"] for i in (0,-2,-1)] == ["1","0","0"],
+                  ragdoll=any(r["fall"] == "1" for r in cars))
+    if "hydrant_source" in events:
+        # Older recordings have no query. Keep "absent" distinct from an inactive source.
+        source = events["hydrant_source"]
+        bench.require(source and source[0]["ms"] == probes[0]["ms"] and
+                      source[-1]["ms"] == probes[-1]["ms"] and
+                      all(r["active"] in ("0","1") for r in source) and
+                      all(a["ms"] < b["ms"] for a,b in zip(source,source[1:])) and
+                      all(a["active"] != b["active"] for a,b in zip(source,source[1:-1])),
+                      "incomplete hydrant source observation")
+        result["source"] = [[r["ms"]-start["ms"],int(r["active"])] for r in source]
+    return result
 
 
 def city_result(events, street, name, mode, *, hands_on=False, sunset=False, display_glass=False):

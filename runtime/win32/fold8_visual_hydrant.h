@@ -5,8 +5,9 @@
 static const struct fold_shelter_site broker_hydrant={
     0x57f336cau,934.64178f,-562.13879f,13.04f,0.f,13.49f /* bm_ny_fire_h */
 };
+enum { FD_HYDRANT_ACTIVE=0x01562330 }; /* 47A77D2E IS_EXPLOSION_IN_SPHERE */
 static struct hydrant_take {
-    int ready, touched, after, end;
+    int ready, touched, after, end, source;
 } hydrant;
 
 static int hydrant_live(void) {
@@ -31,7 +32,7 @@ static int hydrant_scene(struct fold_drive_call *d,uint32_t ms) {
     const struct fold_shelter_site *p=&broker_hydrant;
     if (!duel.model) {
         const uint32_t handlers[]={FD_CREATE_CHAR_INSIDE_CAR,FD_GET_CAR_MODEL,FD_FORCE_CAR_LIGHTS,
-            FD_SET_CAR_FORWARD_SPEED,FD_TASK_CAR_TEMP_ACTION};
+            FD_SET_CAR_FORWARD_SPEED,FD_TASK_CAR_TEMP_ACTION,FD_HYDRANT_ACTIVE};
         for (unsigned i=0;i<sizeof(handlers)/sizeof(handlers[0]);++i)
             if (!gta4_dispatch_lookup(handlers[i])) {fold_drive_fail("hydrant-handler");return 0;}
         duel.model=0xDA0E92D1u;
@@ -66,6 +67,16 @@ static int hydrant_scene(struct fold_drive_call *d,uint32_t ms) {
         if (!hydrant_live()) {fold_drive_fail("hydrant-missing");return 0;}
         hydrant_probe(d,ms,"before");
         hydrant.ready=1;
+        hydrant.source=-1;
+    }
+    /* DIR_WATER_HYDRANT in IV. Distinguish an active source from the
+     * first visible spray. This says nothing about a particular ped. */
+    if (hydrant.ready && !hydrant.end) {
+        int active=!!FD(HYDRANT_ACTIVE,10,FD_F(p->x),FD_F(p->y),FD_F(p->z),FD_F(1.f));
+        if (d->failed) return 0;
+        if (hydrant.source!=active || t>=13400)
+            PASS953_LOG("hydrant_source ms=%u active=%d",ms,active);
+        hydrant.source=active;
     }
     if (!rain_take.driving && t>=3200) {
         if (!hydrant_live()) {fold_drive_fail("hydrant-replaced");return 0;}
