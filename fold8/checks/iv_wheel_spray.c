@@ -153,6 +153,51 @@ static void plume(void) {
     gta4_wheel_plume_start(0);
 }
 
+static void trail(void) {
+    wrf32(0x1978830,.5f);
+    wrf32(WHEEL+8,.33f);
+    gta4_wheel_plume_start(GTA4_WHEEL_TRAIL);
+    for (int fan=0; fan<=1; ++fan) for (int side=-1; side<=1; side+=2) {
+        float x=side*.8f;
+        for (int axle=-1; axle<=1; axle+=2) {
+            wrf32(WHEEL+0x94,axle*1.3f);
+            live=0;
+            Matrix initial=run(fan,x,11.f,1,hard_wet);
+            assert(replay_scale==.33f && played);
+            Matrix forward=run(fan,x,11.f,1,hard_wet);
+            assert(!memcmp(&initial,&forward,sizeof initial) && !played);
+            assert(fabsf(replay_scale-(axle<0 ? 1.f : .495f))<1e-6f);
+            run(fan,x,-11.f,1,hard_wet);
+            assert(!played && fabsf(replay_scale-(axle>0 ? 1.f : .495f))<1e-6f);
+            run(fan,x,-3.f,1,hard_wet);
+            assert(replay_scale==.33f);
+            run(fan,x,11.f,1,hard_wet);
+            wr8(0x1b6923c,1);
+            run(fan,x,11.f,1,hard_wet);
+            assert(replay_scale==.33f);
+            wr8(0x1b6923c,0);
+        }
+    }
+    /* A centred contact and a side-on slide give no clear trailing pair. */
+    wrf32(WHEEL+0x94,0);
+    run(1,.8f,11,1,hard_wet);
+    assert(replay_scale==.33f);
+    wrf32(WHEEL+0x94,-1.3f);
+    run(0,.8f,11,1,hard_wet);
+    assert(replay_scale==1);
+    wrf32(BODY,0); wrf32(BODY+4,1);
+    wrf32(BODY+0x10,-1); wrf32(BODY+0x14,0);
+    Matrix sideways=run(0,.8f,11,1,hard_wet);
+    assert(sideways.axis[1][1]==0 && replay_scale==.33f);
+    wrf32(BODY,1); wrf32(BODY+4,0);
+    wrf32(BODY+0x10,0); wrf32(BODY+0x14,1);
+    /* A custom scale belongs to the mod. */
+    wrf32(FX+0x1ec,.42f);
+    run(1,.8f,11,1,hard_wet);
+    assert(replay_scale==.42f);
+    gta4_wheel_plume_start(0);
+}
+
 static void puddle(void) {
     wrf32(0x19787a4, 1.f/8);
     wrf32(RULE+0x20, .1f); wrf32(RULE+0x28, 1.f/7.9f);
@@ -287,6 +332,7 @@ int main(void) {
     gta4_street_fx_report(2600);
 #endif
     plume();
+    trail();
     free(g_gta4_mem_base);
     puts("IV wheel spray: road, puddle, open water and passing two vents");
 }

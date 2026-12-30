@@ -27,7 +27,9 @@ a{color:var(--key);text-underline-offset:3px}
 section{display:grid;grid-template-columns:minmax(0,1fr) clamp(264px,26%,342px);gap:clamp(18px,2.1vw,36px);align-items:start}
 video{background:#040506;width:100%;aspect-ratio:16/9;display:block;cursor:pointer;border-radius:8px}
 [hidden]{display:none!important}
-#frame{position:relative;overflow:hidden}
+#frame{position:relative;overflow:hidden;border-radius:8px}
+#frame.detail video{transform:scale(2)}
+#frame video:fullscreen{transform:none}
 #seek{flex:1;min-width:50px;accent-color:var(--key);margin:0 12px 0 0}
 #clock{font-size:14px;font-variant-numeric:tabular-nums;color:var(--muted)}
 .time{margin:11px 0}
@@ -63,7 +65,10 @@ footer{margin-top:24px;padding-top:16px;border-top:1px solid var(--line)}
 <div class="row time"><input id="seek" aria-label="Время" type="range" min="0" max="1" value="0" step="0.001"><output id="clock"></output></div>
 <div class="row">
 <button class="go" id="watch">Смотреть</button><button id="from">С начала</button>
-<button id="sound" aria-pressed="false">Со звуком</button><button id="wide">На весь экран</button>
+<button id="sound" aria-pressed="false">Со звуком</button>
+<button id="zoom" hidden aria-pressed="false">Фрагмент ×2</button>
+<button id="slow" hidden aria-pressed="false">Скорость ½</button>
+<button id="wide">На весь экран</button>
 </div>
 <p id="alert" role="status"></p>
 <p id="help">Пробел — пауза. Клавиши 1 и 2 меняют дубль в тот же момент. Стрелки на паузе сдвигают запись на один кадр.</p>
@@ -88,6 +93,15 @@ function label(el,value){$(el).textContent=value}
 function pressed(el,value){el.setAttribute("aria-pressed",String(value))}
 function pair(){return meta.pairs[chapter]}
 function here(){return pair().clips[side]}
+function focusRegion(on){
+ const region=pair().focus||meta.focus;
+ $("zoom").hidden=!region;
+ on=!!region&&on;
+ if(region)video.style.transformOrigin=region.map(n=>n+"%").join(" ");
+ $("frame").classList.toggle("detail",on);
+ pressed($("zoom"),on);
+ label("zoom",on?"Весь кадр":pair().focusLabel||meta.focusLabel||"Фрагмент ×2")
+}
 function stamp(time){
  const t=Math.round(time*100);
  return Math.floor(t/6000)+":"+String(Math.floor(t/100)%60).padStart(2,"0")+","+String(t%100).padStart(2,"0")
@@ -142,6 +156,7 @@ function selectSide(j,same=true){
 }
 function selectChapter(i){
  chapter=i;
+ focusRegion(false);
  Array.from($("chapters").children).forEach((b,j)=>pressed(b,i===j));
  label("question",pair().question);label("note",pair().note);
  selectSide(0,false)
@@ -158,6 +173,13 @@ video.onended=()=>label("watch","Повторить");
 $("watch").onclick=video.onclick=toggle;
 $("from").onclick=()=>jump(0,true);
 $("a").onclick=()=>selectSide(0);$("b").onclick=()=>selectSide(1);
+$("zoom").onclick=()=>focusRegion(!$("frame").classList.contains("detail"));
+$("slow").hidden=!meta.slow;
+$("slow").onclick=()=>{
+ const on=video.defaultPlaybackRate===1;
+ video.defaultPlaybackRate=video.playbackRate=on ? 0.5 : 1;
+ pressed($("slow"),on);label("slow",on?"Скорость ×1":"Скорость ½")
+};
 $("reveal").onclick=()=>{revealed=!revealed;identify()};
 $("seek").oninput=e=>jump(Number(e.target.value));
 $("wide").onclick=()=>{if(video.requestFullscreen)video.requestFullscreen();else if(video.webkitEnterFullscreen)video.webkitEnterFullscreen()};

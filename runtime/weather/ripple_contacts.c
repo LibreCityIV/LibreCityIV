@@ -59,11 +59,10 @@ int gta4_street_splash(uint32_t vehicle, uint32_t ms, float x, float y, float z)
     return gta4_street_pass(vehicle, ms, x, y, z, NULL);
 }
 
-static void near_splash(CPU *c, uint32_t matrix, uint32_t effect) {
+static void near_splash(CPU *c, uint32_t matrix, uint32_t effect, unsigned material) {
     uint32_t car = __atomic_load_n(&watched, __ATOMIC_ACQUIRE);
     if (!car || car != rd32(c->esp+8) || rd8(GVA(0x01B6923Cu))) return;
     if (effect == WHEEL_FRICTION_WATER) {
-        unsigned material = rd8(c->edi+0xd8);
         if (material != 96 && material != 97) return;
     } else if (effect != WHEEL_DISP_HARD_W) return;
 
@@ -291,11 +290,13 @@ void __wrap_L_012F0310(CPU *c) {
             : effect == WHEEL_FRICTION_WATER;
         /* Both callers copy [edi+90h] to the world matrix on the stack
          * (015E44C3, 015E4B03). EDI is the wheel, argument two the car.
-         * Keep the vehicle gate in both arms. Material zero is unknown. */
+         * 0145FF4A passes the packed surface to IV. Puddles and open
+         * water share an emitter, so keep the material byte in both arms. */
         if (wet && matrix == sp + 0x78 && c->edi) {
-            near_splash(c, matrix, effect);
+            unsigned material = rd8(c->edi + 0xd8);
+            near_splash(c, matrix, effect, material);
             if (gta4_pass953_wet(rd32(sp+8), rdf32(matrix+0x30), rdf32(matrix+0x34), rdf32(matrix+0x38)))
-                observed(c->edi, 1, matrix + 0x30, NULL, 0, effect, 0);
+                observed(c->edi, 1, matrix + 0x30, NULL, 0, effect, material);
         }
     }
 #endif

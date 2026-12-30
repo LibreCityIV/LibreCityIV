@@ -112,6 +112,7 @@ int main(int argc, char **argv) try {
         {"contact", 473080, 0xb9ad48ffa047016dull},
         {"early-cover", 473082, 0x25f3d608f176ff4dull},
         {"hook-blend", 473317, 0x41157e00a0d0a509ull},
+        {"long-hook", 473078, 0x59a04254cf18c7bfull},
     };
     auto *selected = &rules[0];
     if (trial) {
@@ -216,9 +217,18 @@ int main(int argc, char **argv) try {
 #endif
             auto has = [&](const char *name) { return fs::is_regular_file(files / name); };
             unsigned rain = 0;
+            int foot_wave = 0;
 #ifdef GTA4_MAC_CITY
             const char *place = getenv("GTA4_MAC_CITY");
-            if (place && (!strcmp(place, "rain") || !strcmp(place, "crossing"))) {
+            if (place && !strcmp(place,"puddle")) {
+                const char *value = getenv("GTA4_MAC_CITY_MODE");
+                const char *axis = getenv("GTA4_MAC_STREET");
+                if (!trial || !axis || strcmp(axis,"along") || !value ||
+                    (strcmp(value,"0") && strcmp(value,"1") && strcmp(value,"2")) || has("iv-contact-ripples") ||
+                    has("iv-wet-reflections") || has("iv-rain-gusts")) return -1;
+                foot_wave = *value == '2' ? GTA4_RIPPLE_CONTRAST : *value == '1';
+            }
+            if (place && (!strcmp(place, "rain") || !strcmp(place, "crossing") || !strcmp(place, "avenue"))) {
                 const char *value = getenv("GTA4_MAC_CITY_MODE");
                 if (!trial || !getenv("GTA4_MAC_STREET") || !value || !*value ||
                     strlen(value)>3 || strspn(value,"0123456789")!=strlen(value) ||
@@ -231,19 +241,25 @@ int main(int argc, char **argv) try {
 #endif
             const bool wet = has("iv-wet-reflections") || (rain & 16);
             const bool gust = has("iv-rain-gusts") || (rain & 1);
-            const bool wave = has("iv-contact-ripples") || (rain & 16);
+            const bool wave = foot_wave || has("iv-contact-ripples") || (rain & 16);
             if (has("iv-obstacle-getup")) return -1;
 #ifdef GTA4_MAC_DUEL_PROBE
             if (trial && !visual_asset("common/data/action_table.csv", selected->length, selected->hash))
                 return -1;
 #endif
-            if (!gta4_weather_lighting_asset(ff512, false, wet, wave, visual_asset) ||
+            const bool lighting =
+#ifdef GTA4_MAC_FF512
+                foot_wave ? gta4_weather_ff_ripple_trial_asset(ff512, ff_ce.enabled && ff_ce.shaders,
+                                                               wet, wave, visual_asset) :
+#endif
+                gta4_weather_lighting_asset(ff512, false, wet, wave, visual_asset);
+            if (!lighting ||
                 (gust && !ff512 && !gta4_weather_rain_assets(false, false, visual_asset))) {
                 fprintf(stderr, "MacVisual incompatible weather shader\n");
                 return -1;
             }
             gta4_weather_start(wet, gust);
-            gta4_ripples_start(wave);
+            gta4_ripples_start(foot_wave ? foot_wave : int(wave));
             gta4_getup_start(0);
             fprintf(stderr, "MacVisual CE imports=%u/%u wet=%d gust=%d wave=%d wall=0\n",
                     pe.resolved_imports,pe.total_imports,wet,gust,wave);

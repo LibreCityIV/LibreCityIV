@@ -200,17 +200,24 @@ static int fold_shelter_tag(uint32_t body, unsigned part, int *group, int *bone,
     return rd16(bones+offset);
 }
 
+/* WFT group parameters minDamageForce and damageHealth are distinct
+ * from the remaining strength of an instance. */
+static uint32_t fold_shelter_tune(uint32_t type, unsigned group) {
+    if (!group || !fold_trip_readable(type,0x1f4) || group>=rd8(type+0x1f2)) return 0;
+    uint32_t groups=rd32(type+0xd0);
+    if (!fold_trip_readable(groups,4*(group+1))) return 0;
+    uint32_t def=rd32(groups+4*group);
+    return fold_trip_readable(def,0x11c) ? def+0x114 : 0;
+}
+
 /* CE 01657A23 picks the definition by group, then 01657A60 reads the
  * instance's remaining health if a cache exists. A hit can weaken a pane
  * without opening it. Only a new ray can check the opening. */
 static void fold_shelter_strength(uint32_t body, uint32_t type, unsigned group,
                                  char *text, size_t size) {
-    if (!group || group>=rd8(type+0x1f2)) return;
-    uint32_t groups=rd32(type+0xd0), span=4*(group+1);
-    if (!fold_trip_readable(groups,span)) return;
-    uint32_t def=rd32(groups+4*group);
-    if (!fold_trip_readable(def,0x11c)) return;
-    float gate=rdf32(def+0x114), base=rdf32(def+0x118);
+    uint32_t tune=fold_shelter_tune(type,group);
+    if (!tune) return;
+    float gate=rdf32(tune), base=rdf32(tune+4);
     if (!isfinite(gate) || !isfinite(base)) return;
     /* A missing cache gives only the initial setting. Do not label
      * that value as a reading of current health. */
@@ -220,7 +227,7 @@ static void fold_shelter_strength(uint32_t body, uint32_t type, unsigned group,
         return;
     }
     uint32_t values=rd32(cache+0x104);
-    if (!fold_trip_readable(values,span)) return;
+    if (!fold_trip_readable(values,4*(group+1))) return;
     float hp=rdf32(values+4*group);
     if (isfinite(hp)) snprintf(text,size," gate=%.7g base_hp=%.7g hp=%.7g",gate,base,hp);
 }

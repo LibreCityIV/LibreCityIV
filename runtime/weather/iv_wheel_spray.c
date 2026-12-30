@@ -11,8 +11,8 @@ void gta4_wheel_spray_start(int on) {
     enabled = on;
 }
 
-void gta4_wheel_plume_start(int on) {
-    plume = on;
+void gta4_wheel_plume_start(int mode) {
+    plume = mode;
 }
 
 void gta4_street_gust_start(int on) {
@@ -26,7 +26,7 @@ typedef struct {
     float x, y, z, peak;
     uint32_t seen, hit;
 } Vent;
-enum { VENTS = 8 };
+enum { VENTS = 8, VENT_POSITION = 0x4c };
 static _Thread_local Vent vents[VENTS];
 
 void gta4_street_wake_start(int on) {
@@ -100,8 +100,8 @@ static int counting(void) {
     return __atomic_load_n(&probing, __ATOMIC_ACQUIRE);
 }
 
-static void changed(unsigned group) {
-    __atomic_fetch_add(changes+group, 1, __ATOMIC_RELAXED);
+static unsigned changed(unsigned group) {
+    return __atomic_fetch_add(changes+group, 1, __ATOMIC_RELAXED);
 }
 
 void gta4_street_fx_report(unsigned ms) {
@@ -156,14 +156,16 @@ static unsigned street_wind(CPU *c) {
     uint32_t now = rd32(GVA(0x01B035B4u));
     if (street_gusts) {
         float crest = gta4_gust_gain(now - lag);
-        float strength = 1 + (crest - .5f) * fminf(1, 2*rain);
+        /* Across the eight slots the crest averages .2. Keep the mean
+         * wind from IV before clipping, with the same 1.5x peak. */
+        float strength = 1 + (.625f*crest - .125f) * fminf(1, 2*rain);
         wind = fminf(1, wind * strength);
     }
     /* World position supplied to IV's wind grid at 016B3F49. The
      * setter's return address and two arguments add 12 bytes. */
     float gust = wind;
     if (wake && group == FX_VENT)
-        wind += (1 - wind) * at_vent(c->esp + 0x4c, now);
+        wind += (1 - wind) * at_vent(c->esp + VENT_POSITION, now);
     if (wind == original) return FX_UNCHANGED;
     wrf32(c->esp + 8, wind);
     return wind != gust ? FX_WAKE : group;
@@ -208,26 +210,44 @@ static void deflect(uint32_t matrix, float speed, float wet, int puddle) {
 /* CE and FF2 bind wet then speed. Capture the old values only between
  * these two consecutive setters. The guest address is an identity token. */
 static _Thread_local struct { uint32_t fx; float wet, speed; } prior;
+static const float even_scale = 2.5f, leading_scale = 1.5f, trailing_scale = 3.2f;
 
-static float plume_size(float radius, float speed, float wet) {
+static float plume_size(float radius, float speed, float wet, float factor) {
     /* Blend over 4..8 m/s and road wetness .70..90. IV already mapped
      * .60..1 to 0..1. Leave both original evolution parameters intact. */
     if (!(speed > 0 && speed <= 1 && wet > .25f && wet <= 1)) return radius;
     float mps = speed * 12;
     if (mps <= 4) return radius;
     float t = fminf(1, (mps - 4) * .25f) * fminf(1, (wet - .25f) * 2);
-    float large = fminf(1, radius * 2.5f);
+    float large = fminf(1, radius * factor);
     return t == 1 ? large : fmaf(large - radius, t*t*(3 - 2*t), radius);
 }
 
+/* Read IV's car-local contact before the optional fan rotates the axes.
+ * The travel axis reverses when backing up. Avoid guessing during a
+ * sideways slide or on a centre wheel. At equal radii the squared scales
+ * of the pair stay within the old budget (12.49 vs 12.5). */
+static float trail_factor(uint32_t matrix) {
+    float side = fabsf(rdss(matrix+0x30)), axle = rdss(matrix+0x34);
+    float forward = rdss(matrix+0x14);
+    if (!(side > .25f && side < 2 && fabsf(axle) > .5f && fabsf(axle) < 3.5f &&
+          fabsf(forward) > .5f && fabsf(forward) <= 1.01f)) return 1;
+    return axle * forward < 0 ? trailing_scale : leading_scale;
+}
+
 /* On creation IV sets scale at 015E4754..479F after the speed setter.
- * Only replace the nominal scale or our exact previous output. */
-static void size_plume(uint32_t fx, uint32_t wheel, int mission) {
+ * A reversal can swap the leading and trailing pairs between updates. */
+static void size_plume(uint32_t fx, uint32_t wheel, int mission, float factor) {
     float radius = rdf32(wheel+8);
     if (!(radius > 0 && radius <= .5f && rdf32(wheel+0x160) > 0)) return;
     float current = rdf32(fx+0x1ec);
-    if (current != radius && current != plume_size(radius, prior.speed, prior.wet)) return;
-    float target = mission ? radius : plume_size(radius, rdf32(fx+0x1a8), rdf32(fx+0x1a4));
+    if (current != radius) {
+        if (plume == GTA4_WHEEL_TRAIL) {
+            if (current != plume_size(radius, prior.speed, prior.wet, leading_scale) &&
+                current != plume_size(radius, prior.speed, prior.wet, trailing_scale)) return;
+        } else if (current != plume_size(radius, prior.speed, prior.wet, even_scale)) return;
+    }
+    float target = mission ? radius : plume_size(radius, rdf32(fx+0x1a8), rdf32(fx+0x1a4), factor);
     if (target != current) {
         wrf32(fx+0x1ec, target);
 #ifdef GTA4_MAC_CITY
@@ -247,10 +267,18 @@ void __wrap_L_00F97490(CPU *c) {
          * without a parameter table or when the effect lacks "wind".
          * 00F974B7 uses the returned index only after both checks. */
         uint32_t fx = c->ecx, rule = rd32(fx+0x78), value = rd32(c->esp+8);
+        uint32_t position = c->esp + VENT_POSITION;
         int bound = rule && rd32(rule+0x100);
         __real_L_00F97490(c);
-        if (bound && (int32_t)c->eax >= 0 && rd32(fx+0x1a4+4*c->eax) == value)
-            changed(group);
+        if (bound && (int32_t)c->eax >= 0 && rd32(fx+0x1a4+4*c->eax) == value) {
+            unsigned prior_count = changed(group);
+            /* A city-wide count cannot place the camera. Reuse the
+             * caller's wind sample for the first vent and first wake. */
+            if (!prior_count && wake && (group==FX_VENT || group==FX_WAKE))
+                GTA4_TRIAL_LOG("city_vent ms=%u wake=%d x=%.3f y=%.3f z=%.3f",
+                               rd32(GVA(0x01B035B4u)), group==FX_WAKE,
+                               rdf32(position), rdf32(position+4), rdf32(position+8));
+        }
         return;
     }
 #else
@@ -272,12 +300,13 @@ void __wrap_L_00F97490(CPU *c) {
         float speed = rdf32(c->esp + 8), wet = rdf32(c->ebp + 0x1c);
         int mission = rd8(GVA(0x01B6923Cu));
         if (!mission && wake) pass_vent(c->edi, speed, wet, 12);
+        float factor = plume == GTA4_WHEEL_TRAIL ? trail_factor(c->ecx + 0x120) : even_scale;
         if (!mission && enabled) deflect(c->ecx + 0x120, speed, wet, 0);
         if (plume) {
             uint32_t fx = c->ecx, wheel = c->edi;
             int live = !rd8(c->esp+0x1b); /* new instance flag at 015E46F1 */
             __real_L_00F97490(c);
-            if (live && fx == prior.fx && c->eax == 1) size_plume(fx, wheel, mission);
+            if (live && fx == prior.fx && c->eax == 1) size_plume(fx, wheel, mission, factor);
             prior.fx = 0;
             return;
         }

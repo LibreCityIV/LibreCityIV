@@ -2,11 +2,18 @@
 
 // Include after fold8_sky.h. One real strip and two read-only copies of its
 // FP16 colour target. No extra draw, render-state changes or colour restore.
-#if defined(GTA4_PASS953) && defined(__ANDROID__)
-#include <android/log.h>
+#if defined(GTA4_PASS953) && (defined(__ANDROID__) || (defined(GTA4_MAC_VISUAL) && defined(GTA4_MAC_FF512)))
+#include <cmath>
+#include "../host/fold8_trial.h"
 
 namespace fold_trace::ripple {
+#ifdef __ANDROID__
+using Surface = sky::Surface;
 constexpr int width = 2040, height = 1540;
+#else
+using Surface = fold_batch::Ref<IDirect3DSurface9>;
+constexpr int width = 960, height = 540;
+#endif
 constexpr size_t mask_bytes = size_t(width) * height / 8;
 constexpr size_t rgb_bytes = size_t(width) * height * 3;
 
@@ -118,7 +125,7 @@ struct Changes {
         const bool pair = pre && save(stem + "-A.ppm", images.get() + rgb_bytes, rgb_bytes, true);
         const bool raw = rgb && save(stem + ".f16", samples.get(), size_t(rgb) * 12);
         if (pre && !pair) ::unlink(first.c_str());
-        __android_log_print(ANDROID_LOG_INFO, "IvTrial",
+        GTA4_TRIAL_LOG(
             "event=ripple_pixels frame=%u draw=%u primitives=%u status=ok rgb=%u alpha=%u "
             "x0=%d y0=%d x1=%d y1=%d max_rgb=%.8g max_alpha=%.8g nonfinite=%u mask=%d pair=%d "
             "curve=hdr1 raw=%d low=%.8g high=%.8g",
@@ -149,26 +156,42 @@ inline bool observe(IDirect3DDevice9 *dev, Word type, Word start, Word count, Wo
         return false;
     const Word current = frame(), first = writer.first953.load();
     if (!first || current - first >= 3) return false;
+#ifndef __ANDROID__
+    // The Mac diagnostic applies only to the isolated one-foot FF strip.
+    const char *place = std::getenv("GTA4_MAC_CITY");
+    if (count != 4 || !place || std::strcmp(place,"puddle") || !std::getenv("GTA4_MAC_FOOT_TRACE"))
+        return false;
+#endif
     draw_detail::Snapshot snap{dev, current};
     IDirect3DPixelShader9 *ps = nullptr;
     if (FAILED(dev->GetPixelShader(&ps))) return false;
     const auto p = snap.shader(ps); // consumes the Get* reference
+#ifdef __ANDROID__
     if (p.bytes != 724 || p.lo != 1349591969u || p.hi != 510208360u) return false;
+#else
+    if (p.bytes != 588 || p.lo != 0xd5e07083u || p.hi != 0x939f99dbu) return false;
+#endif
     IDirect3DVertexShader9 *vs = nullptr;
     if (FAILED(dev->GetVertexShader(&vs))) return false;
     const auto v = snap.shader(vs);
-    if (v.bytes != 5116 || v.lo != 2888178491u || v.hi != 1519714185u ||
-        !snap.rs(D3DRS_STENCILENABLE) || snap.rs(D3DRS_STENCILFUNC) != D3DCMP_EQUAL ||
+#ifdef __ANDROID__
+    if (v.bytes != 5116 || v.lo != 2888178491u || v.hi != 1519714185u) return false;
+#else
+    if (v.bytes != 4848 || v.lo != 870222943u || v.hi != 2904463661u ||
+        !snap.rs(D3DRS_ZENABLE) || snap.rs(D3DRS_ZWRITEENABLE) ||
+        snap.rs(D3DRS_ZFUNC) != D3DCMP_LESSEQUAL) return false;
+#endif
+    if (!snap.rs(D3DRS_STENCILENABLE) || snap.rs(D3DRS_STENCILFUNC) != D3DCMP_EQUAL ||
         snap.rs(D3DRS_STENCILREF) || snap.rs(D3DRS_STENCILMASK) != 0xf0 || snap.error) return false;
 
     const Word draw = writer.draws.load();
     const auto failure = [&](const char *status) {
-        __android_log_print(ANDROID_LOG_INFO, "IvTrial",
+        GTA4_TRIAL_LOG(
             "event=ripple_pixels frame=%u draw=%u primitives=%u status=%s", current, draw, count, status);
     };
-    sky::Surface target, before, after;
+    Surface target, before, after;
     D3DSURFACE_DESC d{};
-    const auto create = [&](sky::Surface &s) {
+    const auto create = [&](Surface &s) {
         return SUCCEEDED(dev->CreateOffscreenPlainSurface(d.Width, d.Height, d.Format,
                          D3DPOOL_SYSTEMMEM, &s.p, nullptr)) && s.p;
     };

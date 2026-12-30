@@ -20,7 +20,7 @@ void L_013E23F0(CPU *c) { wr8(rd32(c->esp+16), 1); fpush(c, 0); c->esp += 4; }
 void gta4_native_atStringHash(CPU *c) { c->eax = 1; c->esp += 4; }
 void L_01430380(CPU *c) { c->eax = FX; c->esp += 24; }
 void L_00F96F50(CPU *c) { c->esp += 8; }
-void L_00F97870(CPU *c) { assert(0); } /* An existing instance needs no play. */
+void L_00F97870(CPU *c) { (void)c; assert(0); } /* An existing instance needs no play. */
 void L_00FE96B0(CPU *c) {
     uint32_t name = rd32(c->esp+4);
 #ifdef GTA4_MAC_CITY
@@ -60,6 +60,11 @@ static float prop(uint32_t hash, uint32_t ms) {
     pushf(.5f);
     push32(&cpu, 0x1870F64);
     push32(&cpu, 0x016B410C);
+#ifdef GTA4_MAC_CITY
+    wrf32(cpu.esp+0x4c, 32.f);
+    wrf32(cpu.esp+0x50, 5.f);
+    wrf32(cpu.esp+0x54, -1.f);
+#endif
     __wrap_L_00F97490(&cpu);
     assert(cpu.esp == 0x10000);
     return rdf32(FX+0x1a4);
@@ -77,7 +82,7 @@ int main(void) {
     gta4_street_fx_probe(1);
 #endif
     gta4_street_gust_start(1);
-    assert(camera(1, 0, .5f) == .25f && camera(0, 0, .5f) == .25f);
+    assert(camera(1, 0, .5f) == .4375f && camera(0, 0, .5f) == .4375f);
     assert(camera(1, 2560, .5f) == .75f && camera(0, 2820, .5f) == .75f);
     assert(prop(0x3FBF47D4, 2700) == .75f && prop(0x431A6FA3, 2820) == .75f);
 #ifdef GTA4_MAC_CITY
@@ -90,6 +95,12 @@ int main(void) {
     wr32(0x23100, 0x24000);
     gta4_street_fx_report(2820); /* mist=2 debris=2 steam=1 litter=1 wake=0 vent=1 */
     gta4_street_fx_probe(1);
+    /* No site for an unbound wind setter. The next valid gust, not
+     * the stale .75 at 2700, should locate the vent at 2560. */
+    gta4_street_wake_start(1);
+    missing_wind = 1;
+    assert(prop(0x3FBF47D4, 2700) == .75f);
+    missing_wind = 0;
 #endif
     assert(prop(0x3FBF47D4, 2560) < .75f && prop(0x12345678, 2700) == .5f);
     assert(camera(0, 2820, 0) == 0 && camera(0, 2820, 1) == 1);
@@ -106,7 +117,22 @@ int main(void) {
     gta4_street_fx_report(3000); /* Only one manhole after reset. */
     gta4_street_fx_probe(0);
     gta4_street_fx_report(3100); /* Off. */
+    gta4_street_wake_start(0);
 #endif
+    /* Sample the full eight-slot cycle at an unclipped wind speed. The
+     * optional gusts used to leave only .35 of the original .5 on average. */
+    gta4_street_gust_start(1);
+    double mist=0, steam=0, debris=0;
+    for (unsigned ms=0; ms<65536; ms+=16) {
+        mist+=camera(1,ms,.5f);
+        steam+=prop(0x3FBF47D4,ms);
+        debris+=camera(0,ms,.5f);
+    }
+    assert(fabs(mist/4096-.5)<.0001 && fabs(steam/4096-.5)<.0001 &&
+           fabs(debris/4096-.5)<.0001);
+    wrf32(RAIN,.25f);
+    assert(camera(1,0,.5f)==.46875f && camera(1,2560,.5f)==.625f);
+    gta4_street_gust_start(0);
     free(g_gta4_mem_base);
     puts("IV street gust: mist, steam and debris peak at 2560, 2700 and 2820 ms");
 }

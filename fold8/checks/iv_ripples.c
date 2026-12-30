@@ -300,6 +300,37 @@ static void check_paces(void) {
     wr8(0x01B6923C, 0); render(8140, 0);
 }
 
+/* Match the exposed part of the walking arc in the FF street take.
+ * CE must write the same clipped strip, including its original UVs. */
+static void check_contrast(void) {
+    static const struct { unsigned age, base, raised; } sample[] = {
+        {0, 30, 56}, {164, 102, 163}, {197, 95, 154}, {262, 80, 134},
+        {359, 54, 96}, {392, 46, 83}, {427, 37, 68}, {643, 1, 1}
+    };
+    uint8_t reference[sizeof sample / sizeof *sample][6*36];
+    for (unsigned pass = 0; pass < 2; ++pass) {
+        unsigned ms = 21000 + 1000*pass, before = queries;
+        gta4_ripples_start(pass ? GTA4_RIPPLE_CONTRAST : 1);
+        cpu.esp = 0x80000;
+        step(ms, 1, 2);
+        for (unsigned i = 0; i < sizeof sample / sizeof *sample; ++i) {
+            render(ms + sample[i].age, 6);
+            uint8_t *v = reference[i];
+            if (!pass) {
+                memcpy(v, g_gta4_mem_base + VB, sizeof reference[i]);
+                continue;
+            }
+            for (unsigned j = 27; j < sizeof reference[i]; j += 36) {
+                assert(v[j] == sample[i].base);
+                v[j] = sample[i].raised;
+            }
+            assert(!memcmp(v, g_gta4_mem_base + VB, sizeof reference[i]));
+        }
+        render(ms + 644, 0);
+        assert(queries-before == 9);
+    }
+}
+
 int main(void) {
     g_gta4_mem_base = calloc(1, 0x2500000);
     assert(g_gta4_mem_base);
@@ -402,6 +433,7 @@ int main(void) {
     wrf32(0x01C6DE98, 1.f);
     render(9166, 0);
     check_curb();
+    check_contrast();
     free(g_gta4_mem_base);
     puts("IV CE contact ripples and stock water draw passed");
 }

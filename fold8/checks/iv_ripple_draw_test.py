@@ -10,13 +10,13 @@ from frame_diff_test import pack
 import iv_ripple_draw as check
 
 
-def trace(n, *, vs=check.VS, ps=check.PS, reference=0, primitives=10, clip=None):
+def trace(n, *, vs=check.VS, ps=check.PS, reference=0, primitives=10, clip=None, size=(2040,1540)):
     states = {
-        "state.rt01": [1, 2040, 1540, 113],
+        "state.rt01": [1, *size, 113],
         "state.shader": [1, *vs, 2, *ps],
         "state.vb0": [1, 0, 36],
         "state.tex": [5, 6],
-        "state.depth": [3, 2040, 1540, 75, 0, 0, 1, 0, 4, 0, 0, 1, 3, reference, 240],
+        "state.depth": [3, *size, 75, 0, 0, 1, 0, 4, 0, 0, 1, 3, reference, 240],
         "state.viewport": [0]*11 + [1, 5, 6, 1],
     }
     parts = [pack(1, "frame.begin", [1], frame=n),
@@ -93,6 +93,10 @@ class RippleDrawTest(unittest.TestCase):
         events = capture()
         self.assertEqual(check.ff512_foot(events).number, 1)
         self.assertEqual(check.ff512_foot(capture(clip=(20, .0672373, 30000, .05))).number, 1)
+        actual = capture(clip=(20, .0672373, 30000, .05))
+        self.assertEqual(check.ff512_foot(actual, frustum=(.05,1500)).number, 1)
+        with self.assertRaisesRegex(ValueError, "street camera"):
+            check.ff512_foot(actual, frustum=(.05,4500))
         with self.assertRaises(check.UnexpectedWaterProgram):
             list(check.strips(frame_diff.draws(events)))
 
