@@ -196,6 +196,10 @@ def rain_programs(out, events, phases):
 def clearing(events, start_ms, end_ms, fade):
     """Audit the shared avenue weather change, independently of pixel visibility."""
     clock = events.get("clearing", [])
+    requests = events.get("clearing_request", [])
+    require(len(requests) == 1 and
+            19800 <= requests[0]["ms"]-start_ms == int(requests[0]["t"]) <= 21000,
+            "expected one clearing request at 21:59")
     require(end_ms-start_ms >= 148000 and clock and clock[0]["ms"] == start_ms and
             start_ms+147000 <= clock[-1]["ms"] <= start_ms+150000 and
             all(0 < b["ms"]-a["ms"] <= 1300 for a,b in zip(clock,clock[1:])),
@@ -206,10 +210,12 @@ def clearing(events, start_ms, end_ms, fade):
         h,m = int(r["hour"]),int(r["minute"])
         value,blend = map(iv_trial.number,(r["wet"],r["blend"]))
         expected = 1. if h == 21 else 1.-blend if h == 22 else 0.
+        pair = (r["old"], r["next"])
         require(0 <= m < 60 and abs(((h-21)*60 + m-49)*2000-elapsed) <= 2300 and
                 0 <= value <= wet+.00001 and 0 <= blend <= 1 and
                 abs(value-expected) < .001 and
-                (h != 22 or (r["old"], r["next"]) == ("4","1")),
+                (h != 21 or pair == ("4","4")) and
+                (h != 22 or pair == ("4","1")),
                 "unexpected clearing time or weather")
         wet = value
     require(wet == 0., "rain did not end")

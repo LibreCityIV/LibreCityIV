@@ -38,8 +38,8 @@ static struct fold_duel_state {
 static uint32_t duel_participants[2];
 #ifdef GTA4_MAC_CITY
 static uint32_t duel_receive_npc;
-enum { DUEL_TRADE = 16, DUEL_INTERRUPTED = 32, DUEL_FIRST = 64,
-       DUEL_EDGES = DUEL_TRADE | DUEL_INTERRUPTED | DUEL_FIRST };
+enum { DUEL_TRADE = 16, DUEL_INTERRUPTED = 32, DUEL_FIRST = 64, DUEL_COMBO = 128,
+       DUEL_EDGES = DUEL_TRADE | DUEL_INTERRUPTED | DUEL_FIRST | DUEL_COMBO };
 /* The next pair of CE tasks may start in either order. The high word is
  * the single live sample authorizing the transition. A shove can be harmless. */
 static uint64_t duel_trade;
@@ -407,7 +407,7 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
         if (guard) {
 #ifdef GTA4_MAC_CITY
             if (!duel.street || !*guard || strlen(guard)>3 ||
-                strspn(guard,"0123456789")!=strlen(guard) || *guard=='0' || atoi(guard)>127) {
+                strspn(guard,"0123456789")!=strlen(guard) || *guard=='0' || atoi(guard)>255) {
                 fold_drive_fail("guard-motion");return;
             }
             duel.guard_motion=atoi(guard);
@@ -557,9 +557,12 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
             int ready=live && !d->failed && !approach && player && duel.object;
             uint32_t pair=first;
             if (!first && ready && duel.health_ms && ms>duel.health_ms && ms-duel.health_ms<=100 &&
-                player==duel.previous_player && duel.object==duel.previous_target &&
-                (duel.guard_motion & (k==duel.previous_k ? DUEL_INTERRUPTED : DUEL_TRADE)))
-                pair=gta4_stride_trade(own,other,h,k,duel.previous_h,duel.previous_k);
+                player==duel.previous_player && duel.object==duel.previous_target) {
+                if (k<duel.previous_k && h==duel.previous_h && (duel.guard_motion & DUEL_COMBO))
+                    pair=gta4_stride_combo_hit(own,other,h,k,duel.previous_h,duel.previous_k);
+                else if (duel.guard_motion & (k==duel.previous_k ? DUEL_INTERRUPTED : DUEL_TRADE))
+                    pair=gta4_stride_trade(own,other,h,k,duel.previous_h,duel.previous_k);
+            }
             duel.health_ms=ready ? ms : 0;
             duel.previous_h=h;
             duel.previous_k=k;
@@ -607,7 +610,7 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
     /* A head hit can leave a living opponent below 100 HP and out
      * of melee. Watch IV's response without sending a follow-up at
      * the floor. This is a recording cue, not a verdict on a KO. */
-    if ((duel.exchange || duel.opening_left) && (duel.watch || (!b && k<100))) {
+    if ((duel.exchange || duel.opening_left || duel.chain) && (duel.watch || (!b && k<100))) {
         if (!duel.watch) {
             duel.watch=ms;
             if (!duel.hold_lock) duel_release_input();

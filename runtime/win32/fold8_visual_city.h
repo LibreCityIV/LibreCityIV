@@ -452,12 +452,10 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
         city.began=ms;
         PASS953_LOG("city_start ms=%u name=%s mode=%d across=%d",ms,name,city.mode,duel.across);
         if (city.clearing) {
-            /* Same request as pass953_transition. Continue from the existing
-             * 21:49 street clock. IV consumes the request at the next hour,
-             * then blends the weather over two real minutes. */
+            /* Keep this hour rainy. Requesting the next weather here can
+             * apply the 49/60 blend immediately on the FF street. */
             FD(SET_TIME_OF_DAY,21,49);
             FD0(RELEASE_TIME_OF_DAY);
-            FD(FORCE_WEATHER,1);
             if (d->failed) return;
         }
 #ifdef FF_EMISSIVE_PHASE
@@ -488,6 +486,14 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
 #endif
     }
     const uint32_t t=ms-city.began;
+    if (city.clearing==1 && rd32(GVA(0x01C25848u))==21 && rd32(GVA(0x01C2584Cu))==59) {
+        /* Queue during normal clock advance, before 013BEABC consumes
+         * the request when the minute blend wraps at the next hour. */
+        FD(FORCE_WEATHER,1);
+        if (d->failed) return;
+        city.clearing=2;
+        PASS953_LOG("clearing_request ms=%u t=%u",ms,t);
+    }
     /* Retain the cold approach as well as a second block in live traffic.
      * The original 15 s cut ended while the first taxi was overtaking. */
     const uint32_t limit=city.roam_ms ? city.roam_ms : city.clearing ? 148000 : city.play ? 60000 :
@@ -537,8 +543,11 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
         (city.scene==CITY_HYDRANT && city.mode)) {
         if (city.scene==CITY_STRIDE && !city.play) city_stride(t,duel.across);
         if (city.scene==CITY_AVENUE && !city.play) {
-            int run=t>=4750 && t<7750;
-            int walk=(t>=850 && t<4750) || (t>=9200 && t<13100) || (t>=15900 && t<25400);
+            /* The timed avenue walk can stop half a metre apart. During
+             * a clearing comparison stay at the original painted line. */
+            int run=!city.clearing && t>=4750 && t<7750;
+            int walk=!city.clearing && ((t>=850 && t<4750) || (t>=9200 && t<13100) ||
+                                         (t>=15900 && t<25400));
             city_input(0,run ? -1.f : walk ? -.70f : 0,run);
         }
         int safe=on_foot && FD(IS_PLAYER_CONTROL_ON,s->id) && !FD(IS_PED_RAGDOLL,s->ped) &&

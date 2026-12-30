@@ -564,9 +564,10 @@ def parked_result(events, start, end, hands_on, block_drive=None):
         if block_drive == "cabin":
             tuned = next((r["ms"] for r in radio if r["ms"] > gas["ms"] and
                           r["station"] != radio[0]["station"]), None)
-            hold, field = (key,"x") if key else (pov,"left")
+            hold, field = (key,"x") if key else (pov,"down" if pov and "down" in pov[0] else "left")
             bench.require(not (key and pov) and tuned is not None and
-                          [r[field] for r in hold] == ["1","0"] and hold[0]["ms"] == tuned and
+                          all(len({"x","left","down"}.intersection(r)) == 1 for r in hold) and
+                          [r.get(field) for r in hold] == ["1","0"] and hold[0]["ms"] == tuned and
                           1650 <= hold[1]["ms"]-tuned < 1800 and
                           radio and enter["ms"] < radio[0]["ms"] <= seat["ms"] and
                           radio[-1]["ms"] == out["ms"] and
@@ -646,6 +647,14 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False, dis
         bench.require(name == "avenue" and street == "along" and clearing in ("stock","fade"),
                       "wrong clearing scene")
         summary["clearing"] = scenes.clearing(events,start["ms"],end["ms"],clearing=="fade")
+        if not hands_on:
+            samples = events["city_pos"]
+            bench.require(samples and samples[0]["ms"] == start["ms"] and
+                          0 <= end["ms"]-samples[-1]["ms"] < 300 and
+                          all(0 < b["ms"]-a["ms"] < 300 for a,b in zip(samples,samples[1:])) and
+                          all(r["foot"] == "1" and math.hypot(float(r["x"])-1272.,
+                              float(r["y"])-32.5) <= .05 for r in samples),
+                          "moved away from the clearing comparison point")
     meter = events.get("street_meter", [])
     views = events.get("meter_view", [])
     bench.require(bool(meter) == bool(views) == ff_meter, "unexpected or missing FF view reset")
@@ -911,8 +920,8 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False, dis
     return summary
 
 
-MUTUAL, INTERRUPTED, FIRST_HIT = 16, 32, 64
-EDGES = MUTUAL | INTERRUPTED | FIRST_HIT
+MUTUAL, INTERRUPTED, FIRST_HIT, COMBO = 16, 32, 64, 128
+EDGES = MUTUAL | INTERRUPTED | FIRST_HIT | COMBO
 
 
 def check_trades(events, guard_motion):
@@ -925,6 +934,7 @@ def check_trades(events, guard_motion):
              "31f6bfed,ec7d2427": ("94a590b3", "41b7e5cd")}
     interrupted = {"9c896fef,f8ca225d": "027479ca", "027479ca,e7ed0493": "bfeb0ffb",
                    "bfeb0ffb,ec7d2427": "94a590b3", "41b7e5cd,220ddb00": "c9a8d740"}
+    combo = {"c4cf6699,bfeb0ffb":"94a590b3", "ec87d52a,41b7e5cd":"c9a8d740"}
     live = {r["ms"] for r in events["duel_guard"] if r["live"] == "1" and r.get("approach","0") == "0"}
     samples = events["duel"]
     eligible = {}
@@ -951,6 +961,11 @@ def check_trades(events, guard_motion):
             continue
         h, k = map(int, hit["hp"].split(","))
         a, b = map(int, before["hp"].split(","))
+        if (guard_motion & COMBO and h == a and h > 99 and 125 <= k < b
+                and hit["moves"] in combo and hit["lock"] == "1" and hit["fight"] == "11"
+                and 0 <= float(hit["d"]) < 3):
+            eligible[t] = (after["ms"], (None, combo[hit["moves"]]))
+            continue
         if not (99 < h < a and 99 < k <= b):
             continue
         if k < b and guard_motion & MUTUAL and hit["moves"] in moves:
@@ -1130,7 +1145,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     bench.require(not sunset or drill in ("sign", "stride", "shelter", "dukes", "hydrant"), "use --sunset for a dry street")
     bench.require(not hold_lock or (street and drill != "play" and not city),
                   "hold LT only in a scripted street fight")
-    bench.require(not guard_motion or (guard_motion in range(1,128) and street and not city and
+    bench.require(not guard_motion or (guard_motion in range(1,256) and street and not city and
+                  (not guard_motion & COMBO or " T _gta4_stride_combo_hit\n" in symbols) and
                   (not guard_motion & FIRST_HIT or " T _gta4_stride_entry_hit\n" in symbols) and
                   (not guard_motion & EDGES or (" T _gta4_stride_trade_start\n" in symbols and
                                              " T ___wrap_"+RECEIVE+"\n" in symbols)) and
@@ -1346,7 +1362,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
             check_view(events, street, opponent, hold_lock, guard_motion, sleeve=sleeve)
             if sleeve:
                 summary["sleeve_repairs"] = len(events.get("duel_sleeve", []))
-            if drill in ("exchange","read-left"):
+            if drill in ("exchange","read-left","read-chain"):
                 summary["watch"] = exchange_watch(events, hold_lock)
             if arm_frames:
                 summary["arm_frames"] = len({r["host_frame"] for r in events.get("duel_arm", [])})
@@ -1396,7 +1412,7 @@ if __name__ == "__main__":
     p.add_argument("--sunset", action="store_true", help="sunny 17:49 control for a dry street")
     p.add_argument("--scene-clock", action="store_true", help="use CE forced time for FF weather too")
     p.add_argument("--clearing", choices=("stock","fade"),
-                   help="let the 21:49 rain end on IV's clock, optionally retaining wet highlights")
+                   help="let the 21:49 rain end on IV's clock, standing still unless playing manually")
     p.add_argument("--ff-emissive", action="store_true", help="use FF's emissive depth rule during the street")
     p.add_argument("--ff-meter", action="store_true", help="measure the new view twice during the initial FF fade")
     p.add_argument("--block-drive", choices=("wait","lights","cabin"),
@@ -1438,9 +1454,9 @@ if __name__ == "__main__":
     p.add_argument("--left-only", action="store_true", help="keep stock physics for the right KO B")
     p.add_argument("--hold-lock", action="store_true", help="keep the scripted LT down during the fall")
     p.add_argument("--run-in", action="store_true", help="start a playable duel 5.2 metres apart")
-    p.add_argument("--guard-motion", type=int, choices=range(128), default=0, metavar="0..127",
+    p.add_argument("--guard-motion", type=int, choices=range(256), default=0, metavar="0..255",
                    help="recoil (1), dodge (2), approach (4), jab (8), mutual hits (16), "
-                        "interruptions (32), first hit or shove (64) or their sum")
+                        "interruptions (32), first hit or shove (64), hook to uppercut (128) or their sum")
     p.add_argument("--adaptive", action="store_true", help="use recent intervals in the Mac reply trial")
     args = p.parse_args()
     try:
