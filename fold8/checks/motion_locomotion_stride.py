@@ -496,8 +496,9 @@ def check(image, dll, memory, n, bind):
 
     # In guard-e2 and builder-h2 the right arm stays down under LT until
     # the first action. Keep the elbow fixed, then yield to the real clip.
-    # K3 has the same 8/s start for a cross and both body punches.
-    openings = (0xC43CA0E8, 0xE015DF2B, 0x9C896FEF, 0xE6068078, 0x5F7C662E)
+    # K3 has the same 8/s start for a cross, both body punches and long hooks.
+    openings = (0xC43CA0E8, 0xE015DF2B, 0x9C896FEF, 0xE6068078, 0x5F7C662E,
+                0xD89A7251, 0xB386984E)
     for step in (16, 33, 50):
         memory[MAT:MAT+64] = matrix(0, 0, 0)
         for move in (*openings, 0x320C2C27, 0x93EA53DB, 0):
@@ -544,6 +545,7 @@ def check(image, dll, memory, n, bind):
         # last visible angle into a zero-weight clip on the same target.
         for move, lock, target in ((0xE015DF2B, 1, C), (0xC43CA0E8, 1, C),
                                    (0x9C896FEF, 1, C), (0x9C896FEF, 1, C+4),
+                                   (0xD89A7251, 1, C), (0xB386984E, 0, C),
                                    (0x93EA53DB, 1, C), (0xE015DF2B, 0, C),
                                    (0xE015DF2B, 1, C+4)):
             dll.gta4_stride_guard(0, 0, 0, 0)
@@ -558,7 +560,7 @@ def check(image, dll, memory, n, bind):
             dll.gta4_stride_guard(PED, 2000+step, move, 4)
             if draw(lock and target == C) != (raw if lock and target == C else mem[OUT]):
                 raise ValueError("lost the prepared hand in motion or carried it to another target")
-    print("prepared forearm, early hit, opening block, straights, body punches, release and raised hand passed")
+    print("prepared forearm, early hit, opening block, straights, body punches, long hooks and release passed")
 
     # Release LT as the first walking step turns. Take the first three
     # speed intervals from city-stride-a1 and vary the heading separately.
