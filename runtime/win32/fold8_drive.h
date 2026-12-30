@@ -149,8 +149,9 @@ static void fold_drive_note(const char *phase, uint64_t now) {
         gta4_stream_stats_t pool;
         gta4_stream_get_stats(&pool);
         __android_log_print(ANDROID_LOG_INFO, "FoldDrive",
-            "%s frame=%u stream_bytes=%llu peak_bytes=%llu dontneed_calls=%llu dontneed_bytes=%llu",
-            phase, s->frame, (unsigned long long)pool.alloc_bytes, (unsigned long long)pool.peak_bytes,
+            "%s frame=%u mono_ms=%llu stream_bytes=%llu peak_bytes=%llu dontneed_calls=%llu dontneed_bytes=%llu",
+            phase, s->frame, (unsigned long long)now,
+            (unsigned long long)pool.alloc_bytes, (unsigned long long)pool.peak_bytes,
             (unsigned long long)pool.dontneed_calls, (unsigned long long)pool.dontneed_bytes);
     }
 #endif

@@ -36,7 +36,7 @@ def clocks(tool, trace):
     return offsets[0]
 
 
-def arm_start(root, first_epoch, zone):
+def arm_start(root, first_epoch, zone, mono_to_epoch_ns=None):
     """Return epoch, anchor count (2 direct, >=100 legacy) and spread in ms."""
     with (root/"fold-drive.csv").open() as stream:
         rows = list(csv.DictReader(stream))
@@ -57,14 +57,15 @@ def arm_start(root, first_epoch, zone):
 
     date = r"(\d\d-\d\d \d\d:\d\d:\d\d\.\d+)"
     boundary = re.compile(date + r"\s+([1-9]\d*)\s+([1-9]\d*)\s+I\s+FoldDrive\s*:\s*"
-                                 r"(start|done) frame=(\d+)(?:\s|$)")
+                                 r"(start|done) frame=(\d+)(?: mono_ms=([1-9]\d*))?(?:\s|$)")
     pattern = re.compile(date + r" (?: *(\d+)\s+\d+\s+)?.*?\[FOLD8_TELEM\] frame=(\d+)")
     marks, telemetry = [], []
     with (root/"run.log").open(errors="replace") as stream:
         for line in stream:
             if "FoldDrive" in line and re.search(r"\bFoldDrive\s*:", line):
                 mark = boundary.match(line)
-                if not mark or line.count("frame=") != 1:
+                if (not mark or line.count("frame=") != 1
+                        or line.count("mono_ms") != int(mark[6] is not None)):
                     raise ValueError("invalid FoldDrive boundary")
                 marks.append(mark)
             elif "[FOLD8_TELEM]" in line and (match := pattern.match(line)):
@@ -89,7 +90,20 @@ def arm_start(root, first_epoch, zone):
         if len(pids) != 1:
             raise ValueError("mixed FoldDrive processes")
         start, done = (epoch(m[1]) for m in marks)
-        # Both CLOCK_MONOTONIC and threadtime are truncated to milliseconds.
+        if any(m[6] for m in marks):
+            # The first AI assignment can take several ms before logcat.
+            # Compare exactly in the same clock that produced elapsed_ms.
+            if mono_to_epoch_ns is None or not all(m[6] for m in marks):
+                raise ValueError("incomplete FoldDrive monotonic anchors")
+            first_ms, last_ms = (int(m[6]) for m in marks)
+            if last_ms-first_ms != frames[-1][1]:
+                raise ValueError("mismatched FoldDrive elapsed time")
+            stamps = [(int(m[6])*1_000_000+mono_to_epoch_ns)/1e9 for m in marks]
+            # Cross-check the epoch against logcat within the motion margin.
+            if any(not -2 <= round((log-t)*1000) <= 100 for log, t in zip((start, done), stamps)):
+                raise ValueError("inconsistent FoldDrive monotonic clocks")
+            start, done = stamps
+        # Older logs have only threadtime. Both clocks truncate to ms.
         drift = abs(round(done*1000)-round(start*1000)-frames[-1][1])
         if drift > 2 or not start <= first_epoch <= done:
             raise ValueError("inconsistent FoldDrive clocks")
@@ -191,7 +205,7 @@ def analyze(root, winlator, offsets, zone, pad_ms=100, distance_m=None):
         start = (event["epoch_ms"]-event["elapsed_ms"])/1000
         anchors = spread = None
     else:
-        start, anchors, spread = arm_start(root, meters[0][0]+rb/1e9, zone)
+        start, anchors, spread = arm_start(root, meters[0][0]+rb/1e9, zone, rb+bm)
     origin = cadence.history(root/"layer00.txt")[0][-1]
     shown = [(origin+bm+rb)/1e9-start]
     for r in rows:
