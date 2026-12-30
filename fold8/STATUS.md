@@ -20,6 +20,13 @@ A synthetic sweep used the same vertex program and the 16 different cascade matr
 
 Turnip in `r3trace38` advertised [sample locations](https://docs.vulkan.org/refpages/latest/refpages/source/VK_EXT_sample_locations.html). A conventional [multisample resolve](https://docs.vulkan.org/refpages/latest/refpages/source/VkSubpassDescription.html) requires matching formats. High converts R32F to R16F after averaging. Keep the four values and reduction order in any tile-local experiment and require a working tile path first.
 
+<a id="host-phase-reset"></a>
+## 30 December 2026 · Keep the two-report display reset
+
+In [A38](#lab-selected-cost), three 58.31 ms intervals followed two displaced displays, a 16.67 ms request step and then a 50 ms one. All three new requests plus 6.25 ms were exactly 199,999,993 ns after the display six frames earlier. The actual acquire fences led the old slots by 15.86, 15.51 and 12.13 ms. Reclaim was absent on those frames. For 3294 separately, Render spent 31.26 ms running and 10.72 ms runnable. Its acquire fence arrived 17.93 ms late. Do not equate SF's ready column with acquire in that case.
+
+Only A38 had the 16.67 → 50 ms pair within ten requests (±0.1 ms) in 183,595 intervals of 36 short histories. None in 163,294 intervals across sz02, sz05, scene01, joint03 and lap01. These include unsuccessful drives for event detection only. Performance replayed the [clock](../tools/android/fold8_clock.h) on the host. A third off-phase report before reset prevented the three shifts in the reconstruction. A real −4.167 ms phase change and 7.5 ms preparation gave a counterexample, changing a 29.167 ms step to 16.667 → 45.833. Keep the existing behavior. Revisit only if the pattern recurs with internal decision timestamps. The inferred submissions preceded Queue by 125–270 µs.
+
 <a id="lab-selected-cost"></a>
 ## 30 December 2026 · Compiler groups under load in both orders
 
