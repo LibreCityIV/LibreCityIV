@@ -239,6 +239,21 @@ def receive(image, dll, memory):
             raise ValueError("unrelated body shot or wrong option")
     if body(cross, tough_low_l, 200, 192, 200, 200):
         raise ValueError("straight punch selected as body shot")
+    cover = dll.gta4_stride_cover_hit
+    cover.restype = ctypes.c_uint32
+    motion_cover, front_block, left_block = 0x985D384A, 0xCE16B555, 0x2A8B556E
+    for own in (punch, cross):
+        if (cover(own, motion_cover, 182, 116, 182, 118)  # C2 leaves combat
+                or cover(own, motion_cover, 200, 124, 200, 127)
+                or cover(own, motion_cover, 200, 180, 200, 180)
+                or cover(own, motion_cover, 190, 180, 200, 183)
+                or cover(own, motion_cover, 99, 180, 99, 183)
+                or cover(own, 0xE015DF2B, 200, 180, 200, 183)
+                or body(own, motion_cover, 200, 180, 200, 183)
+                or trade(own, motion_cover, 200, 180, 200, 183)):
+            raise ValueError("unrelated guard, simultaneous hit or combat exit")
+    if cover(low, motion_cover, 200, 180, 200, 183):
+        raise ValueError("body shot selected as guarded straight")
     for swing in (push, jab, right):
         if (entry(0, swing, 1, 1) or entry(0, swing, 0, 1) or entry(0, swing, 1, 0)
                 or entry(low, swing, 0, 0) or entry(low, swing, 1, 0)
@@ -261,13 +276,17 @@ def receive(image, dll, memory):
             (hook_r, left, (169, 200), (179, 200), (0xC9A8D740, None)),
             (low, tough_low_l, (200, 192), (200, 200), (None, hit_low_r)),  # K3
             (low_l, tough_low_l, (190, 189), (190, 200), (None, hit_low_l)),  # Factory B1
+            (punch, motion_cover, (169, 155), (169, 158), (None, front_block)),  # E2
+            (cross, motion_cover, (149, 146), (149, 149), (None, left_block)),  # D1
             (0, jab, (193, 200), None, (hit, None)),
             (0, right, (162, 200), None, (hurt, None)),
             (0, push, (200, 200), None, (front, None)),
             (0, tough_low_l, (192, 200), None, (hit_low_l, None)),  # Builder C2
             (low, push, (192, 189), None, (front, None))):
         locked = bool(own) or other == tough_low_l
-        select = body if reactions[0] is None else trade
+        select = trade
+        if reactions[0] is None:
+            select = cover if other == motion_cover else body
         token = select(own, other, *hp, *previous) if previous else entry(own, other, bool(own), locked)
         if not token or select(own, other, *hp, *hp):
             raise ValueError("missed or repeated exchange")
@@ -286,12 +305,18 @@ def receive(image, dll, memory):
                 if enter(player, actor, task, npc, token) or memory[A:A+len(arena)] != before:
                     raise ValueError("one-sided hit changed the attacker")
                 continue
+            if other == motion_cover:
+                memory[npc+0x1F0:npc+0x1F4] = floats(124.9)
+                if enter(player, actor, task, npc, token) or memory[task+0x4C:task+0x50] != floats(1000):
+                    raise ValueError("edited cover after the opponent dropped below 125")
+                memory[A:A+len(arena)] = before
             for who, kind, at, patch in (
                     (C, token, 0, b""), (actor, 0, 0, b""), (actor, token, task+0x1C, words(C)),
                     (actor, token, task+0x44, floats(1. if playback != 1. else 1.2)),
                     (actor, token, player+0x398, words(0 if locked else npc)),
                     (actor, token, player+0x398, words(C)), (actor, token, actor+0x1F0, floats(99)),
-                    (actor, token, actor+0x26C, b"\4"), (actor, token, result, words(0x2A8B556E)),
+                    (actor, token, actor+0x26C, b"\4"),
+                    (actor, token, result, words(front_block if reaction == left_block else left_block)),
                     (actor, token, result, words(0xA99E277F)),  # hook-blend profile
                     (actor, token, result, words(hurt if reaction == hit else hit)),
                     (actor, token, result, words(hit_low_l if reaction == hit_low_r else hit_low_r)),
@@ -344,7 +369,7 @@ def receive(image, dll, memory):
                     expected = progress if clip == new else 1-progress
                     if not math.isclose(weight, expected, abs_tol=1e-6):
                         raise ValueError(f"unexpected CE hit reaction at {hz} Hz")
-    print("jab, mutual hits, interrupted cross, uppercuts, shove, body shots, stock, late edit, block, KO"
+    print("jab, mutual hits, interrupted cross, uppercuts, shove, body shots, cover, stock, late edit, block, KO"
           " and both CE tracks at 15/20/30/60 Hz passed")
 
 
