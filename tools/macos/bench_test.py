@@ -94,10 +94,15 @@ class BenchTest(unittest.TestCase):
         events = scenes.iv_trial.parse("IvTrial: "+s for s in lines)
         obj = dict(ms=55, state="found", model="d52508a6", index="3", handle="4", matrix="1",
                    x="130.801", y="895.473", z="13.711", m10="-1")
+        events["city_pos"] = [dict(t=t,x=127.8,y=895.47) for t in range(0,15001,125)]
         def verify(**change):
             events["shelter_instance"] = [obj, {**obj, "ms":15080, **change}]
             return duel.city_result(events, "along", "shelter", 0)["shelter_side"]
         self.assertEqual(verify(), -1)
+        events["city_pos"][-1]["x"] = 133.8
+        with self.assertRaisesRegex(ValueError, "discontinuous"):
+            verify()
+        events["city_pos"][-1]["x"] = 127.8
         events["shelter_leave"][0]["restored"]="0"
         with self.assertRaisesRegex(ValueError, "island"):
             verify()
@@ -109,6 +114,19 @@ class BenchTest(unittest.TestCase):
         for mismatch in (dict(state="unavailable"), dict(m10="1"), dict(matrix="0"), dict(handle="7"),
                          dict(x="129"), dict(m10="nan")):
             self.assertIsNone(verify(**mismatch))
+        dummy = dict(obj, state="dummy")
+        live = dict(obj, ms=1550, handle="865")
+        watch = dict(events, shelter_instance=[dummy, live, dict(live, ms=15080)],
+                     shelter_contact=[dict(ms=1550, handle="865", list="0", ref="1")])
+        report = duel.city_result(watch, "along", "shelter", 0)
+        self.assertIsNone(report["shelter_side"])
+        self.assertEqual(report["placement_side"], -1)
+        self.assertFalse(report["listed_contact"])
+        watch["shelter_contact"][0]["list"] = "1"
+        self.assertTrue(duel.city_result(watch, "along", "shelter", 0)["listed_contact"])
+        watch["shelter_contact"][0]["handle"] = dummy["handle"]
+        with self.assertRaisesRegex(ValueError, "contact"):
+            duel.city_result(watch, "along", "shelter", 0)
         events["shelter_walk"].reverse()
         with self.assertRaisesRegex(ValueError, "route"):
             verify()

@@ -123,7 +123,9 @@ static void shelter_walk(struct fold_drive_call *d,uint32_t ms,uint32_t elapsed)
     if (city.play || leg==city.task) return;
     float target[3];
     shelter_stand(target,leg==1 ? !duel.across : duel.across);
-    FD(TASK_GO_STRAIGHT_TO_COORD,fd_state.ped,FD_F(target[0]),FD_F(target[1]),FD_F(city.z+1.f),2,4400);
+    /* A short CE deadline can snap a blocked walker to the requested
+     * destination. Supersede or release the task before its timeout. */
+    FD(TASK_GO_STRAIGHT_TO_COORD,fd_state.ped,FD_F(target[0]),FD_F(target[1]),FD_F(city.z+1.f),2,30000);
     ++city.commands;
     city.task=leg;
     PASS953_LOG("shelter_walk ms=%u leg=%d x=%.3f y=%.3f",ms,leg,target[0],target[1]);
@@ -258,7 +260,10 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
     }
     const uint32_t t=ms-city.began;
     const uint32_t limit=city.play ? 60000 : 15000;
-    if (city.scene==CITY_SHELTER) shelter_walk(d,ms,t);
+    if (city.scene==CITY_SHELTER) {
+        shelter_walk(d,ms,t);
+        fold_shelter_step(d,ms);
+    }
 #ifdef GTA4_MAC_MODS
     if (!city.usage || ms-city.usage>=1000 || t>=limit) {
         city_usage(ms);
