@@ -217,6 +217,7 @@ for(const key of ["edition","title","intro","foot"])label(key,meta[key]);
 $("blind").hidden=!meta.blind;
 if(meta.blind)$("blind").href=meta.blind;
 $("library").hidden=meta.library!==true;
+$("sound").hidden=meta.silent===true;
 window.addEventListener("hashchange",openChapter);
 openChapter()
 </script>
