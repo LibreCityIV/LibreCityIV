@@ -39,10 +39,10 @@ def report(s, p=None):
 class ClipTimingTest(unittest.TestCase):
     def test_lab_requires_an_explicit_package_match(self):
         stock = samples(sample(0), sample(60_000_000, MARK), sample(150_000_000))
-        lab = stock.replace("fold8", "fold8.lab")
+        lab = stock.replace("fold8", "fold8.lab3")
         r = clip_timing.report(StringIO(profile()), StringIO(lab), lab=True)
         self.assertEqual(r, report(stock))
-        for data, use_lab in ((lab, False), (stock, True), (lab.replace(".lab", ".lab2"), True)):
+        for data, use_lab in ((lab, False), (stock, True), (lab.replace(".lab3", ".lab2"), True)):
             with self.subTest(use_lab=use_lab), self.assertRaises(ValueError):
                 clip_timing.report(StringIO(profile()), StringIO(data), lab=use_lab)
 

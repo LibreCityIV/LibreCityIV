@@ -58,7 +58,7 @@ class LabImpact(unittest.TestCase):
         folder = tempfile.TemporaryDirectory(prefix="lab-event-")
         cls.addClassCleanup(folder.cleanup)
         simulate(Path(folder.name))
-        cls.work = Path(folder.name) / "com.gta4recomp.fold8.lab/files"
+        cls.work = Path(folder.name) / "com.gta4recomp.fold8.lab3/files"
 
     def test_control_and_deliberate_miss(self):
         control = lab_impact.observe(self.work / "still", "still")

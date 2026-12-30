@@ -34,7 +34,7 @@ def example(folder, change="stream_wait", order="AAABBA", *, lab=False):
         legacy.capture(root, False, i*300)
         if lab:
             layer = root/"layer"
-            layer.write_text(layer.read_text().replace("fold8/", "fold8.lab/"))
+            layer.write_text(layer.read_text().replace("fold8/", "fold8.lab3/"))
         root.with_suffix(".log").write_text("target "+arms[arm]["apk_sha256"]+"\n")
         # FoldDrive reads the Present counter already used by FoldProfiler.
         # seat/start and the last drive/done each share a single poll.
@@ -115,7 +115,7 @@ class NativeTest(unittest.TestCase):
         path = example(self.folder, lab=True)
         self.assertEqual(audit(path)["status"], "eligible")
         layer = self.b/"layer"
-        layer.write_text(layer.read_text().replace("fold8.lab/", "fold8/"))
+        layer.write_text(layer.read_text().replace("fold8.lab3/", "fold8/"))
         edit(self.b)
         self.assertEqual(audit(path)["attempts"][1]["reason"], "layer_package")
 

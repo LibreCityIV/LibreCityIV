@@ -18,7 +18,7 @@ import gpu_pairs
 import sched_compare
 
 
-LAB = LAYER.replace("fold8/", "fold8.lab/")
+LAB = LAYER.replace("fold8/", "fold8.lab3/")
 
 
 class PackageTest(unittest.TestCase):
@@ -28,12 +28,12 @@ class PackageTest(unittest.TestCase):
         self.root = Path(work.name)
 
     def test_exact_application_and_activity(self):
-        self.assertEqual(cadence.native_package(LAB), "com.gta4recomp.fold8.lab")
-        for bad in (LAB.replace(".lab/", ".lab2/"), LAB.replace(".lab/", ".LAB/"),
-                    LAB.replace(".MainActivity", ".lab.MainActivity"), LAB+"'", "X++ window#5"):
+        self.assertEqual(cadence.native_package(LAB), "com.gta4recomp.fold8.lab3")
+        for bad in (LAB.replace(".lab3/", ".lab2/"), LAB.replace(".lab3/", ".LAB/"),
+                    LAB.replace(".MainActivity", ".lab3.MainActivity"), LAB+"'", "X++ window#5"):
             with self.assertRaises(ValueError):
                 deadline_trace.query_sql(bad)
-        policy = "10 21 com.gta4recomp.fold8\n11 22 com.gta4recomp.fold8.lab"
+        policy = "10 21 com.gta4recomp.fold8\n11 22 com.gta4recomp.fold8.lab3"
         self.assertEqual(sched_compare.ids(policy, False, cadence.native_package(LAB)), ("11", "22"))
         self.assertEqual(sched_compare.ids(policy, False), ("10", "21"))
 
