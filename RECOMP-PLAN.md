@@ -24,7 +24,7 @@ Core can change the order, assignments, experiments and technical approach withi
 <a id="first"></a>
 ## Choose what improves sustained play
 
-**Make the integrated build last.** An [earlier drive](fold8/STATUS.md#lab-21) completed 21 minutes with 0.2 °C to spare. The [current combination](fold8/STATUS.md#lab-mix-heat) reached the thermal stop after 17 minutes, long after its worst display gaps. Separate the two decisions. Reduce sustained work at 30 FPS with [High textures](fold8/STATUS.md#lab-visual), then verify the thermal margin on the full route from comparable starting conditions. Trace the first descent and check the same locations on return. Keep failed attempts. Repeat [resume](#play) and the [controlled impact](fold8/STATUS.md#lab-mix-impact) when the combination changes. Check the campaign through [game state](#release). Keep the parent builds for attribution and rollback.
+**Make the integrated build last.** An [earlier drive](fold8/STATUS.md#lab-21) completed 21 minutes with 0.2 °C to spare. The [current combination](fold8/STATUS.md#lab-mix-heat) reached the thermal stop after 17 minutes, long after its worst display gaps. The next decision is how to reduce steady work at 30 FPS on [High](fold8/STATUS.md#lab-visual) while keeping headroom for traffic and streaming. Measure [repeat visits](fold8/STATUS.md#lab-mix-scene) at launch and motion temperatures comparable with the control. Investigate rare stalls separately. Check an integrated candidate on the long route, [resume](#play), [impact](fold8/STATUS.md#lab-mix-impact) and an independent [campaign episode](#release). Keep parent builds for attribution and rollback.
 
 * **CPU and heat.** [Ordered accesses](fold8/STATUS.md#lab-ordered) reduced work in both orders. [Compiler profiling](fold8/STATUS.md#lab-profile-use) saved another 4.7–6.6% on the training road. Both CPU groups hit [lower limits](fold8/STATUS.md#lab-freq). Check [the combined arithmetic and profile](fold8/STATUS.md#lab-xm-use) after those limits settle, including the downhill approach to goal 6 outside training. Retain the complete session in the result.
 * **Stalls.** The [targeted navigation wake](fold8/STATUS.md#lab-nav-signal) shortened a real wait. Keep it experimental until a long lock stall recurs with stacks. For high Render CPU, sample the code before Present. Keep Turnip after the [system driver stalls](fold8/STATUS.md#lab-vkroad) and [Legacy descriptors](fold8/STATUS.md#lab-desc) for now. Splitting secondary command buffers increased [direct reclaim](fold8/STATUS.md#lab-split) in both orders. Test reuse of finished pools, and look for ways to remove whole passes or redundant transfers.
@@ -35,7 +35,7 @@ Core can change the order, assignments, experiments and technical approach withi
 
 | Work in parallel | What closes it on this build |
 | --- | --- |
-| [Campaign and persistence](#release) | Keep the fresh autosave and manual load chain reproducible. Check a later checkpoint and mission activity as an independent test of the next integrated build. |
+| [Campaign and persistence](#release) | Keep the fresh autosave and manual load chain reproducible. Use the taxi, passenger exit and conversation as an independent workload. Combine later checkpoints into one attempt when possible. |
 | [Lifecycle and recovery](#reliability) | Check dialogue and sound, control paths, an intentional suspend and return, normal exit and restart. Investigate any loss of control, failed write or failed handoff. Keep coverage gaps explicit. |
 | [Same-build comparisons](#measure) | Use [the M1 spread and tolerances](fold8/STATUS.md#lab-control). Compare both orders, 170 s of each 190 s drive and matched 100–600 m segments. Record excluded distances and unmatched windows. Confirm with light collection and a scene outside route tuning. |
 
@@ -55,7 +55,7 @@ The [short route near goals 16–18](fold8/STATUS.md#lab-shortcut) did not repea
 
 [PS12 on the road](fold8/STATUS.md#lab-post-road) had more long gaps in two separate launches. [Switching inside each drive](fold8/STATUS.md#lab-blocks) at a stable display phase reduced estimated GPU cycles by 8.2–8.7% without repeating that penalty. Active time barely changed. A [continuous test](fold8/STATUS.md#lab-continuous) also used fewer estimated cycles on common sections, with different clocks and limited overlap. Test PS12 separately from the grid with a common clock policy. Retain the [rainy night](fold8/STATUS.md#lab-wet) and daytime pixel checks. Require at least 5% fewer GPU cycles per displayed frame beyond A/A variation in both orders, comparable clocks and no reproducible worsening in gaps, stability, image or heat. Report active time too.
 
-**Next decision.** Which of the promising changes earns its cost when combined in an ordinary build? Give the best combination an early long run and isolate each contribution with the same binary where possible. If it fails, exercise the failing section directly. Keep one different scene outside tuning. Leave a working fallback for any candidate that still depends on a diagnostic build.
+**Use the phone for the decision that matters most.** Address safety, broken play and invalid measurements first. Then test the main constraint. Use a short reversible trial to bound potential savings, or start warm when only a long session exposes the problem. Keep quality reductions diagnostic. Extend a tool or scene when it changes the decision. Let workers examine completed runs and prepare alternatives while the device is busy.
 
 <a id="learn"></a>
 ## How to revise the plan
@@ -132,7 +132,7 @@ Host analysis and synthetic tests of the base game can proceed at any milestone.
 
 Use the M1 repeats to set the warm-up interval, route and tolerances before any comparison. A [21-minute drive](fold8/checks/README.md) can test streaming and heat. Keep a second scene outside route tuning. These are provisional targets for the stock-quality profile. Record any revisions before retesting both sides.
 
-- Complete two independent sessions of at least 20 minutes each. Record every attempt, including early stops.
+- Complete two independent sessions of at least 20 minutes each. Record every attempt, including early stops. Once this passes, extend toward 30 minutes and eventually an hour or more only within [device limits](fold8/STATUS.md#device-rules). Seek a temperature plateau with margin for heavier scenes.
 - On the warm section of each session aim for at least 29.7 new frames/s and at most 5 gaps over 49.9 ms per 1,000 display intervals.
 - Require zero unexplained foreground stalls of 500 ms or longer, thermal stops, hangs or lost saves.
 - Compare the first and last matched warm laps for worsening gaps, input delay, audio, memory growth and energy. Report individual misses even if the average passes.
