@@ -171,18 +171,23 @@ static void brake(Stride *s, Vec delta, float length, float speed, uint32_t dt) 
             s->slow_ms = 0;
             if (!s->run_ms) s->speed = speed;
             if (s->run_ms < 150) s->run_ms += dt;
+            s->approach_ms = s->run_ms >= 150 ? s->ms+dt : 0;
         } else {
             s->slow_ms += dt;
             if (s->run_ms < 150 || s->slow_ms > 200) {
-                s->run_ms = 0;
+                s->run_ms = s->approach_ms = 0;
                 return;
             }
+            /* LT can arrive partway through this slowdown. Keep the
+             * last running timestamp without refreshing it at a jog. */
+            if (delta.x*s->dx + delta.y*s->dy < .7f*length) s->approach_ms = 0;
         }
         s->dx = delta.x/length;
         s->dy = delta.y/length;
         s->speed = fmaxf(speed, s->speed+(speed-s->speed)*(dt/120.f));
         return;
     }
+    s->approach_ms = 0;
     /* A rapid stop may cross 2 m/s several ticks before coming to rest.
      * Count the rest of the loss up to the peak, on the same axis. */
     if (s->run_ms >= 150) {
@@ -231,7 +236,6 @@ static uint64_t advance(Stride *s, Vec delta, uint32_t dt, float length, uint32_
         s->braking = 0;
     } else {
         if (s->flags & GTA4_STRIDE_STOP) brake(s, delta, length, speed, dt);
-        s->approach_ms = s->run_ms >= 150 && speed >= 2.6f ? s->ms+dt : 0;
         if (s->flags & GTA4_STRIDE_CURB) down_step(s, delta, length, speed);
     }
     float roll = 0, breath = 0;
