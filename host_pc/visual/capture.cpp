@@ -6,8 +6,15 @@
 #include <unistd.h>
 #include <cstdint>
 #include <cerrno>
+#ifdef GTA4_MAC_VISIBILITY
+extern "C" void visibility_frame(uint32_t);
+extern "C" bool visibility_finish();
+#endif
 
 extern "C" bool visual_wants_frame(uint32_t frame) {
+#ifdef GTA4_MAC_VISIBILITY
+    visibility_frame(frame);
+#endif
     static const char *watch = getenv("GTA4_MAC_WATCH");
     if (watch && *watch == '1') {
         while (!access("pause",F_OK) && access("stop",F_OK)) {
@@ -16,6 +23,14 @@ extern "C" bool visual_wants_frame(uint32_t frame) {
         }
     }
     if (!access("stop",F_OK)) {
+#ifdef GTA4_MAC_VISIBILITY
+        // The frame limit ends in _exit. Flush completed intervals here.
+        if (!visibility_finish()) {
+            fprintf(stderr, "MacVisual visibility write failed\n");
+            gta4_win32_request_process_exit(1);
+            return false;
+        }
+#endif
         gta4_d3d9_set_max_frames(frame);
         return false;
     }

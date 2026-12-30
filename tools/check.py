@@ -83,7 +83,7 @@ def run(folder, *args):
 
 
 def check_staged_tools():
-    # A fresh Actions checkout has an empty diff. Run all three groups there.
+    # A fresh Actions checkout has an empty diff. Run every group there.
     names = subprocess.check_output(["git", "diff", "--cached", "--no-renames", "--name-only", "-z"],
                                     cwd=ROOT)
     staged = set(os.fsdecode(names).split("\0"))
@@ -96,6 +96,9 @@ def check_staged_tools():
         run("fold8/checks", "-m", "unittest", "native_identity_test", "native_series_test")
     if all_groups or checks.intersection({"copy_order.py", "copy_order_test.py", "playground_perfetto.py"}):
         run("fold8/checks", "copy_order_test.py")
+    if all_groups or any(name.startswith(("tools/macos/", "host_pc/visual/")) or name in {
+            "cmake/MacVisual.cmake", "android/app/src/main/cpp/CMakeLists.txt"} for name in staged):
+        run("tools/macos", "-m", "unittest", "rage_run_test", "rage_report_test")
 
 
 if __name__ == "__main__":

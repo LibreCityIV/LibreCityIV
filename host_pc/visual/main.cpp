@@ -17,6 +17,9 @@
 #include <fcntl.h>
 #include <sys/file.h>
 #include <unistd.h>
+#ifdef GTA4_MAC_VISIBILITY
+extern "C" bool visibility_start();
+#endif
 
 namespace fs = std::filesystem;
 extern "C" void visual_open_controls(void);
@@ -76,6 +79,9 @@ int main(int argc, char **argv) try {
     auto data = image(game / "GTAIV.exe");
     if (data.empty()) throw std::runtime_error("CE 1.2.0.59 image missing or different");
     fs::current_path(files);
+#ifdef GTA4_MAC_VISIBILITY
+    if (!visibility_start()) throw std::runtime_error("invalid visibility sampling mode");
+#endif
     setenv("GTA4_FOLD_FILES", files.c_str(), 1);
     setenv("ALSOFT_DRIVERS", "null", 1);
     setenv("VK_ICD_FILENAMES", (vk / "MoltenVK_icd.json").c_str(), 1);

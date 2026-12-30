@@ -2,11 +2,12 @@
 
 All commands run from the repository root. Start with `python3 -B tools/check.py` in a fresh clone. These tests run on synthetic inputs or compact measurements. No phone is contacted.
 
-Staging changes to the team helper, native comparison tools or Front-Order reader selects extra tests in `tools/check.py`. Changes to the checker itself and GitHub Actions runs select all three groups. Tests read the working tree. Review unstaged edits before handing off a commit.
+Staging changes to the team helper, native comparison tools, Front-Order reader or Mac experiments selects extra tests in `tools/check.py`. Changes to the checker itself and GitHub Actions runs select all four groups. Tests read the working tree. Review unstaged edits before handing off a commit.
 
 | What do you want to check? | Command |
 | --- | --- |
 | [Team worktrees](../../RECOMP-PLAN.md#team) and handoffs in temporary Git repositories | `python3 -B tools/team_test.py` |
+| Live visibility counts on Mac and synthetic replay | [RAGE experiments](../../tools/macos/RAGE.md) |
 | Native control and variant on the same boot | [Build identity](native_identity.py) and [series eligibility](native_series.py). Run `python3 -B fold8/checks/native_identity_test.py` and `python3 -B fold8/checks/native_series_test.py` |
 | Display gaps from overlapping SurfaceFlinger samples | `python3 -B fold8/checks/cadence_test.py` |
 | SurfaceFlinger Queue, acquire and display fence checks | `python3 -B fold8/checks/sf_frames_test.py` |
