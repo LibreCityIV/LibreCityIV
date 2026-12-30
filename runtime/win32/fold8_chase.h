@@ -1,5 +1,6 @@
 #pragma once
-/* back2 evidence only. No script calls, guest writes, result or CSV changes.
+/* back2 evidence only. self2 also checks occupants of the existing rear probe.
+ * The observers make no script calls, guest writes, result or CSV changes.
  * Bits 1/2 = taxi/Willard, 4/8 = player/Roman, 16/32 = the two people
  * observed at LOOKOUT. valid checks pool identity independently of survival.
  * Seat masks are positive evidence only. -1 denotes an unknown scalar.
@@ -99,6 +100,91 @@ static void fold_chase_emit(const char *line) {
 #endif
 }
 
+/* CE 015247E0 -> 01523BB0 -> 01526810 uses 012CBCC0 with mask 12.
+ * The existing visitor receives each accepted entity even though the
+ * native only reports a boolean. Observe the same traversal, so a moving
+ * obstruction cannot disappear between a hit and a second enumeration.
+ * Never change the visitor, list, scan stamps or native result. */
+static gta4_lifted_fn fold_area_original;
+static _Thread_local struct fold_area_sample {
+    CPU *cpu;
+    uint32_t top, list, first;
+    unsigned seen;
+} fold_area;
+
+static void fold_area_visit(CPU *c) {
+    struct fold_area_sample *q=&fold_area;
+    if (q->cpu==c) {
+        int saved=errno;
+        if (q->seen<2) ++q->seen;
+        if (q->seen==1 && q->top>=1024 && c->esp>=q->top-1024 && c->esp<=q->top-12 &&
+            fold_trip_readable(c->esp,12) && rd32(c->esp)==GVA(0x012CF931u)) {
+            uint32_t list=GTA4_ARG(c,1);
+            if (list>=c->esp+12 && list<=q->top-12 && fold_trip_readable(list,12) &&
+                !rd32(list) && rd32(list+4)==2 && !rd32(list+8)) {
+                q->list=list;
+                q->first=GTA4_ARG(c,0);
+            }
+        }
+        errno=saved;
+    }
+    fold_area_original(c);
+}
+
+/* A retired thread can remain readable after its slot was replaced. */
+static int fold_chase_instances(uint32_t t) {
+    uint32_t table=rd32(GVA(0x024DAF04u)), n=rd16(GVA(0x024DAF08u));
+    if (!n || n>2048 || !fold_trip_readable(table,4*n)) return -1;
+    int count=0, matches=0;
+    for (unsigned j=0;j<n;j++) {
+        uint32_t entry=rd32(table+4*j);
+        if (!fold_trip_readable(entry,16)) return -1;
+        if (entry==t) ++matches;
+        if (rd32(entry+4) && rd32(entry+12)!=2 && rd32(entry+8)==story.chase.program) ++count;
+    }
+    return matches==1 ? count : -1;
+}
+
+static int fold_area_owner(uint32_t v, uint32_t matrix, uint32_t driver) {
+    uint32_t t=story.chase.thread;
+    if (!story.owner || !fold_trip_readable(t,0x95) || rd32(t+4)!=story.owner ||
+        rd32(t+8)!=story.chase.program || rd32(t+12)>1 || !rd8(t+0x94) ||
+        !rd8(GVA(0x01B6923Cu)) || story.chase.owner_changed || fold_chase_instances(t)!=1 ||
+        fold_cab_entity(fd_state.car,0)!=v || rd32(v+0x20)!=matrix ||
+        rd32(v+0xf50)!=driver || !driver) return 0;
+    struct fold_chase_sample q={.instances=1,.state=rd32(t+12),.phase=RETURNED};
+    fold_chase_crew(&q);
+    return (q.valid&13)==13 && !(q.dead&13) && (q.owned&9)==9 &&
+           (q.drivers&4) && (q.passengers&8);
+}
+
+static int fold_cab_space(struct fold_drive_call *d, uint64_t now, uint32_t v,
+                          uint32_t matrix, float x, float y) {
+    struct fold_drive_state *s=&fd_state;
+    if (s->story!=STORY_SELF) return fold_drive_vacant(d,x,y,s->pos[2],1.f,1.f);
+    uint32_t driver=rd32(v+0xf50);
+    if (fold_area.cpu || !fold_trip.busy || d->failed || !fold_area_owner(v,matrix,driver) ||
+        gta4_dispatch_lookup(GVA(0x015276E0u))!=fold_area_visit) return 0;
+    fold_area=(struct fold_area_sample){.cpu=d->cpu,.top=d->ctx};
+    int empty=fold_drive_vacant(d,x,y,s->pos[2],1.f,1.f);
+    struct fold_area_sample q=fold_area;
+    fold_area=(struct fold_area_sample){0};
+    /* Check CE's own saturated count before reusing the diagnostic
+     * guest stack. A missed callback, even a second one, must block. */
+    int count=q.list && fold_trip_readable(q.list,12) && rd32(q.list+4)==2 &&
+              !rd32(q.list+8) && rd32(q.list)<=2 ? (int)rd32(q.list) : -1;
+    int same=q.first && q.first==v;
+    int valid=!d->failed && !s->error && !gta4_win32_is_shutting_down() &&
+              rd32(d->ctx+16)==(uint32_t)!empty && fold_area_owner(v,matrix,driver);
+    int allow=valid && (empty ? !q.seen : q.seen==1 && count==1 && same);
+    char line[180];
+    int n=snprintf(line,sizeof(line),
+        "self2 ms=%llu frame=%u occupied=%d seen=%u count=%d first_self=%d valid=%d allow=%d",
+        (unsigned long long)(now-s->start),s->frame,!empty,q.seen,count,same,valid,allow);
+    if (n>0 && n<(int)sizeof(line)) fold_chase_emit(line);
+    return allow;
+}
+
 /* A delta describes the counters only. A shutdown can precede their update
  * even on a normal win. Only fold_story_outcome can accept progress. */
 static void fold_chase_cleanup(CPU *c);
@@ -174,16 +260,8 @@ static void fold_chase_observe(uint64_t now, uint32_t flag, uint32_t instances, 
 static void fold_chase_before(uint32_t t) {
     if (!t || t!=story.chase.thread || !fold_trip_readable(t,0x95) ||
         rd32(t+4)!=story.owner || rd32(t+8)!=story.chase.program || rd32(t+12)>1) return;
-    uint32_t table=rd32(GVA(0x024DAF04u)), n=rd16(GVA(0x024DAF08u));
-    if (!n || n>2048 || !fold_trip_readable(table,4*n)) return;
-    uint32_t count=0, matches=0;
-    for (unsigned j=0;j<n;j++) {
-        uint32_t entry=rd32(table+4*j);
-        if (!fold_trip_readable(entry,16)) return;
-        if (entry==t) ++matches;
-        if (rd32(entry+4) && rd32(entry+12)!=2 && rd32(entry+8)==story.chase.program) ++count;
-    }
-    if (matches!=1) return;
+    int count=fold_chase_instances(t);
+    if (count<0) return;
     struct fold_chase_sample q={
         .ms=gta4_monotonic_ms()-fd_state.start,.frame=gta4_d3d9_get_frame_count(),
         .phase=story.phase,.flag=rd8(GVA(0x01B6923Cu)),.instances=count,.playing=-1,
@@ -209,6 +287,12 @@ static void fold_chase_cleanup(CPU *c) {
 /* Only at startup, before any guest IC can retain an earlier binding. */
 static void fold_chase_install(void) {
     if (!fold_story_lab()) return;
+    uint32_t area=GVA(0x015276E0u);
+    gta4_lifted_fn visitor=gta4_dispatch_lookup(area);
+    if (visitor && visitor!=fold_area_visit) {
+        fold_area_original=visitor;
+        gta4_dispatch_register_override(area,fold_area_visit);
+    }
     uint32_t va=GVA(0x01511B90u);
     gta4_lifted_fn fn=gta4_dispatch_lookup(va);
     if (!fn || fn==fold_chase_cleanup) return;

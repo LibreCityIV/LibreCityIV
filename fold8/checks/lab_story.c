@@ -63,7 +63,11 @@ static unsigned dash, accepted, limited, missed;
 enum { STRAIGHT, ARC, WIDE_ARC, WRONG_WAY, NO_AXIS, OBSTACLE, FORWARD, NO_TURN,
        JAM, DRIFT, TURN_FOCUS, TURN_GAP, TURN_TASK, TURN_RIDER, TURN_GOAL, TURN_EARLY,
        BRAKE_GAP, BRAKE_CONTROL, TURN_F10, TURN_REPLACE, TURN_SHUTDOWN, BRAKE_F10,
-       OLD_ARC_BLOCKED, NEW_ARC_BLOCKED, LINE_DRIFT, LONG_ARC };
+       OLD_ARC_BLOCKED, NEW_ARC_BLOCKED, LINE_DRIFT, LONG_ARC,
+       AREA_OTHER, AREA_TWO, AREA_MISS, AREA_OWNER, AREA_TAG, AREA_DRIVER, AREA_SKIP_SECOND,
+       AREA_STALE_THREAD, AREA_SECOND_THREAD, AREA_RIDER, AREA_FOREIGN, AREA_MATRIX,
+       AREA_BAD_RESULT, AREA_INCONSISTENT };
+static unsigned self_test, self_hits, denied;
 static unsigned turn, reverse_polls, brake_polls, neutral_polls;
 static unsigned line_drive, straight_polls, probes;
 static float start_x, start_y;
@@ -84,7 +88,9 @@ enum { WILLARD=0x505, SEDAN=VEHICLE+0x1400, FIRST=0x420000, SECOND=0x421000,
 #include "../../runtime/core/lifted_registers.h"
 #include "../../runtime/core/lifted_flags.h"
 #include "../../runtime/core/lifted_sse.h"
-void gta4_dispatch_ic_slow(CPU *c,uint32_t va,gta4_ic_slot_t *slot) {abort();}
+void L_012CE800(CPU *c) {abort();}
+void L_0141C700(CPU *c) {abort();}
+void L_0136E1F0(CPU *c) {GTA4_RET_CDECL_VOID(c);}
 /* Real TASK_FOLLOW_NAV_MESH_TO_COORD and its expansion to 11 arguments. */
 void L_0154E480(CPU *c) {
     assert(GTA4_ARG(c,0)==HANDLE);
@@ -115,6 +121,9 @@ void L_00E2C170(CPU *c) {
     assert(GTA4_ARG(c,0)==0x2d4);
     GTA4_RET_THISCALL(c,1,rd32(BRAIN+0x44));
 }
+#ifndef GTA4_SSE_SEPARATE_ROUNDING
+#define GTA4_SSE_SEPARATE_ROUNDING _Pragma("clang fp contract(off)")
+#endif
 #include "story_generated.h"
 
 static void check_return_task(CPU *c) {
@@ -153,7 +162,16 @@ static void check_life(void) {
 
 static char last[384], prior[384], cleanup[384];
 static unsigned reports, pending, won, calls;
-static gta4_lifted_fn slot4;
+static gta4_lifted_fn slot4, visitor;
+static void original_visit(CPU *c) {
+#ifdef PROBE_STORY
+    L_015276E0(c);
+#else
+    uint32_t list=GTA4_ARG(c,1);
+    if (rd32(list)<rd32(list+4)) wr32(list,rd32(list)+1);
+    GTA4_RET_CDECL(c,1);
+#endif
+}
 static void original_cleanup(CPU *c) {
     assert(c==&cpu && errno==EAGAIN);
     ++calls;
@@ -161,17 +179,38 @@ static void original_cleanup(CPU *c) {
 }
 uint64_t gta4_monotonic_ms(void) {return now_ms;}
 gta4_lifted_fn gta4_dispatch_lookup(uint32_t va) {
-    return va==0x01511B90 ? slot4 : drive_lookup(va);
+    return va==0x015276E0 ? visitor : va==0x01511B90 ? slot4 : drive_lookup(va);
 }
 int gta4_dispatch_register_override(uint32_t va, gta4_lifted_fn fn) {
+    if (va==0x015276E0) {
+        assert(visitor==original_visit);
+        visitor=fn;
+        return 0;
+    }
     assert(va==0x01511B90 && slot4==original_cleanup);
     slot4=fn;
     return 0;
 }
 
 static void observe(const char *line) {
-    assert(back && !cold && fd_state.story==(line_drive ? STORY_LINE : turn ? STORY_TURN : dash ? STORY_DASH : STORY_BACK));
+    assert(back && !cold && fd_state.story==(self_test ? STORY_SELF : line_drive ? STORY_LINE : turn ? STORY_TURN : dash ? STORY_DASH : STORY_BACK));
     assert(strlen(line)<sizeof(last));
+    if (!strncmp(line,"self2 ",6)) {
+        assert(self_test && !departure && strstr(line,"ms=") && strstr(line,"frame="));
+        if (strstr(line,"allow=0")) {
+            ++denied;
+            if (turn==AREA_OTHER) assert(strstr(line,"seen=1 count=1 first_self=0"));
+            if (turn==AREA_TWO) assert(strstr(line,"seen=2 count=2 first_self=1"));
+            if (turn==AREA_MISS) assert(strstr(line,"seen=0 count=-1"));
+            if (turn==AREA_SKIP_SECOND) assert(strstr(line,"seen=1 count=2 first_self=1"));
+            if (turn>=AREA_STALE_THREAD && turn<=AREA_BAD_RESULT) assert(strstr(line,"valid=0"));
+        }
+        else if (strstr(line,"occupied=1")) {
+            assert(strstr(line,"seen=1 count=1 first_self=1 valid=1 allow=1"));
+            ++self_hits;
+        } else assert(strstr(line,"occupied=0 seen=0 count=-1 first_self=0 valid=1 allow=1"));
+        return;
+    }
     if (!strncmp(line,"dash2 ",6)) {
         unsigned long long ms;
         assert(dash && sscanf(line,"dash2 ms=%llu",&ms)==1);
@@ -215,6 +254,92 @@ static void cleanup_event(void) {
         if (i==1) FS_WR32(&cpu,GTA4_TIB_OFF_TID,1);
         cpu=original;
     }
+}
+
+enum { AREA_NODE=0x428000, AREA_TABLE=0x429000, AREA_EXTRA=0x42a000,
+       AREA_CENTER=0x42c000, AREA_BOUND=0x42d000 };
+
+static void area_event(CPU *c) {
+    uint32_t list=GTA4_ARG(c,1);
+    if (turn==AREA_MISS || (turn==AREA_SKIP_SECOND && rd32(list))) original_visit(c);
+    else visitor(c);
+    if (turn==AREA_OWNER) wr32(MISSION_THREAD+4,444);
+    if (turn==AREA_TAG) wr8(VEH_TAG+4,2);
+    if (turn==AREA_DRIVER) wr32(VEHICLE+0xf50,0);
+    if (turn==AREA_STALE_THREAD) wr32(TABLE+4,PHONE_THREAD);
+    if (turn==AREA_SECOND_THREAD) {wr32(PHONE_THREAD+8,44);wr32(PHONE_THREAD+12,1);}
+    if (turn==AREA_RIDER) wr32(VEHICLE+0xf5c,0);
+    if (turn==AREA_MATRIX) wr32(VEHICLE+0x20,RIDER_MATRIX);
+    if (turn==AREA_FOREIGN) {
+        unsigned changed=0;
+        for (unsigned i=0;i<256;i++) {
+            uint32_t e=LIST+4+44*i;
+            if (rd8(e)==1 && rd32(e+4)==CAB) {wr32(e+8,444);++changed;}
+        }
+        assert(changed==1);
+    }
+}
+
+#ifdef PROBE_STORY
+/* Keep the native, sector scan, broad-phase test and visitor. Substitute
+ * the loaded sector list and the centre of each synthetic entity. */
+void gta4_dispatch_ic_slow(CPU *c,uint32_t va,gta4_ic_slot_t *slot) {
+    (void)slot;
+    assert(self_test);
+    switch (va) {
+    case 0x01526810: L_01526810(c);return;
+    case 0x012CF860:
+        wr32(c->esp+4,AREA_NODE);
+        L_012CF860(c);return;
+    case 0x014A1250:
+        assert(c->ecx==VEHICLE || c->ecx==AREA_EXTRA);
+        assert(rd16(c->ecx+0x2e)==1 && rd32(0x01c25cd8+4)==CAR_MODEL);
+        L_014A1250(c);return;
+    case AREA_BOUND: GTA4_RET_THISCALL(c,0,0);return;
+    case AREA_CENTER: {
+        uint32_t out=GTA4_ARG(c,0);
+        memcpy(GTA4_PTR(out),car,12);
+        GTA4_RET_THISCALL(c,1,out);return;
+    }
+    case 0x015276E0: area_event(c);return;
+    default: abort();
+    }
+}
+#endif
+
+static void area_query(CPU *c, uint32_t a, uint32_t ret) {
+    unsigned n=turn==AREA_TWO || turn==AREA_SKIP_SECOND ? 2 : 1;
+    uint32_t first=turn==AREA_OTHER ? AREA_EXTRA : VEHICLE;
+    /* A synthetic radius, never a claim about the actual taxi bounds. */
+    float radius=2.90f;
+#ifdef PROBE_STORY
+    wr32(AREA_TABLE+0x50,AREA_CENTER);
+    wr32(AREA_TABLE+0x58,0x014A1250);
+    wr32(AREA_TABLE+0xa0,AREA_BOUND);
+    wrf32(CAR_MODEL+0x1c,radius);
+    for (unsigned i=0;i<n;i++) {
+        uint32_t e=i ? AREA_EXTRA : first, node=AREA_NODE+16+i*16;
+        wr32(e,AREA_TABLE);wr16(e+0x2e,1);wr32(e+0x38,0);wr32(e+0xfc,0);
+        wr32(node,e);wr32(node+4,i+1<n ? node+16 : 0);
+    }
+    wr32(AREA_NODE,AREA_NODE+16);
+    L_015247E0(c);
+#else
+    uint32_t sp=c->esp, list=sp-144;
+    wr32(list,0);wr32(list+4,2);wr32(list+8,0);
+    if (car[0]+radius>rdf32(a) && car[0]-radius<rdf32(a+12) &&
+        car[1]+radius>rdf32(a+4) && car[1]-radius<rdf32(a+16)) {
+        for (unsigned i=0;i<n;i++) {
+            c->esp=sp-300;
+            wr32(c->esp,0x012CF931);wr32(c->esp+4,i ? AREA_EXTRA : first);
+            wr32(c->esp+8,list);
+            area_event(c);
+        }
+    }
+    c->esp=sp;
+    wr32(ret,!!rd32(list));
+    GTA4_RET_CDECL_VOID(c);
+#endif
 }
 
 void dispatch(CPU *c,uint32_t va) {
@@ -381,6 +506,12 @@ void dispatch(CPU *c,uint32_t va) {
         assert(rdf32(a+12)-rdf32(a)==2.f && rdf32(a+16)-rdf32(a+4)==2.f);
         assert(!rd32(a+24) && rd32(a+28)==1 && rd32(a+32)==1 && !rd32(a+36) && !rd32(a+40));
         ++probes;
+        if (self_test) {
+            area_query(c,a,ret);
+            if (turn==AREA_BAD_RESULT && rd32(ret)) wr32(ret,2);
+            if (turn==AREA_INCONSISTENT) wr32(ret,0);
+            return;
+        }
         /* Between the sampled neutral pad and the first LT write. F10
          * disconnects an unassigned slot. A new pad can take it over. */
         if (turn==TURN_F10 || turn==TURN_REPLACE) {
@@ -408,6 +539,7 @@ void dispatch(CPU *c,uint32_t va) {
         if (tasks) {
             assert(back && !departure && presses==4 && now_ms-selected>=5400);
             if (turn) {
+                if (self_test) assert(self_hits && !denied);
                 assert(reverse_polls && brake_polls && neutral_polls && !story.held && velocity<.5f);
                 assert(probes==straight_polls+reverse_polls && !!straight_polls==line_drive);
                 assert(sinf(bearing)<-.25f && cosf(bearing)<0 && story.turn.path<=15.f);
@@ -714,7 +846,7 @@ static void reverse_arc(void) {
     if (now_ms-selected==5100) {
         bearing=turn==WRONG_WAY ? 4.f : turn==WIDE_ARC ? 1.f : 1.25f;
         start_x=car[0];start_y=car[1];
-        if (line_drive || turn==OLD_ARC_BLOCKED)
+        if (line_drive || self_test || turn==OLD_ARC_BLOCKED)
             bearing=turn==WRONG_WAY ? 1.25f : turn==WIDE_ARC ? 1.57f : 1.548f;
     }
     if (line_drive && !p.thumb_lx && !p.right_trigger && !brake_polls &&
@@ -731,7 +863,7 @@ static void reverse_arc(void) {
         assert(p.left_trigger==255 || ((straight_polls || reverse_polls) && !p.left_trigger));
         if (line_drive && !reverse_polls) assert(start_x-car[0]>=3.5f && start_x-car[0]<4.f);
         ++reverse_polls;
-        if (line_drive || turn==OLD_ARC_BLOCKED) {
+        if (line_drive || self_test || turn==OLD_ARC_BLOCKED) {
             /* Track the centre ahead of the rear axle, including the
              * lateral motion visible in the measured arc. */
             velocity+=p.left_trigger ? .3f : -.1f;
@@ -978,7 +1110,7 @@ static void check_stop(void) {
     unsigned long long ms, prev;
     unsigned frame, before;
     /* A longer approach can add one periodic sample per full second. */
-    unsigned extra=line_drive ? (departure-selected-5100)/1000 : 0;
+    unsigned extra=line_drive || self_test ? (departure-selected-5100)/1000 : 0;
     assert(reports>=3 && reports<16+extra && strstr(last,edge));
     assert(sscanf(prior,"back2 observe ms=%llu frame=%u",&prev,&before)==2);
     assert(sscanf(last,"back2 observe ms=%llu frame=%u",&ms,&frame)==2);
@@ -1017,6 +1149,7 @@ static void attempt(enum trial_story mode, const char *result) {
     departure=reached=0;
     reverse_polls=brake_polls=neutral_polls=0;
     straight_polls=probes=0;
+    self_hits=denied=0;
     reports=pending=won=calls=0;
     accepted=limited=missed=0;
     wr8(PED+0x210,0);wr32(PED+0xa74,0);
@@ -1043,7 +1176,7 @@ static void attempt(enum trial_story mode, const char *result) {
     memcpy(at,home,sizeof(home));
     unlink("fold-drive.csv");unlink("fold-drive.result");
     FILE *f=fopen("fold-drive","w");
-    assert(f && fputs(mode==APPROACH ? "near2" : line_drive ? "line2" : turn ? "turn2" : dash ? "dash2" : back ? "back2" : warning ? "warn2" : fast ? "fast2" : phone ? "pick2" : mode>=DROP ? "drop2" :
+    assert(f && fputs(mode==APPROACH ? "near2" : self_test ? "self2" : line_drive ? "line2" : turn ? "turn2" : dash ? "dash2" : back ? "back2" : warning ? "warn2" : fast ? "fast2" : phone ? "pick2" : mode>=DROP ? "drop2" :
                       mode>=RIDE ? "ride2" : "call2",f)>=0 && !fclose(f));
     for (now_ms=300;now_ms<275000 && !fold_trip.done;now_ms+=100) {
         ++frames;
@@ -1126,7 +1259,7 @@ static void attempt(enum trial_story mode, const char *result) {
     if (back==FAILED) assert(pending && !won && strstr(last,"delta=failed"));
     unsigned long observations=strtoul(line+strlen(result),NULL,10);
     if (mode>=RIDE) {
-        printf("%s trial %d %s",line_drive ? "line2" : turn ? "turn2" : dash ? "dash2" : back ? "back2" : warning ? "warn2" : fast ? "fast2" : phone ? "pick2" : mode>=DROP ? "drop2" : "ride2",
+        printf("%s trial %d %s",self_test ? "self2" : line_drive ? "line2" : turn ? "turn2" : dash ? "dash2" : back ? "back2" : warning ? "warn2" : fast ? "fast2" : phone ? "pick2" : mode>=DROP ? "drop2" : "ride2",
                turn ? turn : back ? back : warning ? warning : fast ? fast : phone ? phone : mode,line);
         if (warning) assert(presses==(warning==TRAFFIC_ONLY || warning==EMPTY_SEATS || warning==CAR_JUMP ? 0 :
                                     warning==HUD_ONLY || warning==UP_GAP || warning==STALE_MENU ||
@@ -1242,7 +1375,7 @@ static void witness(unsigned test, const char *result) {
 }
 
 static void reject(void) {
-    const char *markers[]={"call2","back2","dash2","turn2","line2"};
+    const char *markers[]={"call2","back2","dash2","turn2","line2","self2"};
     for (unsigned i=0;i<sizeof(markers)/sizeof(*markers);i++) {
         FILE *f=fopen("fold-drive","w");
         assert(f && fputs(markers[i],f)>=0 && !fclose(f));
@@ -1255,6 +1388,7 @@ static void reject(void) {
 int main(void) {
     drive_tests();
     unlink("fold-drive.csv");unlink("fold-drive.result");
+    visitor=original_visit;
     reject();
     slot4=original_cleanup;
     fold_chase_install();
@@ -1263,9 +1397,10 @@ int main(void) {
     assert(!mkdir("files",0700) && !chdir("files"));
     char cwd[4096];
     assert(getcwd(cwd,sizeof(cwd)) && !setenv("GTA4_FOLD_FILES",cwd,1));
+    assert(visitor==original_visit);
     slot4=NULL;fold_chase_install();assert(!slot4);
     slot4=original_cleanup;fold_chase_install();fold_chase_install();
-    assert(slot4==fold_chase_cleanup);
+    assert(slot4==fold_chase_cleanup && visitor==fold_area_visit);
     FILE *f=fopen("fold-drive.result","w");assert(f && !fclose(f));
     reject();
     wr32(0x0200f594,SCRIPT_POOL);wr32(SCRIPT_POOL,SCRIPT);wr32(SCRIPT_POOL+4,SLOT);
@@ -1478,6 +1613,21 @@ int main(void) {
     back=NO_WIN;attempt(DROP,"FAIL back-no-pass\n");
     back=FAILED;attempt(DROP,"FAIL stats-changed\n");
     line_drive=0;
+    self_test=1;
+    back=BACK_OK;
+    change=ENTER_LINKED;
+    turn=ARC;attempt(DROP,"OK Roman2 passed 253=2 254=3 ");
+    change=SAME;
+    for (turn=AREA_OTHER;turn<=AREA_INCONSISTENT;turn++) {
+        attempt(DROP,"FAIL turn-blocked\n");
+        assert(!self_hits && denied==1);
+        wr32(TABLE+4,MISSION_THREAD);
+    }
+    turn=ARC;
+    back=BOTH_DROP;attempt(DROP,"FAIL cab-script\n");
+    back=FAILED;attempt(DROP,"FAIL stats-changed\n");
+    back=NO_WIN;attempt(DROP,"FAIL back-no-pass\n");
+    self_test=0;
     turn=STRAIGHT;
     dash=0;
     back=BACK_OK;attempt(DROP,"OK Roman2 passed 253=2 254=3 ");
