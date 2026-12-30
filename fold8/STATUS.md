@@ -11,6 +11,17 @@ The [timed control](#lab-lit-cost) skipped 403,741,100 of 564,081,797 submitted 
 
 Mac ARM64 only. Compared a range test and four-register NEON masks to the original mirror. State, valid and dirty bits and counters matched in 6,000 ASan/UBSan examples including aliases. With about 71% of registers unchanged, four-register calls with scattered changes took 5.40 ns for NEON and 5.31 ns for a range test against 4.25 ns for the original. Sixteen-register calls with whole-range repeats favored NEON at 8.98 vs 14.45 ns. Synthetic inputs do not establish the distribution on the phone. Keep the existing setter until the workload justifies bypassing an entire update or specializing long ranges.
 
+<a id="lab-sz-road"></a>
+## 30 December 2026 · Integrated High on the road and a new CPU profile
+
+Fold8 USB Lab `r3sz01`, `91426cd` (APK SHA-256 `e3d84b353286b52906bf30397485fb06d5a9b8113c16a91a8095705ee60c9dd0`). Separate trained code, link guard, [navigation wake](#lab-nav-witness), [cached lookup](#lab-size-lookup), [R32](#lab-clear-abba) and [known zero](#lab-z-abba) together. No readback. Main IV, 2040×1540 High, Clip Capture off, PS12, Turnip, 60 Hz layer, sleep, reserve and copied slot. 72 quick, 759/762 extended and native checks passed, three private skips. Verified both wrapped dispatch entries and all six direct link callers in the signed build. The DXVK recipe changed only the shader patch vs the callback candidate.
+
+* Stock AI covered 978.6 m. 5,099 intervals at 30.00 FPS. p99 37.50 ms, max 41.67 ms, no duplicates or intervals over 49.9 ms. 5,100 presentations matched to FrameTracer. CPU ticks 53.12 ms and estimated GPU 7.33 Mcycles per display. SKIN 35.8 °C at launch, 37.8 at first measured display, peak 40.8, status 1. No new audio underruns. Clean F10, profile, settings, slots, trial, older Lab and reference 150 unchanged.
+* The R32 and Z24 markers agreed through pair 20,480. Of 116 navigation delays none saw contention. Command thread GPU growth 50.16 MiB, 203 increments of 128–256 KiB. Its 58 direct reclaim spans totaled 9.11 ms, at most 1.25 ms within one display interval. No claim that either intermittent stall has gone away.
+* **Window lookup.** Zero Render samples in linker lookup via `dlsym` vs [224 in the earlier profile](#lab-size-lookup). Verified the packaged DXVK text and symbols. Of 69,024 CPU samples 14,989 were Render, 274 in dynamic TLS resolution. On workers `01477990` retained 1,104 inclusive samples, `01153270` 1,272 and `0123F600` 1,897. Stacks overlap. 4,397 unwind errors and 19 invalid maps limit attribution. Use these to choose experiments.
+* **Observer.** Reused one shell exclusively for the same host-requested display and meter reads. Unchanged reserve, ownership, focus, network, thermal checks, stop and heartbeat. Performance counted all 99 internal SF calls. This group cost 9.42 vs 23.54–24.10 CPU ms/s in 30–32. Its change is small relative to all short-lived helpers (296.5 ms/s here). Keep it for longer tests. Avoid converting these diagnostic temperatures to ordinary play time.
+* Against 30, 31 and 32, 40/30/20 moving pairs close in draws and constants suggest 5.0/4.6/3.1% fewer GPU cycles. Active time differed by only 0.15–0.18 ms. The CPU ceiling fell to 1,785.6 MHz at +75.68 s vs +136/+160/later than the window with colder starts. Compare long runs at similar starting temperatures. No direct energy estimate.
+
 <a id="lab-mask-cross"></a>
 ## 30 December 2026 · Changing the cascade bounds changes the selected geometry
 
