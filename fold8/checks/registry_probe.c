@@ -148,6 +148,32 @@ static void check_crt(void) {
     g_gta4_mem_base = NULL;
 }
 
+static void check_bucket_weights(void) {
+    enum { STACK = 16, OBJECT = 64, BUCKETS = 80, WEIGHTS = 96, ONE = 0x019788E8 };
+    g_gta4_mem_base = calloc(1, ONE + 4);
+    assert(g_gta4_mem_base);
+    wrss(ONE, 1.0f);
+    wr32(OBJECT + 8, BUCKETS);
+    wr32(BUCKETS, 8); wr32(BUCKETS + 4, 7);
+    wr32(STACK + 4, 1); wr32(STACK + 12, 2); wr32(STACK + 16, WEIGHTS);
+
+    /* CE leaves the first singleton untouched for both 0.75 and qNaN.
+     * Compare the next bucket against the remaining budget with COMISS/JBE. */
+    const uint32_t first[] = {0x3F400000u, 0x7FC00123u};
+    for (size_t i = 0; i < sizeof(first) / sizeof(*first); ++i) {
+        CPU cpu = {.ecx = OBJECT, .esp = STACK};
+        wr32(WEIGHTS, first[i]); wrss(WEIGHTS + 4, 0.5f);
+        float remaining = 1.0f - rdss(WEIGHTS);
+        sse_compare(&cpu, 0.5f, remaining);
+        float expected = cpu.cf || cpu.zf ? 0.5f : remaining;
+        dispatch(&cpu, 0x014E58E0u);
+        assert(cpu.esp == STACK + 20 && rd32(WEIGHTS) == first[i]);
+        assert(rdss(WEIGHTS + 4) == expected);
+    }
+    free(g_gta4_mem_base);
+    g_gta4_mem_base = NULL;
+}
+
 static void run(enum failure mode, unsigned expected_calls, unsigned expected_factories) {
     calls = hooks = factories = 0;
     fault = mode;
@@ -159,7 +185,10 @@ static void run(enum failure mode, unsigned expected_calls, unsigned expected_fa
     assert(gta4_register_all_shims() != 0); /* Neither success nor failure may be retried. */
     assert(calls == expected_calls && factories == expected_factories);
     assert(hooks == (expected_factories ? 127 : 0));
-    if (mode == NONE) check_crt();
+    if (mode == NONE) {
+        check_crt();
+        check_bucket_weights();
+    }
     gta4_dispatch_shutdown();
 }
 
