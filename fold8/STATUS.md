@@ -11,6 +11,11 @@ The [timed control](#lab-lit-cost) skipped 403,741,100 of 564,081,797 submitted 
 
 Mac ARM64 only. Compared a range test and four-register NEON masks to the original mirror. State, valid and dirty bits and counters matched in 6,000 ASan/UBSan examples including aliases. With about 71% of registers unchanged, four-register calls with scattered changes took 5.40 ns for NEON and 5.31 ns for a range test against 4.25 ns for the original. Sixteen-register calls with whole-range repeats favored NEON at 8.98 vs 14.45 ns. Synthetic inputs do not establish the distribution on the phone. Keep the existing setter until the workload justifies bypassing an entire update or specializing long ranges.
 
+<a id="lab-sun-match"></a>
+## 30 December 2026 · Reused pool identities and matching shadow submissions
+
+Independent host cross-check on [r3sun01](#lab-sun-axis). Matching by model, position signature, cascade and triangle count pairs 985 of the 1,030 → 989 linked draws, with 4 arrivals and 45 departures. Matching the first triple of query coordinates in place of the position signature also gives 985. Requiring all six query words gives 935. These are multiset matches, not proof of persistent identity or bit-identical meshes. Requiring an unchanged pool key and command position instead gives 730. Treat slot churn separately from visual changes. The linked triangle count fell by 6,171 while the unattributed part rose by 23,454. Their sum recovers +17,283. Graphics found model 19503 contributed −16 draws here, vs +176 with [changing light](#lab-mask-light).
+
 <a id="lab-sun-axis"></a>
 ## 30 December 2026 · Matched sunlight removes the large increase on the descent
 
