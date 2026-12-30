@@ -4,6 +4,15 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-mix-impact"></a>
+## 30 December 2026 · One collision repeats against a stationary control
+
+Fold8 USB Lab, same signed `r3mix` APK and settings as [the long drive](#lab-mix-heat) (`f3511c3`, SHA-256 `aa1a9ee529844d93128dccfa43c97ad55a7634a92b9084ecc4422ff8881288e7`). Main IV High, Clip Capture off, Turnip, 60 Hz, PS12, reserve and absolute sleep. Fresh process and copied slot for each run. No physical gamepad or Perfetto. The [Lab collision cue](checks/lab_impact.md) used two empty Sultans, a stationary player, matching camera, weather 0 and 14:49 game time. 450 polls over 15 s per run.
+
+* `r3imp01` (still) had zero contacts or damage. `r3imp02` and `r3imp03` (crash, same build twice) each had one contact poll at 262 and 261 game ms after the cue, centers 4.45 m apart. Combined approach 20.94 and 20.96 m/s, loss at contact 20.70 and 20.74 m/s. Both cars were already below 0.5 m/s at that poll and each lost 64 health in both launches. Vehicle counts including the pair were 9, 9 and 8. Both checker invocations passed.
+* Each 17 s metered window had 510 display intervals, maximum 33.333 ms, no failed or skipped Presents. GPU active 77.34/77.32/77.40%, estimated Mcycles per display 7.904/7.899/7.879. No rise in audio counters. Live SKIN at startup 35.9/35.2/34.7 °C, peak 38.1/37.9/37.9 °C, status 0. Clean exits, cleared signals, verified profiles, settings, original trial, old Lab and reference 150.
+* Accepted the repeatable single hit in `4ccf48a`. Host checks passed including 72 portable checks, 754 of 757 extended tests (three skips), native checks and the impact checker with the missing-contact negative. No inference about sustained physics cost or visible damage. Next check a mission with a real chase outside training.
+
 <a id="lab-mix-cpu"></a>
 ## 29 December 2026 · Where the profiled ARM64 build still spends CPU time
 
