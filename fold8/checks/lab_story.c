@@ -461,6 +461,7 @@ static void attempt(enum trial_story mode, const char *result) {
     assert(f && fgets(line,sizeof(line),f) && !fclose(f));
     if (strncmp(result,line,strlen(result))) fprintf(stderr,"trial %d expected %s got %s",mode,result,line);
     assert(!strncmp(result,line,strlen(result)));
+    unsigned long observations=strtoul(line+strlen(result),NULL,10);
     if (mode>=RIDE) {
         printf("%s trial %d %s",fast ? "fast2" : phone ? "pick2" : mode>=DROP ? "drop2" : "ride2",
                fast ? fast : phone ? phone : mode,line);
@@ -487,7 +488,7 @@ static void attempt(enum trial_story mode, const char *result) {
                 if (!strncmp(line,"talk,",5)) talk=n;
                 if (!strncmp(line,"ended,",6)) end=n;
             }
-            assert(!fclose(f) && m && gaps==(transition==LOAD));
+            assert(!fclose(f) && m && n==observations && gaps==(transition==LOAD));
             assert(taps==!!fast && ack==(fast==ACKNOWLEDGE) && ignored==(fast==IGNORED_SKIP));
             if (fast==IGNORED_SKIP) assert(entered-cut_start>=5000);
             if (fast==ACKNOWLEDGE) assert(entered>tap && entered-cut_start<5000);
@@ -501,13 +502,14 @@ static void attempt(enum trial_story mode, const char *result) {
         assert((mode==APPROACH && !motion) || (motion>=20 && cut>=1000));
         printf("%s %s",mode==APPROACH ? "near2" : "call2",line);
         f=fopen("fold-drive.csv","r");
-        int rows=0, intro=0, renew=0;
+        unsigned rows=0;
+        int intro=0, renew=0;
         assert(f && fgets(line,sizeof(line),f));
         while(fgets(line,sizeof(line),f)) {
             ++rows;intro+=!strncmp(line,"intro,",6);renew+=!strncmp(line,"renew,",6);
         }
         assert(renew==bypasses);
-        assert(!fclose(f) && rows>600 && (mode==APPROACH ? !intro : intro>=11));
+        assert(!fclose(f) && rows>600 && (mode==APPROACH ? !intro : intro>=11 && rows==observations));
     }
 }
 
@@ -566,9 +568,9 @@ int main(void) {
     wr32(TABLE+4,MISSION_THREAD);
     assert(!gta4_mem_commit(0x410000,0x10000,GTA4_PROT_RW));
     path=PARTIAL;
-    attempt(RIDE,"OK Roman2 intro ");
+    attempt(RIDE,"OK Roman2 ride ");
     path=FULL;
-    attempt(RIDE,"OK Roman2 intro ");
+    attempt(RIDE,"OK Roman2 ride ");
     attempt(FOREIGN,"FAIL cab-unmarked\n");
     attempt(OTHER_CAR,"FAIL cab-car\n");
     attempt(ALIEN_CAR,"FAIL cab-car-owner\n");
@@ -580,7 +582,7 @@ int main(void) {
     attempt(LOST_RIDER,"FAIL cab-lost\n");
     attempt(PAD_DRIVE,"FAIL story-pad-change\n");
     attempt(REPLACED,"FAIL cab-task\n");
-    attempt(DROP,"OK Roman2 intro ");
+    attempt(DROP,"OK Roman2 drop ");
     attempt(NO_EXIT,"FAIL cab-no-exit\n");
     attempt(SEAT_ONLY,"FAIL cab-no-exit\n");
     attempt(WRONG_EXIT,"FAIL cab-rider\n");
@@ -588,7 +590,7 @@ int main(void) {
     attempt(MOVED_MARK,"FAIL cab-goal-changed\n");
     attempt(STUCK_LATE,"FAIL cab-stalled\n");
     attempt(BAD_MARK,"FAIL cab-goal-state\n");
-    transition=LOAD;attempt(RIDE,"OK Roman2 intro ");
+    transition=LOAD;attempt(RIDE,"OK Roman2 ride ");
     transition=ACTIVE;attempt(RIDE,"FAIL story-gap\n");
     transition=NO_FRAMES;attempt(RIDE,"FAIL story-gap\n");
     transition=OVERLONG;attempt(RIDE,"FAIL story-gap\n");
@@ -597,8 +599,8 @@ int main(void) {
     transition=INPUT;attempt(RIDE,"FAIL story-pad-change\n");
     transition=FROZEN;attempt(RIDE,"FAIL story-gap\n");
     transition=NORMAL;
-    phone=PICK;attempt(DROP,"OK Roman2 intro ");
-    phone=SWAPPED;attempt(DROP,"OK Roman2 intro ");
+    phone=PICK;attempt(DROP,"OK Roman2 call ");
+    phone=SWAPPED;attempt(DROP,"OK Roman2 call ");
     phone=NO_RING;attempt(DROP,"FAIL phone-no-ring\n");
     phone=PRECALL;attempt(DROP,"FAIL phone-early\n");
     phone=IGNORED;attempt(DROP,"FAIL phone-unanswered\n");
@@ -608,8 +610,8 @@ int main(void) {
     phone=FOCUS;attempt(DROP,"FAIL story-pad-change\n");
     phone=BUTTON_GAP;attempt(DROP,"FAIL story-gap\n");
     phone=SWAPPED;
-    fast=ACKNOWLEDGE;attempt(DROP,"OK Roman2 intro ");
-    fast=IGNORED_SKIP;attempt(DROP,"OK Roman2 intro ");
+    fast=ACKNOWLEDGE;attempt(DROP,"OK Roman2 call ");
+    fast=IGNORED_SKIP;attempt(DROP,"OK Roman2 call ");
     fast=STALE_SKIP;attempt(DROP,"FAIL skip-window\n");
     fast=SKIP_GAP;attempt(DROP,"FAIL story-gap\n");
     fast=SKIP_FOCUS;attempt(DROP,"FAIL story-pad-change\n");

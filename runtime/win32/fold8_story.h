@@ -464,7 +464,7 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
                     story.phase=CAB_CUT;
                     story.since=now;
                     s->deadline=now+300000;
-                } else s->story_started=1;
+                } else s->story_result="intro";
             }
         } else if (story.intro) fold_drive_fail("story-cut-lost");
     }
