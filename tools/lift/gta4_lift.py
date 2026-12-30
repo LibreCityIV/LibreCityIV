@@ -1001,6 +1001,11 @@ class GTA4Lifter(Lifter):
                 if cond:
                     dst = self.dst_write(insn, ops[0], "_src")
                     return [f"{{ uint32_t _src = {self.rd(insn, ops[1])}; if ({cond}) {{ {dst} }} }}"]
+            if _base_mnemonic(insn) == "ret":
+                # Clang can inline the callee and defer a plain ESP store
+                # past the caller's next faulting guest access.
+                pop = 4 + (ops[0].imm if ops else 0)
+                return [f"((volatile CPU *)c)->esp = c->esp + {pop}u; return;"]
             # Finish both accesses before publishing ESP. POP [esp+disp]
             # uses the incremented ESP to form the destination address.
             if m == "leave":
