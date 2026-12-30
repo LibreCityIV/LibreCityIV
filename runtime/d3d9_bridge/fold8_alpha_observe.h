@@ -4,6 +4,7 @@
 // no borrowed reference. A coverage estimate must never authorize a GPU path.
 #include "fold8_alpha_track.h"
 #include "fold8_alpha_draw.h"
+#include "fold8_xyz.h"
 #include <string_view>
 
 namespace fold_alpha {
@@ -19,6 +20,22 @@ inline bool material(U bytes, uint64_t hash) {
            (bytes==916  && hash==0x97e6b0d10df53ce8ULL) ||
            (bytes==1068 && hash==0xe2c4dae9867aeb32ULL) ||
            (bytes==1232 && hash==0x5a13efeb1ee357b0ULL);
+}
+inline void shadowPositions(IDirect3DDevice9 *dev,const U *args) {
+    const U ordinal=fold_trace::writer.draws.load(std::memory_order_relaxed);
+    const bool list=args[1]==D3DPT_TRIANGLELIST && !args[2] && !args[3] && !args[5];
+    positions(dev,[&](const Position &s) {
+        References r;
+        U bytes=0, limit=0;
+        session.update([&](Catalog &a) {
+            r=a.meshes.references(s.vb,s.ib,s.stride,args[4],list && !s.reasons ? args[6] : 0);
+            bytes=a.meshes.sourceBytes();
+            limit=a.meshes.stats.limit;
+        });
+        using fold_trace::id;
+        fold_trace::event("xyz.range",0,{ordinal,s.reasons,id(s.vb),id(s.ib),id(s.decl),
+            s.stride,s.offset,s.type,r.vg,r.ig,r.vl,r.il,r.extent,r.distinct,bytes,limit});
+    });
 }
 inline void capture(IDirect3DDevice9 *dev, const U *args) {
     const U ordinal=fold_trace::writer.draws.load(std::memory_order_relaxed);

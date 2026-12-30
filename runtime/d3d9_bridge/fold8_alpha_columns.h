@@ -19,9 +19,10 @@ struct Prefix {
     bool valid=false;
     std::unique_ptr<uint8_t[]> vertices;
     std::unique_ptr<uint16_t[]> indices;
+    bool positions=false;
     U count(U stride) const { return std::min<U>(65536,length/stride); }
     U needed() const {
-        return kind==Kind::Vertex ? count(36)+count(52) : (length/6)*2;
+        return kind==Kind::Vertex ? count(36)+count(52) : (length/6)*(positions ? 4u : 2u);
     }
     bool summarize(const uint8_t *p) {
         if (kind==Kind::Vertex) {
@@ -36,15 +37,29 @@ struct Prefix {
                 }
             }
         } else {
-            indices.reset(new(std::nothrow) uint16_t[length/6]);
+            indices.reset(new(std::nothrow) uint16_t[needed()/2]);
             if (!indices) return false;
+            // Count referenced vertices separately for every prefix. The
+            // allocation may have a large, unused tail after the last draw.
+            uint64_t seen[1024];
+            if (positions) std::fill_n(seen,1024,0);
+            U distinct=0;
             U greatest=0;
             for (U i=0;i<length/6;++i) {
                 for (U k=0;k<6;k+=2) {
                     const U off=i*6+k;
-                    greatest=std::max(greatest,U(p[off])|(U(p[off+1])<<8));
+                    const U vertex=U(p[off])|(U(p[off+1])<<8);
+                    greatest=std::max(greatest,vertex);
+                    if (positions) {
+                        const uint64_t bit=uint64_t(1)<<(vertex%64);
+                        auto &word=seen[vertex/64];
+                        distinct+=!(word&bit);
+                        word|=bit;
+                    }
                 }
                 indices[i]=uint16_t(greatest);
+                // Every nonempty prefix references between 1 and 65536 indices.
+                if (positions) indices[length/6+i]=uint16_t(distinct-1);
             }
         }
         size=needed();
@@ -58,6 +73,10 @@ struct Prefix {
     }
 };
 
+struct References {
+    U vg=0, ig=0, vl=0, il=0, extent=0, distinct=0;
+};
+
 struct Columns {
     static constexpr U limit=48u<<20;
     using Kind=fold_batch::Kind;
@@ -65,6 +84,7 @@ struct Columns {
     std::unordered_map<U,const void *> handles;
     struct { U limit=0; } stats;
     U next=0, bytes=0;
+    bool positions=false;
     U sourceBytes() const { return bytes; }
     Prefix *observation(const void *p) {
         auto it=data.find(p);
@@ -73,6 +93,20 @@ struct Columns {
     Prefix *lookup(U va) {
         auto it=handles.find(va);
         return it==handles.end()?nullptr:observation(it->second);
+    }
+    // Diagnostic only. Do not equate observed versions with exclusive access.
+    References references(const void *vb,const void *ib,U stride,U vertices,U tris) {
+        References r;
+        const auto *v=observation(vb), *i=observation(ib);
+        if (v && v->kind==Kind::Vertex) { r.vg=v->creation; r.vl=v->length; }
+        if (i && i->kind==Kind::Index) { r.ig=i->creation; r.il=i->length; }
+        if (!r.vg || !r.ig || !v->valid || !i->valid || v->version!=1 || i->version!=1 ||
+            !v->vertices || !i->indices || !i->positions || !stride || !vertices ||
+            vertices>v->count(stride) || !tris || tris>i->length/6 ||
+            i->indices[tris-1]>=vertices) return r;
+        r.extent=U(i->indices[tris-1])+1;
+        r.distinct=U(i->indices[i->length/6+tris-1])+1;
+        return r;
     }
     void discard(Prefix &a) {
         bytes-=a.size;
@@ -98,7 +132,8 @@ struct Columns {
         if (!va || !ptr || !length || (kind!=Kind::Vertex && kind!=Kind::Index)) return;
         if (observation(ptr)) { invalidate(); return; }
         if (data.size()>=32768) { ++stats.limit; return; }
-        data.emplace(ptr,Prefix{kind,length,++next});
+        auto &a=data.emplace(ptr,Prefix{kind,length,++next}).first->second;
+        a.positions=positions && kind==Kind::Index;
         handles.emplace(va,ptr);
     }
     void lock(U va,bool first) {

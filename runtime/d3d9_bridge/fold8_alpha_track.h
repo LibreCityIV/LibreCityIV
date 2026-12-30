@@ -214,13 +214,17 @@ class Session {
     Catalog data;
     std::mutex guard;
     std::atomic<bool> enabled{false};
+    std::atomic<bool> positions{false};
 public:
     bool active() const { return enabled.load(std::memory_order_relaxed); }
-    void start(bool on) {
+    bool measurePositions() const { return positions.load(std::memory_order_relaxed); }
+    void start(bool on,bool xyz=false) {
         std::lock_guard hold(guard);
         enabled=false;
         data.clear();
         data.meshes.stats={};
+        data.meshes.positions=on && xyz;
+        positions=data.meshes.positions;
         enabled=on;
     }
     template<class F> void update(F f) {

@@ -3,6 +3,8 @@
 #include <cassert>
 #include <cstdio>
 #include <thread>
+#include <vector>
+#include <set>
 
 using namespace fold_alpha;
 static void image() {
@@ -235,14 +237,76 @@ static void compact() {
     }
 }
 
+static void references() {
+    using K=fold_batch::Kind;
+    Columns c;
+    int a,b;
+    constexpr U count=65536, n=(count+2)/3;
+    std::vector<uint8_t> v(count*36,0), i(n*6+5,255);
+    for (U j=0;j<count;++j) {
+        i[2*j]=uint8_t(j);
+        i[2*j+1]=uint8_t(j>>8);
+    }
+    auto upload=[&](U id,void *p,K k,const auto &buf) {
+        c.create(id,p,k,U(buf.size())); c.lock(id,true);
+        c.upload(id,buf.data(),U(buf.size())); c.unlock(id,true);
+    };
+    upload(1,&a,K::Vertex,v);
+    upload(2,&b,K::Index,i);
+    assert(!c.references(&a,&b,36,count,n).distinct);
+    c.positions=true;
+    upload(2,&b,K::Index,i);
+    const auto full=c.references(&a,&b,36,count,n);
+    assert(full.extent==count && full.distinct==count && full.vg==1 && full.ig==3);
+    assert(c.references(&a,&b,36,3,1).distinct==3);
+    assert(!c.references(&a,&b,36,2,1).distinct);
+    assert(!c.references(&a,&b,36,count,n+1).distinct);
+    assert(!c.references(&a,&b,36,count+1,n).distinct);
+    assert(!c.references(&a,&b,36,count,0).distinct);
+    assert(!c.references(&a,&b,0,count,1).distinct);
+    assert(!c.references(&a,&b,52,count,1).distinct);
+    assert(!c.references(&b,&a,36,count,1).distinct);
+    // Unused index data, holes, repeated triangles and unaligned source.
+    uint32_t rnd=1;
+    for (U t=0;t<4096;++t) {
+        rnd=rnd*1664525u+1013904223u;
+        i[1+2*t]=uint8_t(rnd>>24); i[2+2*t]=uint8_t((rnd>>16)&3);
+    }
+    c.create(2,&b,K::Index,8192); c.lock(2,true);
+    c.upload(2,i.data()+1,8192);
+    assert(!c.references(&a,&b,36,count,1).distinct);
+    c.unlock(2,true);
+    std::set<U> distinct;
+    for (U t=0;t<4096/3;++t) {
+        for (U k=0;k<6;k+=2) distinct.insert(U(i[t*6+k+1])|(U(i[t*6+k+2])<<8));
+        auto r=c.references(&a,&b,36,1024,t+1);
+        assert(r.distinct==distinct.size() && r.extent==*distinct.rbegin()+1 && r.ig!=full.ig);
+    }
+    c.lock(2,true);
+    assert(!c.references(&a,&b,36,count,1).distinct);
+    c.upload(2,i.data()+1,8192); c.unlock(2,true);
+    assert(!c.references(&a,&b,36,count,1).distinct);
+    c.retire(1); c.retire(2);
+    assert(!c.references(&a,&b,36,count,1).vg && !c.sourceBytes());
+}
+
 int main() {
+    references();
     transfers();
     compact();
     image();
     geometry();
     Session s;
+    s.start(false,true);
+    assert(!s.measurePositions());
+    s.start(true,true);
+    assert(s.measurePositions());
+    s.update([](auto &d){assert(d.meshes.positions);});
+    s.start(false);
+    assert(!s.measurePositions());
     s.update([](auto &){assert(false);});
     s.start(true);
+    s.update([](auto &d){assert(!d.meshes.positions);});
     int tag;
     auto attach=[&]{for (U i=0;i<1000;++i) s.update([&](auto &d){d.create(1,&tag,1,1,21);});};
     std::thread a(attach),b(attach);

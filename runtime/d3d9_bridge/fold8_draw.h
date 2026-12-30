@@ -44,7 +44,7 @@ struct Snapshot {
     uint32_t generation = shader_generation.load(std::memory_order_relaxed);
     uint32_t error = 0;
 #ifdef GTA4_FOLD_ALPHA
-    Signature lighting{};
+    Signature lighting{}, vertex{};
 #endif
 
     bool check(HRESULT result) {
@@ -132,6 +132,7 @@ struct Snapshot {
         const Signature p = check(dev->GetPixelShader(&ps)) ? shader(ps) : Signature{};
 #ifdef GTA4_FOLD_ALPHA
         lighting = p;
+        vertex = v;
 #endif
         const uint32_t layout = check(dev->GetVertexDeclaration(&decl)) ? consume(decl) : 0;
         D3DINDEXBUFFER_DESC d{};
@@ -212,6 +213,12 @@ inline void draw(IDirect3DDevice9 *dev, const char *op, uint32_t hr,
     snap.record();
 #ifdef GTA4_FOLD_ALPHA
     const auto &p = snap.lighting;
+    const auto &v = snap.vertex;
+    if (!hr && fold_alpha::session.measurePositions() && args.size()==7 &&
+        !std::strcmp(op,"dev_draw_indexed_primitive") &&
+        v.bytes==448 && ((uint64_t(v.hi)<<32)|v.lo)==0xc9880dc0d7d68030ULL &&
+        p.bytes==156 && ((uint64_t(p.hi)<<32)|p.lo)==0x3b27af987d770fcaULL)
+        fold_alpha::shadowPositions(dev,args.begin());
     if (!hr && fold_alpha::session.active() && args.size() == 7 &&
         !std::strcmp(op, "dev_draw_indexed_primitive") &&
         fold_alpha::material(p.bytes, (uint64_t(p.hi) << 32) | p.lo))

@@ -124,7 +124,7 @@ extern "C" void gta4_fold_start(const char *files) {
 #endif
     fold_trace::writer.start(files);
 #ifdef GTA4_FOLD_ALPHA
-    fold_alpha::session.start(fold_alpha::requested(files));
+    fold_alpha::session.start(fold_alpha::requested(files),fold_alpha::requested(files,"/fold-xyz"));
 #endif
     fold_batch::recorder.start(files);
     fold_batch::gpu.start(files);
