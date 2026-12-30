@@ -112,12 +112,12 @@ def section(samples):
                for p, q in zip(span, span[1:])):
             continue
         p = interpolate(span, ms+850)
-        windows.append(dict(pos=p.pos, speed=p.speed, h=p.heading, g=p.goal,
+        windows.append(dict(ms=ms, pos=p.pos, speed=p.speed, h=p.heading, g=p.goal,
                             clip=interval(span, ms, ms+1700)))
     return windows
 
 
-def compare(a, b):
+def matching(a, b):
     def same(p, q):
         if p["g"] != q["g"] or abs(math.remainder(p["h"]-q["h"], 360)) > 10:
             return False
@@ -128,7 +128,11 @@ def compare(a, b):
     counts = [sum(p["g"] == g for p, q in pairs) for g in (4, 5, 6)]
     check(len(pairs) >= 50 and 3*len(pairs) >= 2*max(len(a), len(b)) and min(counts) >= 10,
           f"insufficient matched motion {counts} in {len(a)}, {len(b)} windows")
-    return dict(moving=[len(a), len(b)], matched=len(pairs), goals_4_5_6=counts)
+    return dict(moving=[len(a), len(b)], matched=len(pairs), goals_4_5_6=counts), pairs
+
+
+def compare(a, b):
+    return matching(a, b)[0]
 
 
 def descent(samples):

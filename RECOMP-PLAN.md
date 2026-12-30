@@ -30,7 +30,7 @@ The [same High build](fold8/STATUS.md#lab-repeat-high) finished 21 minutes once,
 
 **First choice.** The [combined package](fold8/STATUS.md#lab-integrated-road) lowered Render CPU in both orders. Variation in total process time still covers the observed gain. Keep corrected RET as control. Check if C can finish a full High with reserve. Record the third-turn prediction before looking at the last stop. A single long drive can reject the candidate or justify a matched comparison. It cannot qualify C on its own.
 
-**M3 in parallel.** Preserve [the engine lists](fold8/STATUS.md#r4-cascade-lists) and [water history](fold8/STATUS.md#r4-water-history). The [indexed replicas](fold8/STATUS.md#lab-shadow-span) agreed on both road views. Can Graphics exclude complete shadow draws cheaply with bounds held by the native buffers? Core checks generation coverage, actual command removal and exact outputs on both views before timing. Include preparation, invalidation and full Present intervals. Runtime checks the audio accumulator. Keep [FullScreenCopy2](fold8/STATUS.md#r4-list-future) until a complete replacement is guaranteed before any reader. M3 proceeds independently of M2 and M4.
+**M3 in parallel.** The [indexed replicas](fold8/STATUS.md#lab-shadow-span) agreed on both road views. Can Graphics exclude complete shadow draws cheaply using bounds on the native buffers? Core checks generation coverage, command removal and exact outputs before timing. Include preparation, invalidation and full Present intervals. RAGE checks whether the [late G-buffer instances](fold8/STATUS.md#r4-gbuffer-instances) have useful bounds on Mac. Preserve [lists](fold8/STATUS.md#r4-cascade-lists), [water history](fold8/STATUS.md#r4-water-history) and [the screen copy](fold8/STATUS.md#r4-list-future). Runtime checks the audio accumulator. M3 proceeds independently of M2 and M4.
 
 **Campaign.** [Roman2 passed and reloaded cold](fold8/STATUS.md#lab-return-west) from a new automatic save on the story build. Keep the failed outward cab and two missed load detections in scope. Scenarios selected a [separate chase junction](fold8/STATUS.md#r4-return-view). Seek a second comparable traversal when checking the next progression boundary. Recheck the accepted save on the intended build. Preserve [sound](fold8/STATUS.md#lab-dma-observed), [original shadows](fold8/STATUS.md#lab-xyz-time), [lighting](fold8/STATUS.md#lab-r4-range-cost) and [depth clears](fold8/STATUS.md#lab-repeat-depth).
 
@@ -133,7 +133,7 @@ Use the M1 repeats to set the warm-up interval, route and tolerances before any 
 - Complete two independent sessions of at least 20 minutes each. Record every attempt, including early stops. Once this passes, extend toward 30 minutes and eventually an hour or more only within [device limits](fold8/STATUS.md#device-rules). Seek a temperature plateau with margin for heavier scenes.
 - On the warm section of each session aim for at least 29.7 new frames/s and at most 5 gaps over 49.9 ms per 1,000 display intervals.
 - Require zero unexplained foreground stalls of 500 ms or longer, thermal stops, hangs or lost saves.
-- Compare the first and last matched warm laps for worsening gaps, input delay, audio, memory growth and energy. Report individual misses even if the average passes.
+- Compare the [first and last matched warm laps](fold8/STATUS.md#r4-warm-display) for worsening gaps, input delay, audio, memory growth and energy. Report individual misses even if the average passes.
 
 <a id="promotion"></a>
 ### When a change becomes the default

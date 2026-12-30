@@ -4,6 +4,20 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="r4-warm-display"></a>
+## 30 December 2026 · Compare the first and last complete warm visits
+
+On the [first long High](#lab-repeat-high), `r3low02`, the first complete approach to goals 4–6 started at 231 s. Keep the original route test (55 moving pairs). For [display comparisons](checks/lab_laps.md) use the first and last visits starting after the 300 s warm-up, here visits two and three. No filtering by frame time. Match 57 of 71 and 72 disjoint windows, 18/22/17 by goal. The allowed drive origin spans 9.323 ms. No selection changed across that range.
+
+Both sides gave 2,907 distinct displays in 96.9 s, no replacements, no interval over 49.9 ms, maximum 41.667 ms. The reported ready-to-display p95 was 18.322 and 18.074 ms. The third field can reflect queue time. Input delay remains open. Five long intervals elsewhere in the warm section still count. A halted drive cannot qualify through a selected subset.
+
+<a id="r4-gbuffer-instances"></a>
+## 30 December 2026 · Different instances behind the late PS3 draws
+
+Core and RAGE matched earlier PS3 draws in the same four-target pass on four [High captures](#lab-alpha-samples) from `r4gate11/12`. Require the same VB, IB, offsets, stride, base, minimum, start, vertex and primitive counts and shader identities. Of 1,502 late draws, 361 matched. Of those, 199 passed samples and 162 had zero. The latter account for 22,757 of 397,222 zero-result triangles, at most 0.49% of frame primitives using only the MRT and cascades as denominator. Of the zero-result triangles, 360,390 had c39.x = 1 and no earlier PS3 mesh match. In that group 141 of 999 draws passed samples. All use depth tests and writes with LESS_EQUAL. The four live views lack VS c0–3.
+
+RAGE identified the same 676-byte tree program in group 3 on Mac. In one native sequence all 860 later mesh matches belonged to groups 7/8 and differed in VS c0–3. Groups 4/6 accounted for 6,794 late draws with c39.x = 1 and no mesh match even across programs. The engine already issued no geometry for 4,214 entity commands, 3,698 without the selected material group and 516 after sphere checks. Synthetic CE showed state changes even with an empty packet. Keep the lists. RAGE is testing whether live indexed positions can independently exclude a meaningful share in groups 4/6. These scenes cannot identify a Fold8 clip or its cost.
+
 <a id="r4-return-view"></a>
 ## 30 December 2026 · A junction during the return chase
 

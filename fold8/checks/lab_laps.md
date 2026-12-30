@@ -10,6 +10,7 @@ The car drives to goals 0 through 6, then repeats 2 through 6 for the rest of th
 python3 -B fold8/checks/lab_laps_test.py
 python3 -B fold8/checks/lab_laps.py "$A1"
 python3 -B fold8/checks/lab_laps.py "$A1" "$A2" --training "$TRAIN"
+python3 -B fold8/checks/lap_display.py "$A1"
 ```
 
 Each folder needs the collected `fold-drive.csv` and matching `fold-drive.result`. Keep all failures, hangs, thermal stops and incomplete attempts in session results. Only complete drives qualify. Stop the series if the return blocks or changes the approach. Verify independent processes, profile provenance, camera and clean exit separately. The shorter circuit can change cache pressure.
@@ -20,3 +21,9 @@ Each folder needs the collected `fold-drive.csv` and matching `fold-drive.result
 * **Clock.** For a descent check, each lap folder also needs one complete `fold-profiler-*.csv`. `origin_ns` estimates the range for elapsed zero in CLOCK_MONOTONIC. Add each `elapsed_ms` boundary × 1,000,000 to both bounds. Intersect the adjacent Present starts for every drive poll with 1 ms allowance for truncation. Reject an empty intersection or width ≥40 ms. The timer and frame counter are read separately. This estimate cannot identify a displayed frame or establish a meter clock offset.
 
 Use the limits as pilot checks pending real A/A. Retain the full route for district streaming. Keep CPU, display and thermal comparisons separate.
+
+## Did delivery change on the same roads after warm-up?
+
+`lap_display.py` requires the original route test, an exact `lap21` marker, an uninterrupted profiler recording and all 730 display windows. Compare the first and last complete visits to goals 4–6 that start at or after 300 s. Apply the same motion and coverage requirements to these two visits. Keep stops and the other roads in the separate full-session result.
+
+Assign each interval to the window containing its final display, excluding the left endpoint and including the right. Use the actual preceding display even when it falls outside the window. Divide distinct displayed frames by the sum of the 1.7 s windows. The output ranges cover all assignments as the estimated origin crosses display boundaries within its allowed range. They describe clock uncertainty. The reported ready-to-display delay uses the third SurfaceFlinger latency field, which may represent queueing. It cannot establish input latency or identify which work delayed a frame.
