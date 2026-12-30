@@ -49,6 +49,14 @@ int gta4_stride_receive_start(uint32_t player, uint32_t actor, uint32_t task,
 int gta4_stride_jab_target(uint32_t player, uint32_t actor, uint32_t task,
                            uint32_t opponent, uint32_t player_result);
 
+/* Optional mutual hit. Compare two consecutive live unarmed samples of
+ * the same pair. Use the return value only on the next tick at 01665730,
+ * for either actor. Clear it on exit, a gap or a change of target. */
+uint32_t gta4_stride_trade(uint32_t own, uint32_t other, unsigned h, unsigned k,
+                           unsigned previous_h, unsigned previous_k);
+int gta4_stride_trade_start(uint32_t player, uint32_t actor, uint32_t task,
+                            uint32_t opponent, uint32_t trade);
+
 /* Count changed render palettes, not stops or simulation ticks. */
 unsigned gta4_stride_applied(void);
 

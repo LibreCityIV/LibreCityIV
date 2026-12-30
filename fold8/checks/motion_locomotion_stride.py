@@ -198,15 +198,57 @@ def receive(image, dll, memory):
         if hit_npc != reverse[:offset]+floats(16)+reverse[offset+4:]:
             raise ValueError("changed more than the pending NPC blend rate")
 
+    # Guard-j1 at 8360 and 6032 ms. Both actors lost HP before their
+    # tasks changed. In e2 at 13889 ms the same two crosses hit only once.
+    trade = dll.gta4_stride_trade
+    trade.restype = ctypes.c_uint32
+    enter = dll.gta4_stride_trade_start
+    cross, right, hurt = 0x9C896FEF, 0xF8CA225D, 0x027479CA
+    hook, upper = 0x31F6BFED, 0xEC7D2427
+    if (trade(cross, right, 169, 169, 169, 178) or trade(cross, right, 169, 192, 176, 192)
+            or trade(cross, right, 169, 99, 176, 192) or trade(hook, upper, 99, 192, 186, 200)
+            or trade(hook, right, 169, 183, 176, 192) or trade(cross, upper, 169, 183, 176, 192)):
+        raise ValueError("unrelated swing, single hit or fall marked as mutual")
+    trades = []
+    for own, other, hp, previous, reactions in (
+            (cross, right, (169, 183), (176, 192), (hurt, hurt)),
+            (hook, upper, (176, 192), (186, 200), (0x94A590B3, 0x41B7E5CD))):
+        token = trade(own, other, *hp, *previous)
+        if not token or trade(own, other, *hp, *hp):
+            raise ValueError("missed or repeated mutual hit")
+        for actor, state, reaction in zip((player, npc), (stock, reverse), reactions):
+            memory[A:A+len(arena)] = state
+            memory[player+0x398:player+0x39C] = words(npc)
+            memory[player+0x1F0:player+0x1F4] = floats(hp[0])
+            memory[npc+0x1F0:npc+0x1F4] = floats(hp[1])
+            memory[result:result+4] = words(reaction)
+            before = memory[A:A+len(arena)]
+            for who, kind, at, patch in (
+                    (C, token, 0, b""), (actor, 0, 0, b""), (actor, token, task+0x1C, words(C)),
+                    (actor, token, player+0x398, words(C)), (actor, token, actor+0x1F0, floats(99)),
+                    (actor, token, actor+0x26C, b"\4"), (actor, token, result, words(0x2A8B556E)),
+                    (actor, token, result, words(hit)), (actor, token, result, words(0x0EF75F3D))):
+                memory[at:at+len(patch)] = patch
+                initial = memory[A:A+len(arena)]
+                if enter(player, who, task, npc, kind) or memory[A:A+len(arena)] != initial:
+                    raise ValueError("unrelated task changed after mutual hit")
+                memory[A:A+len(arena)] = before
+            if not enter(player, actor, task, npc, token) or enter(player, actor, task, npc, token):
+                raise ValueError("mutual reaction must be edited exactly once per task")
+            after = memory[A:A+len(arena)]
+            if after != before[:offset]+floats(16)+before[offset+4:]:
+                raise ValueError("mutual hit changed more than one rate")
+            trades.append((after, actor, 16, 16))
+
     for state, actor, fade_out, fade_in in (
             (stock, player, 1000, 1000), (stock, player, 1000, 16), (edited, player, 16, 16),
-            (reverse, npc, 1000, 1000), (hit_npc, npc, 16, 16)):
+            (reverse, npc, 1000, 1000), (hit_npc, npc, 16, 16), *trades):
         start = anim.resume(first, state, first["va"], task, [actor, 1])
         pair, = reference(start, image)["out"]
         new = anim.u32(pair, task+0x24)
         if new != old+0x100 or anim.u32(pair, new) != 0x185B7CC:
             raise ValueError("missing second animation player")
-        if actor == player and fade_in == 16:
+        if actor == player and fade_in == 16 and anim.u32(state, result) == hit:
             late = dll.gta4_stride_receive
             memory[A:A+len(pair)] = pair
             if (late(player, npc, hit, new, jab) or late(player, player, hit, new, 0x8F6D27BF)
@@ -231,8 +273,8 @@ def receive(image, dll, memory):
                     progress = min(1., tick*rate/hz)
                     expected = progress if clip == new else 1-progress
                     if not math.isclose(weight, expected, abs_tol=1e-6):
-                        raise ValueError(f"unexpected CE jab reaction at {hz} Hz")
-    print("jab reaction on both sides, stock, late edit, block, KO and both CE tracks at 15/20/30/60 Hz passed")
+                        raise ValueError(f"unexpected CE hit reaction at {hz} Hz")
+    print("jab, mutual hits, stock, late edit, block, KO and both CE tracks at 15/20/30/60 Hz passed")
 
 
 def check(image, dll, memory, n, bind):
