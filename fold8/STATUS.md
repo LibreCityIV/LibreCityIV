@@ -4,6 +4,17 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-early-exit"></a>
+## 30 December 2026 · Bound a stuck exit during the CE startup sequence
+
+Fold8 USB Lab, IV High, Clip Capture off, PS12, Turnip, 60 Hz, reserve, absolute sleep, fresh processes, copied slot. Neither IVPilot nor an external pad present. Repeated the early exit from [the replay trial](#lab-replay-save) with F10 about 1.2 s after Present 60. Same 11 s app-scoped scheduler and stack trace. Both handled WM_CLOSE within 1 ms of its request. Both exceeded the 3 s limit and both correctly **failed** clean shutdown validation.
+
+* `r3exit01` (`f3511c3`, APK `aa1a9ee529844d93128dccfa43c97ad55a7634a92b9084ecc4422ff8881288e7`). Render stopped. More than five seconds after the last worker and render exits in the trace, Main was still repeating `nanosleep ← k32_Sleep ← L_00F2D550`. Frame 185 held until the guard stopped Lab. No guest return. Live SKIN 29.3 to 30.0 °C.
+* `r3exit02` (`81bae83`, APK `6d88d35db6c7e05394f8398c12154f4bfa51bbd95d2030cff353ceb1cdefabe2`). Return to the existing guest entry only on the CE Main splash retry at `00F2D602` with shutdown already requested. Guest returned 1 ms after the supervisor timeout, teardown complete another 212 ms later. `forced=1`, no slow workers, surface or section failure. Live SKIN 29.5 to 30.4 °C. This prevents a second indefinite wait after the worker is gone. It does not shorten normal startup, avoid the timeout or explain the separate pre-menu stall in `r3save31`.
+* `r3exit03`, same APK as 02, ordinary startup, loaded the apartment, no deep trace. F10 to STOP_COMPLETE 778 ms. Clean exit, guest code 0, forced=0. Live SKIN 29.5 to 31.9 °C.
+
+Performance independently counted 4,623 Main sleeps after worker 2009 exited in 01 and one in 02. Status 0 in all three trials. Unchanged slot sets, profile hashes, protected packages and reference 150. The integrated source `5d0e6ff` passed 72 portable checks, 754 of 757 extended tests (three skips), worker shutdown including a wrong return address, and native session and resource controls. Keep the existing timeout and clean-exit checks. If startup still blocks, capture Main and the two successive audio writers from the first second.
+
 <a id="lab-replay-save"></a>
 ## 30 December 2026 · IV save and cold-load replay on the profiled build
 
