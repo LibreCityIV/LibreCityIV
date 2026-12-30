@@ -197,6 +197,7 @@ def configure_native(args, ndk, tools, build, archive):
         f"-DCMAKE_TOOLCHAIN_FILE={ndk}/build/cmake/android.toolchain.cmake",
         "-DANDROID_ABI=arm64-v8a", "-DANDROID_PLATFORM=android-29", "-DANDROID_STL=c++_shared",
         "-DCMAKE_BUILD_TYPE=Release", "-DGTA4_LINK_RUNTIME=ON",
+        "-DGTA4_BUILDER_MODS=" + ("ON" if getattr(args, "app_id", None) == BUILDER_ID else "OFF"),
         f"-DGTA4_ENABLE_THINLTO={'ON' if args.thinlto else 'OFF'}",
         "-DGTA4_IV_WEATHER=" + ("OFF" if args.fixture else "ON"),
         "-DGTA4_IV_GETUP=" + ("ON" if args.pass953 and not args.fixture else "OFF"),

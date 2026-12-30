@@ -10,6 +10,8 @@ import subprocess
 import tempfile
 
 import launcher
+import mods
+import sources
 
 HERE = Path(__file__).resolve().parent
 TITLE = "LibreCity IV Builder"
@@ -73,6 +75,21 @@ exec ./python/bin/python3 -I -B -X utf8 ./app/main.py
     return base
 
 
+def mod_library(base, pack):
+    """Only listed, unmodified files. Artist downloads and local merges stay on the user's PC."""
+    dest = base / "mods"
+    dest.mkdir()
+    for item in mods.assets():
+        if not item.owners <= sources.BUNDLED:
+            continue
+        target = dest / item.sha
+        shutil.copy2(pack / item.path, target)
+        with target.open("rb") as f:
+            if target.stat().st_size != item.size or hashlib.file_digest(f, "sha256").hexdigest() != item.sha:
+                raise ValueError(f"Incorrect mod input: {item.path}")
+    shutil.copyfile(HERE / "MODS.md", dest / "Credits.txt")
+
+
 def assemble(opts, dest):
     if opts.target == "mac":
         base = mac_app(dest, opts)
@@ -87,7 +104,11 @@ def assemble(opts, dest):
     if any(Path(rel).is_absolute() or ".." in Path(rel).parts for rel in files):
         raise ValueError("Unsafe kit paths")
     copy(opts.kit, base / "kit", ["kit.json", *files])
-    copy(HERE, base / "app", ["engine.py", "main.py", "window.py", "worker.py"])
+    copy(HERE, base / "app", ["engine.py", "main.py", "window.py", "worker.py",
+                              "mods.py", "assets.tsv", "inputs.py", "sources.py",
+                              "acquire.py", "archives.py"])
+    if opts.modpack:
+        mod_library(base, opts.modpack)
     (base / "app/kit.sha256").write_text(hashlib.sha256(manifest.read_bytes()).hexdigest() + "\n")
 
 
@@ -96,6 +117,7 @@ def main():
     parser.add_argument("--target", choices=["mac", "windows"], required=True)
     for name in ("out", "kit", "ndk", "tools", "java", "python"):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--modpack", type=Path)
     opts = parser.parse_args()
     dest = opts.out.resolve()
     if dest.exists() or dest.is_relative_to(HERE.parent):

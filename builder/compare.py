@@ -46,7 +46,9 @@ def compare(first, second):
         require(names == payload(b) and {NATIVE, "classes.dex", "resources.arsc", "AndroidManifest.xml"} <= names,
                 "Different or incomplete APK contents")
         for name in sorted(names - {NATIVE}):
-            require(a.read(name) == b.read(name), f"Different file: {name}")
+            with a.open(name) as left, b.open(name) as right:
+                require(hashlib.file_digest(left, "sha256").digest() ==
+                        hashlib.file_digest(right, "sha256").digest(), f"Different file: {name}")
         left, right = sections(a.read(NATIVE)), sections(b.read(NATIVE))
         for name in sorted(left.keys() | right.keys()):
             require(left.get(name) == right.get(name), f"Different native section: {name}")

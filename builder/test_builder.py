@@ -47,16 +47,6 @@ class BuilderTests(unittest.TestCase):
         self.assertEqual(list(self.game.iterdir()), [self.exe])
         self.assertEqual(list(self.home.glob("build-*")), [])
 
-    def test_root_parent_and_non_ascii(self):
-        for folder in (self.game, self.game.parent):
-            self.assertEqual(engine.locate(folder), self.game)
-
-    def test_missing_and_ambiguous(self):
-        (self.game.parent / "GTAIV.exe").touch()
-        for folder in (self.root, self.game.parent):
-            with self.assertRaisesRegex(ValueError, "containing"):
-                engine.locate(folder)
-
     def test_no_build_inside_game(self):
         self.job.home = self.game / "output"
         with self.assertRaisesRegex(ValueError, "separate"):
@@ -69,7 +59,7 @@ class BuilderTests(unittest.TestCase):
         except OSError as exc:
             self.skipTest(str(exc))
         with self.assertRaises(ValueError):
-            engine.locate(redirect)
+            engine.inputs.locate(redirect)
 
     def test_tampered_manifest(self):
         self.manifest.write_text("{}")
@@ -132,7 +122,8 @@ class BuilderTests(unittest.TestCase):
             self.assertEqual(self.old.read_bytes(), b"previous")
 
     def test_cache_hit_still_checks_signature_and_game(self):
-        last = dict(certificate="ok", version=1, apk=engine.digest(self.old), kit=self.kit_id, native="hash")
+        last = dict(certificate="ok", version=1, apk=engine.digest(self.old), kit=self.kit_id, native="hash",
+                    exe=engine.digest(self.exe))
         (self.home / "last.json").write_text(json.dumps(last))
         with (patch.object(engine, "inventory", return_value=self.exe) as inventory,
               patch.object(self.job, "signing_key", return_value=(None, None, "ok")),

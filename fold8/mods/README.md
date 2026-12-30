@@ -1,6 +1,6 @@
 # Mods and optional effects
 
-The [current IV campaign tests](../../RECOMP-PLAN.md#first) leave these switches off. Mod compatibility and new effects are deferred. [Motion & Physics](../evidence/motion.md) is a separate study on Mac.
+The [current IV campaign tests](../../RECOMP-PLAN.md#first) leave these switches off. The [private Builder](../../builder/README.md) has its own data mod selection for the base game. [Motion & Physics](../evidence/motion.md) is a separate study on Mac.
 
 ## Two experiments in the Android launcher
 
@@ -24,6 +24,6 @@ python3 -B fold8/checks/iv_ripple_draw_test.py
 - **Optional mods** change the lighting, vegetation, controls or handling. Give each a switch and document conflicts, performance cost and removal.
 - **Engine work** changes how the game schedules frames, renders shadows, streams assets or saves progress. Show a repeatable improvement and preserve a safe fallback.
 
-The [selector for third-party mods](../../RECOMP-PLAN.md#city) is planned. Work on FusionFix compatibility is experimental and separate from this build. The TSV files here describe the [Reference 150](../evidence/README.md#reference) setup used for earlier comparisons.
+The Builder supports the shared FusionFix data archive. Its ASI plugin and shaders are excluded. The TSV files here describe the [Reference 150](../evidence/README.md#reference) setup used for earlier comparisons.
 
 [Propose one change](https://github.com/LibreCityIV/LibreCityIV/issues/new?template=scene.yml) with the location, time, weather, action and expected result. For an existing mod, include the author, version and a link to its terms. Leave game files and mod archives out of the report.

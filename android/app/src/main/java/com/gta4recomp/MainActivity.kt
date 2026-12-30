@@ -1427,7 +1427,13 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
             val result = runCatching {
                 val storage = getExternalFilesDir(null)
                 val exe = Fold8Ce.verifiedExe(storage)
-                if (packageName == Fold8Ce.BUILDER_PACKAGE) Fold8Ce.prepareSupport(storage, filesDir)
+                if (packageName == Fold8Ce.BUILDER_PACKAGE) {
+                    Fold8Ce.prepareSupport(storage, filesDir)
+                    mainHandler.post {
+                        if (verifyingExe && !isFinishing && !isDestroyed) statusText.text = "Preparing game files…"
+                    }
+                    BuilderMods.install(File(applicationInfo.sourceDir), filesDir)
+                }
                 exe
             }
             mainHandler.post {

@@ -14,6 +14,9 @@ import tempfile
 import threading
 import zipfile
 
+import inputs
+import mods
+
 WINDOWS = sys.platform == "win32"
 SUFFIX = ".exe" if WINDOWS else ""
 PACKAGE = "org.librecityiv.android"
@@ -40,16 +43,6 @@ def forwarded(path):
     return path.is_symlink() or (hasattr(path, "is_junction") and path.is_junction())
 
 
-def locate(folder):
-    candidates = []
-    for path in (folder, folder / "GTAIV"):
-        exe = path / "GTAIV.exe"
-        if path.is_dir() and not forwarded(path) and exe.is_file() and not forwarded(exe):
-            candidates.append(path)
-    require(len(candidates) == 1, "Select the folder containing GTAIV.exe.")
-    return candidates[0].resolve()
-
-
 def data_home():
     home = Path(os.environ["LOCALAPPDATA"]) if WINDOWS else Path.home() / "Library/Application Support"
     return home / "LibreCity IV Builder"
@@ -72,33 +65,14 @@ def lock(folder):
         yield
 
 
-def inventory(folder, kit, report, stop):
-    """Check all six CE groups without staging a second 24 GB installation."""
+def inventory(folder, kit):
+    """Only the PC executable feeds the translator. External data stays on the device."""
+    exe = inputs.locate(folder)
     checks = str(kit / "source/fold8/checks")
     if checks not in sys.path:
         sys.path.insert(0, checks)
-    import assets
     import ce
-    exe = folder / "GTAIV.exe"
     require(ce.check_exe(exe)["ok"], "Unsupported GTAIV.exe. Use PC Complete Edition 1.2.0.59.")
-    expected = json.loads(assets.REFERENCE.read_bytes())
-    total = sum(expected[name]["bytes"] for name in assets.GAME)
-    count = 0
-
-    def hash_file(path):
-        nonlocal count
-        h = hashlib.sha256()
-        with path.open("rb") as f:
-            while block := f.read(2 ** 20):
-                stop()
-                h.update(block)
-                before = count
-                count += len(block)
-                if count // (2 ** 25) != before // (2 ** 25):
-                    report("check", count, total)
-        return h.hexdigest()
-    rows = assets.scan(folder, file_digest=hash_file)
-    assets.compare(rows, expected, assets.GAME)
     return exe
 
 
@@ -124,7 +98,8 @@ def check_functions(text, spec):
 
 
 class Build:
-    def __init__(self, base, home, report, cancel):
+    def __init__(self, base, home, report, cancel, selected=()):
+        self.mods = mods.select(selected)
         self.base, self.home, self.report, self.cancel = base, home, report, cancel
         self.kit, self.bin = base / "kit", base / "ndk/bin"
         self.output = home / NAME
@@ -237,7 +212,7 @@ class Build:
         linked = self.run(nm, "-j", "--defined-only", source)
         check_functions(linked, self.spec)
         require(set(re.findall(r"^__wrap_L_(\w+)$", linked, re.M)) ==
-                {"0144F670", "015B5D20", "015DDBC0"}, "Unexpected diagnostic hooks.")
+                {"01366080", "0144F670", "015B5D20", "015DDBC0"}, "Unexpected diagnostic hooks.")
         require("APerformanceHint_" not in self.run(nm, "-j", "-D", "--undefined-only", source),
                 "Unsupported Android import.")
         lib = self.work / LIB
@@ -282,10 +257,9 @@ class Build:
                         "-jar", "apksigner.jar", *args, **kwargs)
 
     def sign(self, lib, info, key, password):
-        self.report("sign")
         unsigned, signed = self.work / "base.apk", self.work / NAME
         shutil.copyfile(self.kit / "base.apk", unsigned)
-        with zipfile.ZipFile(unsigned, "a", compression=zipfile.ZIP_DEFLATED) as z:
+        with mods.apk_writer(unsigned) as z:
             payload = {"classes.dex": self.kit / "classes.dex", "lib/arm64-v8a/" + LIB: lib}
             for rel in info["files"]:
                 if rel.startswith("libs/"):
@@ -296,15 +270,21 @@ class Build:
                 entry.compress_type = zipfile.ZIP_DEFLATED
                 with path.open("rb") as src, z.open(entry, "w") as dst:
                     shutil.copyfileobj(src, dst, 1024 * 1024)
+            mods.append(z, self.base / "mods", self.mods, self.report, self.stop,
+                        cache=self.home / "mod-cache")
+        self.report("sign")
         self.signer("sign", "--ks", self.relative(key), "--ks-key-alias", ALIAS, "--ks-pass", "env:LC_KEY",
                     "--v4-signing-enabled", "false", "--out", self.relative(signed), self.relative(unsigned), secret=password)
         return signed
 
-    def verify(self, apk, info, cert, native):
-        self.report("verify")
+    def verify_signature(self, apk, cert):
         result = self.signer("verify", "--verbose", "--print-certs", self.relative(apk))
         signers = re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([0-9a-f]{64})$", result, re.M)
         require(signers == [cert], "Unexpected APK signing certificate.")
+
+    def verify(self, apk, info, cert, native):
+        self.report("verify")
+        self.verify_signature(apk, cert)
         self.run(self.bt / ("zipalign" + SUFFIX), "-c", "4", self.relative(apk))
         badge = self.run(self.bt / ("aapt2" + SUFFIX), "dump", "badging", self.relative(apk))
         require(f"package: name='{PACKAGE}' versionCode='{info['version']}'" in badge and
@@ -314,6 +294,7 @@ class Build:
                 "Invalid Android release manifest.")
         expected = {"lib/arm64-v8a/" + Path(k).name: v for k, v in info["files"].items() if k.startswith("libs/")}
         expected.update({"lib/arm64-v8a/" + LIB: native, "classes.dex": info["files"]["classes.dex"]})
+        expected.update(mods.expected(self.mods))
         with zipfile.ZipFile(self.kit / "base.apk") as base, zipfile.ZipFile(apk) as z:
             require(z.getinfo("resources.arsc").compress_type == zipfile.ZIP_STORED,
                     "Compressed Android resource table.")
@@ -324,14 +305,16 @@ class Build:
             for name in base.namelist():
                 require(base.read(name) == z.read(name), f"Incorrect resource: {name}")
             for name, value in expected.items():
+                self.stop()
+                if name.startswith(mods.PREFIX):
+                    require(z.getinfo(name).compress_type == zipfile.ZIP_STORED, "Compressed mod payload.")
                 with z.open(name) as stream:
                     require(hashlib.file_digest(stream, "sha256").hexdigest() == value, f"Corrupt APK file: {name}")
 
     def execute(self, folder):
         self.stop()
         self.report("check")
-        game = locate(folder)
-        require(not self.home.resolve().is_relative_to(game), "Choose a separate game folder.")
+        require(not self.home.resolve().is_relative_to(folder.resolve()), "Choose a separate game folder.")
         with lock(self.home), tempfile.TemporaryDirectory(dir=self.home, prefix="build-") as work:
             self.work = Path(work)
             require(not self.log.is_symlink() and not (self.home / "identity").is_symlink(),
@@ -339,25 +322,46 @@ class Build:
             self.log.write_text("", encoding="utf-8")
             kit_id = (self.base / "app/kit.sha256").read_text().strip()
             info = validate_kit(self.kit, kit_id, self.stop)
-            exe = inventory(game, self.kit, self.report, self.stop)
+            exe = inventory(folder, self.kit)
+            relative = exe.relative_to(folder.resolve())
+            if exe.name != "GTAIV.exe" or any(part.lower() in inputs.BACKUPS for part in relative.parts[:-1]):
+                self.report("backup", str(relative))
+            self.stop()
             state = self.home / "last.json"
             last = json.loads(state.read_bytes()) if state.exists() else {}
             self.report("prepare")
             key, password, cert = self.signing_key()
             require(last.get("certificate", cert) == cert, "Restore the original signing identity.")
             require(last.get("version", 0) <= info["version"], "Use a newer Builder.")
-            if (last.get("kit") == kit_id and self.output.is_file()
-                    and digest(self.output) == last["apk"]):
+            profile = mods.expected(self.mods).get(mods.INDEX)
+            reuse = (last.get("kit") == kit_id and last.get("exe") == self.spec["sha256"]
+                     and self.output.is_file() and digest(self.output) == last["apk"])
+            if reuse and last.get("mods") == profile:
                 self.verify(self.output, info, cert, last["native"])
                 self.stop()
+                require(digest(exe) == self.spec["sha256"], "GTAIV.exe changed during the build.")
                 return self.output
-            require(shutil.disk_usage(self.home).free >= 3 * 1024**3, "Free 3 GB for the build.")
-            lib = self.link(self.compile(self.generate(exe)), info)
+
+            space = (1024**3 if reuse else 3 * 1024**3) + 2 * sum(a.size for a in self.mods)
+            require(shutil.disk_usage(self.home).free >= space, f"Free {(space + 10**9 - 1) // 10**9} GB for the build.")
+            if reuse:
+                # A data-only change never feeds the translator. Reuse the signed binary
+                # only after checking the exact last output, signer, kit and EXE.
+                self.verify_signature(self.output, cert)
+                lib = self.work / LIB
+                with zipfile.ZipFile(self.output) as z:
+                    with z.open("lib/arm64-v8a/" + LIB) as src, lib.open("wb") as dst:
+                        shutil.copyfileobj(src, dst, 1024 * 1024)
+                require(digest(lib) == last["native"], "Unexpected previous Android library.")
+            else:
+                lib = self.link(self.compile(self.generate(exe)), info)
+            self.stop()
             signed = self.sign(lib, info, key, password)
             native = digest(lib)
             self.verify(signed, info, cert, native)
             require(digest(exe) == self.spec["sha256"], "GTAIV.exe changed during the build.")
-            verified = dict(kit=kit_id, version=info["version"], apk=digest(signed), certificate=cert, native=native)
+            verified = dict(kit=kit_id, version=info["version"], apk=digest(signed), certificate=cert,
+                            exe=self.spec["sha256"], native=native, mods=profile)
             meta = self.work / "last.json"
             meta.write_text(json.dumps(verified, sort_keys=True) + "\n")
             self.stop()
