@@ -96,6 +96,10 @@ static int fold_story_marker(int dir, const char *bytes) {
                              "fold-park","fold-play","fold-pass953","fold-teleport"};
     for (unsigned i=0;i<sizeof(conflicts)/sizeof(*conflicts);i++)
         if (!fstatat(dir,conflicts[i],&st,AT_SYMLINK_NOFOLLOW) || errno!=ENOENT) return 0;
+#if defined(__ANDROID__)
+    if (mode == STORY_LINE)
+        __android_log_print(ANDROID_LOG_INFO,"FoldDrive","line2 request accepted");
+#endif
     return mode;
 }
 
