@@ -105,10 +105,22 @@ def stop(child, directory):
             child.wait()
 
 
+def check_graphics(log, start):
+    """Scan only new output without moving the guest's shared file position."""
+    lost = b"VK_ERROR_DEVICE_LOST"
+    while True:
+        chunk = os.pread(log.fileno(), 65536, start)
+        require(lost not in chunk, "VK_ERROR_DEVICE_LOST in Mac graphics, see main.log")
+        # A driver message may span two reads or arrive in separate writes.
+        start += max(0, len(chunk) - len(lost) + 1)
+        if len(chunk) < 65536:
+            return start
+
+
 def record(paths, path, size, timeout, watch):
     command = [paths["host"], paths["game"], path, paths["vk"], *map(str, size)]
     end = time.monotonic()+timeout
-    with (path/"main.log").open("xb") as log, (path/"encode.log").open("xb") as enc:
+    with (path/"main.log").open("x+b", buffering=0) as log, (path/"encode.log").open("xb") as enc:
         with subprocess.Popen(encode_cmd(path/"source.mkv",size), stdin=subprocess.PIPE, stderr=enc) as encoder:
             fd = encoder.stdin.fileno()
             env = dict(os.environ, GTA4_MAC_FD=str(fd), GTA4_MAC_WATCH=str(int(watch)))
@@ -116,10 +128,12 @@ def record(paths, path, size, timeout, watch):
                 env.pop(key, None)
             with subprocess.Popen(command, env=env, stdout=log, stderr=log, pass_fds=(fd,)) as child:
                 encoder.stdin.close()
+                position = 0
                 try:
                     while child.poll() is None and not (path/"fold-pass953.result").exists():
                         if (path.parent/"stop").exists() or (path/"stop").exists():
                             break
+                        position = check_graphics(log, position)
                         require(encoder.poll() is None, "encoder exited")
                         require(time.monotonic() < end, "guest timeout")
                         require(shutil.disk_usage(path).free > 2*1024**3, "less than 2 GiB free")
@@ -128,6 +142,7 @@ def record(paths, path, size, timeout, watch):
                         time.sleep(.35)
                 finally:
                     stop(child,path)
+                check_graphics(log, position)
             require(encoder.wait(timeout=30) == 0, "cannot finalize capture")
         require(child.returncode == 0, f"guest exit {child.returncode}")
 

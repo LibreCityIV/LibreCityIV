@@ -1015,17 +1015,20 @@ def player_preview(paths, out, size, street, opponent, guard_motion=0, *, city=N
     for k in ("GTA4_MAC_FD", "DXVK_CONFIG", "DXVK_CONFIG_FILE", "DXVK_HUD", "DXVK_FILTER_DEVICE_NAME"):
         env.pop(k, None)
     command = [paths["host"], paths["game"], out, paths["vk"], *map(str, size)]
-    with (out/"main.log").open("xb") as log, subprocess.Popen(
+    with (out/"main.log").open("x+b", buffering=0) as log, subprocess.Popen(
             command, env=env, stdout=log, stderr=log) as child:
         end = time.monotonic()+325+60*roam_minutes
+        position = 0
         try:
             while child.poll() is None and not (out/"fold-pass953.result").exists():
                 if (out.parent/"stop").exists() or (out/"stop").exists():
                     break
+                position = bench.check_graphics(log, position)
                 bench.require(time.monotonic() < end, "guest timeout")
                 time.sleep(.25)
         finally:
             bench.stop(child,out)
+        bench.check_graphics(log, position)
     bench.require(child.returncode == 0, f"guest exit {child.returncode}")
     result = out/"fold-pass953.result"
     if not result.is_file():

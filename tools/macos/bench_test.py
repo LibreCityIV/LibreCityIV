@@ -813,6 +813,22 @@ class BenchTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 result(**change)
 
+    def test_graphics_failure_across_reads_does_not_move_output(self):
+        with (self.root/"main.log").open("x+b", buffering=0) as log:
+            log.write(b"!" * 70003 + b"VK_ERROR_DEVICE_")
+            position = bench.check_graphics(log, 0)
+            self.assertGreater(position, 65536)
+            self.assertEqual(bench.check_graphics(log, position), position)
+            self.assertEqual(log.tell(), log.seek(0, 2))
+            log.write(b"LOST\n")
+            with self.assertRaisesRegex(ValueError, "VK_ERROR_DEVICE_LOST"):
+                bench.check_graphics(log, position)
+            log.seek(0)
+            log.write(b"_" * 65530 + b"VK_ERROR_DEVICE_LOST")
+            log.truncate()
+            with self.assertRaisesRegex(ValueError, "VK_ERROR_DEVICE_LOST"):
+                bench.check_graphics(log, 0)
+
     def test_play_preview_has_no_fight_script_or_capture(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
             import duel
