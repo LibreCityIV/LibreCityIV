@@ -4,6 +4,20 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-lit-cost"></a>
+## 30 December 2026 · Keep the original daylight shader after a timed comparison
+
+[Three HDR pairs matched](#lab-lit). Timed without readbacks on Fold8, USB, offline IV Lab3, High 2040×1540, Clip Capture off, PS12, Turnip, 60 Hz layer, sleep and reserve, profile use. Signed `d852b94`, SHA-256 `b0834235215b9fe354d9984b400af65c141c67699e4d10424e4627570df7fdfe`. Both sides checked the same state and cached the same shader objects. Only B bound the new shader around the eligible draw. Host passed 72 quick, 753/756, native and a separate 46-dispatch ASan/UBSan model covering fallback, faults and teardown.
+
+| Run | Start / peak °C | Eligible draws | Route m / moving s | Display intervals | >49.9 / >66.5 ms | Worst ms | Scheduled CPU ms / display | GPU Mcycles / display |
+| --- | --- | ---: | --- | ---: | --- | ---: | ---: | ---: |
+| `r3trace18` A | 35.6 / 40.5 | 5951 | 939 / 125.5 | 5100 | 2 / 2 | 112.311 | 54.57 | 8.219 |
+| `r3trace20` B | 34.9 / 40.5 | 5946 | 939 / 125.0 | 5100 | 0 / 0 | 33.334 | 54.18 | 8.142 |
+
+The intervening B attempt `r3trace19` saw the apartment without a recognized loading frame. Stopped before movement. All three exits clean with copied slot unchanged, launcher restored, profile and reference 150 checks passed. Both completed 190 s drives had 170 s of Perfetto and display history, p99 33.333 ms, status ≤1 and no further audio underruns in the sample. In A, dxvk-cs spent 58.81 ms in order-6 reclaim before a 256 KiB increase during the first gap. The 91.561 ms second gap had no reclaim. Main slept and woke from 2017, Render spent 12.9 ms runnable. No stack identifying a specific lock. Neither delay is credited to shader selection.
+
+**Stop this variant.** Both direct route clocks missed the strict check by 3 ms. Diagnostic alignment by Present number in the 100–600 m moving section matched 21 of 33 and 29 windows at 10 m, 3 m/s, 10° and equal goal. GPU 8.361 to 8.295 Mcycles per display. Keeping draws, state and constant counts within 5% left 15 pairs, 8.428 to 8.385. Independent alignment of 25 moving pairs found 0.2% lower GPU work and queue to display p99 of 32.19 vs 32.34 ms. One order only. The small differences are within [prior variation](#lab-control) and give no evidence for the 5% target or better sustained heat. Keep native resolution and redirect work to the cascades.
+
 <a id="lab-lit"></a>
 ## 30 December 2026 · Skip shadow sampling when the daylight term vanishes
 
