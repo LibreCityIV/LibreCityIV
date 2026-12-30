@@ -4,6 +4,20 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-return-stop"></a>
+## 30 December 2026 · The taxi completed the brake and lost the chase
+
+Fold8 USB Lab3 High 2040×1540. `r4save06`, `5b5eb86` with Scenarios `6191ae7`, APK SHA-256 `48065bc0865f766e47d0cd0ab33f00c2e1a4438450ad8357d14ed8db06e66572`. Same archived inputs and short reverse arc as [self2](#lab-return-self). In `stop2` a repeated pose and speed under RT would select neutral until fresh reverse motion. Kept the 150 ms brake limit. Of 37 stock probes, 34 were clear and three confirmed exactly one hit on the same live taxi. The arc took 4.267 s and 10.48 m over 48 observations, peak 3.22 m/s. All ten brake observations were fresh. The repeated-step fix did not trigger here.
+
+The original 24/2 task entered maneuvers 31 and 32. With the same live pursuers, separation fell from 25.2 to 4.5 m between 4.367 and 7.667 s after the first return poll. Closing the first 5 m toward the depot took 10.667 s. The taxi later lost separation again. Across 305 return polls it traveled 179.34 m in 30.668 s with 409.13 m left. Of 44 paired observations, cleanup then loss of both flag and count showed stat 253 still 1 and 254 rising from 0 to 1. `FAIL cab-script`. No new autosave, no cold load. Peak SKIN 39.9 °C, status 0. Clean shutdown and verified restoration of the isolated template, slots, settings and reference 150. Check the first street direction and subsequent pursuit separately before another attempt.
+
+<a id="r4-parents"></a>
+## 30 December 2026 · Repeated visibility inputs in the two grids
+
+RAGE tested [Mac Visual](#r4-traversal) on `1c7227f` with a private job observer. A Vulkan device loss invalidated the first take. The same binary completed a 42 s transition with 1,272 Present intervals. Sampling whole jobs at nominal stride 16, exclude 118 of 643 small and 261 of 750 large jobs crossing a Present. Within each job compare the parent and view inputs for each LOD call to a FIFO of 16 parents. Only 390 of 19,996 calls on the small grid matched. On the large grid 17,064 of 24,273 matched, including 13,196 immediately preceding matches. Another 150 reused an address with different inputs.
+
+In CE tests, child field +50h changed admission and publication with the same parent inputs. A flag can suppress the arithmetic entirely. Keep both phase decisions, mutations and publication. Reconsider reuse only for a larger proven immutable region. In a separate ARM64 model, inlining just `01268560` and `013C2530` into `01477990` reduced instructions by 1.28–2.98% across eight large jobs, adding 144 bytes of named code. Across 44 jobs the ordered guest accesses matched. Both [signed USE builds](#lab-lift-use) call the two targets directly. Check their trained code before considering a larger experiment. Mac sample counts and modeled instructions do not measure phone time.
+
 <a id="lab-contact-use"></a>
 ## 30 December 2026 · Trained contact searches on the road
 
