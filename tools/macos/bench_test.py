@@ -37,6 +37,25 @@ class BenchTest(unittest.TestCase):
                 duel.check_view({**events, "street": [{**events["street"][0], **wrong}]},
                                 "along", "factory")
 
+    def test_street_activity_needs_real_start_end_and_matched_mode(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        lines = [
+            "weather gusts=0 reflections=0", "ripple_start enabled=0", "getup_start enabled=0",
+            "street ms=11 camera=game across=0", "city_start ms=55 name=sign mode=2 across=0",
+            "sign_touch ms=399 phase=1 armed=0", "sign_touch ms=770 phase=2 armed=0",
+            "city_end ms=15080 t=15025 applied=0"]
+        events = scenes.iv_trial.parse("IvTrial: "+s for s in lines)
+        report = duel.city_result(events, "along", "sign", 2)
+        self.assertEqual(report["sign_contacts"], 2)
+        self.assertFalse(report["detached"])
+        for change in (dict(city_start=[]), dict(city_end=[]), dict(duel_spawn=[{}]),
+                       dict(city_end=[dict(ms=15080,t=15025,applied=3)])):
+            with self.assertRaises(ValueError):
+                duel.city_result({**events, **change}, "along", "sign", 2)
+        with self.assertRaises(ValueError):
+            duel.city_result(events, "along", "sign", 3)
+
     def test_play_preview_has_no_fight_script_or_capture(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
             import duel

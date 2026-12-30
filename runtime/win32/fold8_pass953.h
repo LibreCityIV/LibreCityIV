@@ -560,6 +560,9 @@ static void pass953_film(struct fold_drive_call *d, uint32_t ms, uint64_t now) {
  * these decisions depend on the feature bits. Leave the CSV contract intact. */
 #ifdef GTA4_MAC_DUEL_PROBE
 #include "fold8_visual_melee.h"
+#ifdef GTA4_MAC_CITY
+#include "fold8_visual_city.h"
+#endif
 #endif
 static void pass953_after(struct fold_drive_call *d, uint64_t now) {
     struct fold_drive_state *s=&fd_state;
@@ -695,6 +698,13 @@ static void fold_pass953_step(struct fold_drive_call *d, uint64_t now, const flo
         }
         if (pass953.activated || pass953.cam) {fold_drive_fail("street-camera");return;}
         pass953.game_ms=rd32(GVA(0x01B035B4u));
+#ifdef GTA4_MAC_CITY
+        const char *place=getenv("GTA4_MAC_CITY");
+        if (place) {
+            city_step(d,now,pass953.game_ms,place);
+            return;
+        }
+#endif
         fold_visual_melee_step(d,now,pass953.game_ms);
         return;
     }
@@ -873,6 +883,9 @@ static void fold_pass953_step(struct fold_drive_call *d, uint64_t now, const flo
 #undef PASS953_LOG
 
 static void fold_pass953_release(struct fold_drive_call *d) {
+#ifdef GTA4_MAC_CITY
+    city_release(d);
+#endif
 #ifdef GTA4_MAC_DUEL_PROBE
     fold_visual_melee_release(d);
 #endif
