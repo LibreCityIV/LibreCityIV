@@ -97,6 +97,7 @@ class Submitter {
     std::mutex resources;
     Cache cache;
 #ifdef GTA4_FOLD_PACK_PROOF
+    uint32_t cut = 0, foreign = 0, notices = 0;
     PackStream stream{resources};
     PackProof proof{stream, resources};
 #endif
@@ -111,6 +112,9 @@ class Submitter {
     uintptr_t backbuffer = 0;
     bool phaseEnded = false;
     uint32_t timedPass = 0;
+    // In the private P/B mode a missing entry gate invalidates both clocks
+    // for the whole frame. Keep the ordinal and the actual work in the log.
+    uint32_t missed = 0;
     bool attached = false;
     std::string request;
     bool requested(uint32_t n) const {
@@ -211,8 +215,9 @@ class Submitter {
             if (FAILED(i) || FAILED(v)) fail("binding");
         }
     }
-    void end(bool complete) {
+    void end(bool complete, bool fallback = false) {
         if (!device) return;
+        (void)fallback;
         flush();
         if (mode == Mode::Check) {
             if (!complete || broken || !check.finish(log, frame, pass, draws, groups, saved) || !groups)
@@ -223,7 +228,7 @@ class Submitter {
         if (mode == Mode::Pack) {
             if (!complete) fail("proof");
             proof.reset(false);
-        } else if (mode == Mode::Pace36 && !complete) fail("interrupted");
+        } else if (mode == Mode::Pace36 && !complete && !fallback) fail("interrupted");
 #endif
         device = nullptr;
         validation = {};
@@ -244,7 +249,7 @@ class Submitter {
         };
         log = writer("draw", "frame,ordinal,b,hr,errors,passes,draws,indexed,selected,stride36,ready,bound,"
                      "triangles,vertices,uploads,bytes,grown,capped,evicted,resident,peak,held,high,refused,"
-                     "shader_checks,stream_checks,cascades_cpu_ns\n");
+                     "shader_checks,stream_checks,cut,foreign,missed,cascades_cpu_ns\n");
         timings = writer("time", "frame,begin_ticks,end_ticks,frequency_hz,disjoint,gpu_ns,valid\n");
         phases = writer("phase", "frame,rt_ticks,begin_ticks,c1_ticks,c2_ticks,c3_ticks,end_ticks,"
                         "backbuffer_ticks,present_ticks,frequency_hz,disjoint,backbuffer,valid\n");
@@ -254,10 +259,11 @@ class Submitter {
         if (measuring) {
             auto &a = stream.stats;
             const bool packed = Pace::packed(elapsed);
-            if (!called || hr || n != frame || pass != 4 || errors ||
-                a.bound != (packed ? a.ready : 0u) || !window || window->started != 4 ||
-                window->ended != 4 || sampleThread != std::this_thread::get_id() ||
-                cpu.invalid || cpu.reads != 2 || !window->ns) fail("frame");
+            const bool validSpan = window && window->started == pass && window->ended == pass &&
+                (missed ? pass < 4 : pass == 4 && cpu.reads == 2 && window->ns);
+            if (!called || hr || n != frame || errors || cpu.invalid || !validSpan ||
+                a.bound != (packed ? a.ready : 0u) || sampleThread != std::this_thread::get_id() ||
+                cut > pass || foreign > cut) fail("frame");
             uint32_t held, high, refused;
             {
                 std::lock_guard lock(resources);
@@ -266,12 +272,12 @@ class Submitter {
                 refused = stream.sources.refused;
             }
             if (std::fprintf(log, "%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,"
-                             "%u,%u,%u,%u,%u,%u,%u,%u,%llu\n",
+                             "%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%llu\n",
                              n, elapsed, unsigned(packed), hr, errors, pass, count, focused,
                              a.candidates, a.stride36, a.ready, a.bound, a.triangles, a.vertices,
                              a.made, a.bytes, a.grown, a.capped, a.evicted, stream.resident,
                              stream.peak, held, high, refused, checks.shaders, checks.streams,
-                             (unsigned long long)(window ? window->ns : 0)) < 0) fail("log");
+                             cut, foreign, missed, (unsigned long long)(!missed && window ? window->ns : 0)) < 0) fail("log");
             if (++elapsed == Pace::total || broken) {
                 measuring = false;
                 std::fflush(log);
@@ -285,7 +291,7 @@ class Submitter {
         }
         enabled = measuring;
         frame = n + 1;
-        pass = focused = errors = 0;
+        pass = focused = errors = missed = cut = foreign = 0;
         checks = {};
         window.reset();
         cpu = {};
@@ -491,6 +497,7 @@ public:
 #ifdef GTA4_FOLD_PACK_PROOF
         proof.reset(true);
         stream.sources.peak = stream.sources.refused = 0;
+        cut = foreign = missed = notices = 0;
 #endif
         if (log) std::fclose(log);
         log = nullptr;
@@ -560,13 +567,24 @@ public:
     std::unique_lock<std::recursive_mutex> before(std::string_view op) {
         std::unique_lock lock(gate);
         if (!device) return lock;
-        if (thread != std::this_thread::get_id()) {
-            end(false);
-            return lock;
-        }
 #ifdef GTA4_FOLD_PACK_PROOF
         if (mode == Mode::Pace36) {
-            if (op == "dev_set_render_target") end(true);
+            // Every packed draw has already restored both bindings. An
+            // unrelated call may retire or rewrite either input. Stop the
+            // substitution before it runs, leave all remaining calls stock
+            // and keep the original timestamp at the next RT0 change.
+            const bool other = thread != std::this_thread::get_id();
+            auto suspend = [&] {
+                ++cut;
+                foreign += unsigned(other);
+                if (notices++ < 12)
+                    __android_log_print(ANDROID_LOG_INFO, "FoldXYZCut",
+                                        "frame=%u pass=%u foreign=%u op=%.*s",
+                                        frame, pass, unsigned(other), int(op.size()), op.data());
+                end(false, true);
+            };
+            if (other) suspend();
+            else if (op == "dev_set_render_target") end(true);
             else if (op == "dev_draw_indexed_primitive" || op == "dev_set_indices" ||
                      op == "dev_set_stream_source" || op == "set_shader_const_f" ||
                      op == "set_shader_const_i" || op == "set_shader_const_b" ||
@@ -578,9 +596,18 @@ public:
                        op == "dev_set_viewport_host" || op == "dev_set_scissor_rect" ||
                        op == "dev_draw_primitive" || op == "buf_lock" || op == "buf_unlock")
                 validation.changed(op);
-            else end(false);
+            else if (op == "dev_reset" || op == "dev_end_scene" || op == "dev_clear" ||
+                     op == "sc_present" || op == "dev_present" ||
+                     op == "dev_set_depth_stencil_surface") end(false);
+            else suspend();
             return lock;
         }
+#endif
+        if (thread != std::this_thread::get_id()) {
+            end(false);
+            return lock;
+        }
+#ifdef GTA4_FOLD_PACK_PROOF
         if (mode == Mode::Pack) {
             if (!proof.before(op)) {
                 __android_log_print(ANDROID_LOG_ERROR, "FoldPackProof", "interrupted op=%.*s",
@@ -661,11 +688,18 @@ public:
         if (!active) return;
         std::lock_guard lock(gate);
         const bool time = timings && measuring;
-        if (!active || device || (!enabled && !time && !window) || broken || recording || !queries.empty()) return;
+        if (!active || device || (!enabled && !time && !window) || broken || missed) return;
+        if (recording || !queries.empty()) {
+            if (mode == Mode::Pace36 && timedPass < 4) missed = 1;
+            return;
+        }
         // Only the Clear initiating this candidate may be in flight. Otherwise
         // an older setter could reach defer/bound without ever taking gate.
         uint32_t expected = 1;
-        if (!calls.compare_exchange_strong(expected, Gated | 1, std::memory_order_acq_rel)) return;
+        if (!calls.compare_exchange_strong(expected, Gated | 1, std::memory_order_acq_rel)) {
+            if (mode == Mode::Pace36 && timedPass < 4) missed = 2;
+            return;
+        }
 #ifdef GTA4_FOLD_PACK_PROOF
         if (mode == Mode::Pack) {
             if (owner && owner != dev) {
@@ -764,8 +798,8 @@ public:
         std::lock_guard lock(gate);
         if (!phases || !measuring) return;
         if (!dev || phaseDevice != dev || phaseThread != std::this_thread::get_id() ||
-            phaseEnded || n != frame || attached || timedPass != 4) ++errors;
-        timer.end();
+            phaseEnded || n != frame || attached || (!missed && timedPass != 4)) ++errors;
+        if (!missed) timer.end();
         phaseEnded = true;
     }
     void primitive(IDirect3DDevice9 *dev, D3DPRIMITIVETYPE type, UINT start, UINT n, HRESULT hr) {
@@ -875,7 +909,7 @@ public:
         }
 #endif
         if (timings) {
-            if (measuring && (timedPass != 4 || attached)) fail("timing_end");
+            if (measuring && ((!missed && timedPass != 4) || attached)) fail("timing_end");
             if (phases && measuring && (!phaseEnded || frame != n)) ++errors;
             timer.poll(timings, phases);
             phaseDevice = nullptr;
