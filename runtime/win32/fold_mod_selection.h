@@ -41,7 +41,9 @@ static void fold_selection_read(uint32_t id, unsigned candidate, int report) {
         !(prot & GTA4_PROT_READ) || row < base || row+24 > (uint64_t)base+size)
         goto unknown;
     uint32_t locator = rd32((uint32_t)row+4), slot = locator & 255;
-    uint32_t bytes = rd32((uint32_t)row+8) >> 2;
+    /* CE's 0x1268400 tests the two low bits for 1 on the ordinary
+     * HAS_MODEL_LOADED path. They may change without a new registration. */
+    uint32_t packed = rd32((uint32_t)row+8), bytes = packed >> 2;
     unsigned type = rd8((uint32_t)row+23);
     if (slot == 255 || !bytes || (!report && slot != candidate)) goto unknown;
 
@@ -66,8 +68,8 @@ static void fold_selection_read(uint32_t id, unsigned candidate, int report) {
         fold_selection.type = type;
         memcpy(fold_selection.image, img, (size_t)(end-img)+1);
     }
-    fprintf(stderr, "[FoldSelection] name=%s state=%s id=%u slot=%u bytes=%u img=%s\n",
-            fold_selection.name, state, id, slot, bytes, img);
+    fprintf(stderr, "[FoldSelection] name=%s state=%s id=%u slot=%u bytes=%u img=%s stream=%u\n",
+            fold_selection.name, state, id, slot, bytes, img, packed & 3u);
     return;
 unknown:
     fprintf(stderr, "[FoldSelection] name=%s state=unknown id=%u\n", fold_selection.name, id);

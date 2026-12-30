@@ -83,11 +83,20 @@ int main(int argc, char **argv) {
     gta4_win32_mod_selection_report();
     assert(strstr(log_line, "unconfirmed matches=0"));
     invoke("BM_POLICE_BOOTH.WFT", 0, 1);
-    assert(strstr(log_line, "state=accepted id=1 slot=0 bytes=37123 img=VariousFixes.img"));
+    assert(strstr(log_line, "state=accepted id=1 slot=0 bytes=37123 img=VariousFixes.img stream=3"));
     invoke(target, 2, 0xffff);
     assert(strstr(log_line, "rejected candidate=2") && queries == 1);
+    for (unsigned i = 0; i < 4; ++i) {
+        char expected[80];
+        snprintf(expected, sizeof(expected), "bytes=37123 img=VariousFixes.img stream=%u", i);
+        wr32(ROW+8, (37123u<<2)|i);
+        gta4_win32_mod_selection_report();
+        assert(strstr(log_line, "retained") && strstr(log_line, expected));
+    }
+    wr32(ROW+8, (37124u<<2)|1u);
     gta4_win32_mod_selection_report();
-    assert(strstr(log_line, "retained"));
+    assert(strstr(log_line, "changed") && strstr(log_line, "stream=1"));
+    wr32(ROW+8, (37123u<<2)|1u);
     strcpy(image, "private\\another.img");
     gta4_win32_mod_selection_report();
     assert(strstr(log_line, "changed") && strstr(log_line, "another.img"));
