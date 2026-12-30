@@ -11,6 +11,7 @@ import bench
 from bench import checksum, require, scenes, write
 
 SIZE = [640, 480]
+DEVICE_LOST = b"VK_ERROR_DEVICE_LOST"
 FILES = ("visibility.csv", "scene.json", "fold-pass953.result", "fold-pass953.csv", "main.log", "audit.json")
 
 
@@ -72,8 +73,12 @@ def counts(path, stride, first, last, stop):
 
 def finish(path, case, stride, *, replay=False):
     log = path/"main.log"
+    done = []
     with log.open("rb") as stream:
-        done = [line.strip() for line in stream if line.startswith((b"MacVisual done=", b"[host] Reached --max-frames"))]
+        for line in stream:
+            require(DEVICE_LOST not in line, "Vulkan device lost")
+            if line.startswith((b"MacVisual done=", b"[host] Reached --max-frames")):
+                done.append(line.strip())
     stop = re.fullmatch(rb"\[host\] Reached --max-frames ([1-9][0-9]*) cleanly; exiting with code 0\.",
                         done[0]) if len(done) == 1 else None
     require(stop, "unclean MacVisual completion")

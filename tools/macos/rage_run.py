@@ -14,7 +14,7 @@ import time
 
 import bench
 from bench import require, write
-from rage_report import SIZE, finish
+from rage_report import DEVICE_LOST, SIZE, finish
 
 
 def record(paths, path, stride, timeout):
@@ -26,11 +26,16 @@ def record(paths, path, stride, timeout):
     end = time.monotonic() + timeout
     cancel = path.parent/"stop"
     require(not cancel.exists(), "cancelled")
-    with (path/"main.log").open("xb") as log:
+    logfile = path/"main.log"
+    with logfile.open("xb") as log, logfile.open("rb") as monitor:
+        tail = b""
         with subprocess.Popen(command, env=env, stdout=log, stderr=log) as child:
             try:
                 while child.poll() is None and not (path/"fold-pass953.result").exists():
                     require(not cancel.exists() and not (path/"stop").exists(), "cancelled")
+                    chunk = tail + monitor.read()
+                    require(DEVICE_LOST not in chunk, "Vulkan device lost")
+                    tail = chunk[-(len(DEVICE_LOST)-1):]
                     require(time.monotonic() < end, "guest timeout")
                     require(shutil.disk_usage(path).free > 2*1024**3, "less than 2 GiB free")
                     time.sleep(.2)

@@ -90,6 +90,22 @@ class RageTest(unittest.TestCase):
             self.assertEqual(child.wait.call_count, 2)
         self.assert_failed()
 
+    def test_device_loss_stops_live_and_rejects_replay(self):
+        self.paths["game"].write_text("""import time, sys
+from pathlib import Path
+print("VK_ERROR_", end="", flush=True)
+time.sleep(.35)
+print("DEVICE_LOST", flush=True)
+while not (Path(sys.argv[1])/"stop").exists():
+    time.sleep(.01)
+""")
+        with self.assertRaisesRegex(ValueError, "Vulkan device lost"):
+            rage.run(self.paths, "transition", 1, 5)
+        self.assert_failed()
+        take = Path(self.output.getvalue().splitlines()[0])
+        with self.assertRaisesRegex(ValueError, "Vulkan device lost"):
+            reader.finish(take, "transition", 1, replay=True)
+
     def test_failed_stop_reaps_child(self):
         with patch.object(rage.subprocess, "Popen") as start, patch.object(rage.bench, "stop", side_effect=OSError):
             child = start.return_value.__enter__.return_value
