@@ -1118,7 +1118,7 @@ if __name__ == "__main__":
     p.add_argument("--sunset", action="store_true", help="sunny 17:49 control for a dry street")
     p.add_argument("--scene-clock", action="store_true", help="use CE forced time for FF weather too")
     p.add_argument("--foot-frames", action="store_true", help="capture the first valid puddle step, may stall")
-    p.add_argument("--arm-frames", action="store_true", help="trace NPC arm matrices during a short left, may stall")
+    p.add_argument("--arm-frames", action="store_true", help="trace NPC arms during contact and low-health exits, may stall")
     p.add_argument("--display-glass", action="store_true",
                    help="try IV shop-window strength on two upper panels in a private Dukes brick scene")
     p.add_argument("--high-shadows", action="store_true", help="request and verify CE Very High shadows")
