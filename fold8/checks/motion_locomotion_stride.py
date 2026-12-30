@@ -183,6 +183,20 @@ def check(image, dll, memory, n, bind):
                 raise ValueError(f"unexpected guard deflection {peak}")
             if side == 1:
                 print("block", step, "ms head %.1f mm across, %.1f mm back" % (peak*1000, back*1000))
+        for flags in (2, 3):
+            for dodge, side in ((0x4B84D107, 1), (0x08244132, -1)):
+                dll.gta4_stride_guard(PED, 2000-step, 0, flags)
+                peak = 0
+                for age in range(0, 594, step):
+                    dll.gta4_stride_guard(PED, 2000+age, dodge, flags)
+                    result = draw(0 < age < 160)
+                    head = struct.unpack_from("<12f", result, 32+48*4)
+                    peak = max(peak, side*head[3])
+                if not .062 < peak < .071:
+                    raise ValueError(f"unexpected early slip {peak}")
+                dll.gta4_stride_guard(PED, 2594, 0x55A71CAC, flags)
+                draw(False)
+        print("slip", step, "ms head %.1f mm, native from 165 ms" % (peak*1000))
     for enabled in (0, 1):
         dll.gta4_stride_guard(PED, 1000, 0x2A8B556E, enabled)
         dll.gta4_stride_guard(PED, 1066, 0x2A8B556E, enabled)

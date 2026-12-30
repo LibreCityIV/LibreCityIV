@@ -238,7 +238,8 @@ typedef struct {
 static Stride walking;
 static Seat seated;
 static struct {
-    uint32_t ped, ms, result, start, skel;
+    uint32_t ped, ms, result, start, skel, duration;
+    int flags;
     float x, y;
 } guard;
 
@@ -350,40 +351,54 @@ void gta4_stride_seated(uint32_t ped, uint32_t ms, float speed, int enabled) {
     __atomic_store_n(&published, value, __ATOMIC_RELEASE);
 }
 
-static uint32_t start_guard(uint32_t ped, uint32_t result) {
+static uint32_t start_guard(uint32_t ped, uint32_t result, int flags) {
     /* DAM_Block_Left_Res and DAM_Block_Right_Res, away from the contact. */
     int side = result == 0x2a8b556e ? 1 : result == 0x167cd08f ? -1 : 0;
-    if (!side || !range_ok(ped, 0x7b8, GTA4_PROT_READ)
+    float back = .118f, across = .095f;
+    guard.duration = 225;
+    if (side) {
+        if (!(flags & GTA4_GUARD_IMPACT)) return 0;
+    } else {
+        /* Dodge_L_Res and Dodge_R_Res. Lead with the upper body only
+         * during the initial blend, before IV's full lateral excursion. */
+        side = result == 0x08244132 ? -1 : result == 0x4b84d107 ? 1 : 0;
+        if (!side || !(flags & GTA4_GUARD_SLIP)) return 0;
+        back = 0;
+        across = .108f;
+        guard.duration = 165;
+    }
+    if (!range_ok(ped, 0x7b8, GTA4_PROT_READ)
             || !rd8(ped+0x219) || (rd8(ped+0x26c)&4) || !(rdf32(ped+0x1f0) > 0)) return 0;
     uint32_t mat = rd32(ped+0x20);
     if (!range_ok(mat, 64, GTA4_PROT_READ)) return 0;
     Vec f = point(mat+16);
     float len = hypotf(f.x,f.y);
     if (!(len > .96f && len < 1.01f)) return 0;
-    guard.x = (-.118f*f.x + side*.095f*f.y)/len;
-    guard.y = (-.118f*f.y - side*.095f*f.x)/len;
+    guard.x = (-back*f.x + side*across*f.y)/len;
+    guard.y = (-back*f.y - side*across*f.x)/len;
     return render_skeleton(ped);
 }
 
-void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int enabled) {
+void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags) {
     /* A task has to start while observed. A held block, a pre-existing
      * reaction or a repeated tick is not a new impact. */
     walking.ped = seated.ped = 0;
     uint64_t value = 0;
-    if (!enabled) ped = 0;
-    int fresh = !ped || ped != guard.ped || ms-guard.ms > 100;
+    if (!flags || flags & ~(GTA4_GUARD_IMPACT|GTA4_GUARD_SLIP)) ped = 0;
+    int fresh = !ped || ped != guard.ped || ms-guard.ms > 100 || flags != guard.flags;
     if (fresh || result != guard.result) {
-        guard.skel = fresh ? 0 : start_guard(ped, result);
+        guard.skel = fresh ? 0 : start_guard(ped, result, flags);
         guard.start = ms;
     }
     /* Keep the contact frame intact, release before the manual reply. */
     uint32_t age = ms-guard.start;
-    if (guard.skel && age < 225) {
-        float t = age/225.f;
+    if (guard.skel && age < guard.duration) {
+        float t = (float)age/guard.duration;
         float weight = 4.f*t*(1.f-t);
         value = pack(guard.skel, TURN, guard.x*weight*weight, guard.y*weight*weight);
     }
     guard.ped = ped;
+    guard.flags = flags;
     guard.ms = ms;
     guard.result = result;
     __atomic_store_n(&published, value, __ATOMIC_RELEASE);
