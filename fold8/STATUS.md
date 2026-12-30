@@ -4,6 +4,38 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-wvp-blocks"></a>
+## 30 December 2026 · WVP cost across the entire render interval
+
+Fold8 USB Lab3 High 2040×1540. Private `b6c7fbe`, APK SHA-256 `4ef1e623a10f2057711effc11f3a2872d57d64e7b81458c10d076aa2572e6071`. Runtime `2bec4f7` on [the integrated mixer](#lab-mixer-live), same PGO, Turnip, R32, Z24, PS12, navigation, reserve, absolute sleep and FoldProfiler. Kept the [whole-drive display count](#lab-wvp-road). Removed the call-level timers and checks from that test.
+
+**Design.** A uses the original two updates, B the paired update. After 144 warm-up intervals, 54 ABBA and 54 BAAB cycles of 12 Present intervals per letter. Flip exchanges A and B. Same keeps A throughout. All 36 phases occur 72 times on each side. Compare A minus B in ms per Present interval. Positive means lower CPU for B. Columns give all 2,592 intervals per side, 2,265 after skipping the initial triple and one after each nominal change, then 1,944 after skipping the first triple of each letter instead. No dropped records or fallbacks. Process CPU was read every third Present. Its boundaries differ slightly from the render-thread reads.
+
+| r4gate | Calls A / B | Render CPU ms | Process CPU ms | Largest workload imbalance |
+| --- | ---: | ---: | ---: | ---: |
+| 34 same | 12,604,328 / 0 | −0.022 / +0.010 / −0.022 | +0.097 / +0.248 / +0.120 | 0.119% |
+| 35 pair | 6,335,168 / 6,346,441 | +0.234 / +0.216 / +0.219 | +0.360 / +0.238 / +0.255 | 0.183% |
+| 37 flip | 6,132,642 / 6,130,896 | +0.275 / +0.282 / +0.311 | +0.356 / +0.274 / +0.375 | 0.140% |
+
+The workload check includes calls, draws, states, hits and constants. In the two real orders the mean Render difference is +0.255 ms, with +0.249 and +0.265 in the two exclusions. The process differences are +0.358, +0.256 and +0.315 ms. Average backend elapsed difference −0.230 ms vs −0.002 ms CPU. The mean gap between Present starts changed by +0.040 ms. Earlier same-code schedule shifts reached 0.13211 ms Render. The same-path process sensitivity estimate was about 0.41 ms for the mean of two orders. Neither bound is a confidence interval. During 34 an unrelated host archive check imported an ADB serial lookup. Separated the checker from device modules and repeated it offline. No background correction was subtracted.
+
+**Display and route.** Whole drives, counting intervals above 49.9 ms. Initial live SKIN for 34, 35, 37 was 34.5, 33.2 and 33.2 °C. 34 had 5,704 displays, 1 gaps and a 50.00 ms maximum. 35 had 5,701 displays, 4 gaps and a 120.62 ms maximum. 37 had 5,703 displays, 2 gaps and a 91.55 ms maximum. In 35 a 65.25 ms gap between submissions with 55.65 ms backend elapsed time occurred near the longest display gap. Another pair of display misses shared a nearby 55.28 ms submission gap with 35.38 ms Render CPU. Display and submission are asynchronous. Preserve these tails without assigning them to a particular letter.
+
+Attempt 36 stopped at goal 2 after 176.399 s with `road-blocked`. The last 298 observations all reported signal 0 and spanned less than 0.025 m per axis. The route ended before the 5,328th interval. No completed report. Restored, verified and repeated the same flip schedule. Peak live SKIN across all four attempts 39.8 °C, peak status 0. Clean F10, isolated settings, profile and slots restored, reference 150 protected.
+
+**Decision.** Render CPU improved by 2.08% and 2.52%, with the same sign after both exclusions. The process estimate stays inside the sensitivity band. Keep the paired path for an uninstrumented comparison on corrected returns. Do not infer more displayed frames, process efficiency or thermal margin. Revert to the ordinary setters independently of the mixer.
+
+**Target check.** Core applied the [LUT mixer](#lab-mixer-proof) and paired setter together to isolated indexes at `1c07e57`, `41baab0` and the local Builder trial `2224d58` on `92f57e8`. All three passed the Apple Silicon mixer and WVP sanitizer tests. Reversing both patches recovered each exact tree. This tests source compatibility only. The installed owner build and main are unchanged.
+
+**Pilot 1 of 2.** The signed comparison and checked reader were ready at 20:21:35 UTC. Core decided at 20:47:31, 25 min 56 s later. One scripted standstill, no temperature or owner stop. The preventable issue was an automatic device lookup in an archive check. It was isolated and the check repeated offline. The next comparison was ready on the host at 20:33:34, with the two USE inputs separately verified. No organizational conclusion from one series.
+
+<a id="r4-mask-use"></a>
+## 30 December 2026 · A strict mask matched the two trained ARM64 bodies
+
+Host only. Used the [two signed USE builds](#lab-lift-use), verified library build IDs and text sections and substituted the 736-byte ordered candidate in emulation. For each, the 218 direct cases, 16 worker paths and four already stamped objects matched. 19,263 ordered guest accesses included 18,003 inside the mask and 10,281 grid reads. Checked registers, stack, ESP during accesses, clearing and publication. All six expected direct branches in the [two parent paths](#r4-call-scope) remained present. These inputs are constructed.
+
+One-cell near / far instruction counts changed from 215 / 215 to 177 / 176. At 32×32 they changed from 5,581 / 5,576 to 5,447 / 5,446. Real extent frequencies and time are unknown. Even scaling the whole earlier mask share by the one-cell instruction difference suggests about 0.09 ms per display. Leave the mask unchanged until a broader visibility result or measured demand justifies a switch.
+
 <a id="r4-list-future"></a>
 ## 30 December 2026 · Empty sprite banks do not close a texture lifetime
 
