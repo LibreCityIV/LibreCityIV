@@ -24,7 +24,7 @@ FLAGS = ["-arch", "arm64", "-std=c11", "-DGTA4_FOLD8_CE=1", "-fvisibility=hidden
          "-Wno-parentheses-equality", "-I", str(CORE)]
 
 
-def build(src, out, jobs, opt, *, melee_dodge=False, duel=False, counter_fall=False):
+def build(src, out, jobs, opt, *, melee_dodge=False, duel=False, counter_fall=False, city=False):
     if out.is_relative_to(ROOT) or out.is_relative_to(src) or src.is_relative_to(out):
         raise ValueError("use a separate output directory outside the clone and the input directory")
     out.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -33,7 +33,7 @@ def build(src, out, jobs, opt, *, melee_dodge=False, duel=False, counter_fall=Fa
         manifest, _ = generation.checked(src)
         if manifest["lowering"]["promote_registers"] == "experimental-fp":
             raise ValueError("diagnostic floating point translation is unsuitable for visual comparisons")
-        hooks = visual_hooks(ROOT, melee_dodge=melee_dodge, duel=duel, counter_fall=counter_fall)
+        hooks = visual_hooks(ROOT, melee_dodge=melee_dodge, duel=duel, counter_fall=counter_fall, city=city)
         compile_library(src, out, jobs, opt, manifest, hooks, counter_fall=counter_fall)
 
 
@@ -143,7 +143,8 @@ if __name__ == "__main__":
     p.add_argument("--jobs", default=4, type=int, choices=range(1, 5))
     p.add_argument("--melee-dodge", action="store_true", help="include the optional CE player dodge hook")
     p.add_argument("--duel", action="store_true", help="enable Mac-only sparring observations")
+    p.add_argument("--city", action="store_true", help="add the street particle and skinning hooks to --duel")
     p.add_argument("--counter-fall", action="store_true", help="test IV's episode-2 transition for the player's two KO B counters only")
     a = p.parse_args()
     build(a.lift.resolve(), a.out.resolve(), a.jobs, a.opt, melee_dodge=a.melee_dodge,
-          duel=a.duel, counter_fall=a.counter_fall)
+          duel=a.duel, counter_fall=a.counter_fall, city=a.city)

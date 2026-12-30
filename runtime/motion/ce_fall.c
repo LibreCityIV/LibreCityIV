@@ -4,6 +4,9 @@
 #include "../core/cpu.h"
 #include "../core/mem.h"
 #include "../host/fold8_trial.h"
+#ifdef GTA4_MAC_DUEL_PROBE
+#include <stdlib.h>
+#endif
 
 void __real_L_01659FB0(CPU *c);
 
@@ -99,6 +102,10 @@ int gta4_paired_fall(CPU *c) {
     int allow = (old & COPIED) && old >> 32 == ped
         && rd32(STACK_BASE(c) + c->esp + 0x1c) == 0x0151144Au
         && same_pair(task, ped, old & LEFT) && rd32(task + 8);
+#ifdef GTA4_MAC_DUEL_PROBE
+    /* Keep the right-hand case on stock IV while its forearm can freeze. */
+    if (!(old & LEFT) && getenv("GTA4_MAC_LEFT_ONLY")) allow=0;
+#endif
 #ifdef GTA4_TRIAL_LOG
     GTA4_TRIAL_LOG("paired_fall ms=%u allow=%d", rd32(GVA(0x01B035B4u)), allow);
 #endif

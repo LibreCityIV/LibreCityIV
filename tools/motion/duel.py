@@ -1,4 +1,4 @@
-"""Run one private Mac Visual melee take. No phone, manual input or shared save."""
+"""One private Mac Visual melee take or a player-controlled preview on a copied save."""
 import argparse
 from collections import Counter
 import json
@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import time
 
 import guard
 import roster
@@ -193,7 +194,58 @@ def input_hooks(symbols, mode, adaptive):
     return hooked and not same_sample, same_sample
 
 
-def run(config, host, out, trial, drill, after_block=False, profile=None, *, adaptive=False):
+OPPONENTS = {"factory": "M_M_FACTORY_01", "bouncer": "M_Y_BOUNCER_01", "builder": "M_Y_CONSTRUCT_01"}
+
+
+def check_view(events, street, opponent):
+    """Reject an old host or a camera fallback before comparing the two takes."""
+    spawn, = events["duel_spawn"]
+    if street or opponent != "factory" or "street" in spawn:
+        bench.require(spawn.get("model") == f"{model_id(OPPONENTS[opponent]):08x}" and
+                      spawn.get("street") == str(int(bool(street))) and
+                      spawn.get("across") == str(int(street == "across")),
+                      "wrong actor or camera in the take")
+    views = events.get("street", [])
+    if street:
+        bench.require(len(views) == 1 and views[0].get("camera") == "game" and
+                      views[0].get("across") == spawn["across"] and views[0]["ms"] < spawn["ms"],
+                      "missing gameplay camera")
+    else:
+        bench.require(not views, "unexpected gameplay camera")
+
+
+def player_preview(paths, out, size, street, opponent):
+    """Keep normal SDL input. No video or mix recording and no scheduled fighting inputs."""
+    env = dict(os.environ, GTA4_MAC_WATCH="1")
+    for k in ("GTA4_MAC_FD", "DXVK_CONFIG", "DXVK_CONFIG_FILE", "DXVK_HUD", "DXVK_FILTER_DEVICE_NAME"):
+        env.pop(k, None)
+    command = [paths["host"], paths["game"], out, paths["vk"], *map(str, size)]
+    with (out/"main.log").open("xb") as log, subprocess.Popen(
+            command, env=env, stdout=log, stderr=log) as child:
+        end = time.monotonic()+325
+        try:
+            while child.poll() is None and not (out/"fold-pass953.result").exists():
+                if (out.parent/"stop").exists() or (out/"stop").exists():
+                    break
+                bench.require(time.monotonic() < end, "guest timeout")
+                time.sleep(.25)
+        finally:
+            bench.stop(child,out)
+    bench.require(child.returncode == 0, f"guest exit {child.returncode}")
+    result = out/"fold-pass953.result"
+    if not result.is_file():
+        return dict(status="closed")
+    status = result.read_text().strip()
+    bench.require(status.startswith("OK "), status)
+    events = iv_trial.parse((out/"main.log").read_text(errors="replace").splitlines())
+    check_view(events, street, opponent)
+    bench.require(len(events["duel_play"]) == 1 and not events["duel_key"],
+                  "expected the player to control the fight")
+    return dict(status="played", sampled_presses=len(events["duel_press"]))
+
+
+def run(config, host, out, trial, drill, after_block=False, profile=None, *, adaptive=False,
+        street=None, opponent="factory", wave=False, left_only=False):
     bench.require("GTA4_MAC_MANUAL" not in os.environ, "unset GTA4_MAC_MANUAL")
     bench.require(not out.is_symlink(), "use a new directory")
     out = out.resolve()
@@ -208,27 +260,50 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     mode = profile or {(False, False): "stock", (True, False): "guard",
                        (False, True): "reply", (True, True): "both"}[trial, after_block]
     dodge, same_sample = input_hooks(symbols, mode, adaptive)
+    bench.require(street in (None, "along", "across") and opponent in OPPONENTS,
+                  "unknown street take")
+    bench.require(drill != "play" or (street and not wave), "use --input play with --street and no --wave")
+    bench.require(not any(k in os.environ for k in ("GTA4_MAC_STREET", "GTA4_MAC_WAVE",
+                                                   "GTA4_MAC_LEFT_ONLY", "GTA4_MAC_DUEL_OPPONENT")),
+                  "choose street options on the command line")
     table = guard.generate(roster.loose(paths["game"]), mode) if mode != "stock" else None
     recipe = bench.stage(paths,out,"getup","A")
     if table is not None:
         with (out/"motion-guard.csv").open("xb") as f:
             f.write(table)
-    inputs = bench.signature(paths,recipe,None,(640,360))
+    size = (960,540) if street else (640,360)
+    inputs = bench.signature(paths,recipe,None,size)
     inputs.update(mode=mode,dodge=dodge,same_sample=same_sample,drill=drill)
+    inputs.update(street=street, opponent=opponent, wave=wave, left_only=left_only)
     if same_sample:
         inputs["reply_timing"] = "adaptive" if adaptive else "initial"
     meta = dict(status="started", inputs=inputs)
     bench.write(out/"duel.json", meta)
     environment = {"GTA4_MAC_DUEL": mode, "GTA4_MAC_DUEL_INPUT": drill}
+    environment["GTA4_MAC_DUEL_OPPONENT"] = opponent
+    if street:
+        environment["GTA4_MAC_STREET"] = street
+    if wave:
+        environment["GTA4_MAC_WAVE"] = "1"
+    if left_only:
+        environment["GTA4_MAC_LEFT_ONLY"] = "1"
     if same_sample:
         environment["GTA4_MAC_REPLY_TIMING"] = inputs["reply_timing"]
     before = {key: os.environ.get(key) for key in environment}
     try:
         os.environ.update(environment)
-        bench.record(paths,out,(640,360),325,False)
+        if drill == "play":
+            result = player_preview(paths,out,size,street,opponent)
+            meta.update(result)
+            return result
+        bench.record(paths,out,size,325,False)
         frames = bench.recorded_frames(out, inputs["size"])
         events = iv_trial.parse((out/"main.log").read_text(errors="replace").splitlines())
         summary = summarize(events, *guard.options(mode))
+        check_view(events, street, opponent)
+        if wave:
+            bench.require((out/"scene.wav").is_file() and (out/"scene.wav").stat().st_size > 192000,
+                          "missing game mix")
         if drill in ("release", "release-y"):
             summary["release_sample"] = release_sample(events, drill)
         if same_sample:
@@ -264,12 +339,18 @@ if __name__ == "__main__":
     p.add_argument("--after-block", action="store_true", help="enable player replies in the action table")
     p.add_argument("--profile", choices=["stock", *guard.TABLES], help="one table, replaces --guard/--after-block")
     p.add_argument("--input", choices=("early", "close", "counter", "read", "read-jab",
-                                       "read-right", "reply", "release", "release-y", "feint"), default="close")
+                                       "read-right", "reply", "release", "release-y", "feint", "exchange",
+                                       "play"), default="close", help="play gives control to the player in a visible window")
+    p.add_argument("--street", choices=("along", "across"), help="IV camera and normal targeting at 960 x 540")
+    p.add_argument("--opponent", choices=OPPONENTS, default="factory")
+    p.add_argument("--wave", action="store_true", help="save the game's OpenAL mix in the private take")
+    p.add_argument("--left-only", action="store_true", help="keep stock physics for the right KO B")
     p.add_argument("--adaptive", action="store_true", help="use recent intervals in the Mac reply trial")
     args = p.parse_args()
     try:
         observed = run(json.loads(args.config.read_text()), args.host, args.out,
-                       args.guard, args.input, args.after_block, args.profile, adaptive=args.adaptive)
+                       args.guard, args.input, args.after_block, args.profile, adaptive=args.adaptive,
+                       street=args.street, opponent=args.opponent, wave=args.wave, left_only=args.left_only)
         print(json.dumps(observed, indent=2))
     except (OSError, ValueError, RuntimeError, KeyError, TypeError, IndexError, subprocess.SubprocessError) as error:
         p.error(str(error))

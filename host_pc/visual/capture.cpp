@@ -6,6 +6,7 @@
 #include <unistd.h>
 #include <cstdint>
 #include <cerrno>
+#include <sys/stat.h>
 
 extern "C" bool visual_wants_frame(uint32_t frame) {
     static const char *watch = getenv("GTA4_MAC_WATCH");
@@ -33,5 +34,12 @@ extern "C" FILE *visual_capture(uint32_t frame, unsigned w, unsigned h) {
     }
     fprintf(times,"%u,%llu,%u,%u,%u\n",frame,(unsigned long long)gta4_monotonic_ms(),w,h,rd32(GVA(0x01B035B4u)));
     fflush(times);
+#ifdef GTA4_MAC_DUEL_PROBE
+    if (getenv("GTA4_MAC_WAVE") && !(frame % 10)) {
+        struct stat st{};
+        if (!stat("scene.wav",&st))
+            fprintf(stderr,"MacVisual wave_frame=%u bytes=%lld\n",frame,(long long)st.st_size);
+    }
+#endif
     return output;
 }

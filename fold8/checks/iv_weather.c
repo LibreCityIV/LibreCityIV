@@ -27,12 +27,19 @@ static float reflection(uint32_t ms, float wet) {
     return result;
 }
 
-static int wet_pass(void) {
+static int directional(uint32_t pc) {
+    uint8_t before = rd8(0x01EDE041);
     cpu.eax = 0x12345600;
-    push32(&cpu, 0x01463580);
+    push32(&cpu, pc);
     __wrap_L_01456AB0(&cpu);
-    assert((cpu.eax >> 8) == 0x123456 && !rd8(0x01EDE041));
+    assert((cpu.eax >> 8) == 0x123456 && rd8(0x01EDE041) == before);
     return R8L(cpu.eax);
+}
+
+static int wet_pass(void) {
+    int wet = directional(0x01463580);
+    assert(wet == directional(0x0146359B));
+    return wet;
 }
 
 static float wind(float x, float y, float z, uint32_t pc) {
@@ -51,6 +58,36 @@ static float wind(float x, float y, float z, uint32_t pc) {
 
 static float gust(float z, uint32_t pc) {
     return wind(0, 0, z, pc);
+}
+
+/* Same 12 s rain-to-clear blend and 8 s of clear sky in every arm.
+ * The native wet flag is normally maintained by the lighting update. */
+static void clearing(void) {
+    float half[3] = {0};
+    unsigned extra[3] = {0};
+    for (unsigned mode = 0; mode < 3; mode++) {
+        gta4_weather_start(mode, 0);
+        float last = .5f;
+        for (unsigned ms = 0; ms <= 20000; ms += 20) {
+            float wet = ms < 12000 ? (12000-ms)/12000.f : 0;
+            int native = wet > .1f;
+            wr8(0x01EDE041, native);
+            float y = reflection(ms, wet);
+            assert(y >= wet*.5f && y <= last);
+            if (mode == GTA4_WET_STOCK || (mode == GTA4_WET_FADE && !native))
+                assert(y == wet*.5f);
+            if (mode == GTA4_WET_FADE) assert(last - y < .005f);
+            if (ms == 6000) half[mode] = y;
+            last = y;
+            int pass = wet_pass();
+            assert(!native || pass);
+            extra[mode] += !native && pass;
+        }
+    }
+    printf("clearing at 6 s: %.4f %.4f %.4f extra wet samples: %u %u %u\n",
+           half[0], half[1], half[2], extra[0], extra[1], extra[2]);
+    assert(half[1] > half[0] + .1f && half[2] == half[1]);
+    assert(!extra[0] && extra[1] > 400 && !extra[2]);
 }
 
 static void measure(void) {
@@ -126,6 +163,7 @@ int main(void) {
     assert(!gust(-25, 0x015B6EA6) && !reflection(3560, 0) && !wet_pass());
     wr8(0x01B6923C, 0);
     measure();
+    clearing();
     free(g_gta4_mem_base);
     puts("IV weather: original CE calls, drying, gusts and fallback passed");
 }
