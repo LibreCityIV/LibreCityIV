@@ -27,6 +27,15 @@ In [A38](#lab-selected-cost), three 58.31 ms intervals followed two displaced di
 
 Only A38 had the 16.67 → 50 ms pair within ten requests (±0.1 ms) in 183,595 intervals of 36 short histories. None in 163,294 intervals across sz02, sz05, scene01, joint03 and lap01. These include unsuccessful drives for event detection only. Performance replayed the [clock](../tools/android/fold8_clock.h) on the host. A third off-phase report before reset prevented the three shifts in the reconstruction. A real −4.167 ms phase change and 7.5 ms preparation gave a counterexample, changing a 29.167 ms step to 16.667 → 45.833. Keep the existing behavior. Revisit only if the pattern recurs with internal decision timestamps. The inferred submissions preceded Queue by 125–270 µs.
 
+<a id="lab-story-seat"></a>
+## 30 December 2026 · A second actor reached the cab without an on-foot witness
+
+Fold8 USB Lab `r3save38`, `b92aa79` with Benchmarks `2fb70c2` after the [warning call](#lab-story-rejoin). SHA-256 `c80598cb39c6af3637eec281d7b0eaffa24bb2884d521949d0245f056b16f9dc`. Same IV High, 2040×1540, Clip Capture off, PS12, Turnip, 60 Hz layer, sleep, reserve, separate training and disposable one-mission copy. 72 quick, 757/760 extended plus native passed. The verified GXT and phone page change alone reached Core in `6ad78e1` after 74 quick, 764/767 extended and native tests. Three private skips each.
+
+307.56 m on foot and 723.13 m by IV's driver, neutral stick in 1,589 drive samples. Both calls, the parked Willard and four alternating outbound dialogue events repeated. At +382.933 s, 7.37 s after the warning, the old pool tag had changed (9 → 138). One eligible mission role, cab 2053, owner 134, passenger 11284 in place of 7689. The accumulated approach mask 31 reached the empty-cab, life and 1–20 m checks. No qualifying on-foot witness. The trace cannot establish that the approach actor and the seated one are identical. `FAIL cab-swap` after 3,629 rows. Keep this refusal. Check the same identity across approach and boarding using an independent vehicle-task or script witness. No manual steering, return, new slot or cold load.
+
+Live start 34.4 °C, peak 40.1, status 1. Clean F10, copy unchanged. Restored the Lab template and checked trial, older Lab and reference 150.
+
 <a id="lab-gmem-clear"></a>
 ## 30 December 2026 · Clear both attachments and keep the regular Turnip policy
 
