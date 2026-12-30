@@ -25,7 +25,7 @@ static void city_usage(uint32_t ms) {
 }
 #endif
 
-enum { CITY_STRIDE=1, CITY_SIGN=2, CITY_RAIN=3, CITY_SHELTER=4, CITY_DUKES=5 };
+enum { CITY_STRIDE=1, CITY_SIGN=2, CITY_RAIN=3, CITY_SHELTER=4, CITY_DUKES=5, CITY_CROSSING=6 };
 static struct fold_city {
     int scene, mode, run, task, play;
     unsigned commands, island_cap, island_event;
@@ -153,7 +153,7 @@ static void city_release(struct fold_drive_call *d) {
     shelter_leave(d);
     if (!city.scene) return;
     if (!city.play && city.scene==CITY_STRIDE) city_input(0,0,0);
-    if (city.scene==CITY_RAIN) rain_release(d);
+    if (city.scene==CITY_RAIN || city.scene==CITY_CROSSING) rain_release(d);
     gta4_stride_sample(0,0,0);
     if (city.task && !city.play && FD(DOES_CHAR_EXIST,fd_state.ped) && !FD0(GET_MISSION_FLAG))
         FD(CLEAR_CHAR_TASKS,fd_state.ped);
@@ -179,18 +179,24 @@ static void city_stride(uint32_t t, int across) {
 
 static int city_board(struct fold_drive_call *d, uint32_t ms) {
     struct fold_drive_state *s=&fd_state;
-    const unsigned mode=city.mode==4 ? 2 : city.mode;
-    int phase=fold_visual_sign_step(d,ms,mode,city.x,city.y,city.z);
+    int traffic=city.scene==CITY_CROSSING;
+    /* A mounted board deflects the car before the contact can be observed.
+     * Let CE solve the entire impact on both sides of this comparison. */
+    const unsigned mode=traffic ? 3 : (city.mode==4 ? 2 : city.mode);
+    if (traffic && s->car && !rain_car(d)) {fold_drive_fail("crossing-car");return -1;}
+    int phase=traffic ? fold_visual_sign_traffic(d,ms,mode,city.x,city.y,city.z,s->car) :
+                        fold_visual_sign_step(d,ms,mode,city.x,city.y,city.z);
     if (phase<0) {fold_drive_fail("sign-unavailable");return -1;}
     if (mode && !phase) return 0;
-    fold_visual_sign_watch(d,ms,0,0);
+    if (!traffic) fold_visual_sign_watch(d,ms,0,0);
     if (!city.began) return 1;
     uint32_t t=ms-city.began;
     int task=(t>=900)+(t>=4300)+(t>=7600)+(t>=11100);
-    if (!city.play && task!=city.task) {
+    if (!traffic && !city.play && task!=city.task) {
         float x=city.x+(city.mode==4 ? 1.65f : duel.across && !(task&1) ? 1.45f : 0);
         float y=city.y+((task&1) ? 1.10f : -2.85f);
-        FD(TASK_GO_STRAIGHT_TO_COORD,s->ped,FD_F(x),FD_F(y),FD_F(city.z+.98f),2,3000);
+        /* Supersede before the deadline. On timeout CE can warp across the prop. */
+        FD(TASK_GO_STRAIGHT_TO_COORD,s->ped,FD_F(x),FD_F(y),FD_F(city.z+.98f),2,30000);
         ++city.commands;
         city.task=task;
         PASS953_LOG("sign_approach ms=%u leg=%d",ms,task);
@@ -220,6 +226,7 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
                  (!(city.mode&64) || (city.mode&8))) city.scene=CITY_RAIN;
         else if (!strcmp(name,"shelter") && city.mode<=1) city.scene=CITY_SHELTER;
         else if (!strcmp(name,"dukes") && city.mode<=3) city.scene=CITY_DUKES;
+        else if (!strcmp(name,"crossing") && (!city.mode || city.mode==47)) city.scene=CITY_CROSSING;
         else {fold_drive_fail("city-name");return;}
         const char *input=getenv("GTA4_MAC_DUEL_INPUT");
         city.play=input && !strcmp(input,"play");
@@ -228,6 +235,13 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
         duel.weapon=fold_drive_out(d,FD_GET_CURRENT_CHAR_WEAPON,s->ped);
         if (duel.weapon) FD(SET_CURRENT_CHAR_WEAPON,s->ped,0,1);
         city.x=s->pos[0];city.y=s->pos[1]+3.1f;
+        if (city.scene==CITY_CROSSING) {
+            float site[3];
+            if (!rain_ground(d,site,7.f,.34f)) {fold_drive_fail("crossing-ground");return;}
+            city.x=site[0];city.y=site[1];city.z=site[2];
+            PASS953_LOG("crossing_site ms=%u x=%.3f y=%.3f z=%.3f rules=%u",
+                        ms,city.x,city.y,city.z,(unsigned)rd16(GVA(0x020AC9C4u)));
+        }
         if (city.scene==CITY_SHELTER) {
             float start[3];
             shelter_stand(start,duel.across);
@@ -256,8 +270,8 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
                         ms,city.x,city.y,city.z,floor.material);
         }
     }
-    if (city.scene==CITY_SIGN && city_board(d,ms)<=0) return;
-    if (city.scene==CITY_RAIN && !rain_scene(d,ms)) return;
+    if ((city.scene==CITY_SIGN || city.scene==CITY_CROSSING) && city_board(d,ms)<=0) return;
+    if ((city.scene==CITY_RAIN || city.scene==CITY_CROSSING) && !rain_scene(d,ms)) return;
     if (!city.began) {
         city.began=ms;
         PASS953_LOG("city_start ms=%u name=%s mode=%d across=%d",ms,name,city.mode,duel.across);
@@ -286,11 +300,12 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
         city.usage=ms;
     }
 #endif
-    if (city.scene==CITY_STRIDE) {
-        if (!city.play) city_stride(t,duel.across);
+    if (city.scene==CITY_STRIDE || city.scene==CITY_CROSSING) {
+        if (city.scene==CITY_STRIDE && !city.play) city_stride(t,duel.across);
         int safe=FD(IS_PLAYER_CONTROL_ON,s->id) && !FD(IS_PED_RAGDOLL,s->ped) &&
                  !FD(IS_CHAR_IN_MELEE_COMBAT,s->ped) && !fold_drive_out(d,FD_GET_CURRENT_CHAR_WEAPON,s->ped);
-        gta4_stride_sample(duel_object(s->ped),ms,safe ? city.mode : 0);
+        int stride=city.scene==CITY_CROSSING ? (city.mode ? 15 : 0) : city.mode;
+        gta4_stride_sample(duel_object(s->ped),ms,safe ? stride : 0);
     }
     if (!city.previous || ms-city.previous>=100) {
         PASS953_LOG("city_pos ms=%u t=%u x=%.3f y=%.3f z=%.3f applied=%u",

@@ -192,6 +192,34 @@ class BenchTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unexpected player session"):
             duel.city_result(events, "along", "sign", 2, sunset=True)
 
+    def test_crossing_separates_pass_impact_release_and_motion(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        lines = [
+            "weather gusts=1 reflections=0", "ripple_start enabled=0", "getup_start enabled=0",
+            "street ms=11 camera=game across=0", "crossing_site ms=12 rules=1196",
+            "sign_ready ms=30 mode=3", "city_start ms=55 name=crossing mode=47 across=0",
+            "sign_position ms=120 phase=1 x=1 y=2 up=1",
+            "rain_ready ms=55 car=39da2754 walker=da0e92d1", "rain_drive ms=4356",
+            "rain_pass ms=5555 speed=8.9", "sign_car ms=5600 speed=10.5",
+            "sign_position ms=14980 phase=1 x=4 y=6 up=-0.38",
+            "city_end ms=15080 t=15025 applied=2 commands=1"]
+        events = scenes.iv_trial.parse("IvTrial: "+s for s in lines)
+
+        def result(**change):
+            return duel.city_result({**events, **change}, "along", "crossing", 47)
+
+        self.assertEqual(result()["sign_offset_m"], 5.)
+        self.assertEqual(result()["vehicle_contacts"], 1)
+        self.assertFalse(result()["detached"])
+        self.assertEqual(result(sign_car=[])["vehicle_contacts"], 0)
+        for change in (dict(sign_position=[]), dict(sign_car=[dict(ms=4300, speed="10.5")]),
+                       dict(sign_ready=[dict(ms=30, mode="2")]), dict(sign_approach=[{}]),
+                       dict(crossing_site=[dict(ms=12, rules="1186")]),
+                       dict(sign_release=[dict(ms=5600)]), dict(sign_departed=[dict(ms=5598)])):
+            with self.assertRaises(ValueError):
+                result(**change)
+
     def test_rain_takes_need_a_real_pass_and_yield_to_other_reactions(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
             import duel

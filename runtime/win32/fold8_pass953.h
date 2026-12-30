@@ -687,7 +687,7 @@ static void fold_pass953_step(struct fold_drive_call *d, uint64_t now, const flo
     int hour=14, weather=4;
 #ifdef GTA4_MAC_CITY
     const char *route=getenv("GTA4_MAC_CITY");
-    int rain=pass953.actors && route && !strcmp(route,"rain") &&
+    int rain=pass953.actors && route && (!strcmp(route,"rain") || !strcmp(route,"crossing")) &&
              getenv("GTA4_MAC_DUEL") && getenv("GTA4_MAC_STREET");
     if (rain) {
         rain_stand(stand);
