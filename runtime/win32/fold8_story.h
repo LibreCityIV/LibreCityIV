@@ -1,7 +1,7 @@
 #pragma once
 /* One unmodified base IV mission entrance. No script launch or checkpoint.
  * The current player walks to the east side of the depot on IV's navmesh.
- * Only near2 withholds P1 for the last few metres. ride2 and drop2
+ * Only near2 withholds P1 for the last few metres. Taxi trials
  * continue past the observed intro. No skips or script writes. */
 #include "../input/sdl_rp6_input.h"
 
@@ -12,10 +12,13 @@ enum fold_story_native {
     FD_STORY_INSTANCES = 0x01545FD0, /* 5A1C52C7 */
     FD_STORY_CUT_DONE = 0x0151AB30, /* 4ECE1AD2 */
     FD_STORY_CUT_MS = 0x0151AB20, /* 7DF26C8C */
+    FD_STORY_PHONE = 0x0135BE20, /* 698F6172 */
+    FD_STORY_LINE = 0x0135BBE0, /* 0DE30821 */
 };
-enum { STORY_NEAR=1, STORY_CALL, STORY_RIDE, STORY_DROP };
+enum { STORY_NEAR=1, STORY_CALL, STORY_RIDE, STORY_DROP, STORY_PICK };
 enum { HOME, WALK, EAST, STICK, WAIT_INTRO, CAB_CUT, CAB_FIND, CAB_BOARD,
-       CAB_PAIR, CAB_DRIVE, CAB_MOVED, CAB_STOP, CAB_LEFT };
+       CAB_PAIR, CAB_DRIVE, CAB_MOVED, CAB_STOP, CAB_LEFT, RING, ANSWER, TALK, ENDED };
+enum { HOLD_STICK=1, HOLD_A };
 static struct fold_story {
     int phase, held, added;
     uint32_t packet, intro, last, key, owner, roman, drive_task, boarding, rider;
@@ -24,11 +27,14 @@ static struct fold_story {
     float anchor[3];
     float requested, target[3];
     unsigned leg, final_leg, inspected, other_target;
+    int button;
+    unsigned line, lines, voices;
 } story;
 
 static int fold_story_marker(int dir, const char *bytes) {
     int mode=!memcmp(bytes,"near2",5) ? STORY_NEAR : !memcmp(bytes,"call2",5) ? STORY_CALL :
-             !memcmp(bytes,"ride2",5) ? STORY_RIDE : !memcmp(bytes,"drop2",5) ? STORY_DROP : 0;
+             !memcmp(bytes,"ride2",5) ? STORY_RIDE : !memcmp(bytes,"drop2",5) ? STORY_DROP :
+             !memcmp(bytes,"pick2",5) ? STORY_PICK : 0;
     if (!mode || !fold_drive_lab_files()) return 0;
     struct stat st;
     const char *conflicts[]={"fold-drive.csv","fold-drive.result","fold-drive.result.tmp",
@@ -42,7 +48,8 @@ static void fold_story_neutral(void) {
     if (!story.held) return;
     /* Focus loss already disconnects or neutralizes P1. Do not reconnect it. */
     if (gta4_sdl_is_gamepad_connected(0)) {
-        gta4_input_inject_pad_motion(0,(const float[6]){0},0,0,-1);
+        if (story.held==HOLD_A) gta4_input_inject_pad_button(0,story.button,0);
+        else gta4_input_inject_pad_motion(0,(const float[6]){0},0,0,-1);
         ++story.packet;
     }
     story.held=0;
@@ -207,7 +214,7 @@ static void fold_story_push(struct fold_drive_call *d, float x, float y) {
     float a=yaw*.01745329252f, c=cosf(a), sn=sinf(a), k=.90f/hypotf(x,y);
     float axes[6]={(x*c+y*sn)*k,(x*sn-y*c)*k};
     gta4_input_inject_pad_motion(0,axes,0,0,-1);
-    story.held=1;
+    story.held=HOLD_STICK;
     ++story.packet;
 }
 
@@ -216,7 +223,8 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
     const float home[]={892.438f,-499.805f,19.429f}, east[]={825.6f,-255.2f,15.4f};
     const float depot[]={816.2f,-253.3f,14.5f};
     static const char *const names[]={"home","walk","east","stick","intro",
-                                     "cinema","taxi","board","pair","drive","moved","arrive","onfoot"};
+                                     "cinema","taxi","board","pair","drive","moved","arrive","onfoot",
+                                     "ring","answer","talk","ended"};
     s->next=now+100;
     if (now>=s->deadline) {
         fold_drive_fail(story.phase==CAB_FIND ? "cab-unmarked" :
@@ -224,7 +232,10 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
                         story.phase==CAB_PAIR ? "cab-no-goal" :
                         story.phase==CAB_DRIVE ? "cab-stalled" :
                         story.phase==CAB_MOVED ? "cab-route" :
-                        story.phase==CAB_STOP ? "cab-no-exit" : "story-timeout");
+                        story.phase==CAB_STOP ? "cab-no-exit" :
+                        story.phase==CAB_LEFT ? "phone-no-ring" :
+                        story.phase==ANSWER ? "phone-unanswered" :
+                        story.phase>=RING ? "phone-timeout" : "story-timeout");
         return;
     }
     int gap=s->start && now-s->sample>=500;
@@ -236,8 +247,12 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
     if (s->start && (!connected || pad.packet_number!=story.packet)) {
         fold_drive_fail("story-pad-change");return;
     }
-    if (pad.buttons || pad.left_trigger || pad.right_trigger || pad.thumb_rx || pad.thumb_ry ||
-        (!story.held && (pad.thumb_lx || pad.thumb_ly))) {fold_drive_fail("story-pad-busy");return;}
+    if (pad.buttons!=(story.held==HOLD_A ? GTA4_XINPUT_A : 0) || pad.left_trigger ||
+        pad.right_trigger || pad.thumb_rx || pad.thumb_ry ||
+        (story.held!=HOLD_STICK && (pad.thumb_lx || pad.thumb_ly))) {
+        fold_drive_fail("story-pad-busy");return;
+    }
+    if (story.held==HOLD_A) fold_story_neutral();
     if (FD0(GET_CURRENT_EPISODE) || FD0(IS_PAUSE_MENU_ACTIVE)) {
         fold_drive_fail("story-world");return;
     }
@@ -286,7 +301,7 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
         if (story.phase!=before && story.phase>=CAB_BOARD)
             __android_log_print(ANDROID_LOG_INFO,"FoldDrive",
                 "%s %s owner=%u car=%u roman=%u goal=%u speed=%.2f boarding=%u",
-                s->story==STORY_DROP ? "drop2" : "ride2",names[story.phase],
+                s->story==STORY_PICK ? "pick2" : s->story==STORY_DROP ? "drop2" : "ride2",names[story.phase],
                 story.owner,s->car,story.roman,s->goal,s->speed,story.boarding);
 #endif
     } else if (story.phase!=WAIT_INTRO && !(mission || count || playing)) {
@@ -414,9 +429,12 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
     if (d->failed) return;
     s->sample=now;
     memcpy(s->previous,s->pos,12);
-    if (story.held || story.phase==WAIT_INTRO) {
+    if (story.held || story.phase==WAIT_INTRO || story.phase>=ANSWER) {
         if (!gta4_sdl_get_xinput_state(0,&pad) || pad.packet_number!=story.packet ||
-            !!(pad.thumb_lx || pad.thumb_ly)!=story.held) {fold_drive_fail("story-pad");return;}
+            pad.buttons!=(story.held==HOLD_A ? GTA4_XINPUT_A : 0) ||
+            !!(pad.thumb_lx || pad.thumb_ly)!=(story.held==HOLD_STICK)) {
+            fold_drive_fail("story-pad");return;
+        }
     }
     /* A cutscene can take ownership of the player. Never report the last
      * walk position as a fresh observation during the intro. */

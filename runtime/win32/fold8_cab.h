@@ -1,5 +1,5 @@
 #pragma once
-/* Only entered by ride2/drop2 after a live Roman2 intro. The script owns the
+/* Only entered by taxi trials after a live Roman2 intro. The script owns the
  * car, passenger and destination. Never create or release any of them. */
 enum fold_cab_native {
     FD_CAB_BLIP_TYPE = 0x0151C7C0, /* 6A9E5CE5 */
@@ -136,6 +136,76 @@ static void fold_cab_release(struct fold_drive_call *d) {
         FD(CLEAR_CHAR_TASKS,ped);
 }
 
+/* pick2 observes the first incoming call only after the verified exit.
+ * 01338E00 -> 01382C60 writes the player ringtone, 01338E20 resets it
+ * to ff. Outgoing dial tone uses a different object (01338D30). */
+static void fold_cab_phone(struct fold_drive_call *d, uint64_t now, uint32_t player, int control) {
+    struct fold_drive_state *s=&fd_state;
+    if (!fold_trip_readable(player,0xd31) || fold_drive_distance(s->pos,story.anchor)>2.f ||
+        s->speed>=.5f || impact_out(d,FD_IMPACT_PASSENGERS,s->car)) {
+        fold_drive_fail("phone-car");return;
+    }
+    int ring=rd8(player+0xd30)!=0xff, call=!!FD0(STORY_PHONE);
+    if (s->error) return;
+    if (story.phase==CAB_LEFT) {
+        if (call || (ring && !s->stable)) {fold_drive_fail("phone-early");return;}
+        if (!ring) {s->stable=1;return;}
+        story.phase=RING;
+        story.since=now;
+    } else if (story.phase==RING) {
+        if (call || !ring) {fold_drive_fail("phone-missed");return;}
+        if (!control || now-story.since<500) return;
+        story.button=gta4_input_get_effective_swap() ? 1 : 0;
+        gta4_input_inject_pad_button(0,story.button,1);
+        ++story.packet;
+        story.held=HOLD_A;
+        story.phase=ANSWER;
+        s->deadline=now+8000;
+    } else if (call) {
+        if (ring || story.phase==ENDED) {fold_drive_fail("phone-overlap");return;}
+        /* 0135DD40 supplies player slot 0 and a remote voice in slot 1.
+         * 01338B30 copies the active slots and counts the queued lines.
+         * 013377A0 advances the index through 0x70-byte entries. */
+        uint32_t audio=GVA(0x01C14A60u), n=rd32(GVA(0x01C14A54u));
+        int local=rd32(audio+0x2df0)==player;
+        int remote=!strncasecmp(GTA4_PTR(audio+0x2e78),"ROMAN",6);
+#if defined(__ANDROID__)
+        if (story.phase==ANSWER) __android_log_print(ANDROID_LOG_INFO,"FoldDrive",
+            "pick2 call local=%d roman=%d lines=%u",local,remote,n);
+#endif
+        if (!local || !remote) {fold_drive_fail("phone-speaker");return;}
+        if (story.phase==ANSWER) {
+            if (n<2 || n>50) {fold_drive_fail("phone-lines");return;}
+            story.phase=TALK;
+            story.since=now;
+            story.lines=n;
+            s->deadline=now+90000;
+        }
+        uint32_t line=FD0(STORY_LINE);
+        if (line==UINT32_MAX && !story.line) return;
+        if (n!=story.lines || line>=n || line+1<story.line || line>story.line) {
+            fold_drive_fail("phone-line-gap");return;
+        }
+        uint32_t who=rd32(audio+0x15ec+0x70*line);
+        if (who>1) {fold_drive_fail("phone-speaker");return;}
+#if defined(__ANDROID__)
+        if (line==story.line) __android_log_print(ANDROID_LOG_INFO,"FoldDrive",
+            "pick2 line=%u/%u speaker=%u",line+1,n,who);
+#endif
+        story.voices|=1u<<who;
+        story.line=line+1;
+    } else if (story.phase==TALK) {
+        if (ring || story.voices!=3 || story.line!=story.lines || now-story.since<1000) {
+            fold_drive_fail("phone-short");return;
+        }
+        story.phase=ENDED;
+        story.since=now;
+    } else if (story.phase==ENDED) {
+        if (ring) fold_drive_fail("phone-overlap");
+        else if (now-story.since>=500) s->story_started=1;
+    }
+}
+
 /* drop2 keeps the original drive. Once the verified pair reaches the
  * marked stop, the mission can take control and end the drive task.
  * A vacant seat alone is not evidence that Roman got out alive. */
@@ -198,7 +268,11 @@ static void fold_cab_drop(struct fold_drive_call *d, uint64_t now, uint32_t v,
             "drop2 exit range=%.2f gap=%.2f control=%d",range,gap,control);
 #endif
         story.phase=CAB_LEFT;
-        s->story_started=1;
+        if (s->story==STORY_PICK) {
+            memcpy(story.anchor,s->pos,12);
+            s->stable=0;
+            s->deadline=now+90000;
+        } else s->story_started=1;
     }
 }
 
@@ -215,7 +289,7 @@ static int fold_cab_step(struct fold_drive_call *d, uint64_t now, int playing) {
         !FD(DOES_CHAR_EXIST,ped) || FD(IS_CHAR_DEAD,ped) || FD(IS_CHAR_IN_WATER,ped) ||
         FD(IS_WANTED_LEVEL_GREATER,s->id,0)) {fold_drive_fail("cab-player");return -1;}
     int control=!!FD(IS_PLAYER_CONTROL_ON,s->id);
-    if ((!control && story.phase!=CAB_STOP) || FD0(IS_INTERIOR_SCENE)) {
+    if ((!control && story.phase<CAB_STOP) || FD0(IS_INTERIOR_SCENE)) {
         if (story.phase!=CAB_CUT) fold_drive_fail("cab-control");
         return -1;
     }
@@ -258,7 +332,7 @@ static int fold_cab_step(struct fold_drive_call *d, uint64_t now, int playing) {
                    fold_drive_out(d,FD_GET_DRIVER_OF_CAR,car)!=ped)) {
         fold_drive_fail("cab-driver");return -1;
     }
-    if (!driver || !FD(IS_CHAR_SITTING_IN_CAR,ped,car) || (!passenger && story.phase!=CAB_STOP)) {
+    if (!driver || !FD(IS_CHAR_SITTING_IN_CAR,ped,car) || (!passenger && story.phase<CAB_STOP)) {
         if (story.phase!=CAB_BOARD) fold_drive_fail("cab-lost");
         return 1;
     }
@@ -285,7 +359,7 @@ static int fold_cab_step(struct fold_drive_call *d, uint64_t now, int playing) {
         memcpy(story.anchor,s->pos,12);
         memcpy(story.target,p,12);
 #if defined(__ANDROID__)
-        if (s->story==STORY_DROP) __android_log_print(ANDROID_LOG_INFO,"FoldDrive",
+        if (s->story>=STORY_DROP) __android_log_print(ANDROID_LOG_INFO,"FoldDrive",
             "drop2 target %.2f,%.2f,%.2f range=%.2f",p[0],p[1],p[2],range);
 #endif
         s->tasked=0xf;
@@ -295,6 +369,10 @@ static int fold_cab_step(struct fold_drive_call *d, uint64_t now, int playing) {
     } else {
         if (fold_drive_distance(s->previous,s->pos)>1.f+.025f*(now-s->sample)) {
             fold_drive_fail("cab-jump");return -1;
+        }
+        if (story.phase>=CAB_LEFT) {
+            fold_cab_phone(d,now,driver,control);
+            return control;
         }
         if (story.phase>=CAB_MOVED) {
             fold_cab_drop(d,now,v,passenger,control);
@@ -306,7 +384,7 @@ static int fold_cab_step(struct fold_drive_call *d, uint64_t now, int playing) {
         else s->stable=0;
         if (s->stable>=5 && fold_drive_distance(story.anchor,s->pos)>=20.f) {
             story.phase=CAB_MOVED;
-            if (s->story==STORY_DROP) s->deadline=now+240000;
+            if (s->story>=STORY_DROP) s->deadline=now+240000;
             else s->story_started=1;
         }
     }
