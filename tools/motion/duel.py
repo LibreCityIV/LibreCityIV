@@ -196,7 +196,7 @@ def input_hooks(symbols, mode, adaptive):
 
 
 OPPONENTS = {"factory": "M_M_FACTORY_01", "bouncer": "M_Y_BOUNCER_01", "builder": "M_Y_CONSTRUCT_01"}
-CITY_LIMITS = {"stride": 31, "sign": 4, "rain": 63}
+CITY_LIMITS = {"stride": 31, "sign": 4, "rain": 63, "shelter": 0}
 
 
 def city_result(events, street, name, mode, *, hands_on=False, sunset=False):
@@ -231,7 +231,8 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False):
     if hands_on:
         play, = events["city_play"]
         bench.require(play["ms"] == start["ms"] and end.get("commands") == "0" and
-                      not events.get("sign_approach") and not events.get("duel_key"),
+                      not events.get("sign_approach") and not events.get("shelter_walk") and
+                      not events.get("duel_key"),
                       "expected manual movement without scripted inputs")
     else:
         bench.require(not events.get("city_play"), "unexpected player session")
@@ -239,6 +240,24 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False):
     bench.require((name == "stride" and mode) or not moves, "unexpected skin changes")
     summary = dict(elapsed_ms=duration, palettes=moves, sign_contacts=len(events.get("sign_touch", [])),
                    detached=bool(events.get("sign_release")), departed=bool(events.get("sign_departed")))
+    if name == "shelter":
+        floor, = events["shelter_floor"]
+        first, last = events["shelter_instance"]
+        visits = events.get("shelter_walk", [])
+        start_x, goal_x = ("133.800", "127.800") if street == "across" else ("127.800", "133.800")
+        bench.require(floor["x"] == start_x and floor["y"] == "895.470" and
+                      [r["east"] for r in events["shelter_line"]] == ["0","1"] and
+                      [(r["leg"],r["x"],r["y"]) for r in visits] ==
+                      ([] if hands_on else [("1",goal_x,"895.470"), ("2",start_x,"895.470")]),
+                      "wrong bus shelter route")
+        bench.require(first["ms"] == start["ms"] and last["ms"] == end["ms"] and
+                      first["model"] == last["model"] == "d52508a6", "missing bus shelter observations")
+        same = (first["state"] == last["state"] == "found" and
+                first["matrix"] == last["matrix"] == "1" and first["handle"] == last["handle"] and
+                first["index"] == last["index"] and
+                all(abs(float(first[k])-float(last[k])) < .01 for k in ("x","y","z","m10")))
+        side = float(first["m10"]) if same else 0
+        summary["shelter_side"] = (1 if side > 0 else -1) if .99 <= abs(side) <= 1.001 else None
     if name == "rain":
         hits = events.get("rain_splash", [])
         passage = events["rain_pass"]
@@ -341,7 +360,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     city = drill in CITY_LIMITS
     bench.require(not hands_on or (city and street and not wave and not watch),
                   "use --hands-on only on a street without --wave or --watch-member")
-    bench.require(not sunset or drill in ("sign", "stride"), "use --sunset for a dry sign or stride take")
+    bench.require(not sunset or drill in ("sign", "stride", "shelter"), "use --sunset for a dry street")
     bench.require(not hold_lock or (street and drill != "play" and not city),
                   "hold LT only in a scripted street fight")
     bench.require(not guard_motion or (guard_motion in range(1,8) and street and not city and
