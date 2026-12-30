@@ -11,6 +11,15 @@ The [timed control](#lab-lit-cost) skipped 403,741,100 of 564,081,797 submitted 
 
 Mac ARM64 only. Compared a range test and four-register NEON masks to the original mirror. State, valid and dirty bits and counters matched in 6,000 ASan/UBSan examples including aliases. With about 71% of registers unchanged, four-register calls with scattered changes took 5.40 ns for NEON and 5.31 ns for a range test against 4.25 ns for the original. Sixteen-register calls with whole-range repeats favored NEON at 8.98 vs 14.45 ns. Synthetic inputs do not establish the distribution on the phone. Keep the existing setter until the workload justifies bypassing an entire update or specializing long ranges.
 
+<a id="lab-link-pool"></a>
+## 30 December 2026 · A reproducible CE self-lock when drawable links run out
+
+**Host and signed package only.** Followed the [FusionFix lead](https://github.com/ThirteenAG/GTAIV.EFLC.FusionFix/blob/b142d82fb045b32851191438950f9438a26b1c16/source/memory.ixx#L604-L631) with the private CE image. In `01484710`, eviction for an empty pool or a full cleanup list can call `01484820` before releasing the same spin word. The unmodified x86 and both ordered lifts retry their own lock. The reproducer stops after twelve retries. The live lists are consistent at each nested release. No eviction in either training profile. No connection established to the [navigation wait](#lab-separate-use) or to a hang on the phone.
+
+Runtime `90a5c0d` holds the existing recursive cleanup section over both operations. It admits the nested release while preserving the original list logic. Core reran seven cases on both lifts, with and without the wrappers. Normal insertion, both eviction paths, refusal and reuse matched the reference list, entity and reference-count states with recursive entry. Contention and shutdown unwind covered on the host. The first APK check rejected both unexpected hooks. Required the exact pair on the full CE trial and tested absent and partial pairs. Older archives and empty fixtures keep their original inventory.
+
+USB Lab `bd83101`, SHA-256 `6b233e3b0107062f5af72fa91a9e1ba833f033dd3429c1bd49f5a28fe7f2ff1f`, uses the trained `precise-separate` archive. Verified the packaged ARM64 text and relocation targets against the unstripped library. Three direct callers and one dispatch entry per wrapper. Only the wrappers enter the original code. Clang emitted separate calls for the nested and non-nested paths. 72 quick checks, 756/759 host tests plus native checks, three private fixtures skipped. Check normal play, return and exit before deciding on the shared build.
+
 <a id="lab-separate-use"></a>
 ## 30 December 2026 · A smaller guest CPU cost in both road orders
 
