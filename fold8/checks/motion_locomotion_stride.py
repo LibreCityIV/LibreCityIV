@@ -290,6 +290,27 @@ def check(image, dll, memory, n, bind):
                 elif not expected or t >= 280:
                     draw(False)
         print("approach", step, "ms, both sides, walk, wrong target, late stop and re-lock passed")
+        # At the first city stop, LT may land just after speed dips
+        # below running pace. A turn or prolonged jog cancels the carry.
+        ticks = round(132/step)
+        for coast, slow, turn, expected in ((1, ticks, False, True), (ticks, ticks, False, True),
+                                            (1, ticks, True, False), (ticks, 450//step, False, False),
+                                            (200//step+1, 200//step+1, False, False)):
+            dll.gta4_stride_sample(0, 0, 0)
+            x = y = 0.
+            speeds = [3.91]*13 + [2.44]*slow + [1.33]*round(140/step)
+            for i, speed in enumerate(speeds):
+                if turn and i >= 13:
+                    x += speed*step*.001
+                else:
+                    y += speed*step*.001
+                lock = i >= 13+coast
+                memory[MAT:MAT+64] = matrix(x, y, 0)
+                memory[PED+0x398:PED+0x39C] = words(C if lock else 0)
+                dll.gta4_stride_approach(PED, 1000+i*step, lock)
+            head = struct.unpack_from("<f", draw(expected), 32+4*48+28)[0]
+            if expected and not .032 < head < .060:
+                raise ValueError(f"unexpected carry through deceleration {head}")
     # First city stop, segment speeds interpolated on the 33 ms tick.
     # Change direction during the same interval for the negative control.
     for turn in (False, True):
