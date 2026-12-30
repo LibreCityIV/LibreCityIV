@@ -16,6 +16,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "d3d9_ctab.h"
 #include "d3d9_backend.h"
+#include "fold8_wvp_lab.h"
 #include "dxvk_backend.h"
 #include "rp6_glyphs.h"
 #include "../core/dispatch.h"
@@ -443,9 +444,16 @@ static inline uint64_t get_sc_tid(void) {
     return id;
 }
 
+#ifdef FOLD_WVP_LAB
+static uint64_t g_wvp_epoch = 1;
+#endif
+
 static inline void claim_sc_render_thread(void) {
     uint64_t tid = get_sc_tid();
     if (__atomic_load_n(&g_render_thread_tid, __ATOMIC_RELAXED) != tid) {
+#ifdef FOLD_WVP_LAB
+        __atomic_fetch_add(&g_wvp_epoch, 1, __ATOMIC_RELEASE);
+#endif
         __atomic_store_n(&g_render_thread_tid, tid, __ATOMIC_RELEASE);
         if (gta4_sched_register_render_thread) {
             (void)gta4_sched_register_render_thread();
@@ -625,6 +633,9 @@ static inline void simd_reg_copy16(void *dst, const void *src) {
 }
 
 static void d3d9_reset_shader_const_cache(void) {
+#ifdef FOLD_WVP_LAB
+    __atomic_fetch_add(&g_wvp_epoch, 1, __ATOMIC_RELEASE);
+#endif
     memset(&g_cc, 0, sizeof(g_cc));
 }
 
@@ -3175,6 +3186,124 @@ int gta4_d3d9_try_fast_set_const_f(int is_ps, uint32_t dev_va, uint32_t reg_idx,
     gta4_d3d9_set_shader_const_f(is_ps, reg_idx, src, cnt);
     return 1;
 }
+
+#if defined(__aarch64__)
+// Reduce each 16-byte register to one lane. Equality includes NaN payloads and signed zero.
+static inline uint32x4_t wvp_equal4(uint32x4_t a, uint32x4_t b, uint32x4_t c, uint32x4_t d,
+                                   const float bank[][4]) {
+    uint32x4_t ma = vceqq_u32(a, vreinterpretq_u32_f32(vld1q_f32(bank[0])));
+    uint32x4_t mb = vceqq_u32(b, vreinterpretq_u32_f32(vld1q_f32(bank[1])));
+    uint32x4_t mc = vceqq_u32(c, vreinterpretq_u32_f32(vld1q_f32(bank[2])));
+    uint32x4_t md = vceqq_u32(d, vreinterpretq_u32_f32(vld1q_f32(bank[3])));
+    return vpminq_u32(vpminq_u32(ma, mb), vpminq_u32(mc, md));
+}
+
+static inline int wvp_overlaps_cache(const float *src) {
+    uintptr_t base = (uintptr_t)&g_cc, p = (uintptr_t)src;
+    return p >= base ? p - base < sizeof(g_cc) : base - p < 256u;
+}
+
+// 00DC0CD0 sets VS and PS c0..c15 from the same guest matrix block. Only
+// combine cache updates on the owner, with no callbacks or state recording.
+int gta4_d3d9_try_fast_set_wvp(uint32_t dev_va, const float *src) {
+    if (!dev_va || !src || !g_vtbl_device || rd32(dev_va) != g_vtbl_device ||
+        !is_sc_render_thread() || d3d9_sc_is_sb_recording() || g_sb_rec.active ||
+        wvp_overlaps_cache(src)) return 0;
+
+    // Independent writes or a reset can leave different values and valid bits.
+    uint32x4_t eq_vs = {0}, eq_ps = {0};
+    uint32x4_t weights = {1, 2, 4, 8};
+    for (unsigned j = 0; j < 16; j += 4) {
+        uint32x4_t a = vreinterpretq_u32_f32(vld1q_f32(src + j * 4));
+        uint32x4_t b = vreinterpretq_u32_f32(vld1q_f32(src + j * 4 + 4));
+        uint32x4_t c = vreinterpretq_u32_f32(vld1q_f32(src + j * 4 + 8));
+        uint32x4_t d = vreinterpretq_u32_f32(vld1q_f32(src + j * 4 + 12));
+        eq_vs |= weights & wvp_equal4(a, b, c, d, g_cc.vs_f + j);
+        eq_ps |= weights & wvp_equal4(a, b, c, d, g_cc.ps_f + j);
+        weights = vshlq_n_u32(weights, 4);
+    }
+
+    uint32_t vs = vaddvq_u32(eq_vs) & g_cc.vs_valid_f[0];
+    uint32_t ps = vaddvq_u32(eq_ps) & g_cc.ps_valid_f[0];
+    if (vs != 0xffffu) memcpy(g_cc.vs_f, src, 256);
+    if (ps != 0xffffu) memcpy(g_cc.ps_f, src, 256);
+    g_cc.vs_dirty_f[0] |= vs ^ 0xffffu;
+    g_cc.ps_dirty_f[0] |= ps ^ 0xffffu;
+    g_cc.vs_valid_f[0] |= 0xffffu;
+    g_cc.ps_valid_f[0] |= 0xffffu;
+    g_stat_const_writes += 32;
+    g_stat_const_skipped += __builtin_popcount(vs) + __builtin_popcount(ps);
+    return 1;
+}
+#endif
+
+#ifdef FOLD_WVP_LAB
+uint64_t gta4_wvp_lab_epoch(void) {
+    return __atomic_load_n(&g_wvp_epoch, __ATOMIC_ACQUIRE);
+}
+
+fold_wvp_stamp gta4_wvp_lab_stamp(void) {
+    if (!is_sc_render_thread() || d3d9_sc_is_sb_recording() || g_sb_rec.active)
+        return (fold_wvp_stamp){0};
+    return (fold_wvp_stamp){gta4_wvp_lab_epoch(),
+                            g_stat_const_writes, g_stat_const_skipped, g_stat_const_flushes};
+}
+
+// Simulate the original two scalar comparisons on a private preimage. Execute
+// the actual pair once. A zero return always means no mutation by the pair.
+int gta4_wvp_lab_check(uint32_t dev, const float *src, fold_wvp_check *result) {
+    fold_wvp_stamp before = gta4_wvp_lab_stamp();
+    if (!before.epoch || !src || !result || wvp_overlaps_cache(src) ||
+        !gta4_d3d9_is_fast_device(dev)) return 0;
+    *result = (fold_wvp_check){0};
+    gta4_shader_const_cache_t expected = g_cc;
+    float data[16][4];
+    memcpy(data, src, sizeof(data));
+    unsigned skipped = 0;
+    for (unsigned ps = 0; ps < 2; ++ps) {
+        float (*dst)[4] = ps ? expected.ps_f : expected.vs_f;
+        uint64_t *valid = ps ? expected.ps_valid_f : expected.vs_valid_f;
+        uint64_t *dirty = ps ? expected.ps_dirty_f : expected.vs_dirty_f;
+        for (unsigned i = 0; i < 16; ++i) {
+            uint32_t bit = 1u << i;
+            if ((*valid & bit) && memcmp(dst[i], data[i], 16) == 0) {
+                ++skipped;
+            } else {
+                memcpy(dst[i], data[i], 16);
+                *valid |= bit;
+                *dirty |= bit;
+                if (ps) result->changed_ps |= bit;
+                else result->changed_vs |= bit;
+            }
+        }
+    }
+    if (!gta4_d3d9_try_fast_set_wvp(dev, src)) return 0;
+    fold_wvp_stamp after = gta4_wvp_lab_stamp();
+    if (after.epoch != before.epoch) {
+        result->errors |= WVP_OWNER;
+        return 1;
+    }
+    if (memcmp(src, data, sizeof(data))) result->errors |= WVP_SOURCE;
+    if (memcmp(g_cc.vs_f, expected.vs_f, sizeof(data)) ||
+        memcmp(g_cc.ps_f, expected.ps_f, sizeof(data))) result->errors |= WVP_BYTES;
+    if (*g_cc.vs_valid_f != *expected.vs_valid_f || *g_cc.ps_valid_f != *expected.ps_valid_f ||
+        *g_cc.vs_dirty_f != *expected.vs_dirty_f || *g_cc.ps_dirty_f != *expected.ps_dirty_f)
+        result->errors |= WVP_MASKS;
+    if (!(result->errors & (WVP_BYTES | WVP_MASKS)) && memcmp(&g_cc, &expected, sizeof(g_cc)))
+        result->errors |= WVP_OTHER;
+    if (after.writes - before.writes != 32 || after.skipped - before.skipped != skipped ||
+        after.flushes != before.flushes) result->errors |= WVP_STATS;
+    // Nothing was submitted to the backend. Repair a bad mirror in place
+    // only if the owner, source and flush boundary are still the same.
+    if (result->errors && !(result->errors & WVP_SOURCE) && after.flushes == before.flushes) {
+        g_cc = expected;
+        g_stat_const_writes = before.writes + 32;
+        g_stat_const_skipped = before.skipped + skipped;
+    }
+    return 1;
+}
+#endif
+
 int gta4_d3d9_try_fast_set_const_i(int is_ps, uint32_t dev_va, uint32_t reg_idx, const int32_t *src, uint32_t cnt) {
     if (__builtin_expect(!dev_va || !g_vtbl_device || !src, 0)) return 0;
     if (__builtin_expect(rd32(dev_va) != g_vtbl_device, 0)) return 0;
