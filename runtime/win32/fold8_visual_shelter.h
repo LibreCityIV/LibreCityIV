@@ -3,7 +3,15 @@
  * No script handle requests, model loads or promotion of dummies.
  * The optional glass check below is separate from the walking samples. */
 
+struct fold_shelter_site {
+    uint32_t model;
+    float x,y,z,bay,probe_z;
+};
+static const struct fold_shelter_site fold_shelter_119={
+    0xd52508a6u,130.8008f,895.4729f,13.711f,1.85f,15.10f /* bm_busstop7 */
+};
 static struct {
+    struct fold_shelter_site site;
     uint32_t object, handle;
     int retried, last_list, last_ref, probed;
 } fold_shelter_seen;
@@ -42,8 +50,9 @@ static void fold_shelter_filter(uint32_t obj, uint32_t ms) {
 }
 
 static int fold_shelter_pool(uint32_t ms, uint32_t pool, int dummy) {
-    const uint32_t model=0xd52508a6u; /* bm_busstop7 */
-    if (!fold_trip_readable(pool,16)) return 0;
+    const struct fold_shelter_site *site=&fold_shelter_seen.site;
+    const uint32_t model=site->model;
+    if (!model || !fold_trip_readable(pool,16)) return 0;
     uint32_t base=rd32(pool), tags=rd32(pool+4), n=rd32(pool+8), step=rd32(pool+12);
     if (!base || !n || n>65536 || step<0x30 || !fold_trip_readable(tags,n) ||
         (uint64_t)n*step>UINT32_MAX-base || !fold_trip_readable(base,n*step)) return 0;
@@ -74,7 +83,7 @@ static int fold_shelter_pool(uint32_t ms, uint32_t pool, int dummy) {
         if (m && !fold_trip_readable(m,0x40)) continue;
         uint32_t pos=m ? m+0x30 : obj+0x10;
         float px=rdf32(pos), py=rdf32(pos+4), pz=rdf32(pos+8);
-        float dx=px-130.8008f, dy=py-895.4729f, dz=pz-13.711f;
+        float dx=px-site->x, dy=py-site->y, dz=pz-site->z;
         if (!(dx*dx+dy*dy+dz*dz<1.f)) continue;
         if (chosen) {
             PASS953_LOG("shelter_instance ms=%u state=ambiguous model=%08x",ms,model);
@@ -101,10 +110,12 @@ static int fold_shelter_pool(uint32_t ms, uint32_t pool, int dummy) {
     return 1;
 }
 
-static void fold_shelter_observe(struct fold_drive_call *d, uint32_t ms) {
+static void fold_shelter_observe_at(struct fold_drive_call *d, uint32_t ms,
+                                    const struct fold_shelter_site *site) {
     /* Prefer a live CObject. CE 014E89A0 walks the second pool with the
      * same tag rule. Its CDummyObject key is local to that pool and must
      * never reach any object native, contact probe or throw. */
+    fold_shelter_seen.site=*site;
     fold_shelter_seen.object=0;
     fold_shelter_seen.retried=0;
     fold_shelter_seen.probed=0;
@@ -112,7 +123,11 @@ static void fold_shelter_observe(struct fold_drive_call *d, uint32_t ms) {
     if (d && !d->failed &&
         (fold_shelter_pool(ms,rd32(GVA(0x01FC2C60u)),0) ||
          fold_shelter_pool(ms,rd32(GVA(0x01FFD9ECu)),1))) return;
-    PASS953_LOG("shelter_instance ms=%u state=unavailable model=d52508a6",ms);
+    PASS953_LOG("shelter_instance ms=%u state=unavailable model=%08x",ms,site->model);
+}
+
+static void fold_shelter_observe(struct fold_drive_call *d, uint32_t ms) {
+    fold_shelter_observe_at(d,ms,&fold_shelter_119);
 }
 
 /* Optional between the two observations, just after shelter_walk. Sample
@@ -120,9 +135,10 @@ static void fold_shelter_observe(struct fold_drive_call *d, uint32_t ms) {
  * The collision list and the extra CE reference are separate evidence. */
 static inline void fold_shelter_step(struct fold_drive_call *d, uint32_t ms) {
     const float *p=fd_state.pos;
+    const struct fold_shelter_site *site=&fold_shelter_seen.site;
     if (!d || d->failed) return;
-    if (!(fabsf(p[0]-130.8008f)<1.8f && fabsf(p[1]-895.4729f)<4.6f &&
-          fabsf(p[2]-14.71f)<1.5f)) {
+    if (!(fabsf(p[0]-site->x)<1.8f && fabsf(p[1]-site->y)<4.6f &&
+          fabsf(p[2]-(site->z+1.f))<1.5f)) {
         fold_shelter_seen.last_list=-2;
         return;
     }
@@ -254,16 +270,17 @@ static void fold_shelter_materials(uint32_t ms) {
                 ms,id[0],id[1],id[2],id[3]);
 }
 
-/* Once per observation, test the centre post and the second bay on
- * each side. Ending at the middle plane avoids hitting the far wall
- * through an open entrance. */
+/* Once per observation, test the centre and two flanking positions.
+ * Ending at the middle plane avoids hitting the far wall through an
+ * open entrance. */
 static inline void fold_shelter_glass(struct fold_drive_call *d, uint32_t ms) {
     if (!d || d->failed || !fold_shelter_seen.object || fold_shelter_seen.probed) return;
     fold_shelter_seen.probed=1;
     fold_shelter_materials(ms);
     uint32_t handle=fold_shelter_seen.handle;
+    const struct fold_shelter_site *site=&fold_shelter_seen.site;
     for (int bay=-1;bay<=1;bay++) for (int east=0;east<=1;east++) {
-        float x=130.8008f, y=895.4729f+bay*1.85f, z=15.10f;
+        float x=site->x, y=site->y+bay*site->bay, z=site->probe_z;
         struct fold_shelter_hit hit;
         int result=fold_shelter_ray(d,x+(east ? 1.5f : -1.5f),y,z,x,y,z,&hit);
         if (result!=1) {
