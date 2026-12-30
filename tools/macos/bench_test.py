@@ -109,6 +109,14 @@ class BenchTest(unittest.TestCase):
             events["shelter_instance"] = [obj, {**obj, "ms":15080, **change}]
             return duel.city_result(events, "along", "shelter", 0)["shelter_side"]
         self.assertEqual(verify(), -1)
+        wet = dict(events, city_start=[dict(events["city_start"][0], mode="1")],
+                   shelter_drips=[dict(ms=55, started="1", x="129.8708", y="896.7229", roof_z="16.21")],
+                   shelter_drips_end=[dict(active="1", cleared="1")])
+        self.assertTrue(duel.city_result(wet, "along", "shelter", 1)["started_drips"])
+        for bad in (dict(shelter_drips=[]), dict(shelter_drips_end=[]),
+                    dict(shelter_drips=[dict(wet["shelter_drips"][0], x="131.7308")])):
+            with self.assertRaises(ValueError):
+                duel.city_result({**wet, **bad}, "along", "shelter", 1)
         events["city_pos"][-1]["x"] = 133.8
         with self.assertRaisesRegex(ValueError, "discontinuous"):
             verify()

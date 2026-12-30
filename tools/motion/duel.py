@@ -196,7 +196,7 @@ def input_hooks(symbols, mode, adaptive):
 
 
 OPPONENTS = {"factory": "M_M_FACTORY_01", "bouncer": "M_Y_BOUNCER_01", "builder": "M_Y_CONSTRUCT_01"}
-CITY_LIMITS = {"stride": 31, "sign": 4, "rain": 127, "shelter": 0}
+CITY_LIMITS = {"stride": 31, "sign": 4, "rain": 127, "shelter": 1}
 
 
 def city_result(events, street, name, mode, *, hands_on=False, sunset=False):
@@ -291,6 +291,20 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False):
                             any(p["ms"] <= r["ms"] and p["handle"] == r["handle"] for p in physical))),
                           "invalid bus shelter contact")
         summary["listed_contact"] = any(r.get("list") == "1" for r in contacts)
+        drips, stops = events.get("shelter_drips", []), events.get("shelter_drips_end", [])
+        if mode == 1:
+            bench.require(len(stops) == 1 and stops[0]["cleared"] == "1" and len(drips) <= 1,
+                          "incomplete shelter emitter cleanup")
+            for r in drips:
+                lip = 130.8008 + (.93 if street == "across" else -.93)
+                bench.require(any(p["ms"] == r["ms"] for p in physical) and r["started"] in ("0","1")
+                              and abs(float(r["x"])-lip) < .02 and abs(float(r["y"])-896.7229) < .02
+                              and 16.05 <= float(r["roof_z"]) <= 16.35, "unexpected roof position")
+            summary["started_drips"] = bool(drips and drips[0]["started"] == "1")
+            bench.require(stops[0]["active"] == "0" or
+                          (stops[0]["active"] == "1" and summary["started_drips"]), "unknown shelter emitter")
+        else:
+            bench.require(not drips and not stops, "unexpected shelter emitter in control")
     if name == "rain":
         hits = events.get("rain_splash", [])
         approach = events.get("rain_glance", [])
@@ -567,7 +581,8 @@ if __name__ == "__main__":
                                        "play", *CITY_LIMITS), default="close", help="play gives control to the player in a visible window")
     p.add_argument("--city-mode", type=int, help="stride bits 1 stop, 2 curb, 4 turn, 8 breathing, 16 arms. "
                    "Sign 0 off, 1 fixed, 2 mounted, 3 free, 4 miss. Rain bits 1 gust, 2 spray, 4 wake, "
-                   "8 look, 16 IV wet reflections and contact ripples, 32 tyre plume, 64 early look with 8")
+                   "8 look, 16 IV wet reflections and contact ripples, 32 tyre plume, 64 early look with 8. "
+                   "Shelter 0 original, 1 roof drips")
     p.add_argument("--street", choices=("along", "across"), help="IV camera and normal targeting at 960 x 540")
     p.add_argument("--opponent", choices=OPPONENTS, default="factory")
     p.add_argument("--wave", action="store_true", help="save the game's OpenAL mix in the private take")

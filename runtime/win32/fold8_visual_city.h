@@ -4,6 +4,7 @@
 #include "../motion/ce_stride.h"
 #include "fold8_visual_sign.h"
 #include "fold8_visual_shelter.h"
+#include "../weather/iv_shelter_drips.h"
 
 #ifdef GTA4_MAC_MODS
 #include <libproc.h>
@@ -143,6 +144,11 @@ static void city_input(float x, float y, int run) {
 }
 
 static void city_release(struct fold_drive_call *d) {
+    if (city.scene==CITY_SHELTER && city.mode==1) {
+        int started=!!shelter_drips.fx;
+        gta4_shelter_drips_release(d);
+        PASS953_LOG("shelter_drips_end active=%d cleared=%d",started,!d->failed && !shelter_drips.fx);
+    }
     shelter_leave(d);
     if (!city.scene) return;
     if (!city.play && city.scene==CITY_STRIDE) city_input(0,0,0);
@@ -211,7 +217,7 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
         else if (!strcmp(name,"sign") && city.mode<=4) city.scene=CITY_SIGN;
         else if (!strcmp(name,"rain") && city.mode<=127 &&
                  (!(city.mode&64) || (city.mode&8))) city.scene=CITY_RAIN;
-        else if (!strcmp(name,"shelter") && !city.mode) city.scene=CITY_SHELTER;
+        else if (!strcmp(name,"shelter") && city.mode<=1) city.scene=CITY_SHELTER;
         else {fold_drive_fail("city-name");return;}
         const char *input=getenv("GTA4_MAC_DUEL_INPUT");
         city.play=input && !strcmp(input,"play");
@@ -263,6 +269,8 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
     if (city.scene==CITY_SHELTER) {
         shelter_walk(d,ms,t);
         fold_shelter_step(d,ms);
+        fold_shelter_glass(d,ms);
+        if (city.mode==1) gta4_shelter_drips_step(d,duel.across);
     }
 #ifdef GTA4_MAC_MODS
     if (!city.usage || ms-city.usage>=1000 || t>=limit) {
@@ -282,7 +290,10 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
         city.previous=ms;
     }
     if (t>=limit) {
-        if (city.scene==CITY_SHELTER) fold_shelter_observe(d,ms);
+        if (city.scene==CITY_SHELTER) {
+            fold_shelter_observe(d,ms);
+            fold_shelter_glass(d,ms);
+        }
 #ifdef GTA4_MAC_MODS
         gta4_win32_mod_selection_report();
 #endif
