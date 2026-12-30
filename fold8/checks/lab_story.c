@@ -50,8 +50,9 @@ static unsigned warning, presses, selected;
 enum { ORIGINAL, BACK_OK, HIDDEN, WRONG_OWNER, FAR_AWAY, EARLY_WIN, LOST_CONTROL,
        RIDER_GONE, NEW_TASK, WENT_DARK, MID_WIN, NO_WIN, FAILED, STILL_MARKED };
 static unsigned back, departure, reached;
-enum { SAME, RECYCLED, RECREATED, OLD_LIVE, TWO_ROMANS, NO_WALK, NO_HANDOFF, FOREIGN_RETURN,
-       STAYS_LOCKED, SECOND_SWAP, OFFSITE, IN_VEHICLE };
+enum { SAME, RECYCLED, RECREATED, ENTERING, ENTER_LINKED, OLD_LIVE, TWO_ROMANS, NO_WALK,
+       NO_HANDOFF, FOREIGN_RETURN, STAYS_LOCKED, SECOND_SWAP, OFFSITE, IN_VEHICLE,
+       FOREIGN_LINK, ALREADY_SEATED, NEW_AT_SEAT, CHANGED_CAB };
 static unsigned change, rider;
 static uint32_t actor(void) {return rd32(POOL)+(rider>>8)*rd32(POOL+12);}
 enum { PASSED_STAT=0x1c479c8, FAILED_STAT=0x1c479cc, BACK_ICON=0x30003 };
@@ -212,7 +213,7 @@ void dispatch(CPU *c,uint32_t va) {
 #ifdef PROBE_STORY
             L_0152FC80(c);return;
 #else
-            wr32(ret,!(rd8(actor()+0x26c)&4));break;
+            wr32(ret,!(rd8(actor()+0x26c)&4) && !rd32(OTHER_BRAIN+0x2e0));break;
 #endif
         }
         if (warning && (rd32(a)>>8)>=29) {
@@ -286,7 +287,10 @@ void dispatch(CPU *c,uint32_t va) {
         assert(rd32(a+4)==2 && rd32(VEHICLE+0xf5c));wr32(rd32(a+8),rider);break;
     case FD_CAB_MODEL: wr32(rd32(a+4),rd32(PED_MODEL+0x3c));break;
     case FD_GET_DRIVER_OF_CAR: wr32(rd32(a+4),HANDLE);break;
-    case FD_IS_CHAR_SITTING_IN_CAR: wr32(ret,rd32(a)==HANDLE || rd32(a)==rider || rd32(a+4)==WILLARD);break;
+    case FD_IS_CHAR_SITTING_IN_CAR:
+        wr32(ret,rd32(a)==HANDLE || rd32(a+4)==WILLARD ||
+             (rd32(a)==rider && (rd8(actor()+0x26c)&4) && rd32(actor()+0xb30)==VEHICLE &&
+              !rd32(OTHER_BRAIN+0x2e0)));break;
 #endif
     case FD_SET_CHAR_COORDINATES_NO_OFFSET: case FD_CREATE_CAR: case FD_SET_RANDOM_SEED:
     case FD_FORCE_WEATHER_NOW: case FD_FORCE_TIME_OF_DAY: case FD_MARK_CAR_AS_NO_LONGER_NEEDED: abort();
@@ -403,9 +407,22 @@ static void replace_roman(void) {
     if (change!=OLD_LIVE) wr8(TAGS+2,0x88);
     if (actor()!=OTHER) memcpy(GTA4_PTR(actor()),GTA4_PTR(OTHER),0x1000);
     if (change==OFFSITE) wrf32(RIDER_MATRIX+0x30,car[0]+25.f);
-    if (change==IN_VEHICLE) wr8(actor()+0x26c,4);
+    if (change==IN_VEHICLE || change==ENTER_LINKED || change==FOREIGN_LINK || change==ALREADY_SEATED)
+        wr8(actor()+0x26c,4);
+    if (change==ENTER_LINKED || change==ALREADY_SEATED) wr32(actor()+0xb30,VEHICLE);
+    if (change==FOREIGN_LINK) wr32(actor()+0xb30,SEDAN);
     wr8(TAGS+(rider>>8),rider&255);
     register_item(2,rider,change==FOREIGN_RETURN ? THREAD : MISSION_THREAD);
+    if (change==ENTERING || change==ENTER_LINKED) {
+        /* CE rejects ON_FOOT throughout 0x2de, even before a vehicle
+         * link or a seat exists. Keep the task until the seat poll. */
+        wr32(OTHER_BRAIN+0x2e0,0x426000);wr32(0x426004,0x2de);
+#ifdef PROBE_STORY
+        CPU tmp=cpu;
+        push32(&tmp,rider);push32(&tmp,0x0efffffe);L_01538E10(&tmp);
+        assert(!(tmp.eax&255) && tmp.esp==cpu.esp-4);
+#endif
+    }
     if (change==TWO_ROMANS) {
         memcpy(GTA4_PTR(actor()+0x1000),GTA4_PTR(OTHER),0x1000);
         wr8(TAGS+34,8);register_item(2,0x2208,MISSION_THREAD);
@@ -484,6 +501,11 @@ static void lookout(unsigned elapsed) {
         if (warning==OTHER_VOICE) memcpy(GTA4_PTR(AUDIO+0x2e78),"Other",6);
         if (change && dt==(change==NO_WALK ? 5000 : 4200)) replace_roman();
         if (warning!=NO_RETURN && dt>=5000) {
+            wr32(OTHER_BRAIN+0x2e0,0);
+            if (change==NEW_AT_SEAT && dt==5000) {
+                ++rider;wr8(TAGS+33,10);register_item(2,rider,MISSION_THREAD);
+            }
+            if (change==CHANGED_CAB) wr8(VEH_TAG+4,2);
             wr32(VEHICLE+0xf5c,actor());wr8(actor()+0x26c,4);wr32(actor()+0xb30,VEHICLE);
         }
     }
@@ -733,7 +755,7 @@ static void attempt(enum trial_story mode, const char *result) {
         assert(!!tasks==(mode==RIDE || mode>=STOPPED));
         if (back) {
             assert(!!departure==((back==BACK_OK || back>=LOST_CONTROL) &&
-                                 (change<=RECREATED || change==SECOND_SWAP)));
+                                 (change<=ENTER_LINKED || change==SECOND_SWAP)));
             assert(cleared==(back==RIDER_GONE || back==WENT_DARK || back==MID_WIN || change==SECOND_SWAP));
         } else assert(cleared==(tasks && mode!=REPLACED && !arrived));
     } else assert(cleared==(mode==STUCK || mode==JUMP || path==NO_MORE || path==LIMITED || path==UNSAFE));
@@ -757,7 +779,7 @@ static void attempt(enum trial_story mode, const char *result) {
                                     warning==OTHER_UI || warning==TWO_ROWS || warning==FOREIGN_NAME ||
                                     warning==WRONG_PAGE || warning==WRONG_LOCALE ? 3 : 4));
         if ((mode==RIDE && transition<=LOAD) || (mode==DROP && phone<=SWAPPED && fast<STALE_SKIP &&
-            (warning<=WARN || warning==PHONE_BANK) && back<=BACK_OK && change<=RECREATED)) {
+            (warning<=WARN || warning==PHONE_BANK) && back<=BACK_OK && change<=ENTER_LINKED)) {
             f=fopen("fold-drive.csv","r");
             unsigned n=0,m=0,a=0,left=0,gaps=0;
             unsigned ring=0,press=0,talk=0,end=0;
@@ -996,6 +1018,8 @@ int main(void) {
     warning=WARN;attempt(DROP,"OK Roman2 passed 253=2 254=3 ");
     change=RECYCLED;attempt(DROP,"OK Roman2 passed 253=2 254=3 ");
     change=RECREATED;attempt(DROP,"OK Roman2 passed 253=2 254=3 ");
+    change=ENTERING;attempt(DROP,"OK Roman2 passed 253=2 254=3 ");
+    change=ENTER_LINKED;attempt(DROP,"OK Roman2 passed 253=2 254=3 ");
     change=OLD_LIVE;attempt(DROP,"FAIL cab-swap\n");
     change=TWO_ROMANS;attempt(DROP,"FAIL cab-swap\n");
     change=NO_WALK;attempt(DROP,"FAIL cab-swap\n");
@@ -1005,6 +1029,10 @@ int main(void) {
     change=SECOND_SWAP;attempt(DROP,"FAIL cab-swap\n");
     change=OFFSITE;attempt(DROP,"FAIL cab-swap\n");
     change=IN_VEHICLE;attempt(DROP,"FAIL cab-swap\n");
+    change=FOREIGN_LINK;attempt(DROP,"FAIL cab-swap\n");
+    change=ALREADY_SEATED;attempt(DROP,"FAIL cab-swap\n");
+    change=NEW_AT_SEAT;attempt(DROP,"FAIL cab-swap\n");
+    change=CHANGED_CAB;attempt(DROP,"FAIL cab-car\n");
     change=SAME;
     back=HIDDEN;attempt(DROP,"FAIL back-no-goal\n");
     back=WRONG_OWNER;attempt(DROP,"FAIL back-no-goal\n");
