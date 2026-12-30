@@ -214,7 +214,9 @@ static void witness(void) {
     road_wet = 1;
     assert(passing(CAR, ROAD, 8.5f, 4, 140));
     for (unsigned m = 96; m <= 98; m++) {
-        wr32(WHEEL+0xd8, m);
+        /* One water FX hash spans puddles and open water. The wheel
+         * carries packed flags above the material byte in both cases. */
+        wr32(WHEEL+0xd8, 0x120000u | m);
         assert(passing(CAR, WATER_FX, 8.5f, 4, 140) == (m != 98));
     }
     /* Front wheel 1.3 m ahead of the axle midpoint. The spray turns
