@@ -1,5 +1,5 @@
 #pragma once
-/* Only entered by ride2 after a live Roman2 intro. The script owns the
+/* Only entered by ride2/drop2 after a live Roman2 intro. The script owns the
  * car, passenger and destination. Never create or release any of them. */
 enum fold_cab_native {
     FD_CAB_BLIP_TYPE = 0x0151C7C0, /* 6A9E5CE5 */
@@ -90,6 +90,7 @@ static uint32_t fold_cab_passenger(struct fold_drive_call *d, uint32_t vehicle) 
                 /* 01553DD0 issues 0xb. The task can finish before
                  * the first occupied sample. Observe, never assign. */
                 if (!story.roman) {
+                    story.rider=p;
                     wr32(out,UINT32_MAX);
                     FD(STORY_TASK,h,0xb,out);
                     if (rd32(out)==1) story.boarding=h;
@@ -135,6 +136,72 @@ static void fold_cab_release(struct fold_drive_call *d) {
         FD(CLEAR_CHAR_TASKS,ped);
 }
 
+/* drop2 keeps the original drive. Once the verified pair reaches the
+ * marked stop, the mission can take control and end the drive task.
+ * A vacant seat alone is not evidence that Roman got out alive. */
+static void fold_cab_drop(struct fold_drive_call *d, uint64_t now, uint32_t v,
+                          uint32_t passenger, int control) {
+    struct fold_drive_state *s=&fd_state;
+    float p[3];
+    uint32_t goal=fold_cab_blip(d,4,p);
+    if (goal && (goal!=s->goal || !(fold_drive_distance(p,story.target)<1.f))) {
+        fold_drive_fail("cab-goal-changed");return;
+    }
+    float range=fold_drive_distance(s->pos,story.target);
+    if (story.phase==CAB_MOVED) {
+        if (!goal) {fold_drive_fail("cab-goal-lost");return;}
+        if (!fold_cab_active(d,0xf)) {fold_drive_fail("cab-task");return;}
+        if (range>8.f) {
+            if (!s->stopped || fold_drive_distance(s->stop_pos,s->pos)>=23.f) {
+                s->stopped=now;
+                memcpy(s->stop_pos,s->pos,12);
+            } else if (now-s->stopped>78000) fold_drive_fail("cab-stalled");
+            return;
+        }
+        story.phase=CAB_STOP;
+        s->stable=0;
+        s->deadline=now+60000;
+    }
+    if (!control || !goal || !passenger) s->tasked=0;
+    if (range>10.f) {fold_drive_fail("cab-overshoot");return;}
+    if (passenger || goal || range>8.f || s->speed>=.5f ||
+        !FD(IS_VEHICLE_ON_ALL_WHEELS,s->car) || FD(IS_CAR_WAITING_FOR_WORLD_COLLISION,s->car)) {
+        s->stable=0;return;
+    }
+    /* No longer listed by Roman2 does not prove removal. Check the
+     * original handle directly as in 012914F0 and 015222E0. */
+    uint32_t b=rd32(GVA(0x01B1F6F8u)+(s->goal&65535)*4);
+    if (b && (!fold_trip_readable(b,9) || (rd16(b)==(s->goal>>16) && rd8(b+8)))) {
+        fold_drive_fail("cab-goal-state");return;
+    }
+    uint32_t h=story.roman, out=d->ctx+96;
+    if (fold_cab_entity(0,story.rider)!=h || !fold_trip_readable(rd32(story.rider+0x224),0x2ef) ||
+        !FD(DOES_CHAR_EXIST,h) || FD(IS_CHAR_DEAD,h) ||
+        fold_drive_out(d,FD_CAB_MODEL,h)!=0x89395fc9u) {
+        fold_drive_fail("cab-rider");return;
+    }
+    /* 01538E10 also rejects entering/exiting. Only then does 01536740
+     * report the ped's own position instead of the vehicle's. */
+    if (impact_out(d,FD_IMPACT_PASSENGERS,s->car) || !FD(IS_CHAR_ON_FOOT,h)) {
+        s->stable=0;return;
+    }
+    for (unsigned i=0;i<rd8(v+0x1070);i++) if (rd32(v+0xf54+4*i)) {
+        s->stable=0;return;
+    }
+    FD(GET_CHAR_COORDINATES,h,out,out+4,out+8);
+    float at[]={rdf32(out),rdf32(out+4),rdf32(out+8)};
+    float gap=fold_drive_distance(s->pos,at);
+    if (!(gap>=1.f && gap<20.f)) {s->stable=0;return;}
+    if (++s->stable>=3) {
+#if defined(__ANDROID__)
+        __android_log_print(ANDROID_LOG_INFO,"FoldDrive",
+            "drop2 exit range=%.2f gap=%.2f control=%d",range,gap,control);
+#endif
+        story.phase=CAB_LEFT;
+        s->story_started=1;
+    }
+}
+
 /* No input during the cinematic. CSV positions after "board" are of
  * the tagged mission vehicle, including the stationary boarding period. */
 static int fold_cab_step(struct fold_drive_call *d, uint64_t now, int playing) {
@@ -147,7 +214,8 @@ static int fold_cab_step(struct fold_drive_call *d, uint64_t now, int playing) {
     if (!fold_trip_ped(s->id,&ped) || ped!=s->ped || rd32(GVA(0x019C6F14u))!=s->id ||
         !FD(DOES_CHAR_EXIST,ped) || FD(IS_CHAR_DEAD,ped) || FD(IS_CHAR_IN_WATER,ped) ||
         FD(IS_WANTED_LEVEL_GREATER,s->id,0)) {fold_drive_fail("cab-player");return -1;}
-    if (!FD(IS_PLAYER_CONTROL_ON,s->id) || FD0(IS_INTERIOR_SCENE)) {
+    int control=!!FD(IS_PLAYER_CONTROL_ON,s->id);
+    if ((!control && story.phase!=CAB_STOP) || FD0(IS_INTERIOR_SCENE)) {
         if (story.phase!=CAB_CUT) fold_drive_fail("cab-control");
         return -1;
     }
@@ -175,7 +243,7 @@ static int fold_cab_step(struct fold_drive_call *d, uint64_t now, int playing) {
     fold_drive_position(d,1);
     s->speed=fold_drive_scalar(d,FD_GET_CAR_SPEED);
     uint32_t driver=rd32(v+0xf50), passenger=fold_cab_passenger(d,v);
-    if (s->error || !fold_cab_owned(car,passenger)) return -1;
+    if (s->error || !fold_cab_owned(car,story.phase==CAB_STOP ? story.roman : passenger)) return -1;
     if (story.phase==CAB_FIND) {
         if (driver || fold_drive_distance(player,s->pos)>25 || s->speed>=.3f ||
             fold_cab_active(d,0xc) || s->error) {fold_drive_fail("cab-occupied");return -1;}
@@ -190,11 +258,11 @@ static int fold_cab_step(struct fold_drive_call *d, uint64_t now, int playing) {
                    fold_drive_out(d,FD_GET_DRIVER_OF_CAR,car)!=ped)) {
         fold_drive_fail("cab-driver");return -1;
     }
-    if (!driver || !FD(IS_CHAR_SITTING_IN_CAR,ped,car) || !passenger) {
+    if (!driver || !FD(IS_CHAR_SITTING_IN_CAR,ped,car) || (!passenger && story.phase!=CAB_STOP)) {
         if (story.phase!=CAB_BOARD) fold_drive_fail("cab-lost");
         return 1;
     }
-    if (story.roman && story.roman!=passenger) {fold_drive_fail("cab-swap");return -1;}
+    if (story.roman && passenger && story.roman!=passenger) {fold_drive_fail("cab-swap");return -1;}
     if (story.phase==CAB_BOARD) {
         s->tasked=0;
         story.roman=passenger;
@@ -215,21 +283,31 @@ static int fold_cab_step(struct fold_drive_call *d, uint64_t now, int playing) {
         FD(TASK_CAR_DRIVE_TO_COORD_NOT_AGAINST_TRAFFIC,ped,car,
            FD_F(p[0]),FD_F(p[1]),FD_F(p[2]),FD_F(10.f),0,0x8cd0264cu,1,FD_F(4.f),0);
         memcpy(story.anchor,s->pos,12);
+        memcpy(story.target,p,12);
+#if defined(__ANDROID__)
+        if (s->story==STORY_DROP) __android_log_print(ANDROID_LOG_INFO,"FoldDrive",
+            "drop2 target %.2f,%.2f,%.2f range=%.2f",p[0],p[1],p[2],range);
+#endif
         s->tasked=0xf;
         s->stable=0;
         story.phase=CAB_DRIVE;
         s->deadline=now+45000;
     } else {
-        if (!fold_cab_active(d,0xf)) {fold_drive_fail("cab-task");return -1;}
-        if (fold_cab_blip(d,4,NULL)!=s->goal) {fold_drive_fail("cab-goal-lost");return -1;}
         if (fold_drive_distance(s->previous,s->pos)>1.f+.025f*(now-s->sample)) {
             fold_drive_fail("cab-jump");return -1;
         }
+        if (story.phase>=CAB_MOVED) {
+            fold_cab_drop(d,now,v,passenger,control);
+            return control;
+        }
+        if (!fold_cab_active(d,0xf)) {fold_drive_fail("cab-task");return -1;}
+        if (fold_cab_blip(d,4,NULL)!=s->goal) {fold_drive_fail("cab-goal-lost");return -1;}
         if (story.drive_task && s->speed>=2.f && FD(IS_VEHICLE_ON_ALL_WHEELS,car)) ++s->stable;
         else s->stable=0;
         if (s->stable>=5 && fold_drive_distance(story.anchor,s->pos)>=20.f) {
             story.phase=CAB_MOVED;
-            s->story_started=1;
+            if (s->story==STORY_DROP) s->deadline=now+240000;
+            else s->story_started=1;
         }
     }
     return 1;
