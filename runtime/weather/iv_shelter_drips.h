@@ -18,11 +18,17 @@ static inline uint32_t gta4_shelter_drips_start(struct fold_drive_call *d,
         !isfinite(x) || !isfinite(y) || !isfinite(z) ||
         !gta4_dispatch_lookup(FD_START_PTFX) || !gta4_dispatch_lookup(FD_STOP_PTFX)) return 0;
 
-    /* sign.ide gives a half-width of .906 m and a height of 2.562 m.
-     * Verify the lip on both sides of that boundary. Stay out of the
-     * walker's path and use the actual roof height, including after rain. */
+    /* The shelter observation already matched the live model. Aim 2 cm
+     * beyond the sign.ide half-width (.728 m in queens_m, .906 m in
+     * manhat08). Verify both sides even with a replacement WFT. */
+    float offset;
+    switch (fold_shelter_seen.site.model) {
+        case 0x4bca75efu: offset=.75f; break; /* bm_busstop5 */
+        case 0xd52508a6u: offset=.93f; break; /* bm_busstop7 */
+        default: return 0;
+    }
     float side = from_east ? 1.f : -1.f;
-    float in = x + side*.81f, out = x + side*.97f;
+    float in = x + side*(offset-.12f), out = x + side*(offset+.04f);
     y += 1.25f;
     /* The road query (mask 6) excludes the live shelter (type 0x80).
      * Require that very body inside and a clean miss outside. A foreign
@@ -37,7 +43,7 @@ static inline uint32_t gta4_shelter_drips_start(struct fold_drive_call *d,
      * handle for cleanup. The guest context leaves bytes 96..127 free. */
     static const char name[] = "ambient_water_drips";
     memcpy(GTA4_PTR(d->ctx+96),name,sizeof(name));
-    float lip=x+side*.93f;
+    float lip=x+side*offset;
     uint32_t fx=FD(START_PTFX,d->ctx+96,FD_F(lip),FD_F(y),FD_F(roof.z-.06f),
                    0,0,0,FD_F(1.f));
 #ifdef PASS953_LOG

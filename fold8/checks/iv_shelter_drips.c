@@ -8,11 +8,11 @@ uint8_t *g_gta4_mem_base;
 uint32_t g_image_delta;
 static int starts, stops, registered, rays, side, missing;
 static int inside, outside;
-static float height;
+static float height, lip=.93f;
 static uint32_t handle;
 struct fold_drive_call { uint32_t ctx; int failed; };
 enum { OBJECT=0x20000, MATRIX=0x23000 };
-static struct { uint32_t object,handle; } fold_shelter_seen;
+static struct { uint32_t object,handle; struct { uint32_t model; } site; } fold_shelter_seen;
 static uint32_t pass953_object(uint32_t pool, uint32_t key) {
     return pool==3 && key==19715 ? OBJECT : 0;
 }
@@ -23,8 +23,8 @@ struct fold_shelter_hit { float z; };
 static int fold_shelter_ray(struct fold_drive_call *d, float x, float y, float z,
                             float ex, float ey, float ez, struct fold_shelter_hit *p) {
     assert(!d->failed && x==ex && y==ey && z==5.8f && ez==5.25f && y==21.25f);
-    int inner=x==10+side*.81f;
-    assert(inner || x==10+side*.97f);
+    int inner=x==10+side*(lip-.12f);
+    assert(inner || x==10+side*(lip+.04f));
     ++rays;
     p->z=height;
     return inner ? inside : outside;
@@ -54,7 +54,7 @@ static uint32_t call(uint32_t ctx, int va, const uint32_t *args, unsigned count)
 void L_01430B90(CPU *c) {
     uint32_t sp=c->esp,p=rd32(sp+12),r=rd32(sp+16);
     assert(rd32(sp+4)==0x35f1dfd1 && !rd32(sp+8)); /* ambient_water_drips */
-    assert(rdf32(p)==10+side*.93f && rdf32(p+4)==21.25f && rdf32(p+8)==5.5f-.06f);
+    assert(rdf32(p)==10+side*lip && rdf32(p+4)==21.25f && rdf32(p+8)==5.5f-.06f);
     assert(!rdf32(r) && !rdf32(r+4) && !rdf32(r+8) && rdf32(sp+24)==1);
     ++starts; c->eax=handle; c->esp+=28;
 }
@@ -73,8 +73,12 @@ static void walk(struct fold_drive_call *d) {
     wr32(0x01FC2C60,3);
     wr32(OBJECT+0x20,MATRIX);
     wrf32(MATRIX+0x30,10); wrf32(MATRIX+0x34,20); wrf32(MATRIX+0x38,3);
-    enum { EXIT, LOST, MISSION, DRY, REPLACED, STALE, ROTATED };
-    for (int end=EXIT;end<=ROTATED;++end) {
+    enum { EXIT, LOST, MISSION, DRY, REPLACED, DUKES, STALE, ROTATED, OTHER };
+    for (int end=EXIT;end<=OTHER;++end) {
+        /* bm_busstop5 in Dukes is only .728 m from centre to lip.
+         * The manhat08 inside ray at .81 m already misses that roof. */
+        lip=end==DUKES ? .75f : .93f;
+        fold_shelter_seen.site.model=end==DUKES ? 0x4bca75ef : end==OTHER ? 0x391bd092 : 0xd52508a6;
         starts=stops=rays=0;
         handle=1;
         wr8(0x01B6923C,0);
@@ -94,7 +98,7 @@ static void walk(struct fold_drive_call *d) {
         if (end==DRY) wrf32(0x01C6DE98,.2f);
         if (end==REPLACED) ++fold_shelter_seen.handle;
         gta4_shelter_drips_step(d,side>0);
-        assert(registered==(end==EXIT));
+        assert(registered==(end==EXIT || end==DUKES));
         gta4_shelter_drips_release(d);
         assert(!registered && stops==active);
     }
@@ -105,6 +109,7 @@ int main(void) {
     assert(g_gta4_mem_base);
     struct fold_drive_call d={0x10000,0};
     for (side=-1;side<=1;side+=2) {
+        fold_shelter_seen.site.model=0xd52508a6;
         wrf32(0x01C6DE98,.69f);
         assert(!gta4_shelter_drips_start(&d,10,20,3,side>0));
         wrf32(0x01C6DE98,1);
