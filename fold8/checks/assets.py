@@ -45,7 +45,7 @@ def group(name):
     return G5 if name == G5 else name.split("/", 1)[0]
 
 
-def scan(root, owner=False, trial=False):
+def scan(root, owner=False, trial=False, *, file_digest=None):
     """Never traverse other projects, user folders or a symlink in the source."""
     selected = GAME + (OWNER if owner else ())
     rows = {}
@@ -55,7 +55,8 @@ def scan(root, owner=False, trial=False):
         if not trial and (path.name == ".DS_Store" or name == G5 and not owner
                           or name.startswith("plugins/") and name.lower().endswith(".log")):
             return
-        require(not path.is_symlink(), f"Symlink: {name}")
+        require(not path.is_symlink() and not (hasattr(path, "is_junction") and path.is_junction()),
+                f"Symlink: {name}")
         require(group(name) in selected, f"Unexpected trial entry: {name}")
         if path.is_dir():
             for child in path.iterdir():
@@ -64,7 +65,7 @@ def scan(root, owner=False, trial=False):
             require(path.is_file(), f"Not a regular file: {name}")
             info = path.stat()
             require(not trial or info.st_nlink == 1, f"Hard link in trial: {name}")
-            rows[name] = [info.st_size, digest(path)]
+            rows[name] = [info.st_size, (file_digest or digest)(path)]
 
     require(root.is_dir() and not root.is_symlink(), "Invalid input directory")
     for path in root.iterdir():

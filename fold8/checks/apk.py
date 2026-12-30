@@ -24,6 +24,7 @@ MAIN = ROOT / "android/app/src/main"
 APP_ID = "com.gta4recomp.fold8"
 LAB_ID = APP_ID + ".lab"
 MOTION_ID = APP_ID + ".motion"
+BUILDER_ID = "org.librecityiv.android"
 ACTIVITY = "com.gta4recomp.MainActivity"
 ANDROID = "{http://schemas.android.com/apk/res/android}"
 TURNIP_SHA256 = "bea4a64ad6bfe0ebf1afeb0904ac8eded7b5a146ddf83aad2877330e172eb3f7"
@@ -186,6 +187,30 @@ def cached_native(args, ndk, tools, build):
     return libs, checksum
 
 
+def configure_native(args, ndk, tools, build, archive):
+    mode, training_id, profile = args.pgo
+    fall = ""
+    if args.counter_fall:
+        import counter_fall
+        fall = counter_fall.android_object(args.counter_fall, archive, tools, build)
+    run("cmake", "-S", MAIN / "cpp", "-B", build, "-G", "Ninja",
+        f"-DCMAKE_TOOLCHAIN_FILE={ndk}/build/cmake/android.toolchain.cmake",
+        "-DANDROID_ABI=arm64-v8a", "-DANDROID_PLATFORM=android-29", "-DANDROID_STL=c++_shared",
+        "-DCMAKE_BUILD_TYPE=Release", "-DGTA4_LINK_RUNTIME=ON",
+        "-DGTA4_BUILDER_MODS=" + ("ON" if getattr(args, "app_id", None) == BUILDER_ID else "OFF"),
+        f"-DGTA4_ENABLE_THINLTO={'ON' if args.thinlto else 'OFF'}",
+        "-DGTA4_IV_WEATHER=" + ("OFF" if args.fixture else "ON"),
+        "-DGTA4_IV_GETUP=" + ("ON" if args.pass953 and not args.fixture else "OFF"),
+        "-DGTA4_IV_DODGE=" + ("ON" if args.melee_dodge else "OFF"),
+        f"-DGTA4_IV_FALL_OBJECT={fall}",
+        "-DGTA4_PASS953=" + ("ON" if args.pass953 else "OFF"),
+        "-DGTA4_LINK_LIFTED_ARCHIVE=ON", f"-DGTA4_LIFTED_ARCHIVE={archive}",
+        f"-DGTA4_GAME_PGO={mode}", f"-DGTA4_GAME_PGO_ID={training_id}",
+        f"-DGTA4_GAME_PROFDATA={profile}",
+        "-DCMAKE_SHARED_LINKER_FLAGS=-Wl,--no-undefined,--thinlto-jobs=4",
+        *(f"-DGTA4_{key}_DIR={args.deps / path}" for key, path in PREFIXES.items()))
+
+
 def native(args, ndk, tools, build):
     build.mkdir(parents=True, exist_ok=True)
     archive = args.archive
@@ -218,25 +243,7 @@ def native(args, ndk, tools, build):
         pgo.check_members(members, symbols, args.pgo)
         print(f"Lifted symbols: {len(addresses)}", flush=True)
 
-    fall = ""
-    if args.counter_fall:
-        import counter_fall
-        fall = counter_fall.android_object(args.counter_fall, archive, tools, build)
-    run("cmake", "-S", MAIN / "cpp", "-B", build, "-G", "Ninja",
-        f"-DCMAKE_TOOLCHAIN_FILE={ndk}/build/cmake/android.toolchain.cmake",
-        "-DANDROID_ABI=arm64-v8a", "-DANDROID_PLATFORM=android-29", "-DANDROID_STL=c++_shared",
-        "-DCMAKE_BUILD_TYPE=Release", "-DGTA4_LINK_RUNTIME=ON",
-        f"-DGTA4_ENABLE_THINLTO={'ON' if args.thinlto else 'OFF'}",
-        "-DGTA4_IV_WEATHER=" + ("OFF" if args.fixture else "ON"),
-        "-DGTA4_IV_GETUP=" + ("ON" if args.pass953 and not args.fixture else "OFF"),
-        "-DGTA4_IV_DODGE=" + ("ON" if args.melee_dodge else "OFF"),
-        f"-DGTA4_IV_FALL_OBJECT={fall}",
-        "-DGTA4_PASS953=" + ("ON" if args.pass953 else "OFF"),
-        "-DGTA4_LINK_LIFTED_ARCHIVE=ON", f"-DGTA4_LIFTED_ARCHIVE={archive}",
-        f"-DGTA4_GAME_PGO={mode}", f"-DGTA4_GAME_PGO_ID={training_id}",
-        f"-DGTA4_GAME_PROFDATA={profile}",
-        "-DCMAKE_SHARED_LINKER_FLAGS=-Wl,--no-undefined,--thinlto-jobs=4",
-        *(f"-DGTA4_{key}_DIR={args.deps / path}" for key, path in PREFIXES.items()))
+    configure_native(args, ndk, tools, build, archive)
     run("cmake", "--build", build, "--target", "gta4recomp", "--parallel", "5")
     print(inspect(ROOT, build.parent, tools, True), flush=True)
     elf = subprocess.check_output([tools / "llvm-readelf", "-SW", build / "libgta4recomp.so"], text=True)
@@ -288,7 +295,10 @@ def check_jni(classes):
     print(f"Checked {len(native)} JNI descriptors and onNativeRumble", flush=True)
 
 
-def frontend(args, tmp, sdk, bt):
+def frontend(args, tmp, sdk, bt, *, release_code=None):
+    release = release_code is not None
+    require(release == (args.app_id == BUILDER_ID) and
+            (not release or (not args.fixture and 0 < release_code <= 2100000000)), "Invalid release profile")
     framework = sdk / "platforms/android-34/android.jar"
     cp, stdlib = kotlin(args.out / "kotlin", args.offline)
     manifest = ET.parse(MAIN / "AndroidManifest.xml")
@@ -300,7 +310,7 @@ def frontend(args, tmp, sdk, bt):
     app = root.find("application")
     app.attrib.pop(ANDROID + "requestLegacyExternalStorage", None)
     label = {APP_ID: "LibreCity IV", LAB_ID: "LibreCity IV · Lab",
-             MOTION_ID: "LibreCity IV · Motion"}[args.app_id]
+             MOTION_ID: "LibreCity IV · Motion", BUILDER_ID: "LibreCity IV"}[args.app_id]
     app.set(ANDROID + "label", "Fold8 · Link test" if args.fixture else label)
     if args.fixture:
         app.set(ANDROID + "testOnly", "true")
@@ -309,14 +319,15 @@ def frontend(args, tmp, sdk, bt):
 
     run(bt / "aapt2", "compile", "--dir", MAIN / "res", "-o", tmp / "res.zip")
     run(bt / "aapt2", "link", "-I", framework, "--manifest", tmp / "AndroidManifest.xml",
-        "--min-sdk-version", "29", "--target-sdk-version", "34", "--debug-mode",
-        "--version-code", "1", "--version-name", "fixture" if args.fixture else "ce-debug",
+        "--min-sdk-version", "29", "--target-sdk-version", "34", *([] if release else ["--debug-mode"]),
+        "--version-code", str(release_code or 1), "--version-name",
+        f"0.1.{release_code}" if release else "fixture" if args.fixture else "ce-debug",
         "-o", tmp / "base.apk", tmp / "res.zip")
     sources = sorted((MAIN / "java").rglob("*.kt"))
     inputs = [HERE / "apk.py", HERE / "apk_jars.txt", framework, bt / "lib/d8.jar",
                Path(os.environ["JAVA_HOME"]) / "release", *sources]
     def dex_key():
-        return native_inputs.digest([(f.name, sha(f)) for f in inputs])
+        return native_inputs.digest([(f.name, sha(f)) for f in inputs]) + ("-release" if release else "")
     key = dex_key()
     cache = args.out / ("dex-" + key)
     if cache.exists():
@@ -332,7 +343,7 @@ def frontend(args, tmp, sdk, bt):
         "-no-stdlib", "-no-reflect", "-jvm-target", "17", "-classpath", f"{framework}:{stdlib}",
         "-d", classes, *sources)
     check_jni(classes)
-    run(bt / "d8", "--debug", "--min-api", "29", "--lib", framework, "--output", stage,
+    run(bt / "d8", "--release" if release else "--debug", "--min-api", "29", "--lib", framework, "--output", stage,
         *sorted(classes.rglob("*.class")), stdlib)
     require(list(stage.glob("*.dex")) == [stage / "classes.dex"], "Expected one classes.dex")
     require(key == dex_key(), "Kotlin inputs changed during compilation")
