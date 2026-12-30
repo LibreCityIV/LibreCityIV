@@ -565,16 +565,19 @@ def parked_result(events, start, end, hands_on, block_drive=None):
             tuned = next((r["ms"] for r in radio if r["ms"] > gas["ms"] and
                           r["station"] != radio[0]["station"]), None)
             hold, field = (key,"x") if key else (pov,"down" if pov and "down" in pov[0] else "left")
-            bench.require(not (key and pov) and tuned is not None and
+            early = field == "down" and hold[0]["ms"] == seat["ms"]
+            anchor = seat["ms"] if early else tuned
+            bench.require(not (key and pov) and anchor is not None and
                           all(len({"x","left","down"}.intersection(r)) == 1 for r in hold) and
-                          [r.get(field) for r in hold] == ["1","0"] and hold[0]["ms"] == tuned and
-                          1650 <= hold[1]["ms"]-tuned < 1800 and
+                          [r.get(field) for r in hold] == ["1","0"] and hold[0]["ms"] == anchor and
+                          1650 <= hold[1]["ms"]-anchor < 1800 and
                           radio and enter["ms"] < radio[0]["ms"] <= seat["ms"] and
                           radio[-1]["ms"] == out["ms"] and
                           all(0 < b["ms"]-a["ms"] <= 150 for a,b in zip(radio,radio[1:])) and
                           all(r["seated"] == "1" for r in radio if seat["ms"] <= r["ms"] <= leave["ms"]),
                           "missing radio control or samples")
-            result.update(radio_input=field, stations=sorted({int(r["station"]) for r in radio}),
+            result.update(radio_input=field, radio_hold="seat" if early else "station",
+                          stations=sorted({int(r["station"]) for r in radio}),
                           track_ids=sorted({r["track"] for r in radio}))
     result.update(entry_ms=seat["ms"]-enter["ms"], forward_m=round(metres,2),
                   exit_ms=out["ms"]-leave["ms"])

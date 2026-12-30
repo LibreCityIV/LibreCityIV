@@ -761,6 +761,11 @@ class BenchTest(unittest.TestCase):
         self.assertEqual(block(**cabin)["stations"],[5,16])
         down = [dict(ms=r["ms"], down=r["left"]) for r in pov]
         self.assertEqual(block(**{**cabin,"parked_pov":down})["radio_input"],"down")
+        early = [dict(ms=trip[1]["ms"]+i*1650,down=r["down"]) for i,r in enumerate(down)]
+        off = [dict(r,station="16",track="00000001") for r in radio]
+        self.assertEqual(block(option="cabin",parked_radio=off,parked_pov=early)["radio_hold"],"seat")
+        with self.assertRaises(ValueError):
+            block(option="cabin",parked_radio=off,parked_pov=down)
         key = [dict(ms=r["ms"], x=r["left"]) for r in pov]
         self.assertEqual(block(option="cabin",parked_radio=radio,parked_key=key)["radio_input"],"x")
         for sample in (dict(parked_key=key),dict(**cabin,parked_key=key),

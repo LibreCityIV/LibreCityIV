@@ -3,7 +3,7 @@
  * start, gear, steering, braking, animations and camera throughout. */
 static struct parked_route {
     float car[3];
-    uint32_t since, sample, release, pov_release, station;
+    uint32_t since, sample, release, pov_release;
     int step, button, block;
 } parked;
 
@@ -52,16 +52,6 @@ static int parked_visit(struct fold_drive_call *d,uint32_t ms,uint32_t t,int foo
         uint32_t station=fold_drive_native(d,0x0135BC30,NULL,0); /* 4E493AAF */
         uint32_t track=fold_drive_native(d,0x0135BBC0,NULL,0);   /* 18246AC8 */
         if (d->failed) return 0;
-        /* IV for Windows uses D-pad Down for radio off. Keep the same
-         * station edge as the keyboard X and D-pad Left controls. */
-        if (parked.step==1 && !seated) parked.station=station;
-        if (parked.step==3 && seated && station!=parked.station && parked.station!=UINT32_MAX) {
-            gta4_input_inject_pad_pov(0,18000);
-            parked.station=UINT32_MAX;
-            parked.pov_release=ms+1650;
-            ++city.commands;
-            PASS953_LOG("parked_pov ms=%u down=1",ms);
-        }
         PASS953_LOG("parked_radio ms=%u station=%u track=%08x seated=%d",ms,station,track,seated);
     }
 
@@ -89,6 +79,14 @@ static int parked_visit(struct fold_drive_call *d,uint32_t ms,uint32_t t,int foo
     case 1:
         if (elapsed>10000) return 0;
         if (!seated || foot || !wheels || s->speed>.4f) break;
+        /* IV for Windows takes about one second of D-pad Down to turn
+         * the radio off. Start the hold as soon as the seat is confirmed. */
+        if (parked.block==3) {
+            gta4_input_inject_pad_pov(0,18000);
+            parked.pov_release=ms+1650;
+            ++city.commands;
+            PASS953_LOG("parked_pov ms=%u down=1",ms);
+        }
         event="seated"; break;
     case 2:
         if (elapsed<650 || !wheels || !FD(IS_PLAYER_CONTROL_ON,s->id)) break;
