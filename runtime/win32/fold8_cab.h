@@ -136,17 +136,50 @@ static void fold_cab_release(struct fold_drive_call *d) {
         FD(CLEAR_CHAR_TASKS,ped);
 }
 
-/* pick2 observes the first incoming call only after the verified exit.
+#include "fold8_warn.h"
+
+/* Observe the first incoming call only after the verified exit.
  * 01338E00 -> 01382C60 writes the player ringtone, 01338E20 resets it
  * to ff. Outgoing dial tone uses a different object (01338D30). */
-static void fold_cab_phone(struct fold_drive_call *d, uint64_t now, uint32_t player, int control) {
+static void fold_cab_phone(struct fold_drive_call *d, uint64_t now, uint32_t player,
+                           uint32_t passenger, int control) {
     struct fold_drive_state *s=&fd_state;
     if (!fold_trip_readable(player,0xd31) || fold_drive_distance(s->pos,story.anchor)>2.f ||
-        s->speed>=.5f || impact_out(d,FD_IMPACT_PASSENGERS,s->car)) {
+        s->speed>=.5f || (story.phase<REPLY && impact_out(d,FD_IMPACT_PASSENGERS,s->car))) {
         fold_drive_fail("phone-car");return;
     }
     int ring=rd8(player+0xd30)!=0xff, call=!!FD0(STORY_PHONE);
     if (s->error) return;
+    if (story.phase>=LOOKOUT) {
+        int tone=rd32(GVA(0x01C14A60u)+0x3ab0)!=0;
+        if (ring || (call && story.phase<DIAL) || (tone && story.phase<PHONE_SELECT)) {
+            fold_drive_fail("warn-overlap");return;
+        }
+        if (story.phase<=PHONE_BOOK) {
+            if (story.phase>=PARKED && !control) {fold_drive_fail("warn-control");return;}
+            if (story.phase<=PARKED) fold_warn_curb(d,now);
+            else fold_warn_menu(d,now);
+            return;
+        }
+        if (story.phase==PHONE_SELECT) {
+            if (!tone) return;
+            story.phase=DIAL;
+            story.voices=story.line=story.lines=0;
+            s->deadline=now+12000;
+            return;
+        }
+        if (story.phase==REJOIN) {
+            if (call || tone) {fold_drive_fail("warn-overlap");return;}
+            if (control && passenger==story.roman && fold_cab_entity(0,story.rider)==story.roman &&
+                FD(IS_VEHICLE_ON_ALL_WHEELS,s->car)) {
+                if (++s->stable>=3) {
+                    story.phase=RETURNED;
+                    s->story_result="return";
+                }
+            } else s->stable=0;
+            return;
+        }
+    }
     if (story.phase==CAB_LEFT) {
         if (call || (ring && !s->stable)) {fold_drive_fail("phone-early");return;}
         if (!ring) {s->stable=1;return;}
@@ -167,13 +200,13 @@ static void fold_cab_phone(struct fold_drive_call *d, uint64_t now, uint32_t pla
         int local=rd32(audio+0x2df0)==player;
         int remote=!strncasecmp(GTA4_PTR(audio+0x2e78),"ROMAN",6);
 #if defined(__ANDROID__)
-        if (story.phase==ANSWER) __android_log_print(ANDROID_LOG_INFO,"FoldDrive",
-            "pick2 call local=%d roman=%d lines=%u",local,remote,n);
+        if (story.phase==ANSWER || story.phase==DIAL) __android_log_print(ANDROID_LOG_INFO,"FoldDrive",
+            "%s call local=%d roman=%d lines=%u",story.phase==DIAL ? "warn2" : "pick2",local,remote,n);
 #endif
         if (!local || !remote) {fold_drive_fail("phone-speaker");return;}
-        if (story.phase==ANSWER) {
+        if (story.phase==ANSWER || story.phase==DIAL) {
             if (n<2 || n>50) {fold_drive_fail("phone-lines");return;}
-            story.phase=TALK;
+            story.phase=story.phase==DIAL ? REPLY : TALK;
             story.since=now;
             story.lines=n;
             s->deadline=now+90000;
@@ -187,19 +220,25 @@ static void fold_cab_phone(struct fold_drive_call *d, uint64_t now, uint32_t pla
         if (who>1) {fold_drive_fail("phone-speaker");return;}
 #if defined(__ANDROID__)
         if (line==story.line) __android_log_print(ANDROID_LOG_INFO,"FoldDrive",
-            "pick2 line=%u/%u speaker=%u",line+1,n,who);
+            "%s line=%u/%u speaker=%u",story.phase==REPLY ? "warn2" : "pick2",line+1,n,who);
 #endif
         story.voices|=1u<<who;
         story.line=line+1;
-    } else if (story.phase==TALK) {
+    } else if (story.phase==TALK || story.phase==REPLY) {
         if (ring || story.voices!=3 || story.line!=story.lines || now-story.since<1000) {
             fold_drive_fail("phone-short");return;
         }
-        story.phase=ENDED;
+        story.phase=story.phase==REPLY ? REJOIN : ENDED;
+        if (story.phase==REJOIN) {s->stable=0;s->deadline=now+30000;}
         story.since=now;
     } else if (story.phase==ENDED) {
         if (ring) fold_drive_fail("phone-overlap");
-        else if (now-story.since>=500) s->story_result="call";
+        else if (now-story.since>=500) {
+            if (s->story==STORY_WARN) {
+                story.phase=LOOKOUT;
+                s->deadline=now+60000;
+            } else s->story_result="call";
+        }
     }
 }
 
@@ -368,7 +407,7 @@ static int fold_cab_step(struct fold_drive_call *d, uint64_t now, int playing) {
             fold_drive_fail("cab-jump");return -1;
         }
         if (story.phase>=CAB_LEFT) {
-            fold_cab_phone(d,now,driver,control);
+            fold_cab_phone(d,now,driver,passenger,control);
             return control;
         }
         if (story.phase>=CAB_MOVED) {
