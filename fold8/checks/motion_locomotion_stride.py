@@ -382,6 +382,28 @@ def check(image, dll, memory, n, bind):
                 peak = max(peak, -math.copysign(1, foot)*hand[1])
             if eligible and not (.08 if foot < 0 else .04) < peak < .18:
                 raise ValueError(f"unexpected arm lead {peak}")
+        # A lock at peak swing cancels the running start. A tap must
+        # finish releasing it too, without starting the swing again.
+        for foot, rival, release in ((-.3, True, 500), (.3, True, 500),
+                                     (-.3, True, 275), (-.3, False, 500)):
+            dll.gta4_stride_sample(0, 0, 0)
+            memory[WORLD+6*64:WORLD+7*64] = matrix(12.2, 5+foot, 3.1)
+            y = 0.
+            for t in range(-10*step, 490, step):
+                y += step*.001*(.02 if t <= 0 else (.44, 1.33, 1.93, 2.44)[(t-1)//132])
+                lock = 220 < t <= release
+                memory[MAT:MAT+64] = matrix(0, y, 0)
+                memory[PED+0x398:PED+0x39C] = words(C if lock else 0)
+                memory[PED+0xB80:PED+0xB84] = words(3)
+                dll.gta4_stride_approach(PED, 1100+t, rival and lock)
+                raw = draw(False if t >= 370 or (not rival and lock) else None)
+                _, _, hand = free_arm(raw)
+                if 220-step < t <= 220 and abs(hand[1]) < .04:
+                    raise ValueError("missed the swing before target lock")
+                if t > 220 and rival and (math.dist(previous, hand) > .0016*step or
+                                           abs(hand[1]) > abs(previous[1])+.0001):
+                    raise ValueError("target lock interrupted or repeated the first swing")
+                previous = hand
     memory[PED+0xB80:PED+0xB84] = words(0)
     memory[WORLD:WORLD+n*64] = mem[WORLD]
     print("first step, mirrored feet, delayed gait, walk, target, raised hand and off passed")

@@ -328,35 +328,39 @@ static uint64_t advance(Stride *s, Vec delta, uint32_t dt, float length, uint32_
     if (s->flags & GTA4_STRIDE_ARMS) {
         /* At a running start IV leans before the arms pick up the stride.
          * Use actual movement, never start a cycle on the controller edge. */
-        if (locked) s->still_ms = s->launch_ms = 0;
-        else {
-            if (speed < .25f) {
-                if (s->still_ms < 120) s->still_ms += dt;
-            } else {
-                if (s->still_ms >= 120) {
-                    s->launch_ms = s->ms;
-                    s->drive = 0;
-                }
-                s->still_ms = 0;
+        if (locked) {
+            /* Never launch in a stance. Only finish the already visible
+             * swing on the way into an unarmed lock on this opponent. */
+            s->still_ms = s->launch_ms = 0;
+            if (!rival) s->drive = 0;
+        } else if (speed < .25f) {
+            if (s->still_ms < 120) s->still_ms += dt;
+        } else {
+            if (s->still_ms >= 120) {
+                s->launch_ms = s->ms;
+                s->drive = 0;
             }
-            uint32_t elapsed = s->ms+dt-s->launch_ms;
-            if (s->launch_ms && elapsed < 440 && !ax && !ay) {
-                /* On a cancelled first step, release through the existing
-                 * rate limit even if IV still reports a running gait. */
-                uint32_t gait = s->still_ms ? 0 : rd32(s->ped+0xb80);
-                Vec f = point(mat+16);
-                float t = elapsed/440.f, pulse = 4.f*t*(1.f-t);
-                int running = (gait == 3 || gait == 4) && f.x*delta.x+f.y*delta.y > .85f*length;
-                float target = running ? .24f*pulse*pulse : 0;
-                /* The gait can change later than the first moving sample. */
-                float limit = .00165f*dt;
-                s->drive += fmaxf(-limit, fminf(limit, target-s->drive));
-                if (s->drive > .005f) {
-                    /* A new stick direction need not match the feet yet. */
-                    float norm = hypotf(f.x, f.y);
-                    if (norm > .96f && norm < 1.01f)
-                        return pack_arms(s->skel, ARMS, x, y, s->drive*f.x/norm, s->drive*f.y/norm);
-                }
+            s->still_ms = 0;
+        }
+        uint32_t elapsed = s->ms+dt-s->launch_ms;
+        int starting = s->launch_ms && elapsed < 440;
+        if (ax || ay) s->drive = 0;
+        else if (starting || s->drive > 0) {
+            /* On a cancelled first step, release through the existing
+             * rate limit even if IV still reports a running gait. */
+            uint32_t gait = !starting || s->still_ms ? 0 : rd32(s->ped+0xb80);
+            Vec f = point(mat+16);
+            float t = starting ? elapsed/440.f : 0, pulse = 4.f*t*(1.f-t);
+            int running = (gait == 3 || gait == 4) && f.x*delta.x+f.y*delta.y > .85f*length;
+            float target = running ? .24f*pulse*pulse : 0;
+            /* The gait can change later than the first moving sample. */
+            float limit = .00165f*dt;
+            s->drive += fmaxf(-limit, fminf(limit, target-s->drive));
+            if (s->drive > .005f) {
+                /* A new stick direction need not match the feet yet. */
+                float norm = hypotf(f.x, f.y);
+                if (norm > .96f && norm < 1.01f)
+                    return pack_arms(s->skel, ARMS, x, y, s->drive*f.x/norm, s->drive*f.y/norm);
             }
         }
     }
