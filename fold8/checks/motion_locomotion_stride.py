@@ -223,9 +223,13 @@ def receive(image, dll, memory):
             memory[player+0x1F0:player+0x1F4] = floats(hp[0])
             memory[npc+0x1F0:npc+0x1F4] = floats(hp[1])
             memory[result:result+4] = words(reaction)
+            # CE copies Playback Rate to +44, independently of BlendInFactor.
+            playback = 1.2 if reaction == 0x41B7E5CD else 1.
+            memory[task+0x44:task+0x48] = floats(playback)
             before = memory[A:A+len(arena)]
             for who, kind, at, patch in (
                     (C, token, 0, b""), (actor, 0, 0, b""), (actor, token, task+0x1C, words(C)),
+                    (actor, token, task+0x44, floats(1. if playback == 1.2 else 1.2)),
                     (actor, token, player+0x398, words(C)), (actor, token, actor+0x1F0, floats(99)),
                     (actor, token, actor+0x26C, b"\4"), (actor, token, result, words(0x2A8B556E)),
                     (actor, token, result, words(hit)), (actor, token, result, words(0x0EF75F3D))):
@@ -249,6 +253,8 @@ def receive(image, dll, memory):
         new = anim.u32(pair, task+0x24)
         if new != old+0x100 or anim.u32(pair, new) != 0x185B7CC:
             raise ValueError("missing second animation player")
+        if anim.u32(pair, new+0x54) != anim.u32(state, task+0x44):
+            raise ValueError("blend changed the authored playback rate")
         if actor == player and fade_in == 16 and anim.u32(state, result) == hit:
             late = dll.gta4_stride_receive
             memory[A:A+len(pair)] = pair
