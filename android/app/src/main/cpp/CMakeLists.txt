@@ -324,6 +324,11 @@ if(GTA4_FOLD8_CE)
     # ThinLTO profile or a backend can be replaced with its old mtime intact.
     set(_game_archive_sha "")
     if(GTA4_LINK_LIFTED_ARCHIVE AND EXISTS "${GTA4_LIFTED_ARCHIVE}")
+        # Protect CE pool insertion and removal together, including reentry
+        # through cleanup. Both calls must use the same recursive section.
+        target_sources(gta4recomp PRIVATE "${GTA4_RUNTIME_DIR}/native_overrides/ce_entity_links.c")
+        target_link_options(gta4recomp PRIVATE
+            "-Wl,--wrap=L_01484710" "-Wl,--wrap=L_01484820")
         if(GTA4_IV_WEATHER)
             # Keep CE-specific call sites outside the translator and its
             # archives. Each wrapper executes the original routine.
