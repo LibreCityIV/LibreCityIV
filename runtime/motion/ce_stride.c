@@ -732,9 +732,13 @@ uint32_t gta4_stride_entry_hit(uint32_t own, uint32_t other, int fighting, int l
      * in one tick. Keep the raised guard, even when own is zero. */
     if (!own && !fighting && !lock &&
             (other == shove_tough || other == tough_jab || other == tough_cross_r)) return other;
-    /* Builder C2: LT is down but the player has not entered melee yet.
-     * A gap between reactions in a live fight must keep its stock rate. */
-    if (!own && !fighting && lock && other == tough_lowblow_l) return hit_lowblow_l;
+    /* Builder C2 and jab S2: LT is down, hands still by the thighs.
+     * The reaction token requires this target again at task start.
+     * A gap between reactions in a live fight keeps its stock rate. */
+    if (!own && !fighting && lock) {
+        if (other == tough_lowblow_l) return hit_lowblow_l;
+        if (other == tough_cross_r) return hit_cross_r;
+    }
     return own == lowblow_r && other == shove_tough && fighting && lock ? lowblow_r : 0;
 }
 
