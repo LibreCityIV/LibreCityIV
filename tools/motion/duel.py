@@ -956,7 +956,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     pack = city_mods.layer_inputs(layer, mod_pack, changes)
     if pack:
         bench.require(" T ___wrap_"+IMG_LIST+"\n" in symbols, "build --duel --city --mods")
-        bench.require(pack.get("effect") not in city_mods.RAIN or drill in WET_STREETS,
+        bench.require(pack.get("effect") not in city_mods.RAIN_EFFECTS or drill in WET_STREETS,
                       "the rain comparison needs a wet street")
     bench.require((" T _ff_start\n" in symbols) == bool(pack and pack["tier"] == "shaders"),
                   "shader pack and --ff512 host must be selected together")

@@ -84,6 +84,17 @@ class Content(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "changed mod"):
             mods.verify(self.root)
 
+    def test_impact_reuses_the_existing_emitter_without_changing_other_fields(self):
+        baseline = (b'<LifeRangeOffset x="0.000000" y="0.600000"/>\r\n'
+                    b'<collisionLifeModifier x="0.100000" y="0.050000"/>\r\n')
+        change, option = mods.edits("rain-impact")[mods.EMITTER]
+        self.assertEqual(change(baseline, option), baseline.splitlines(keepends=True)[0] +
+                         b'<collisionLifeModifier x="0.030000" y="0.100000"/>\r\n')
+        for bad in (baseline*2, baseline.replace(b"0.050000", b"0.030000"),
+                    baseline+b'<collisionLifeModifier x="0" y="1"/>'):
+            with self.assertRaises(ValueError):
+                change(bad, option)
+
     def test_rain_edits_one_generic_value_in_the_private_pack(self):
         baseline = (b"rain.NumberParticles.ps3\t4096\t\t\r\n"
                     b"rain.NumberParticles\t4096\t\t\r\n"
@@ -229,6 +240,16 @@ class Content(unittest.TestCase):
                     mods.check_renderer(bad, files, variant)
             with self.assertRaises(ValueError):
                 mods.check_renderer(take, opened, variant)
+        impact = "IvTrial: rain ms=210 mission=0 grid_w=128 grid_h=32 life_x=0.03 life_y=0.1\n"
+        files = [*opened,mods.VISUAL,mods.EMITTER]
+        take = city+base+impact+impact.replace("210","560")+end
+        mods.check_renderer(take, files, "rain-impact")
+        for bad in (take.replace("0.03","0.1",1),take.replace("life_y=","missing=",1),
+                    take.replace("grid_h=32","grid_h=64"),take.replace("0.03","nan",1)):
+            with self.assertRaises(ValueError):
+                mods.check_renderer(bad, files, "rain-impact")
+        with self.assertRaises(ValueError):
+            mods.check_renderer(take, files[:-1], "rain-impact")
         for bad in (city+end+timed, city+timed, city+restored+timed+end,
                     city+timed+end+restored.replace("failed=0","failed=1")):
             with self.assertRaises(ValueError):

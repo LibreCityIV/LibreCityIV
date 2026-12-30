@@ -29,6 +29,7 @@ LAYERS = ("vanilla", "enhanced", "experimental", "remake")
 SETTINGS = "plugins/GTAIV.EFLC.FusionFix.cfg"
 INI = "plugins/GTAIV.EFLC.FusionFix.ini"
 VISUAL = "update/common/data/visualsettings.dat"
+EMITTER = "update/pc/data/effects/gtarainemitter.xml"
 # Isolate one FF rain parameter. Keep its GPU update and draw shaders paired.
 # The final pack index pins the modified data bytes as well as their length.
 RAIN = {
@@ -77,6 +78,8 @@ INI_EFFECTS = {
 }
 VARIANTS = {name: data[2] for name, data in (EFFECTS | RAIN | INI_EFFECTS).items()}
 VARIANTS["xenon"] = XENON_INDEX
+VARIANTS["rain-impact"] = "cc88d2c17c00399e992f236452693798fc8486fab61a444363393a3fa8dd7350"
+RAIN_EFFECTS = set(RAIN) | {"rain-impact"}
 
 
 def ini_setting(raw, effect):
@@ -101,7 +104,18 @@ def edits(effect):
         files[INI] = (ini_setting, effect)
     if effect in RAIN:
         files[VISUAL] = (rain_setting, effect)
+    if effect == "rain-impact":
+        files[EMITTER] = (rain_impact, effect)
     return files
+
+
+def rain_impact(raw, effect):
+    """Keep FF's four rain impact frames within the existing 120 ms atlas."""
+    source = b'<collisionLifeModifier x="0.100000" y="0.050000"/>'
+    replacement = b'<collisionLifeModifier x="0.030000" y="0.100000"/>'
+    require(effect == "rain-impact" and raw.count(b"<collisionLifeModifier") == 1 and
+            source in raw, "expected the pinned FF rain impact settings")
+    return raw.replace(source, replacement)
 
 
 def xenon_shader(shader):
@@ -316,14 +330,19 @@ def check_renderer(log, opened, effect=None, *, scene_hour=None, high_shadows=Fa
         require(root+"rage_postfx.fxc" in opened and
                 all(abs(float(row.get("exposure", "nan"))-1/divisor) < 1e-6 for row in samples),
                 "FF exposure constant does not match the selected variant")
-    if effect in RAIN:
+    if effect in RAIN_EFFECTS:
         require(city and VISUAL in opened, "missing FF rain scene or data")
         rain = [dict(p.split("=", 1) for p in line.split() if "=" in p)
                 for line in active.splitlines() if "IvTrial: rain " in line]
-        rows = {"rain-bright":32, "rain-8192":64, "rain-16384":128}[effect]
+        rows = {"rain-bright":32, "rain-impact":32, "rain-8192":64, "rain-16384":128}[effect]
         require(len(rain) >= 2 and all(r.get("grid_w") == "128" and r.get("grid_h") == str(rows)
                                       and r.get("mission") == "0" for r in rain),
                 "FF rain grid differs from the selected visual settings")
+        if effect == "rain-impact":
+            require(EMITTER in opened and
+                    all(abs(float(r.get("life_x","nan"))-.03) < 1e-6 and
+                        abs(float(r.get("life_y","nan"))-.10) < 1e-6 for r in rain),
+                    "the live CE rain impact settings differ from the selected emitter")
     last = samples[-1]
     for row in samples if city else [last]:
         if scene_hour is not None or "clock" in row:
