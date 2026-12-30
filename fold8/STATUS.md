@@ -4,6 +4,17 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-lit"></a>
+## 30 December 2026 · Skip shadow sampling when the daylight term vanishes
+
+The [resolution diagnostic](#lab-pixel-cost) held up in a second analysis. In twelve moving pairs with the same CPU ceiling and draws, states and constants within 5%, estimated GPU work fell from 8.353 to 7.314 Mcycles per display. Busy frequency fell from 331.6 to 290.9 MHz, active time 25.19 to 25.14 ms. Median queue to display 28.40 to 28.44 ms. Keep 2040×1540. These short observations do not measure energy.
+
+The large daylight pass samples the shadow atlas twelve times. Try branching around those samples and highlights where both the decoded material specular term and the original saturated sun factor are zero. Keep ambient light, albedo and alpha. Inspect the actual material after updates. Four earlier road snapshots suggested about 41% of pixels meet this condition. The group count and branch cost on Adreno are separate questions. Require exact shader digests, matching vertex program, one R16F mip and identical point or linear filters with no bias or FETCH4. Use [explicit LOD](https://learn.microsoft.com/en-us/windows/win32/direct3dhlsl/texldl---ps) inside divergent flow. Checked the coordinate swizzles and Vulkan 1.3 validation of both programs through the pinned compiler. The bytecode transformation passed ASan/UBSan with 3,096 mutated inputs and the matched program.
+
+Fold8 offline Lab3, original IV, copied slot, High, Clip Capture off, PS12, Turnip, profile use. Private `43c9232`, APK SHA-256 `f4337722e1b79b3ca508ee78c6068ffedfa66351035ee40e4ced7cfc01a7ed5a`. Native tests passed, 72 quick and 753/756 host checks with three fixture skips. `r3lit01` completed 190 s, live SKIN 32.6 to 39.7 °C maximum, status 0. Frames 2529, 3809 and 5641 covered two moving goals and a red light. The original drew to the game target. Replaying the alternative on a separate full-size HDR target gave **0 differing 64-bit pixels out of 9,424,800**. Point sampling, a single 4096×1024 atlas mip and zero bias confirmed each time. Clean exit, slot set unchanged, launcher and protected profiles including reference 150 verified.
+
+These samples establish equality in three views only. Time the guarded variant separately without readbacks. Drop it if divergent work, register pressure or the extra state operations consume the gain.
+
 <a id="lab-high-init"></a>
 ## 30 December 2026 · First fill of each High shadow map
 
