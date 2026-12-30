@@ -15,7 +15,7 @@ static CPU cpu;
 enum { CAR=0x24000, WHEEL=0x26000, RULE=0x28000, BODY=0x2a000, FX=0x30000 };
 static const uint32_t hard_wet = 0xE82A4583u, water = 0xB6D8885Au;
 static int requested, played, recorded, live;
-static float velocity;
+static float velocity, replay_scale;
 
 void gta4_dispatch_ic_slow(CPU *c, uint32_t target, gta4_ic_slot_t *slot) {
     (void)target; (void)slot;
@@ -63,6 +63,7 @@ void wheel_play(CPU *c) { ++played; c->esp += 4; }
 void wheel_record(CPU *c) {
     assert(rd32(c->esp + 4) == rd32(RULE + (rd32(c->esp) == 0x015E481B ? 0x3c : 0x2c)));
     assert(rd32(c->esp + 8) == CAR);
+    replay_scale = rdf32(c->esp+0x20);
     ++recorded;
     c->esp += 4;
 }
@@ -94,6 +95,42 @@ static Matrix run(int on, float x, float speed, float wet, uint32_t hash) {
     Matrix result;
     memcpy(&result, GTA4_PTR(FX + 0x120), sizeof(result));
     return result;
+}
+
+static void plume(void) {
+    wrf32(0x1978830, .5f);
+    wrf32(WHEEL+8, .33f);
+    live = 0;
+    Matrix stock = run(0, .8f, 11.36f, 1, hard_wet);
+    run(0, .8f, 11.36f, 1, hard_wet);
+    assert(replay_scale == .33f);
+    gta4_wheel_plume_start(1);
+    live = 0;
+    run(0, .8f, 11.36f, 1, hard_wet);
+    assert(replay_scale == .33f); /* IV owns the initial play. */
+    for (int i = 0; i < 10; i++) {
+        Matrix large = run(0, .8f, 11.36f, 1, hard_wet);
+        assert(!memcmp(&stock, &large, sizeof(stock)));
+        assert(fabsf(replay_scale-.825f) < 1e-6f && !played);
+    }
+    run(0, .8f, 6, 1, hard_wet);
+    assert(replay_scale > .8f);
+    run(0, .8f, 4, 1, hard_wet);
+    assert(replay_scale == .33f);
+    run(0, .8f, 6, 1, hard_wet);
+    assert(replay_scale == .33f);
+    run(1, .8f, -10, 1, hard_wet);
+    assert(replay_scale > .8f);
+    wr8(0x1b6923c, 1);
+    run(0, .8f, 10, 1, hard_wet);
+    assert(replay_scale == .33f);
+    wr8(0x1b6923c, 0);
+    run(0, .8f, 10, .7f, hard_wet);
+    assert(replay_scale == .33f);
+    wrf32(FX+0x1ec, .42f);
+    run(0, .8f, 10, 1, hard_wet);
+    assert(replay_scale == .42f);
+    gta4_wheel_plume_start(0);
 }
 
 static void puddle(void) {
@@ -229,6 +266,7 @@ int main(void) {
 #ifdef GTA4_MAC_CITY
     gta4_street_fx_report(2600);
 #endif
+    plume();
     free(g_gta4_mem_base);
     puts("IV wheel spray: road, puddle, open water and passing two vents");
 }

@@ -1,6 +1,7 @@
 /* Link the three original CE functions on Mac. See RECOMP-PLAN.md#wet-street. */
 #include "cpu.h"
 #include "iv_weather.h"
+#include "iv_weather_assets.h"
 #include <assert.h>
 #include <stdio.h>
 
@@ -10,6 +11,31 @@ void __wrap_L_015B5D20(CPU *);
 uint8_t *g_gta4_mem_base;
 uint32_t g_image_delta;
 static CPU cpu;
+static unsigned opens;
+static bool pack;
+static bool lighting(const char *path, size_t length, uint64_t hash) {
+    ++opens;
+    assert(!strcmp(path, "common/shaders/win32_30_nv8/deferred_lighting.fxc"));
+    if (pack) return length == 111506 && hash == UINT64_C(0xf47d37c7b85ef542);
+    return length == 107962 && hash == UINT64_C(0x02ead8b1096d6d5f);
+}
+
+static void check_lighting(void) {
+    for (int ff = 0; ff < 2; ++ff) {
+        pack = ff;
+        assert(gta4_weather_lighting_asset(ff, false, GTA4_WET_STOCK, false, lighting));
+        assert(!gta4_weather_lighting_asset(ff, true, 3, false, lighting));
+        assert(!opens);
+        assert(gta4_weather_lighting_asset(ff, true, GTA4_WET_FADE, false, lighting));
+        assert(!gta4_weather_lighting_asset(!ff, true, GTA4_WET_FADE, false, lighting));
+        assert(gta4_weather_lighting_asset(ff, false, GTA4_WET_FADE, false, lighting) == !ff);
+        assert(gta4_weather_lighting_asset(ff, true, GTA4_WET_EXTEND, false, lighting) == !ff);
+        assert(gta4_weather_lighting_asset(ff, true, GTA4_WET_STOCK, true, lighting) == !ff);
+        assert(gta4_weather_lighting_asset(ff, true, GTA4_WET_FADE, true, lighting) == !ff);
+        assert(opens == (ff ? 2 : 6));
+        opens = 0;
+    }
+}
 /* No effect directory in this fixture. A missing shader must be a no-op. */
 int gta4_mem_query(uint32_t va, uint32_t *base, uint32_t *size, int *prot) {
     (void)va; (void)base; (void)size; (void)prot;
@@ -90,6 +116,18 @@ static void clearing(void) {
     assert(!extra[0] && extra[1] > 400 && !extra[2]);
 }
 
+static void rain_grids(void) {
+    /* Hold the weather option constant across the two data profiles. */
+    gta4_weather_start(0, 1);
+    for (unsigned rows = 32; rows <= 128; rows *= 4) {
+        wr32(0x02058E80, 128);
+        wr32(0x02058E84, rows);
+        wr32(0x01B035B4, rows * 100);
+        assert(!wind(4.025018f, 8.502787f, -25, 0x015B6EA6));
+        assert(rd32(0x02058E80) == 128 && rd32(0x02058E84) == rows);
+    }
+}
+
 static void measure(void) {
     /* A/B/A with the same full 16-bit phase cycle. Check the original
      * emitter copy on every sample, including overflow and pause. */
@@ -131,6 +169,7 @@ static void measure(void) {
 }
 
 int main(void) {
+    check_lighting();
     g_gta4_mem_base = calloc(1, 0x2100000);
     assert(g_gta4_mem_base);
     cpu.esp = 0x10000;
@@ -164,6 +203,7 @@ int main(void) {
     wr8(0x01B6923C, 0);
     measure();
     clearing();
+    rain_grids();
     free(g_gta4_mem_base);
     puts("IV weather: original CE calls, drying, gusts and fallback passed");
 }
