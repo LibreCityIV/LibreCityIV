@@ -279,6 +279,8 @@ struct ObjEntry {
     uint32_t              guest_focus_hwnd = 0;
     uint32_t              slot_idx = 0;
     uint32_t              parent_va = 0;
+    uint16_t              parent_subres = 0;
+    bool                  allow_first_upload = false;
     bool                  has_shadow = false;
 };
 
@@ -788,6 +790,10 @@ static std::vector<D3DDISPLAYMODE> build_adapter_modes(IDirect3D9 *d3d, uint32_t
     return modes;
 }
 
+static inline uint16_t level_key(uint32_t level, uint32_t face = 0) {
+    return static_cast<uint16_t>(((face & 0xFu) << 8) | (level & 0xFFu));
+}
+
 static inline uint64_t make_lock_key(uint32_t guest_obj, uint16_t subres) {
     return (static_cast<uint64_t>(guest_obj) << 16) | static_cast<uint64_t>(subres);
 }
@@ -1038,7 +1044,8 @@ static uint32_t wrap_real_obj(IUnknown *ptr, gta4_d3d9_obj_kind_t kind,
                               uint32_t w = 0, uint32_t h = 0, uint32_t fmt = 0,
                               uint32_t len_bytes = 0, uint32_t focus_hwnd = 0,
                               uint32_t usage = 0, bool is_new = false,
-                              uint32_t parent_va = 0, uint32_t depth = 0) {
+                              uint32_t parent_va = 0, uint32_t depth = 0,
+                              uint16_t parent_subres = 0) {
     if (!ptr) return 0u;
     std::vector<uint32_t> evicted;
     uint32_t va = 0u;
@@ -1059,6 +1066,7 @@ static uint32_t wrap_real_obj(IUnknown *ptr, gta4_d3d9_obj_kind_t kind,
 #endif
                 if (parent_va != 0u && git->second.parent_va == 0u) {
                     git->second.parent_va = parent_va;
+                    git->second.parent_subres = parent_subres;
                     register_child_locked(parent_va, existing_va);
                 }
 #ifdef GTA4_FOLD8_CE
@@ -1094,6 +1102,10 @@ static uint32_t wrap_real_obj(IUnknown *ptr, gta4_d3d9_obj_kind_t kind,
             e.usage = usage;
             e.guest_focus_hwnd = focus_hwnd;
             e.parent_va = parent_va;
+            e.parent_subres = parent_subres;
+            // A Get can recreate a wrapper for an already populated resource.
+            e.allow_first_upload = is_new && !(usage & (D3DUSAGE_RENDERTARGET | D3DUSAGE_DEPTHSTENCIL)) &&
+                (kind == GTA4_D3D9_KIND_TEXTURE || kind == GTA4_D3D9_KIND_CUBETEXTURE || kind == GTA4_D3D9_KIND_SURFACE);
             e.slot_idx = slot_bind_locked(va, e);
             g_guest_to_obj[va] = e;
             g_real_to_guest[ptr] = va;
@@ -1196,17 +1208,43 @@ static uint32_t ensure_shadow_buf(LockShadow &ls, uint32_t needed_bytes) {
     return ls.shadow_va;
 }
 
-static LockShadow &get_or_create_shadow_locked(uint32_t guest_obj, uint16_t subres_key) {
+static LockShadow &get_or_create_shadow_locked(uint32_t guest_obj, uint16_t subres_key,
+                                               const ObjEntry **created_for = nullptr) {
     uint64_t key = make_lock_key(guest_obj, subres_key);
     auto [it, inserted] = g_shadows.try_emplace(key);
+    if (created_for) *created_for = nullptr;
     if (inserted) {
         g_obj_shadow_keys[guest_obj].push_back(key);
         auto oit = g_guest_to_obj.find(guest_obj);
         if (oit != g_guest_to_obj.end()) {
             oit->second.has_shadow = true;
+            if (created_for) *created_for = &oit->second;
         }
     }
     return it->second;
+}
+
+// Keep lock buffers local to each interface. Touching a surface also records
+// its level on the texture, so Release of the surface cannot erase its history.
+static bool touch_surface_parent_locked(const ObjEntry &surface) {
+    auto parent = g_guest_to_obj.find(surface.parent_va);
+    if (parent == g_guest_to_obj.end() || !parent->second.allow_first_upload) return false;
+    const ObjEntry *created;
+    get_or_create_shadow_locked(surface.parent_va, surface.parent_subres, &created);
+    return created != nullptr;
+}
+
+// Mark before handing the write to DXVK: another thread may lock the level
+// as soon as the driver returns. On failure the next lock just copies more.
+static void note_2d_destination(uint32_t va) {
+    std::lock_guard<std::recursive_mutex> lk(g_mtx);
+    auto it = g_guest_to_obj.find(va);
+    if (it == g_guest_to_obj.end()) return;
+    auto &obj = it->second;
+    if (obj.kind == GTA4_D3D9_KIND_SURFACE && obj.parent_va)
+        touch_surface_parent_locked(obj);
+    else
+        obj.allow_first_upload = false;  // UpdateTexture may write multiple levels.
 }
 
 static void free_shadows_for_object_locked(uint32_t guest_obj) {
@@ -1451,15 +1489,23 @@ static uint32_t bridge_lock_2d(uint32_t guest_obj, uint16_t subres_key,
     bool should_readback = false;
     {
         std::lock_guard<std::recursive_mutex> lk(g_mtx);
-        LockShadow &ls = get_or_create_shadow_locked(guest_obj, subres_key);
+        const ObjEntry *created;
+        LockShadow &ls = get_or_create_shadow_locked(guest_obj, subres_key, &created);
+        bool fresh = created && created->allow_first_upload;
+        if (created && created->parent_va)
+            fresh = touch_surface_parent_locked(*created);
         sva = ensure_shadow_buf(ls, total_sz);
         if (!sva) {
             return hr_u32(E_OUTOFMEMORY);
         }
 
-        should_readback = (ls.ever_written && !(flags & D3DLOCK_DISCARD)) ||
-                          ((flags & D3DLOCK_READONLY) != 0 &&
-                           ((desc.Usage & D3DUSAGE_RENDERTARGET) != 0 || desc.Pool == D3DPOOL_SYSTEMMEM));
+        // A writable lock may change only a few bytes. DXVK ignores DISCARD
+        // for subrects, non-default pools and NOOVERWRITE. READONLY always
+        // needs the mapping, even with a cached level-zero descriptor.
+        const bool full = !rect || (!rect->left && !rect->top && lw == desc.Width && lh == desc.Height);
+        const bool discard = (flags & D3DLOCK_DISCARD) && !(flags & D3DLOCK_NOOVERWRITE) &&
+                             desc.Pool == D3DPOOL_DEFAULT;
+        should_readback = (flags & D3DLOCK_READONLY) || !full || (!fresh && !discard);
         ls.real_ptr = real_lr.pBits;
         ls.pitch = pitch;
         ls.rows = rows;
@@ -2831,6 +2877,7 @@ uint32_t gta4_dxvk_sc_get_front_buffer_data(uint32_t sc_va, uint32_t dest_surf_v
     IDirect3DSwapChain9 *sc = lookup_as<IDirect3DSwapChain9>(sc_va);
     IDirect3DSurface9 *dst = lookup_as<IDirect3DSurface9>(dest_surf_va);
     if (!sc || !dst) return hr_u32(D3DERR_INVALIDCALL);
+    note_2d_destination(dest_surf_va);
     return hr_u32(sc->GetFrontBufferData(dst));
 }
 
@@ -3284,12 +3331,8 @@ uint32_t gta4_dxvk_dev_update_surface(uint32_t dev_va, uint32_t src_surf, uint32
     IDirect3DSurface9 *d = lookup_as<IDirect3DSurface9>(dst_surf);
     const RECT *sr = src_rect_va ? static_cast<const RECT *>(GTA4_PTR(src_rect_va)) : nullptr;
     const POINT *dp = dst_pt_va ? static_cast<const POINT *>(GTA4_PTR(dst_pt_va)) : nullptr;
-    HRESULT hr = dev->UpdateSurface(s, sr, d, dp);
-    if (SUCCEEDED(hr) && dst_surf) {
-        std::lock_guard<std::recursive_mutex> lk(g_mtx);
-        get_or_create_shadow_locked(dst_surf, 0).ever_written = true;
-    }
-    return hr_u32(hr);
+    note_2d_destination(dst_surf);
+    return hr_u32(dev->UpdateSurface(s, sr, d, dp));
 }
 
 uint32_t gta4_dxvk_dev_update_texture(uint32_t dev_va, uint32_t src_tex, uint32_t dst_tex) {
@@ -3297,6 +3340,7 @@ uint32_t gta4_dxvk_dev_update_texture(uint32_t dev_va, uint32_t src_tex, uint32_
     if (!dev) return hr_u32(D3DERR_INVALIDCALL);
     IDirect3DBaseTexture9 *s = lookup_as<IDirect3DBaseTexture9>(src_tex);
     IDirect3DBaseTexture9 *d = lookup_as<IDirect3DBaseTexture9>(dst_tex);
+    note_2d_destination(dst_tex);
     HRESULT hr = dev->UpdateTexture(s, d);
     if (SUCCEEDED(hr) && is_valid_guest_com_va(src_tex) && is_valid_guest_com_va(dst_tex)) {
         uint32_t tag = __atomic_load_n(reinterpret_cast<const uint32_t *>(GTA4_PTR(src_tex + 0x1Cu)),
@@ -3312,12 +3356,8 @@ uint32_t gta4_dxvk_dev_get_render_target_data(uint32_t dev_va, uint32_t rt_surf,
     if (!dev) return hr_u32(D3DERR_INVALIDCALL);
     IDirect3DSurface9 *rt = lookup_as<IDirect3DSurface9>(rt_surf);
     IDirect3DSurface9 *dst = lookup_as<IDirect3DSurface9>(dst_surf);
-    HRESULT hr = dev->GetRenderTargetData(rt, dst);
-    if (SUCCEEDED(hr) && dst_surf) {
-        std::lock_guard<std::recursive_mutex> lk(g_mtx);
-        get_or_create_shadow_locked(dst_surf, 0).ever_written = true;
-    }
-    return hr_u32(hr);
+    note_2d_destination(dst_surf);
+    return hr_u32(dev->GetRenderTargetData(rt, dst));
 }
 
 uint32_t gta4_dxvk_dev_stretch_rect(uint32_t dev_va, uint32_t src_surf, uint32_t src_rect_va,
@@ -3328,12 +3368,8 @@ uint32_t gta4_dxvk_dev_stretch_rect(uint32_t dev_va, uint32_t src_surf, uint32_t
     IDirect3DSurface9 *d = lookup_as<IDirect3DSurface9>(dst_surf);
     const RECT *sr = src_rect_va ? static_cast<const RECT *>(GTA4_PTR(src_rect_va)) : nullptr;
     const RECT *dr = dst_rect_va ? static_cast<const RECT *>(GTA4_PTR(dst_rect_va)) : nullptr;
-    HRESULT hr = dev->StretchRect(s, sr, d, dr, static_cast<D3DTEXTUREFILTERTYPE>(filter));
-    if (SUCCEEDED(hr) && dst_surf) {
-        std::lock_guard<std::recursive_mutex> lk(g_mtx);
-        get_or_create_shadow_locked(dst_surf, 0).ever_written = true;
-    }
-    return hr_u32(hr);
+    note_2d_destination(dst_surf);
+    return hr_u32(dev->StretchRect(s, sr, d, dr, static_cast<D3DTEXTUREFILTERTYPE>(filter)));
 }
 
 uint32_t gta4_dxvk_dev_color_fill(uint32_t dev_va, uint32_t surf, uint32_t rect_va, uint32_t color) {
@@ -3341,12 +3377,8 @@ uint32_t gta4_dxvk_dev_color_fill(uint32_t dev_va, uint32_t surf, uint32_t rect_
     if (!dev) return hr_u32(D3DERR_INVALIDCALL);
     IDirect3DSurface9 *s = lookup_as<IDirect3DSurface9>(surf);
     const RECT *r = rect_va ? static_cast<const RECT *>(GTA4_PTR(rect_va)) : nullptr;
-    HRESULT hr = dev->ColorFill(s, r, static_cast<D3DCOLOR>(color));
-    if (SUCCEEDED(hr) && surf) {
-        std::lock_guard<std::recursive_mutex> lk(g_mtx);
-        get_or_create_shadow_locked(surf, 0).ever_written = true;
-    }
-    return hr_u32(hr);
+    note_2d_destination(surf);
+    return hr_u32(dev->ColorFill(s, r, static_cast<D3DCOLOR>(color)));
 }
 
 uint32_t gta4_dxvk_dev_set_render_target(uint32_t dev_va, uint32_t rt_idx, uint32_t surf_va) {
@@ -3935,7 +3967,7 @@ uint32_t gta4_dxvk_surf_lock_rect(uint32_t surf_va, uint32_t lr_va, uint32_t rec
     if (!lookup_entry(surf_va, &e) || !e.ptr || !lr_va) return hr_u32(D3DERR_INVALIDCALL);
     IDirect3DSurface9 *surf = static_cast<IDirect3DSurface9 *>(e.ptr);
     D3DSURFACE_DESC desc{};
-    if (e.width != 0 && e.height != 0 && e.format != 0) {
+    if (e.width != 0 && e.height != 0 && e.format != 0 && !(flags & D3DLOCK_DISCARD)) {
         desc.Width  = e.width;
         desc.Height = e.height;
         desc.Format = static_cast<D3DFORMAT>(e.format);
@@ -4001,7 +4033,7 @@ uint32_t gta4_dxvk_tex_get_surface_level(uint32_t tex_va, uint32_t level, uint32
         surf->GetDesc(&d);
         *out_surf_va = wrap_real_obj(surf, GTA4_D3D9_KIND_SURFACE, d.Width, d.Height,
                                      static_cast<uint32_t>(d.Format), 0, 0, d.Usage,
-                                     false, tex_va);
+                                     false, tex_va, 0, level_key(level));
         if (!*out_surf_va) return hr_u32(E_OUTOFMEMORY);
     } else {
         *out_surf_va = 0;
@@ -4015,7 +4047,7 @@ uint32_t gta4_dxvk_tex_lock_rect(uint32_t tex_va, uint32_t level, uint32_t lr_va
     if (!lookup_entry(tex_va, &e) || !e.ptr || !lr_va) return hr_u32(D3DERR_INVALIDCALL);
     IDirect3DTexture9 *tex = static_cast<IDirect3DTexture9 *>(e.ptr);
     D3DSURFACE_DESC desc{};
-    if (level == 0 && e.width != 0 && e.height != 0 && e.format != 0) {
+    if (level == 0 && e.width != 0 && e.height != 0 && e.format != 0 && !(flags & D3DLOCK_DISCARD)) {
         desc.Width  = e.width;
         desc.Height = e.height;
         desc.Format = static_cast<D3DFORMAT>(e.format);
@@ -4026,7 +4058,7 @@ uint32_t gta4_dxvk_tex_lock_rect(uint32_t tex_va, uint32_t level, uint32_t lr_va
     D3DLOCKED_RECT real_lr{};
     HRESULT hr = tex->LockRect(level, &real_lr, rect, flags);
     if (FAILED(hr)) return hr_u32(hr);
-    uint16_t subres = static_cast<uint16_t>(level & 0xFFu);
+    uint16_t subres = level_key(level);
     uint32_t br = bridge_lock_2d(tex_va, subres, desc, real_lr, rect, flags, lr_va);
     if (br != hr_u32(D3D_OK)) tex->UnlockRect(level);
     return br;
@@ -4036,7 +4068,7 @@ uint32_t gta4_dxvk_tex_unlock_rect(uint32_t tex_va, uint32_t level) {
     DxvkDeviceLockGuard dev_lock;
     IDirect3DTexture9 *tex = lookup_as<IDirect3DTexture9>(tex_va);
     if (!tex) return hr_u32(D3D_OK);
-    bridge_unlock_2d_commit(tex_va, static_cast<uint16_t>(level & 0xFFu));
+    bridge_unlock_2d_commit(tex_va, level_key(level));
     return hr_u32(tex->UnlockRect(level));
 }
 
@@ -4131,7 +4163,7 @@ uint32_t gta4_dxvk_cube_get_cubemap_surface(uint32_t cube_va, uint32_t face, uin
         surf->GetDesc(&d);
         *out_surf_va = wrap_real_obj(surf, GTA4_D3D9_KIND_SURFACE, d.Width, d.Height,
                                      static_cast<uint32_t>(d.Format), 0, 0, d.Usage,
-                                     false, cube_va);
+                                     false, cube_va, 0, level_key(level, face));
         if (!*out_surf_va) return hr_u32(E_OUTOFMEMORY);
     } else {
         *out_surf_va = 0;
@@ -4150,7 +4182,7 @@ uint32_t gta4_dxvk_cube_lock_rect(uint32_t cube_va, uint32_t face, uint32_t leve
     D3DLOCKED_RECT real_lr{};
     HRESULT hr = cube->LockRect(static_cast<D3DCUBEMAP_FACES>(face), level, &real_lr, rect, flags);
     if (FAILED(hr)) return hr_u32(hr);
-    uint16_t subres = static_cast<uint16_t>(((face & 0xFu) << 8) | (level & 0xFFu));
+    uint16_t subres = level_key(level, face);
     uint32_t br = bridge_lock_2d(cube_va, subres, desc, real_lr, rect, flags, lr_va);
     if (br != hr_u32(D3D_OK)) cube->UnlockRect(static_cast<D3DCUBEMAP_FACES>(face), level);
     return br;
@@ -4160,7 +4192,7 @@ uint32_t gta4_dxvk_cube_unlock_rect(uint32_t cube_va, uint32_t face, uint32_t le
     DxvkDeviceLockGuard dev_lock;
     IDirect3DCubeTexture9 *cube = lookup_as<IDirect3DCubeTexture9>(cube_va);
     if (!cube) return hr_u32(D3D_OK);
-    uint16_t subres = static_cast<uint16_t>(((face & 0xFu) << 8) | (level & 0xFFu));
+    uint16_t subres = level_key(level, face);
     bridge_unlock_2d_commit(cube_va, subres);
     return hr_u32(cube->UnlockRect(static_cast<D3DCUBEMAP_FACES>(face), level));
 }
