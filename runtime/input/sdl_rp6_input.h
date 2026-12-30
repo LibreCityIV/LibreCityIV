@@ -114,6 +114,16 @@ void gta4_input_inject_pad_pov(int pad_idx, int pov_deg_x100);       /* -1 = cen
 /* One Android joystick sample. Negative trigger axes keep digital control.
  * Trigger button edges are 0/1 or -1 for no transition. */
 void gta4_input_inject_pad_motion(int pad_idx, const float axes[6], int l2, int r2, int pov_deg_x100);
+#if defined(GTA4_FOLD8_CE) && (defined(__ANDROID__) || defined(GTA4_TEST_STORY))
+/* Lab P1 only. A replacement input, disconnect or focus loss revokes the
+ * temporary steering and triggers, even if the XInput packet wraps. */
+enum gta4_lab_motion {
+    GTA4_LAB_NEUTRAL, GTA4_LAB_REVERSE_LEFT, GTA4_LAB_COAST_LEFT, GTA4_LAB_BRAKE
+};
+uint64_t gta4_input_p1_serial(void);
+int gta4_input_lab_p1_connected(uint64_t expected, int connected);
+int gta4_input_lab_p1(uint64_t expected, enum gta4_lab_motion motion);
+#endif
 void gta4_input_set_pad_connected(int pad_idx, int connected);
 void gta4_input_clear_injected(void);
 int  gta4_input_has_injected_gamepad(void);

@@ -74,7 +74,8 @@ static gta4_inj_pad_t  g_inj_pads[GTA4_INPUT_MAX_PADS] = {
     { {0}, {0}, {0}, 0xFFFFFFFFu, 0u, 0, 0, {0, 0} }
 };
 static uint8_t         g_trig_hyst[GTA4_INPUT_MAX_PADS][2];
-static uint32_t        g_xinput_packet_seq[GTA4_INPUT_MAX_PADS];
+/* Only the low 32 bits cross the XInput ABI. Never reset on slot reuse. */
+static uint64_t        g_xinput_packet_seq[GTA4_INPUT_MAX_PADS];
 
 /* RP6 Firmware swap, Aim Mode, & Rumble Shaping State (atomic-safe) */
 static int             g_hw_retro_mode   = 0;
@@ -419,10 +420,7 @@ void gta4_input_inject_pad_motion(int pad_idx, const float axes[6], int l2, int 
     pthread_mutex_unlock(&g_inj_lock);
 }
 
-void gta4_input_set_pad_connected(int pad_idx, int connected) {
-    if (pad_idx < 0 || pad_idx >= GTA4_INPUT_MAX_PADS) return;
-    uint32_t ts = edge_now_ms();
-    pthread_mutex_lock(&g_inj_lock);
+static void pad_connected_locked(int pad_idx, int connected, uint32_t ts) {
     gta4_inj_pad_t *p = &g_inj_pads[pad_idx];
     int c = connected ? 1 : 0;
     if (c && !p->connected && pad_idx > 0) p->ever = 1;
@@ -445,8 +443,55 @@ void gta4_input_set_pad_connected(int pad_idx, int connected) {
         p->trig_btn[1] = 0u;
     }
     g_xinput_packet_seq[pad_idx]++;
+}
+
+void gta4_input_set_pad_connected(int pad_idx, int connected) {
+    if (pad_idx < 0 || pad_idx >= GTA4_INPUT_MAX_PADS) return;
+    uint32_t ts = edge_now_ms();
+    pthread_mutex_lock(&g_inj_lock);
+    pad_connected_locked(pad_idx, connected, ts);
     pthread_mutex_unlock(&g_inj_lock);
 }
+
+#if defined(GTA4_FOLD8_CE) && defined(__ANDROID__)
+static uint64_t lab_serial;
+static enum gta4_lab_motion lab_motion;
+
+uint64_t gta4_input_p1_serial(void) {
+    pthread_mutex_lock(&g_inj_lock);
+    uint64_t serial = g_xinput_packet_seq[0];
+    pthread_mutex_unlock(&g_inj_lock);
+    return serial;
+}
+
+/* Add the initially absent Lab pad only at HOME. Removal at reset must
+ * not disconnect another controller that took the same slot. */
+int gta4_input_lab_p1_connected(uint64_t expected, int connected) {
+    uint32_t ts = edge_now_ms();
+    pthread_mutex_lock(&g_inj_lock);
+    int ok = g_inj_pads[0].connected != !!connected && expected == g_xinput_packet_seq[0];
+    if (ok) {
+        pad_connected_locked(0, connected, ts);
+        if (connected) g_inj_pads[0].ever = 1;
+    }
+    pthread_mutex_unlock(&g_inj_lock);
+    return ok;
+}
+
+int gta4_input_lab_p1(uint64_t expected, enum gta4_lab_motion motion) {
+    if ((unsigned)motion > GTA4_LAB_BRAKE) return 0;
+    pthread_mutex_lock(&g_inj_lock);
+    int ok = g_inj_pads[0].connected && expected == g_xinput_packet_seq[0];
+    if (ok) {
+        /* Leave the real axes intact. Any intervening input, even a
+         * button event while LT is down, immediately cancels the hold. */
+        lab_motion = motion;
+        lab_serial = ++g_xinput_packet_seq[0];
+    }
+    pthread_mutex_unlock(&g_inj_lock);
+    return ok;
+}
+#endif
 
 void gta4_input_clear_injected(void) {
     uint32_t ts = edge_now_ms();
@@ -2084,7 +2129,7 @@ static void read_raw_pad_inputs(int pad_idx, int16_t *lx, int16_t *ly,
 
     if (pad_idx >= 0 && pad_idx < GTA4_INPUT_MAX_PADS) {
         pthread_mutex_lock(&g_inj_lock);
-        if (out_packet) *out_packet = g_xinput_packet_seq[pad_idx];
+        if (out_packet) *out_packet = (uint32_t)g_xinput_packet_seq[pad_idx];
         const gta4_inj_pad_t *ip = &g_inj_pads[pad_idx];
         if (ip->connected || ip->ever) {
             if (ip->connected) conn = 1;
@@ -2350,7 +2395,7 @@ static void read_raw_pad_inputs(int pad_idx, int16_t *lx, int16_t *ly,
     int conn = 0;
     if (pad_idx >= 0 && pad_idx < GTA4_INPUT_MAX_PADS) {
         pthread_mutex_lock(&g_inj_lock);
-        if (out_packet) *out_packet = g_xinput_packet_seq[pad_idx];
+        if (out_packet) *out_packet = (uint32_t)g_xinput_packet_seq[pad_idx];
         const gta4_inj_pad_t *ip = &g_inj_pads[pad_idx];
         if (ip->connected) {
             conn = 1;
@@ -2364,6 +2409,13 @@ static void read_raw_pad_inputs(int pad_idx, int16_t *lx, int16_t *ly,
             if (ip->axis_active[4]) *lt = ip->axes[4];
             if (ip->axis_active[5]) *rt = ip->axes[5];
             if (ip->pov_active)     *pov = ip->pov;
+#if defined(GTA4_FOLD8_CE)
+            if (!pad_idx && lab_motion && lab_serial == g_xinput_packet_seq[0]) {
+                *lx = lab_motion == GTA4_LAB_BRAKE ? 0 : -32767;
+                *lt = lab_motion == GTA4_LAB_REVERSE_LEFT ? 32767 : 0;
+                *rt = lab_motion == GTA4_LAB_BRAKE ? 32767 : 0;
+            }
+#endif
         }
         pthread_mutex_unlock(&g_inj_lock);
     }
