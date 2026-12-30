@@ -191,6 +191,44 @@ class RipplePixelsTest(unittest.TestCase):
             with patch.object(px, "raw_ppm", side_effect=[blank, after]), self.assertRaises(ValueError):
                 self.run_log(log)
 
+    def test_one_visible_wave_can_belong_to_another_step(self):
+        px.pilot.inspect.return_value.update(foot_frames=[20, 21, 22])
+        for n in (20, 21, 22):
+            (self.trace / f"{n}.bin").write_bytes(trace(n, primitives=4))
+            (self.trace / f"{n}-1.mask").write_bytes(bits((7, 9)))
+
+        def step(ms, serial, result="created"):
+            return (f"IvTrial : event=step_raw ms={ms} player=1 material=97 step={serial} water=1 "
+                    f"foot={serial%2} mode=2\n"
+                    f"IvTrial : event=ripple_contact ms={ms} player=1 material=97 step={serial} "
+                    f"wheel=0 active=1 result={result}\n")
+
+        def ages(times, *, prior="", later="", after_first=""):
+            log = (self.log + prior + "IvTrial : docks_walk ms=1180 site=21\n" + step(1200, 5) +
+                   "IvTrial : foot_capture first=20 ms=1200 material=97 step=5 trigger=contact\n" + later)
+            for n, ms in enumerate(times, 20):
+                log += (f"IvTrial : event=ripple_pixels frame={n} draw=1 primitives=4 status=ok rgb=1 "
+                        "alpha=0 x0=7 y0=9 x1=7 y1=9 max_rgb=0.02 max_alpha=0 nonfinite=0 mask=1\n"
+                        f"IvTrial : event=ripple_submit ms={ms} wheels=0 feet=1 total=1 vertices=6 "
+                        "player=1 subject=3\n")
+                if n == 20:
+                    log += after_first
+                log += f"[FoldTrace] frame={n} events=11 dropped=0 capture=ok\n"
+            (self.root / "run.log").write_text(log + "IvTrial : docks_end ms=2500 site=21 crossed=1 along=2.7\n")
+            report = px.audit(self.root, foot=True)
+            self.assertEqual(report["step"]["step"], 5)
+            self.assertEqual([r["rgb"] for r in report["frames"]], [1, 1, 1])
+            return [r["step_age_ms"] for r in report["frames"]]
+
+        early = (1200, 1207, 1215)
+        self.assertEqual(ages(early, prior=step(1050, 4)), [None]*3)
+        self.assertEqual(ages((1850, 1860, 1870), later=step(1530, 6)), [None]*3)
+        self.assertEqual(ages(early, prior=step(520, 4)), [0, 7, 15])
+        self.assertEqual(ages(early, prior=step(521, 4)), [None]*3)
+        self.assertEqual(ages((1530, 1540, 1550), later=step(1530, 6)), [None]*3)
+        self.assertEqual(ages((1530, 1540, 1550), after_first=step(1530, 6)), [330, None, None])
+        self.assertEqual(ages((1530, 1540, 1550), later=step(1530, 6, "edge")), [330, 340, 350])
+
     def test_independent_player_block(self):
         (self.root / "run.log").write_text(self.log)
         log = self.log + ("IvTrial : docks_walk ms=180 site=21\n"
@@ -210,7 +248,26 @@ class RipplePixelsTest(unittest.TestCase):
         self.assertEqual(self.run_log(log)["frames"][0]["frame"], 10)
         result = px.audit(self.root, foot=True)
         self.assertEqual(result["step"]["material"], 97)
+        self.assertNotIn("center_xyz", result["step"])
+        projected = log.replace("result=created", "result=created x=2 y=1 z=4.070 center_z=4.000")
+        (self.root / "run.log").write_text(projected)
+        self.assertEqual(px.audit(self.root, foot=True)["step"]["center_xyz"], [2, 1, 4])
+        (self.root / "run.log").write_text(projected.replace("center_z=4.000", "center_z=3.500"))
+        with self.assertRaisesRegex(ValueError, "support plane"):
+            px.audit(self.root, foot=True)
         self.assertEqual([r["player"] for r in result["frames"]], [2, 2, 2])
+        self.assertEqual([r["step_age_ms"] for r in result["frames"]], [None]*3)
+        # A previous wave may have been drawn earlier in the same game tick.
+        same = log.replace("ms=190", "ms=200")
+        (self.root / "run.log").write_text(same)
+        self.assertEqual(px.audit(self.root, foot=True)["step"]["ms"], 200)
+        first = same.index("IvTrial : event=step_raw")
+        probe = same.index("IvTrial : event=ripple_pixels frame=20")
+        marker = same.index("[FoldTrace] frame=20")
+        late = same[:first] + same[probe:marker] + same[first:probe] + same[marker:]
+        (self.root / "run.log").write_text(late)
+        with self.assertRaisesRegex(ValueError, "contact before first pixel probe"):
+            px.audit(self.root, foot=True)
         second = ("IvTrial : docks_walk ms=400 site=22\n"
                   "IvTrial : docks_end ms=500 site=22 crossed=1 along=2.7\n")
         (self.root / "run.log").write_text(log+second)
@@ -235,6 +292,17 @@ class RipplePixelsTest(unittest.TestCase):
             (self.root / "run.log").write_text(log.replace(good, bad, 1))
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 px.audit(self.root, foot=True)
+
+        # A different waterFx program produces neither a probe event nor a mask.
+        missing = "".join(line for line in log.splitlines(True) if "ripple_pixels frame=20 " not in line)
+        (self.root / "run.log").write_text(missing)
+        (self.trace / "20-1.mask").unlink()
+        with self.assertRaisesRegex(ValueError, "frame 20: missing pixel probe, 1 matching"):
+            px.audit(self.root, foot=True)
+        (self.trace / "20.bin").write_bytes(trace(
+            20, vs=(4848, 870222943, 2904463661), ps=(588, 3588255875, 2476710363)))
+        with self.assertRaisesRegex(px.iv_ripple_draw.UnexpectedWaterProgram, "frame 20 draw 1.*waterFx"):
+            px.audit(self.root, foot=True)
 
     @patch.object(px.pass953_pair, "compare")
     @patch.object(px.iv_ripple_draw, "audit", return_value={"ripples": False})

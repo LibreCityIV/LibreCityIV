@@ -11,6 +11,7 @@ void __real_L_012EE720(CPU *);
 void __real_L_012F0310(CPU *);
 void __real_L_015DDBC0(CPU *);
 #ifdef GTA4_PASS953
+#include <stdio.h>
 int gta4_pass953_wet(uint32_t vehicle, float x, float y, float z);
 
 /* atStringHash of the event names in pedFx.dat and vehicleFx.dat.
@@ -23,7 +24,8 @@ int gta4_pass953_wet(uint32_t vehicle, float x, float y, float z);
 
 #endif
 
-static int project_contact(uint32_t source, unsigned mode, uint32_t point, CPU *puddle_cpu, int preview) {
+static int project_contact(uint32_t source, unsigned mode, uint32_t point, CPU *puddle_cpu,
+                           int preview, float *center_z) {
     float x = rdf32(point), y = rdf32(point + 4), z = rdf32(point + 8);
     if (!source || !isfinite(x) || !isfinite(y) || !isfinite(z)) return 0;
 
@@ -43,6 +45,7 @@ static int project_contact(uint32_t source, unsigned mode, uint32_t point, CPU *
     float floor_z = rdf32(source + 0xAC8) - (sx*nx + sy*ny) / nz;
     if (!(fabsf(z - floor_z) <= 0.35f)) return 0;
     z = floor_z;
+    if (center_z) *center_z = z;
 
     uint32_t now = rd32(GVA(0x01B035B4u));
 #ifdef GTA4_PASS953
@@ -79,19 +82,25 @@ static void observed(uint32_t source, int wheel, uint32_t point, CPU *cpu, unsig
     int player = !wheel && source && source == player_step.ped;
     if (player) material = player_step.material;
     if (!wheel && !player && !(fabsf(x - 911) < 14 && fabsf(y + 554) < 14 && fabsf(z - 14) < 3)) {
-        if (active) project_contact(source, mode, point, cpu, 0);
+        if (active) project_contact(source, mode, point, cpu, 0, NULL);
         return;
     }
     RippleTrial saved = gta4_ripple_trial;
     gta4_ripple_trial = (RippleTrial){wheel ? 1 : player ? 3 : 2, active ? "support" : "off"};
     uint32_t ms = rd32(GVA(0x01B035B4u));
-    if (active) project_contact(source, mode, point, cpu, 0);
+    float center_z = 0;
+    if (active) project_contact(source, mode, point, cpu, 0, &center_z);
     int eligible = player && cpu && (active ? !strcmp(gta4_ripple_trial.result,"created") :
-                                    project_contact(source,mode,point,cpu,1));
+                                    project_contact(source,mode,point,cpu,1,&center_z));
+    /* Keep z as the original bone position used for pairing takes.
+     * The wave is centred on the support plane in both arms. */
+    char projection[32] = "";
+    if (eligible) snprintf(projection, sizeof projection, " center_z=%.3f", center_z);
     RIPPLE_LOG("event=ripple_contact ms=%u wheel=%d source=%u fx=%08x material=%u "
-               "x=%.3f y=%.3f z=%.3f active=%d result=%s player=%d step=%u eligible=%d", ms, wheel, source, fx,
-               material, x, y, z, active, gta4_ripple_trial.result, player, player ? player_step.serial : 0u,
-               eligible);
+               "x=%.3f y=%.3f z=%.3f active=%d result=%s player=%d step=%u eligible=%d%s", ms, wheel, source, fx,
+               material, x, y, z, active, active ? gta4_ripple_trial.result : "off",
+               player, player ? player_step.serial : 0u,
+               eligible, projection);
 #ifdef GTA4_TRIAL_LOG
     /* A support material alone does not put the foot inside the puddle.
      * Keep edge rejections in the log and leave the recorder armed. */
@@ -156,7 +165,7 @@ void __wrap_L_015DDBC0(CPU *c) {
 #ifdef GTA4_PASS953
             observed(ped, 0, matrix + 0x30, c, mode, 0, material);
 #else
-            project_contact(ped, mode, matrix + 0x30, c, 0);
+            project_contact(ped, mode, matrix + 0x30, c, 0, NULL);
 #endif
     }
     __real_L_015DDBC0(c);

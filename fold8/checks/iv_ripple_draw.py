@@ -19,6 +19,21 @@ from pass953_inspect import require
 VS = (5116, 2888178491, 1519714185)
 PS = (724, 1349591969, 510208360)
 
+# Other waterFx pairs from deferred_lighting.fxc (VS 16, PS 28). The FP16
+# probe skips these, so neither a clean control nor a single draw is proven.
+# A program pair alone does not identify a file or the active mod pack.
+ATI_PS = (908, 2754349738, 3477326547)
+OTHER_WATER = {
+    (VS, ATI_PS),  # CE atidx10
+    ((2796, 3346524753, 2597337458), ATI_PS),  # CE low_ati
+    ((5332, 3496181133, 136546581), (812, 2520579936, 497133532)),  # CE nv6/nv7
+    ((4848, 870222943, 2904463661), (588, 3588255875, 2476710363)),  # FF 5.1.2
+}
+
+
+class UnexpectedWaterProgram(ValueError):
+    """A known water program outside the audited capture profile."""
+
 
 def strips(draws):
     for draw in draws:
@@ -28,7 +43,14 @@ def strips(draws):
         require("state.shader" in states, "missing strip state")
         shader = states["state.shader"].args
         depth = states["state.depth"].args
-        if shader[1:4] != VS or shader[5:8] != PS or depth[11:15] != (1, 3, 0, 0xF0):
+        if depth[11:15] != (1, 3, 0, 0xF0):
+            continue
+        pair = shader[1:4], shader[5:8]
+        if pair != (VS, PS):
+            start, count = call.args[2:4]
+            if not start and 4 <= count <= 286 and (count + 2) % 6 == 0 and pair in OTHER_WATER:
+                raise UnexpectedWaterProgram(
+                    f"frame {call.frame} draw {draw.number}: unexpected waterFx VS/PS {pair}")
             continue
         require(call.hr == 0 and states["state.vb0"].args[2] == 36 and
                 states["state.rt01"].args[1:4] == (2040, 1540, 113) and
@@ -89,5 +111,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     try:
         print(json.dumps(audit(args.take), separators=(",", ":")))
+    except UnexpectedWaterProgram as error:
+        parser.exit(1, json.dumps(dict(status="unexpected_water_program", detail=str(error))) + "\n")
     except (OSError, ValueError, KeyError, csv.Error, IndexError):
         parser.exit(1, '{"status":"invalid_or_unmatched"}\n')

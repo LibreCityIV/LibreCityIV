@@ -28,6 +28,64 @@ class EngineBenchTest(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "inventory"):
                 apk.check_iv_hooks(names+[name], False)
         apk.check_iv_hooks(names+diagnostic, True)
+        dodge = ["__wrap_L_0172D6A0"]
+        fall = ["__wrap_L_01659FB0"]
+        for scene in (False, True):
+            control = names + (diagnostic if scene else [])
+            apk.check_iv_hooks(control+dodge, scene, True)
+            for enabled, linked in ((True, control), (False, control+dodge)):
+                with self.assertRaisesRegex(SystemExit, "inventory"):
+                    apk.check_iv_hooks(linked, scene, enabled)
+            for enabled in (False, True):
+                variant = control + (dodge if enabled else [])
+                apk.check_iv_hooks(variant + fall, scene, enabled, paired_fall=True)
+                for linked, requested in ((variant, True), (variant + fall, False)):
+                    with self.assertRaisesRegex(SystemExit, "inventory"):
+                        apk.check_iv_hooks(linked, scene, enabled, paired_fall=requested)
+
+    def test_portable_mac_jdk(self):
+        jdk = self.root / "private jdk"
+        (jdk/"bin").mkdir(parents=True)
+        with patch.dict(apk.os.environ, JAVA_HOME=str(jdk)), \
+                patch.object(apk.subprocess, "check_output", return_value="/system/jdk17\n") as lookup:
+            (jdk/"release").write_text('JAVA_VERSION="17.0.15"\n')
+            (jdk/"bin/java").touch()
+            self.assertEqual(apk.mac_java_home(), "/system/jdk17")
+            (jdk/"bin/javac").touch()
+            self.assertEqual(apk.mac_java_home(), str(jdk.resolve()))
+            (jdk/"release").write_text('JAVA_VERSION="21.0.4"\n')
+            self.assertEqual(apk.mac_java_home(), "/system/jdk17")
+            self.assertEqual(lookup.call_count, 2)
+
+    def test_dodge_has_separate_lab_build(self):
+        opts = ["--deps", "deps", "--out", "work"]
+        for mode, package, tag in [
+                ([], apk.APP_ID, "ce"),
+                (["--diagnostic", "--lab"], apk.LAB_ID, "ce-diagnostic-game-lab"),
+                (["--motion-lab"], apk.MOTION_ID, "ce-diagnostic-game-motion-lab"),
+                (["--melee-dodge"], apk.MOTION_ID, "ce-diagnostic-game-melee-dodge-motion-lab"),
+                (["--counter-fall", "lift"], apk.MOTION_ID, "ce-diagnostic-game-counter-fall-motion-lab"),
+                (["--counter-fall", "lift", "--melee-dodge"], apk.MOTION_ID,
+                 "ce-diagnostic-game-melee-dodge-counter-fall-motion-lab")]:
+            args = apk.parse_args(opts + ["--archive", "example.a"] + mode)
+            args.pgo = ("OFF", "", "")
+            self.assertEqual(args.app_id, package)
+            self.assertEqual(apk.package_tag(args), tag)
+        args.app_id = apk.LAB_ID
+        with self.assertRaisesRegex(SystemExit, "Lab"):
+            apk.package_tag(args)
+        for tag, app in [("ce-lab", apk.MOTION_ID), ("ce-motion-lab", apk.LAB_ID)]:
+            with self.assertRaisesRegex(SystemExit, "destination"):
+                apk.publish(None, self.root/(tag+".apk"), {}, {}, app_id=app)
+        args = apk.parse_args(opts + ["--fixture", "--melee-dodge"])
+        args.pgo = ("OFF", "", "")
+        with self.assertRaisesRegex(SystemExit, "Fixture"):
+            apk.package_tag(args)
+        args = apk.parse_args(opts + ["--archive","test.a","--counter-fall","lift"])
+        for mode, legacy in [("USE", False), ("OFF", True)]:
+            args.pgo, args.legacy_archive = (mode, "", ""), legacy
+            with self.assertRaisesRegex(SystemExit, "Counter fall"):
+                apk.package_tag(args)
 
     def test_feature_coverage(self):
         catalog = bench.plan()

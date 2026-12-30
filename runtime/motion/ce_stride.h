@@ -1,0 +1,25 @@
+#pragma once
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Optional Mac CE trial, linked with the L_00DE93E0 wrapper.
+ * One game-thread call per tick. Supply the guest CPed, game time in ms
+ * and selected effects during free movement on foot with no weapon.
+ * Pass flags=0 at scene exit or whenever another task takes over. */
+enum { GTA4_STRIDE_STOP = 1, GTA4_STRIDE_CURB = 2, GTA4_STRIDE_TURN = 4 };
+void gta4_stride_sample(uint32_t ped, uint32_t ms, int flags);
+
+/* Instead of the walking sample, for one seated occupant of a forward
+ * moving car. Pass the current GET_CAR_SPEED (m/s). Disable at exit,
+ * crash, aiming, ragdoll or any loss of IS_CHAR_SITTING_IN_CAR. */
+void gta4_stride_seated(uint32_t ped, uint32_t ms, float speed, int enabled);
+
+/* Count changed render palettes, not stops or simulation ticks. */
+unsigned gta4_stride_applied(void);
+
+#ifdef __cplusplus
+}
+#endif

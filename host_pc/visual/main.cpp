@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 #include <cstdio>
+#include <cstring>
 #include <fcntl.h>
 #include <sys/file.h>
 #include <unistd.h>
@@ -21,10 +22,13 @@
 namespace fs = std::filesystem;
 extern "C" void visual_open_controls(void);
 extern "C" void gta4_fold_start(const char *);
+#ifdef GTA4_MAC_REPLY
+extern "C" void gta4_mac_reply_timing(int);
+#endif
 
-static bool stock_shader(const char *shader, size_t length, uint64_t expected) {
+static bool visual_asset(const char *asset, size_t length, uint64_t expected) {
     char path[1024]{};
-    if (gta4_win32_resolve_path(shader,
+    if (gta4_win32_resolve_path(asset,
                                   path, sizeof path, 0)) return false;
     std::ifstream input(path, std::ios::binary);
     uint64_t hash = 14695981039346656037ull;
@@ -75,9 +79,66 @@ int main(int argc, char **argv) try {
         !fs::create_directory(write)) throw std::runtime_error("expected a fresh visual take");
     auto data = image(game / "GTAIV.exe");
     if (data.empty()) throw std::runtime_error("CE 1.2.0.59 image missing or different");
+#ifdef GTA4_MAC_DUEL_PROBE
+    const char *trial = getenv("GTA4_MAC_DUEL");
+#ifdef GTA4_MAC_REPLY
+    if (!trial || (strcmp(trial, "reply") && strcmp(trial, "both") && strcmp(trial, "full-control")))
+        throw std::runtime_error("expected a dedicated 200 ms reply table");
+    const char *timing = getenv("GTA4_MAC_REPLY_TIMING");
+    if (!timing || (strcmp(timing, "initial") && strcmp(timing, "adaptive")))
+        throw std::runtime_error("expected an explicit reply timing");
+    gta4_mac_reply_timing(!strcmp(timing, "adaptive"));
+#endif
+    // Pin both the staged file and the override actually resolved at load.
+    // The host never accepts arbitrary loose tables from another profile.
+    static constexpr struct { const char *name; size_t length; uint64_t hash; } rules[] = {
+        {"stock", 469881, 0xfcfdbbdbdbe43e27ull},
+        {"guard", 471579, 0x548b8b985301d8f6ull},
+        {"reply", 470762, 0xdc2c4d77f0360b24ull},
+        {"both",  472460, 0x01259024020109c1ull},
+        {"feint", 470455, 0x52b128ef5e7d3317ull},
+        {"full-control", 472776, 0x9529dfd3768594c2ull},
+        {"full",  472780, 0x1f5b791d24ee1556ull},
+    };
+    auto *selected = &rules[0];
+    if (trial) {
+        for (const auto &rule : rules) if (!strcmp(trial, rule.name)) selected = &rule;
+        if (strcmp(trial, selected->name) || getenv("GTA4_MAC_MANUAL") ||
+            !fs::is_regular_file(files / "fold-pass953-actors") ||
+            !fs::is_regular_file(files / "fold-pass953"))
+            throw std::runtime_error("expected a dedicated melee trial");
+        if (selected != &rules[0]) {
+            const auto table = files / "motion-guard.csv";
+            if (!fs::is_regular_file(fs::symlink_status(table)) || fs::file_size(table) != selected->length)
+                throw std::runtime_error("missing melee trial data");
+            fs::create_directories(write / "common/data");
+            fs::copy_file(table, write / "common/data/action_table.csv");
+        }
+    }
+#endif
     fs::current_path(files);
     setenv("GTA4_FOLD_FILES", files.c_str(), 1);
-    setenv("ALSOFT_DRIVERS", "null", 1);
+    const char *watch = getenv("GTA4_MAC_WATCH");
+    bool interactive = false;
+#ifdef GTA4_MAC_DUEL_PROBE
+    const char *input = getenv("GTA4_MAC_DUEL_INPUT");
+    interactive = trial && input && !strcmp(input,"play") && watch && *watch == '1';
+#endif
+    // Only the visible user-controlled duel uses the normal output device.
+    if (!interactive) setenv("ALSOFT_DRIVERS", "null", 1);
+#ifdef GTA4_MAC_DUEL_PROBE
+    // Record this process's existing mix, never the microphone or system output.
+    if (trial && getenv("GTA4_MAC_WAVE")) {
+        if (fs::exists(fs::symlink_status("scene.wav"))) throw std::runtime_error("expected a fresh mix");
+        FILE *config = fopen("scene-al.conf", "wx");
+        if (!config) throw std::runtime_error("cannot open scene audio configuration");
+        int rc = fputs("[general]\nchannels=stereo\nsample-type=int16\nfrequency=48000\n"
+                       "[wave]\nfile=scene.wav\n",config);
+        if (fclose(config) || rc<0) throw std::runtime_error("cannot configure scene audio");
+        setenv("ALSOFT_CONF", (files/"scene-al.conf").c_str(), 1);
+        setenv("ALSOFT_DRIVERS", "wave", 1);
+    }
+#endif
     setenv("VK_ICD_FILENAMES", (vk / "MoltenVK_icd.json").c_str(), 1);
     setenv("VK_DRIVER_FILES", (vk / "MoltenVK_icd.json").c_str(), 1);
     setenv("DXVK_STATE_CACHE_PATH", files.c_str(), 1);
@@ -87,8 +148,7 @@ int main(int argc, char **argv) try {
     gta4_mac_init_main_thread_sdl(0);
     if (SDL_Vulkan_LoadLibrary((vk / "libvulkan.dylib").c_str()))
         throw std::runtime_error(SDL_GetError());
-    const char *watch = getenv("GTA4_MAC_WATCH");
-    if (watch && *watch == '1') visual_open_controls();
+    if (watch && *watch == '1' && !interactive) visual_open_controls();
     gta4_d3d9_set_frame_pacer(0);
     volatile int done = 0;
     int result = 1;
@@ -114,9 +174,13 @@ int main(int argc, char **argv) try {
             const bool wet = has("iv-wet-reflections"), gust = has("iv-rain-gusts");
             const bool wave = has("iv-contact-ripples");
             if (has("iv-obstacle-getup")) return -1;
-            if (((wet || wave) && !stock_shader("common/shaders/win32_30_nv8/deferred_lighting.fxc",
+#ifdef GTA4_MAC_DUEL_PROBE
+            if (trial && !visual_asset("common/data/action_table.csv", selected->length, selected->hash))
+                return -1;
+#endif
+            if (((wet || wave) && !visual_asset("common/shaders/win32_30_nv8/deferred_lighting.fxc",
                                                   107962, 0x02ead8b1096d6d5full)) ||
-                (gust && !stock_shader("common/shaders/win32_30_nv8/gpuptfx_update.fxc",
+                (gust && !visual_asset("common/shaders/win32_30_nv8/gpuptfx_update.fxc",
                                        24983, 0x6bbb4e474eb80684ull))) {
                 fprintf(stderr, "MacVisual incompatible weather shader\n");
                 return -1;

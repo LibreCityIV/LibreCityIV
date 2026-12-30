@@ -1,0 +1,356 @@
+"""One private Mac Visual melee take or a player-controlled preview on a copied save."""
+import argparse
+from collections import Counter
+import json
+import math
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+import guard
+import roster
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "macos"))
+import bench
+from ce_hooks import DODGE, DUEL
+from fragment_survey import model_id
+import iv_trial
+
+
+def reaction_edges(rows, results=("DAM_Block_Left_Res", "DAM_Block_Right_Res")):
+    """Observed exits from a result, even if a requested follow-up failed."""
+    starts = {f"{model_id(name):08x}" for name in results}
+    previous = None
+    for row in rows:
+        player, _ = row["moves"].split(",")
+        if previous in starts and player != previous:
+            yield dict(ms=row["ms"], before=previous, after=player)
+        previous = player
+
+
+def fall_poses(fall, poses, end):
+    """Keep distinct host frames at the same game time. Never bridge a missing pose."""
+    if not fall or int(fall[-1]["t"]) < end:
+        return []
+    expected = [(r["ms"], r["host_frame"]) for r in fall if 1000 <= int(r["t"]) <= end]
+    points = {(r["ms"], r["host_frame"]): r for r in poses}
+    if len(points) != len(poses) or any(k not in points for k in expected):
+        return []
+    return [points[k] for k in expected]
+
+
+def late_rise(fall, poses):
+    """Head height regained 1–4 s after zero HP. This is not a get-up signal."""
+    samples = fall_poses(fall, poses, 4000)
+    if len(samples) < 2:
+        return None
+    lowest = float("inf")
+    rise = 0.
+    for row in samples:
+        z = float(row["head"].split(",")[2])
+        bench.require(math.isfinite(z), "invalid head height")
+        lowest = min(lowest, z)
+        rise = max(rise, z-lowest)
+    return round(rise*1000)
+
+
+def wrist_step(fall, poses):
+    """Largest observed wrist displacement, with the actual sample interval."""
+    def wrist(row, side):
+        xyz = tuple(map(float, row[side].split(",")[3:]))
+        bench.require(len(xyz) == 3 and all(map(math.isfinite, xyz)), "invalid wrist pose")
+        return xyz
+
+    points = fall_poses(fall, poses, 5500)
+    if len(points) < 2:
+        return None
+    step, a, b, side = max(((math.dist(wrist(a, side), wrist(b, side)), a, b, side)
+                           for a, b in zip(points, points[1:]) for side in ("left", "right")),
+                          key=lambda entry: entry[0])
+    return dict(mm=round(1000*step), interval_ms=b["ms"]-a["ms"],
+                end_ms=b["ms"]-fall[0]["ms"], side=side)
+
+
+def fixed_camera(fall, trajectory):
+    """Same logged eye, requested target and FOV across the wrist measurement."""
+    samples = fall_poses(fall, trajectory, 5500)
+    if len(samples) < 2:
+        return None
+    fields = ("eye_x", "eye_y", "eye_z", "target_x", "target_y", "target_z", "fov")
+    views = {tuple(float(row[key]) for key in fields) for row in samples}
+    bench.require(all(all(map(math.isfinite, v)) and 0 < v[-1] < 180 for v in views),
+                  "invalid duel camera")
+    return len(views) == 1
+
+
+def paired_task(events, start):
+    """Only join the measured receiver, its one copy and the same dispatch."""
+    groups = [events.get(k, []) for k in ("duel_die", "duel_clone", "duel_next")]
+    if any(len(group) != 1 for group in groups):
+        return None
+    (hit,), (copy,), (dispatch,) = groups
+    expected = {"62223371": "476", "0ef75f3d": "475"}.get(hit["result"])
+    if (expected is None or any(row["group"] != "609" or row["anim"] != expected
+                                for row in (hit, copy, dispatch))
+            or any(dispatch.get(key) != "1" for key in ("same", "child", "actor", "caller"))
+            or dispatch.get("used") != "0"
+            or hit["ms"] != start or not start <= copy["ms"] < dispatch["ms"]):
+        return None
+    verdicts = events.get("paired_fall", [])
+    if len(verdicts) > 1 or any((r["ms"], r["host_frame"]) != (dispatch["ms"], dispatch["host_frame"])
+                                or r["allow"] not in ("0", "1") for r in verdicts):
+        return None
+    return dict(result=hit["result"], copy_ms=copy["ms"]-start,
+                dispatch_ms=dispatch["ms"]-start,
+                admitted=verdicts[0]["allow"] == "1" if verdicts else None)
+
+
+def fall_summary(events):
+    fall = events["duel_fall"]
+    if not fall:
+        return None
+    ms = fall[0]["ms"]
+    times = [r["ms"] for r in fall]
+    bench.require(times == [r["ms"] for r in events["duel"][-len(fall):]] and
+                  times == sorted(times) and all(t-ms == int(r["t"]) for t,r in zip(times,fall)),
+                  "missing post-hit samples")
+    bench.require(all(r["ms"] < ms for r in events["duel_key"]), "input during recovery")
+    def first(key):
+        return next((r["ms"]-ms for r in fall if r[key] == "1"), None)
+    return dict(start=ms, elapsed=times[-1]-ms, dead=first("dead"), paired=paired_task(events, ms),
+                ragdoll=first("ragdoll"), rising=first("rising"),
+                fixed_camera=fixed_camera(fall, events.get("trajectory", [])),
+                head_rise_mm=late_rise(fall, events["duel_pose"]),
+                wrist_step=wrist_step(fall, events["duel_pose"]))
+
+
+def summarize(events, trial, after_block=False, feint=False):
+    iv_trial.startup(events, "stock")
+    bench.require(len(events["duel_spawn"]) == 1, "expected one scripted opponent")
+    spawn = events["duel_spawn"][0]
+    extra = 5*trial + int(after_block or feint) + 2*after_block + int(feint)
+    bench.require(int(spawn["rules"]) == 1186 + extra, "wrong live action count")
+    rows = events["duel"]
+    bench.require(rows and any(r["lock"] == "1" for r in rows), "no lock on the scripted opponent")
+    bench.require(events["duel_key"] and events["duel_press"], "no observed CPad press")
+    bench.require(events["duel_pose"] and events["duel_choice"], "missing pose or melee decision")
+    clips = events["duel_clip"]
+    bench.require(clips and all(r["applied"] in ("0,0", "0,1", "1,1") for r in clips),
+                  "missing clip or inconsistent task update")
+    guard_ids = {f"{model_id('MotionGuard'+kind):08x}" for kind, _, _ in guard.MOVES}
+    block = f"{model_id('MotionCover_Res'):08x}"
+    added = [r for r in events["duel_choice"] if r["act"] in guard_ids]
+    bench.require(all(trial and r["npc"] == "1" and r["result"] == block for r in added),
+                  "unexpected guard decision")
+    # Continuations need not pass through the idle selector. Report the
+    # actual transition in either build, independent of the player's intent.
+    straight = reaction_edges(rows, ("Jab_Res", "cross_R_Res"))
+    intro = f"{model_id('Block_High_Intro_Res'):08x}"
+    # Keep these observations separate. A decision need not play and a
+    # candidate contact need not become damage. Repeated polls are samples.
+    changes = [r["ms"] for prev, r in zip(rows, rows[1:]) if r["hp"] != prev["hp"]]
+    return dict(elapsed_ms=rows[-1]["ms"]-rows[0]["ms"],
+                commands=len(events["duel_key"]), press_samples=len(events["duel_press"]),
+                choices=dict(Counter(r["act"] for r in events["duel_choice"])),
+                recoil_exits=list(reaction_edges(rows)), clip_samples=len(clips),
+                applied_ms=[r["ms"] for r in clips if r["applied"] == "0,1"],
+                marker_samples=sum(bool(int(r["events"], 16) & 0x200) for r in clips),
+                guard_ms=[r["ms"] for r in added], block_samples=sum(r["block"]=="1" for r in rows),
+                straight_to_guard_ms=[r["ms"] for r in straight if r["after"] == intro],
+                pose_samples=len(events["duel_pose"]), contacts=len(events["duel_contact"]),
+                fresh_ms=[r["ms"] for r in events["duel_contact"] if r["known"] == "0"],
+                health_change_ms=changes, fall=fall_summary(events),
+                health=[rows[0]["hp"],rows[-1]["hp"]])
+
+
+def release_sample(events, drill):
+    """Keep a missed response as a failed take. A key request is not a pad edge."""
+    key, control = ("1", "59") if drill == "release" else ("3", "60")
+    commands = [r for r in events["duel_key"] if r["key"] != "0"]
+    if len(commands) != 1 or commands[0]["key"] != key:
+        return None
+    requested = commands[0]["ms"]
+    presses = {(int(r["before"]), int(r["press"])) for r in events["duel_press"]
+               if r["control"] == control and r["ms"] >= requested}
+    releases = {(int(r["before"]), int(r["up"])) for r in events["duel_up"]
+                if r["control"] == "63" and r["ms"] >= requested}
+    if len(presses) != 1 or not presses.issubset(releases):
+        return None
+    before, sample = next(iter(presses))
+    if not 0 < before <= requested < sample:
+        return None
+    return dict(control=int(control), requested=requested, before=before, sample=sample)
+
+
+def input_hooks(symbols, mode, adaptive):
+    """The dodge and reply hosts share one CE call but change different conditions."""
+    hooked = " T ___wrap_"+DODGE+"\n" in symbols
+    same_sample = " T _gta4_reply_same_sample\n" in symbols
+    bench.require(not adaptive or (same_sample and " T _gta4_mac_reply_timing\n" in symbols),
+                  "build Mac Visual with --duel --melee-reply for adaptive timing")
+    bench.require(not same_sample or (hooked and mode in ("reply", "both", "full-control")),
+                  "use a dedicated 200 ms reply table with --melee-reply")
+    return hooked and not same_sample, same_sample
+
+
+OPPONENTS = {"factory": "M_M_FACTORY_01", "bouncer": "M_Y_BOUNCER_01", "builder": "M_Y_CONSTRUCT_01"}
+
+
+def check_view(events, street, opponent):
+    """Reject an old host or a camera fallback before comparing the two takes."""
+    spawn, = events["duel_spawn"]
+    if street or opponent != "factory" or "street" in spawn:
+        bench.require(spawn.get("model") == f"{model_id(OPPONENTS[opponent]):08x}" and
+                      spawn.get("street") == str(int(bool(street))) and
+                      spawn.get("across") == str(int(street == "across")),
+                      "wrong actor or camera in the take")
+    views = events.get("street", [])
+    if street:
+        bench.require(len(views) == 1 and views[0].get("camera") == "game" and
+                      views[0].get("across") == spawn["across"] and views[0]["ms"] < spawn["ms"],
+                      "missing gameplay camera")
+    else:
+        bench.require(not views, "unexpected gameplay camera")
+
+
+def player_preview(paths, out, size, street, opponent):
+    """Keep normal SDL input. No video or mix recording and no scheduled fighting inputs."""
+    env = dict(os.environ, GTA4_MAC_WATCH="1")
+    for k in ("GTA4_MAC_FD", "DXVK_CONFIG", "DXVK_CONFIG_FILE", "DXVK_HUD", "DXVK_FILTER_DEVICE_NAME"):
+        env.pop(k, None)
+    command = [paths["host"], paths["game"], out, paths["vk"], *map(str, size)]
+    with (out/"main.log").open("xb") as log, subprocess.Popen(
+            command, env=env, stdout=log, stderr=log) as child:
+        end = time.monotonic()+325
+        try:
+            while child.poll() is None and not (out/"fold-pass953.result").exists():
+                if (out.parent/"stop").exists() or (out/"stop").exists():
+                    break
+                bench.require(time.monotonic() < end, "guest timeout")
+                time.sleep(.25)
+        finally:
+            bench.stop(child,out)
+    bench.require(child.returncode == 0, f"guest exit {child.returncode}")
+    result = out/"fold-pass953.result"
+    if not result.is_file():
+        return dict(status="closed")
+    status = result.read_text().strip()
+    bench.require(status.startswith("OK "), status)
+    events = iv_trial.parse((out/"main.log").read_text(errors="replace").splitlines())
+    check_view(events, street, opponent)
+    bench.require(len(events["duel_play"]) == 1 and not events["duel_key"],
+                  "expected the player to control the fight")
+    return dict(status="played", sampled_presses=len(events["duel_press"]))
+
+
+def run(config, host, out, trial, drill, after_block=False, profile=None, *, adaptive=False,
+        street=None, opponent="factory", wave=False, left_only=False):
+    bench.require("GTA4_MAC_MANUAL" not in os.environ, "unset GTA4_MAC_MANUAL")
+    bench.require(not out.is_symlink(), "use a new directory")
+    out = out.resolve()
+    bench.require(not out.exists() and out.parent.is_dir(), "choose a fresh private take outside the clone")
+    bench.require(not any((k/".git").exists() for k in out.parents), "do not store takes under Git")
+    paths = bench.verify({**config, "runs": str(out), "host": str(host)})
+    bench.require(not any(out.is_relative_to(paths[k]) for k in ("vk","support")), "output inside inputs")
+    symbols = subprocess.check_output(["xcrun","nm","-g",paths["host"]], text=True)
+    bench.require(all(" T ___wrap_"+h+"\n" in symbols for h in DUEL), "build Mac Visual with --duel")
+    bench.require(not (out.parent/"stop").exists(), "takes paused")
+    bench.require(not profile or not (trial or after_block), "use a profile or the individual flags")
+    mode = profile or {(False, False): "stock", (True, False): "guard",
+                       (False, True): "reply", (True, True): "both"}[trial, after_block]
+    dodge, same_sample = input_hooks(symbols, mode, adaptive)
+    bench.require(street in (None, "along", "across") and opponent in OPPONENTS,
+                  "unknown street take")
+    bench.require(drill != "play" or (street and not wave), "use --input play with --street and no --wave")
+    bench.require(not any(k in os.environ for k in ("GTA4_MAC_STREET", "GTA4_MAC_WAVE",
+                                                   "GTA4_MAC_LEFT_ONLY", "GTA4_MAC_DUEL_OPPONENT")),
+                  "choose street options on the command line")
+    table = guard.generate(roster.loose(paths["game"]), mode) if mode != "stock" else None
+    recipe = bench.stage(paths,out,"getup","A")
+    if table is not None:
+        with (out/"motion-guard.csv").open("xb") as f:
+            f.write(table)
+    size = (960,540) if street else (640,360)
+    inputs = bench.signature(paths,recipe,None,size)
+    inputs.update(mode=mode,dodge=dodge,same_sample=same_sample,drill=drill)
+    inputs.update(street=street, opponent=opponent, wave=wave, left_only=left_only)
+    if same_sample:
+        inputs["reply_timing"] = "adaptive" if adaptive else "initial"
+    meta = dict(status="started", inputs=inputs)
+    bench.write(out/"duel.json", meta)
+    environment = {"GTA4_MAC_DUEL": mode, "GTA4_MAC_DUEL_INPUT": drill}
+    environment["GTA4_MAC_DUEL_OPPONENT"] = opponent
+    if street:
+        environment["GTA4_MAC_STREET"] = street
+    if wave:
+        environment["GTA4_MAC_WAVE"] = "1"
+    if left_only:
+        environment["GTA4_MAC_LEFT_ONLY"] = "1"
+    if same_sample:
+        environment["GTA4_MAC_REPLY_TIMING"] = inputs["reply_timing"]
+    before = {key: os.environ.get(key) for key in environment}
+    try:
+        os.environ.update(environment)
+        if drill == "play":
+            result = player_preview(paths,out,size,street,opponent)
+            meta.update(result)
+            return result
+        bench.record(paths,out,size,325,False)
+        frames = bench.recorded_frames(out, inputs["size"])
+        events = iv_trial.parse((out/"main.log").read_text(errors="replace").splitlines())
+        summary = summarize(events, *guard.options(mode))
+        check_view(events, street, opponent)
+        if wave:
+            bench.require((out/"scene.wav").is_file() and (out/"scene.wav").stat().st_size > 192000,
+                          "missing game mix")
+        if drill in ("release", "release-y"):
+            summary["release_sample"] = release_sample(events, drill)
+        if same_sample:
+            summary["reply_grants"] = events["duel_reply"]
+            bench.require(all(r.get("adaptive", "0") == str(int(adaptive)) for r in events["duel_reply"]),
+                          "wrong live reply timing")
+        first, last = (int(events["duel"][i]["host_frame"]) for i in (0,-1))
+        captured = [r[0] for r in frames if first <= r[0] <= last]
+        bench.require(first <= last and captured == list(range(first,last+1)), "incomplete fight recording")
+        meta.update(status="recorded", frames=len(frames), observed=summary)
+        return summary
+    except KeyboardInterrupt:
+        meta.update(status="cancelled")
+        raise
+    except (OSError, ValueError, RuntimeError, KeyError, TypeError, IndexError, subprocess.SubprocessError) as e:
+        meta.update(status="failed", reason=str(e))
+        raise
+    finally:
+        for key, value in before.items():
+            if value is None:
+                os.environ.pop(key,None)
+            else:
+                os.environ[key] = value
+        bench.write(out/"duel.json", meta)
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--config", type=Path, default=bench.CONFIG)
+    p.add_argument("--host", type=Path, required=True)
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--guard", action="store_true")
+    p.add_argument("--after-block", action="store_true", help="enable player replies in the action table")
+    p.add_argument("--profile", choices=["stock", *guard.TABLES], help="one table, replaces --guard/--after-block")
+    p.add_argument("--input", choices=("early", "close", "counter", "read", "read-jab",
+                                       "read-right", "reply", "release", "release-y", "feint", "exchange",
+                                       "play"), default="close", help="play gives control to the player in a visible window")
+    p.add_argument("--street", choices=("along", "across"), help="IV camera and normal targeting at 960 x 540")
+    p.add_argument("--opponent", choices=OPPONENTS, default="factory")
+    p.add_argument("--wave", action="store_true", help="save the game's OpenAL mix in the private take")
+    p.add_argument("--left-only", action="store_true", help="keep stock physics for the right KO B")
+    p.add_argument("--adaptive", action="store_true", help="use recent intervals in the Mac reply trial")
+    args = p.parse_args()
+    try:
+        observed = run(json.loads(args.config.read_text()), args.host, args.out,
+                       args.guard, args.input, args.after_block, args.profile, adaptive=args.adaptive,
+                       street=args.street, opponent=args.opponent, wave=args.wave, left_only=args.left_only)
+        print(json.dumps(observed, indent=2))
+    except (OSError, ValueError, RuntimeError, KeyError, TypeError, IndexError, subprocess.SubprocessError) as error:
+        p.error(str(error))

@@ -23,6 +23,7 @@ import pgo
 MAIN = ROOT / "android/app/src/main"
 APP_ID = "com.gta4recomp.fold8"
 LAB_ID = APP_ID + ".lab"
+MOTION_ID = APP_ID + ".motion"
 ACTIVITY = "com.gta4recomp.MainActivity"
 ANDROID = "{http://schemas.android.com/apk/res/android}"
 TURNIP_SHA256 = "bea4a64ad6bfe0ebf1afeb0904ac8eded7b5a146ddf83aad2877330e172eb3f7"
@@ -47,7 +48,7 @@ def run(*cmd):
     return result.stdout
 
 
-def sources(fixture=False):
+def sources(fixture=False, counter_fall=False):
     files = [HERE / "apk.py", HERE / "apk_jars.txt", MAIN / "AndroidManifest.xml",
              HERE / "android.py", HERE / "native_inputs.py", HERE / "ce.py", HERE.parent / "ce.json",
              HERE / "pgo.py", HERE / "build_record.py", HERE / "ce_toolchain.py", HERE / "lift.py",
@@ -57,6 +58,8 @@ def sources(fixture=False):
              ROOT / "tools/android/stage_adrenotools.py", ROOT / "tools/android/fold8-adrenotools.patch"]
     if fixture:
         files.append(HERE / "android/table.c")
+    if counter_fall:
+        files.extend(HERE/name for name in ("counter_fall.py", "port_codegen.py", "archive.py"))
     for folder in (ROOT / "runtime", MAIN / "java", MAIN / "cpp", MAIN / "res"):
         files.extend(sorted(f for f in folder.rglob("*") if f.name != ".DS_Store" and f.is_file()))
     keys = [f"{f.relative_to(ROOT)} {sha(f)}" for f in files]
@@ -98,11 +101,13 @@ def build_inputs(args, ndk, sdk, tools, bt):
             "Native dependencies and APK require the same NDK")
     rev = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True, capture_output=True)
     return {"commit": rev.stdout.strip() if rev.returncode == 0 else None,
-            "source_sha256": sources(args.fixture), "ce": ce.check_contract(),
+            "source_sha256": sources(args.fixture, bool(args.counter_fall)), "ce": ce.check_contract(),
             "archive": archive, "archive_sha256": sha(args.archive) if args.archive else None,
             "mode": args.pgo[0], "training_id": args.pgo[1], "legacy": args.legacy_archive,
             "diagnostic": args.diagnostic, "fixture": args.fixture, "runtime_thinlto": args.thinlto,
             **({"pass953": True} if args.pass953 else {}),
+            **({"melee_dodge": True} if args.melee_dodge else {}),
+            **({"counter_fall": True, "paired_fall": True} if args.counter_fall else {}),
             "turnip_sha256": TURNIP_SHA256 if args.archive else None,
             "android": {"abi": "arm64-v8a", "min_sdk": 29, "target_sdk": 34},
             "dependencies": deps, "toolchain": tool_versions}
@@ -138,13 +143,18 @@ def check_linked_game(symbols, linked, imports):
             "ADPF must remain optional on API 29")
 
 
-def check_iv_hooks(linked, pass953):
+def check_iv_hooks(linked, pass953, melee_dodge=False, *, paired_fall=False):
     # The ordinary Android game must leave the particle, motion and wet
     # lighting callbacks alone. Only the diagnostic build may observe them.
     expected = {"0144F670", "015B5D20", "015DDBC0"}
     if pass953:
         expected.update(("012EE720", "012F0310", "0147FBF0", "01456AB0",
                          "01206EB0", "01206D30", "016013E0"))
+    if melee_dodge:
+        expected.add("0172D6A0")
+    if paired_fall:
+        import counter_fall
+        expected.add(counter_fall.CONSTRUCTOR)
     actual = {s[9:] for s in linked if re.fullmatch("__wrap_L_[0-9A-F]{8}", s)}
     require(actual == expected, f"Unexpected CE hook inventory: {sorted(actual ^ expected)}")
 
@@ -208,6 +218,10 @@ def native(args, ndk, tools, build):
         pgo.check_members(members, symbols, args.pgo)
         print(f"Lifted symbols: {len(addresses)}", flush=True)
 
+    fall = ""
+    if args.counter_fall:
+        import counter_fall
+        fall = counter_fall.android_object(args.counter_fall, archive, tools, build)
     run("cmake", "-S", MAIN / "cpp", "-B", build, "-G", "Ninja",
         f"-DCMAKE_TOOLCHAIN_FILE={ndk}/build/cmake/android.toolchain.cmake",
         "-DANDROID_ABI=arm64-v8a", "-DANDROID_PLATFORM=android-29", "-DANDROID_STL=c++_shared",
@@ -215,6 +229,8 @@ def native(args, ndk, tools, build):
         f"-DGTA4_ENABLE_THINLTO={'ON' if args.thinlto else 'OFF'}",
         "-DGTA4_IV_WEATHER=" + ("OFF" if args.fixture else "ON"),
         "-DGTA4_IV_GETUP=" + ("ON" if args.pass953 and not args.fixture else "OFF"),
+        "-DGTA4_IV_DODGE=" + ("ON" if args.melee_dodge else "OFF"),
+        f"-DGTA4_IV_FALL_OBJECT={fall}",
         "-DGTA4_PASS953=" + ("ON" if args.pass953 else "OFF"),
         "-DGTA4_LINK_LIFTED_ARCHIVE=ON", f"-DGTA4_LIFTED_ARCHIVE={archive}",
         f"-DGTA4_GAME_PGO={mode}", f"-DGTA4_GAME_PGO_ID={training_id}",
@@ -232,7 +248,7 @@ def native(args, ndk, tools, build):
                                            text=True).splitlines()
         linked = nm("--defined-only")
         check_linked_game(symbols, linked, nm("-D", "--undefined-only"))
-        check_iv_hooks(linked, args.pass953)
+        check_iv_hooks(linked, args.pass953, args.melee_dodge, paired_fall=bool(args.counter_fall))
     hooks = build / "libadrenotools/src/hook"
     libs = [build / "libgta4recomp.so"]
     # Package the dependencies actually given to CMake. Check its staging
@@ -283,7 +299,8 @@ def frontend(args, tmp, sdk, bt):
             root.remove(perm)
     app = root.find("application")
     app.attrib.pop(ANDROID + "requestLegacyExternalStorage", None)
-    label = "LibreCity IV · Lab" if args.lab else "LibreCity IV"
+    label = {APP_ID: "LibreCity IV", LAB_ID: "LibreCity IV · Lab",
+             MOTION_ID: "LibreCity IV · Motion"}[args.app_id]
     app.set(ANDROID + "label", "Fold8 · Link test" if args.fixture else label)
     if args.fixture:
         app.set(ANDROID + "testOnly", "true")
@@ -403,8 +420,9 @@ def package(args, libs, dex, tmp, tools, bt):
 def publish(apk, dest, inputs, output, *, app_id=APP_ID):
     # An atomic rename of the APK is the commit point. A failed update always
     # leaves the previous APK's content-addressed record reachable.
-    require(app_id in (APP_ID, LAB_ID) and (app_id == LAB_ID) == dest.stem.endswith("-lab"),
-            "Package does not match destination")
+    expected = MOTION_ID if dest.stem.endswith("-motion-lab") else (
+        LAB_ID if dest.stem.endswith("-lab") else APP_ID)
+    require(app_id == expected, "Package does not match destination")
     record = {"schema": 1, "package": app_id, "tag": dest.stem, "inputs": inputs, **output}
     path = dest.parent / "records" / output["apk_sha256"] / (native_inputs.digest(record) + ".json")
     path.parent.mkdir(exist_ok=True, parents=True)
@@ -431,13 +449,24 @@ def package_tag(args):
     if getattr(args, "pass953", False):
         require(args.diagnostic and args.dxvk_variant == "game", "Pass953 needs the game DXVK recipe")
         tag += "-pass953"
-    if getattr(args, "lab", False):
+    motion = getattr(args, "motion_lab", False)
+    if getattr(args, "melee_dodge", False):
+        require(motion, "Player dodge trials require Motion Lab")
+        tag += "-melee-dodge"
+    if getattr(args, "counter_fall", None):
+        require(motion and not args.legacy_archive and mode == "OFF",
+                "Counter fall requires Motion Lab with an untrained CE archive")
+        tag += "-counter-fall"
+    if motion:
+        require(args.diagnostic and args.app_id == MOTION_ID, "Expected the diagnostic Motion Lab package")
+        tag += "-motion-lab"
+    elif getattr(args, "lab", False):
         require(not args.fixture, "An empty fixture cannot be a lab build")
         tag += "-lab"
     return tag
 
 
-def main():
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--archive", type=Path, help="Local ARM64 archive containing game functions")
@@ -446,16 +475,28 @@ def main():
     parser.add_argument("--deps", type=Path, required=True, help="Directory created by android_deps.sh")
     parser.add_argument("--offline", action="store_true", help="Require cached compiler jars")
     parser.add_argument("--lab", action="store_true", help="Separate offline package and storage for device trials")
+    parser.add_argument("--motion-lab", action="store_true",
+                        help="Motion comparison package, isolated from Core Lab (implies --diagnostic)")
     parser.add_argument("--legacy-archive", action="store_true", help="Separate control APK with a pre-manifest archive")
     parser.add_argument("--diagnostic", action="store_true", help="Separate diagnostic APK; allow experimental lift modes")
     parser.add_argument("--pass953", action="store_true", help="Diagnostic carrec953 overpass scene with FoldInputs")
+    parser.add_argument("--melee-dodge", action="store_true",
+                        help="Measure the unarmed dodge window from button down (implies --motion-lab)")
+    parser.add_argument("--counter-fall", type=Path, metavar="LIFT",
+                        help="Test the episode-2 transition only for player KO B counters (implies --motion-lab)")
     parser.add_argument("--dxvk-variant", choices=native_inputs.VARIANTS, default="game",
                         help="Require this exact DXVK build; non-game variants imply --diagnostic")
     parser.add_argument("--turnip", type=Path, default=os.getenv("FOLD8_TURNIP_SO"),
                         help="Turnip v27.0.0-20261222-A8xx library (or FOLD8_TURNIP_SO)")
-    args = parser.parse_args()
-    args.app_id = LAB_ID if args.lab else APP_ID
-    args.diagnostic |= args.dxvk_variant != "game" or args.pass953
+    args = parser.parse_args(argv)
+    args.motion_lab |= args.melee_dodge or args.counter_fall is not None
+    args.diagnostic |= args.dxvk_variant != "game" or args.pass953 or args.motion_lab
+    args.app_id = MOTION_ID if args.motion_lab else (LAB_ID if args.lab else APP_ID)
+    return args
+
+
+def main():
+    args = parse_args()
     args.out, args.deps = args.out.resolve(), args.deps.resolve()
     require(not args.out.is_relative_to(ROOT), "Keep the APK and signing key outside the clone")
     require(all((args.deps / folder).is_dir() for folder in PREFIXES.values()), "Missing native dependencies")

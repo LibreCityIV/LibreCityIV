@@ -4,12 +4,15 @@ import fcntl
 import io
 import json
 from pathlib import Path
+import re
+import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 import bench
+from ce_hooks import DIE, DODGE, DUEL, visual_hooks
 import scenes
 
 
@@ -18,6 +21,226 @@ class BenchTest(unittest.TestCase):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
+
+    def test_street_take_matches_its_actor_and_game_camera(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        lines = ["street ms=11 camera=game across=0",
+                 "duel_spawn ms=20 model=2fb107c1 street=1 across=0"]
+        events = scenes.iv_trial.parse("IvTrial: "+s for s in lines)
+        duel.check_view(events, "along", "factory")
+        for view, actor in (("across", "factory"), ("along", "builder"), (None, "factory")):
+            with self.assertRaises(ValueError):
+                duel.check_view(events, view, actor)
+        for wrong in (dict(camera="fixed"), dict(across="1"), dict(ms=21)):
+            with self.assertRaises(ValueError):
+                duel.check_view({**events, "street": [{**events["street"][0], **wrong}]},
+                                "along", "factory")
+
+    def test_play_preview_has_no_fight_script_or_capture(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        paths = {k:self.root/k for k in ("host", "game", "vk")}
+        def finish(*args, **kw):
+            self.assertEqual(kw["env"]["GTA4_MAC_WATCH"], "1")
+            self.assertNotIn("GTA4_MAC_FD", kw["env"])
+            kw["stdout"].write(b"IvTrial: street ms=1 camera=game across=0\n"
+                               b"IvTrial: duel_spawn ms=2 model=2fb107c1 street=1 across=0\n"
+                               b"IvTrial: duel_play ms=3\n"+extra)
+            (out/"fold-pass953.result").write_text("OK play")
+            from contextlib import nullcontext
+            return nullcontext(SimpleNamespace(poll=lambda:0, returncode=0))
+        with patch.object(duel.subprocess, "Popen", side_effect=finish), \
+                patch.dict(duel.os.environ, GTA4_MAC_FD="4"):
+            out, extra = self.root, b""
+            self.assertEqual(duel.player_preview(paths,out,(960,540),"along","factory"),
+                             dict(status="played",sampled_presses=0))
+            out, extra = self.root/"scripted", b"IvTrial: duel_key ms=4 key=1\n"
+            out.mkdir()
+            with self.assertRaisesRegex(ValueError, "control the fight"):
+                duel.player_preview(paths,out,(960,540),"along","factory")
+
+    def test_sparring_observations_do_not_imply_damage(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        lines = [
+            "weather gusts=0 reflections=0", "ripple_start enabled=0", "getup_start enabled=0",
+            "duel_spawn ms=1 rules=1191", "duel ms=2 lock=1 hp=99,99 block=0 moves=00000000,00000000",
+            "duel_key ms=3 key=1", "duel_press ms=4 control=59 before=3 press=4",
+            "duel_choice ms=45 act=e0db2c4b npc=1 result=985d384a", "duel_pose ms=50",
+            "duel_clip ms=50 events=00000200 applied=0,0",
+            "duel ms=51 lock=1 hp=99,99 block=0 moves=2a8b556e,00000000",
+            "duel_contact ms=61 npc=0 part=2 known=0",
+            "duel ms=70 lock=1 hp=99,99 block=0 moves=31f6bfed,00000000"]
+        events = scenes.iv_trial.parse("IvTrial: "+s for s in lines)
+        report = duel.summarize(events,True)
+        self.assertEqual(report["guard_ms"], [45])
+        self.assertEqual(report["block_samples"], 0)
+        self.assertEqual(report["contacts"], 1)
+        self.assertEqual(report["fresh_ms"], [61])
+        self.assertEqual(report["recoil_exits"], [dict(ms=70,before="2a8b556e",after="31f6bfed")])
+        self.assertEqual(report["marker_samples"], 1)
+        self.assertEqual(report["applied_ms"], [])
+        self.assertFalse(report["health_change_ms"])
+        self.assertEqual(report["health"], ["99,99","99,99"])
+        for marker in ("duel_spawn", "duel_pose", "duel_choice", "duel_press", "duel_clip"):
+            with patch.dict(events,{marker: []}), self.assertRaises(ValueError):
+                duel.summarize(events,True)
+        events["duel_spawn"][0]["rules"]="1194"
+        self.assertEqual(duel.summarize(events,True,True)["guard_ms"], [45])
+        with self.assertRaisesRegex(ValueError,"action count"):
+            duel.summarize(events,True)
+        events["duel_spawn"][0]["rules"]="1186"
+        with self.assertRaisesRegex(ValueError,"unexpected guard"):
+            duel.summarize(events,False)
+        events["duel"].extend(dict(ms=i+80,moves=m+",00000000",hp="99,99",block="0")
+                              for i,m in enumerate(("c43ca0e8","e015df2b","9c896fef","00000000","e015df2b")))
+        for mode, count in (("full",1195), ("full-control",1195), ("guard",1191)):
+            events["duel_spawn"][0]["rules"]=str(count)
+            report=duel.summarize(events,*duel.guard.options(mode))
+            self.assertEqual(report["straight_to_guard_ms"], [81])
+
+    def test_passive_knockout_observations(self):
+        with patch.object(sys, "path", [str(bench.ROOT / "tools/motion"), *sys.path]):
+            import duel
+        rows = [dict(ms=90),dict(ms=100),dict(ms=134),dict(ms=170)]
+        fall = [dict(ms=100,t="0",dead="0",ragdoll="0",rising="0"),
+                dict(ms=134,t="34",dead="0",ragdoll="1",rising="0"),
+                dict(ms=170,t="70",dead="1",ragdoll="0",rising="0")]
+        events = dict(duel=rows,duel_fall=fall,duel_key=[dict(ms=90)],duel_pose=[])
+        self.assertEqual(duel.fall_summary(events),dict(start=100,elapsed=70,dead=70,
+                                                       ragdoll=34,rising=None,fixed_camera=None,paired=None,
+                                                       head_rise_mm=None,wrist_step=None))
+        with patch.dict(events,duel_fall=[]):
+            self.assertIsNone(duel.fall_summary(events))
+        with patch.dict(events,duel_fall=fall[::2]), self.assertRaisesRegex(ValueError,"post-hit"):
+            duel.fall_summary(events)
+        with patch.dict(events,duel_key=[dict(ms=100)]), self.assertRaisesRegex(ValueError,"input during"):
+            duel.fall_summary(events)
+
+    def test_task_copy_and_matching_dispatch_only(self):
+        with patch.object(sys, "path", [str(bench.ROOT / "tools/motion"), *sys.path]):
+            import duel
+        hit = dict(ms=100, group="609", anim="476", result="62223371")
+        clone = {**hit, "ms":133}
+        dispatch = dict(clone, ms=4060, host_frame="121", same="1", actor="1", child="1", caller="1", used="0")
+        events = dict(duel_die=[hit], duel_clone=[clone], duel_next=[dispatch])
+        self.assertIsNone(duel.paired_task(events, 100)["admitted"])
+        gate = dict(ms=4060, host_frame="121", allow="1")
+        events["paired_fall"] = [gate]
+        self.assertEqual(duel.paired_task(events, 100), dict(result="62223371", copy_ms=33,
+                                                             dispatch_ms=3960, admitted=True))
+        for key, rows in (("duel_clone", []), ("duel_die", [hit,hit]), ("duel_clone",[dict(clone,anim="475")]),
+                          ("duel_next",[dict(dispatch,same="0")]), ("paired_fall",[dict(gate,host_frame="122")])):
+            self.assertIsNone(duel.paired_task({**events, key:rows}, 100))
+
+    def test_reply_and_dodge_trials_have_distinct_controls(self):
+        with patch.object(sys, "path", [str(bench.ROOT / "tools/motion"), *sys.path]):
+            import duel
+        dodge = " T ___wrap_L_0172D6A0\n"
+        initial = dodge + " T _gta4_reply_same_sample\n"
+        reply = initial + " T _gta4_mac_reply_timing\n"
+        self.assertEqual(duel.input_hooks("", "stock", False), (False, False))
+        self.assertEqual(duel.input_hooks(dodge, "full", False), (True, False))
+        for mode in ("reply", "both", "full-control"):
+            for adaptive in (False, True):
+                self.assertEqual(duel.input_hooks(reply, mode, adaptive), (False, True))
+        for mode in ("full", "stock", "guard", "feint"):
+            with self.assertRaisesRegex(ValueError, "200 ms"):
+                duel.input_hooks(reply, mode, False)
+        for symbols in ("", initial, dodge):
+            with self.assertRaisesRegex(ValueError, "adaptive"):
+                duel.input_hooks(symbols, "reply", True)
+
+    def test_guard_and_punch_must_change_in_one_observed_pad_sample(self):
+        with patch.object(sys, "path", [str(bench.ROOT / "tools/motion"), *sys.path]):
+            import duel
+        for drill, key, button in (("release", "1", "59"), ("release-y", "3", "60")):
+            command = dict(ms=400, key=key)
+            punch = dict(ms=433, before="400", press="433", control=button)
+            guard = dict(ms=433, before="400", up="433", control="63")
+            events = dict(duel_key=[dict(ms=70,key="0"),command],
+                          duel_press=[punch, punch], duel_up=[guard])
+            self.assertEqual(duel.release_sample(events, drill),
+                             dict(requested=400, before=400, sample=433, control=int(button)))
+            for other in (dict(duel_key=[command, command]), dict(duel_up=[]),
+                          dict(duel_up=[dict(guard, up="434")]), dict(duel_up=[dict(guard, before="399")]),
+                          dict(duel_press=[dict(punch, control="63")]),
+                          dict(duel_press=[punch, dict(punch, press="466")]),
+                          dict(duel_key=[dict(command, ms=433)])):
+                self.assertIsNone(duel.release_sample(dict(events, **other), drill))
+
+    def test_duel_camera_only_during_the_wrist_window(self):
+        with patch.object(sys, "path", [str(bench.ROOT / "tools/motion"), *sys.path]):
+            import duel
+        times = (0, 1000, 1033, 1033, 5500)
+        fall = [dict(t=str(t), ms=t+10, host_frame=str(i)) for i,t in enumerate(times)]
+        views = [dict(row, eye_x="0", eye_y="1", eye_z="3",
+                      target_x="0", target_y="2", target_z="0", fov="50") for row in fall]
+        views[0]["eye_x"] = "1"
+        self.assertIs(duel.fixed_camera(fall, views), True)
+        for field in ("eye_y", "target_z", "fov"):
+            with patch.dict(views[2], {field: "2.5"}):
+                self.assertIs(duel.fixed_camera(fall, views), False)
+        self.assertIsNone(duel.fixed_camera(fall, views[:2]+views[3:]))
+        self.assertIsNone(duel.fixed_camera(fall, views+views[-1:]))
+        self.assertIsNone(duel.fixed_camera(fall[:-1], views))
+        with patch.dict(views[1], fov="nan"), self.assertRaisesRegex(ValueError, "invalid duel camera"):
+            duel.fixed_camera(fall, views)
+
+    def test_head_rise_needs_same_frames_and_a_prior_low(self):
+        with patch.object(sys, "path", [str(bench.ROOT / "tools/motion"), *sys.path]):
+            import duel
+        times = (0, 1000, 1033, 1033, 1098, 4000, 4040)
+        fall = [dict(t=str(t), ms=t+10, host_frame=str(i)) for i,t in enumerate(times)]
+        poses = [dict(r, head=f"0,0,{z}") for r,z in zip(fall,(9, 8, 7, 7.167, 7.03, 6, 9))]
+        self.assertEqual(duel.late_rise(fall,poses), 167)
+        self.assertIsNone(duel.late_rise(fall,poses[:3]+poses[4:]))
+        self.assertIsNone(duel.late_rise(fall[:5],poses))
+
+    def test_wrist_step_retains_the_sample_interval(self):
+        with patch.object(sys, "path", [str(bench.ROOT / "tools/motion"), *sys.path]):
+            import duel
+        times = (0, 1000, 1032, 1032, 1067, 5500)
+        fall = [dict(t=str(t), ms=t+10, host_frame=str(i)) for i,t in enumerate(times)]
+        poses = [dict(r, left=f"{i},0,0,1,0,2", right=f"0,0,0,{x},0,{z}") for i,(r,x,z) in
+                 enumerate(zip(fall, (9,0,0,0,.3,.3), (9,0,.1,.1,.5,.5)))]
+        self.assertEqual(duel.wrist_step(fall,poses),
+                         dict(mm=500,interval_ms=35,end_ms=1067,side="right"))
+        self.assertIsNone(duel.wrist_step(fall,poses[:3]+poses[4:]))
+        self.assertIsNone(duel.wrist_step(fall[:-1],poses))
+        self.assertIsNone(duel.wrist_step(fall,poses+poses[-1:]))
+        poses[4]["right"] = "0,0,0,1,nan,3"
+        with self.assertRaisesRegex(ValueError, "invalid wrist"):
+            duel.wrist_step(fall,poses)
+
+    def test_visual_hooks_follow_the_selected_runtime(self):
+        manifest = (bench.ROOT / "cmake/MacVisual.cmake").read_text()
+        sources = re.findall(r"runtime/(?:weather|motion)/\w+\.c", manifest)
+        for enabled in (False, True):
+            actual = sorted(name for src in sources if src != "runtime/motion/ce_fall.c"
+                            if enabled or src != "runtime/motion/ce_dodge.c"
+                            for name in re.findall(r"void __wrap_(L_[0-9A-F]{8})\(", (bench.ROOT / src).read_text()))
+            self.assertEqual(visual_hooks(bench.ROOT, melee_dodge=enabled), actual)
+            self.assertEqual(DODGE in actual, enabled)
+            probe = (bench.ROOT / "runtime/win32/fold8_visual_melee.h").read_text()
+            fall = (bench.ROOT / "runtime/motion/ce_fall.c").read_text()
+            self.assertEqual(re.findall(r"void __wrap_(L_[0-9A-F]{8})\(", fall), [DIE])
+            self.assertCountEqual(re.findall(r"void __wrap_(L_[0-9A-F]{8})\(", probe + fall), DUEL)
+            self.assertTrue(set(DUEL).isdisjoint(actual))
+            self.assertEqual(visual_hooks(bench.ROOT, melee_dodge=enabled, counter_fall=True),
+                             sorted([*actual, DIE]))
+            self.assertEqual(visual_hooks(bench.ROOT, melee_dodge=enabled, counter_fall=True, duel=True),
+                             sorted([*actual, *DUEL]))
+            self.assertEqual(visual_hooks(bench.ROOT, melee_dodge=enabled, duel=True),
+                             sorted([*actual, *DUEL]))
+        android = Path("android/app/src/main/cpp/CMakeLists.txt")
+        (self.root / android).parent.mkdir(parents=True)
+        raw = (bench.ROOT / android).read_text()
+        for bad in (raw.replace(DODGE, "absent"), raw.replace(DIE, "missing"), raw + " --wrap=L_00123456"):
+            (self.root / android).write_text(bad)
+            with self.assertRaises(ValueError):
+                visual_hooks(self.root)
 
     def test_orders(self):
         for case in scenes.STOCK:

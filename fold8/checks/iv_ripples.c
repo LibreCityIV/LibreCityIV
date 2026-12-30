@@ -3,6 +3,7 @@
 #include "cpu.h"
 #include "tls_seh.h"
 #include "iv_ripples.h"
+#include "ripple_trial.h"
 #include <assert.h>
 #include <stdio.h>
 
@@ -13,7 +14,11 @@ void L_01433460(CPU *);
 enum { RS = 0x02185848, M = 0x01D40EF0, VB = 0x20000, NODE = 0x30000 };
 static unsigned local, ocean, last;
 static unsigned queries;
-static int dry_center, no_hit;
+static int dry_center, no_hit, reset_during_query;
+static enum WetPatch { STREET, STRIP, DIAGONAL, LINE_ONLY, POCKET } narrow;
+#ifdef GTA4_PASS953
+void gta4_ripple_subject(int);
+#endif
 CPU *gta4_tls_get_current_cpu(void) { return &cpu; }
 void gta4_dispatch_ic_slow(CPU *c, uint32_t target, gta4_ic_slot_t *slot) {
     (void)c; (void)target; (void)slot;
@@ -32,8 +37,18 @@ void L_010C8880(CPU *c) {
     assert(fabsf(rdss(line + 8) - z - 0.12f) < 0.00001f);
     assert(fabsf(rdss(line + 24) - z + 0.12f) < 0.00001f);
     wrf32(hit + 0x18, z + (y < 0.65f ? 0.08f : 0));
-    wr32(hit + 0x48, 0x1000000 | (dry_center || x > 2.25f ? 8 : x < 2 ? 97 : 96));
+    int dry = dry_center || x > 2.25f || (narrow == STRIP && x < 1.8f);
+    if (narrow == DIAGONAL || narrow == LINE_ONLY) {
+        float u = -.6f*(x-2) - .8f*(y-1), v = .8f*(x-2) - .6f*(y-1);
+        dry = u < -.20f || u > .25f || v < -.35f || (narrow == LINE_ONLY && y != 1);
+    }
+    if (narrow == POCKET) dry = x < 1.92f || x > 2.31f || y < .82f || y > 1.10f;
+    wr32(hit + 0x48, 0x1000000 | (dry ? 8 : x < 2 ? 97 : 96));
     ++queries;
+    if (reset_during_query) {
+        reset_during_query = 0;
+        gta4_ripples_start(1);
+    }
     c->eax = !no_hit;
     c->esp += 36;
     FS_WR32(c, GTA4_TIB_OFF_LAST_ERROR, 99);
@@ -127,7 +142,6 @@ static void check_motion(void) {
         render(ms+200,cases[i].vertices);
         if (cases[i].vertices) {
             /* The car scene cannot submit even a live pedestrian's wave. */
-            extern void gta4_ripple_subject(int);
             gta4_ripple_subject(1);
             render(ms+200,0);
             gta4_ripple_subject(3);
@@ -141,6 +155,108 @@ static void check_motion(void) {
 
 static void step(unsigned ms, unsigned source, unsigned mode) {
     gta4_ripple_contact(ms, source, mode, 2, 1, 4, .28f, 0, .96f, &cpu);
+}
+
+static void check_curb(void) {
+#ifdef GTA4_PASS953
+    /* A hidden pedestrian can use the centre before the player. The
+     * second sole was never sampled, even though it is also on water. */
+    gta4_ripples_start(1);
+    gta4_ripple_subject(3);
+    cpu.esp = 0x80000;
+    gta4_ripple_trial.kind = 2;
+    gta4_ripple_contact(9500, 2, 2, 2, 1.8f, 4, .28f, 0, .96f, &cpu);
+    assert(!strcmp(gta4_ripple_trial.result, "created"));
+    unsigned used = queries;
+    gta4_ripple_trial.kind = 3;
+    step(9500, 1, 2);
+    assert(queries == used && !strcmp(gta4_ripple_trial.result, "tick_limit"));
+    render(9500, 0);
+    cpu.esp = 0x80000;
+    dry_center = 1;
+    step(9517, 1, 2);
+    assert(queries == used + 1 && !strcmp(gta4_ripple_trial.result, "edge"));
+    dry_center = 0;
+    step(9517, 1, 2);
+    assert(queries == used + 9 && !strcmp(gta4_ripple_trial.result, "created"));
+    render(9517, 6);
+    assert(rdss(VB+16) == 1);
+    gta4_ripple_subject(0);
+#endif
+    /* A sole on asphalt and one in the puddle. Keep the same centre,
+     * age and clip on this slope regardless of callback order. */
+    for (unsigned wet_first = 0; wet_first < 2; ++wet_first) {
+        unsigned ms = 10000 + wet_first*1000, before = queries;
+        gta4_ripples_start(1);
+        cpu.esp = 0x80000;
+        if (wet_first) step(ms, 1, 2);
+        gta4_ripple_contact(ms, 1, 2, 2.3f, 1, 4 - .3f*.28f/.96f, .28f, 0, .96f, &cpu);
+        if (!wet_first) step(ms, 1, 2);
+        render(ms, 6);
+        assert(queries-before == 9 && rdss(VB+12) == 2 && rdss(VB+28) == .085f);
+
+        /* Rejected requests must not evict a live wave, even when
+         * followed by a repeat of the original contact. */
+        cpu.esp = 0x80000;
+        dry_center = 1;
+        for (unsigned i = 0; i < 12; ++i) step(ms+33, 2+i, 2);
+        dry_center = 0;
+        render(ms+33, 6);
+        cpu.esp = 0x80000;
+        step(ms+50, 1, 2);
+        assert(queries-before == 11);
+        render(ms+340, 6);
+        assert(fabsf(rdss(VB+28) - .384f) < 1e-5f && rdss(VB) == 2.1375f);
+        assert(rdss(VB+2*36+4) == .725f);
+        render(ms+680, 0);
+    }
+
+    /* A wet hit returning after a scene reset belongs to the old scene. */
+    cpu.esp = 0x80000;
+    reset_during_query = 1;
+    step(12000, 1, 2);
+    assert(!reset_during_query);
+    render(12000, 0);
+    cpu.esp = 0x80000;
+    step(12033, 1, 2);
+    render(12033, 6);
+
+    /* Two soles in one tick. Vary the dry foot position and order.
+     * On the diagonal +Y misses. In the pocket both Y half-rays miss.
+     * The line control has no wet Y extent on either side. */
+    static const struct { enum WetPatch shape; float x, y; } cases[] = {
+        {STRIP, 2.3f, 1}, {DIAGONAL, 1.82f, .76f}, {LINE_ONLY, 1.82f, .76f}, {POCKET, 2.32f, 1}
+    };
+    for (unsigned n = 0; n < 2 * (sizeof cases / sizeof cases[0]); ++n) {
+        unsigned ms = 13000 + n*1000, before = queries, wet_first = n % 2;
+        narrow = cases[n/2].shape;
+        float x = cases[n/2].x, y = cases[n/2].y;
+        gta4_ripples_start(1);
+        cpu.esp = 0x80000;
+        if (wet_first) step(ms, 1, 2);
+        gta4_ripple_contact(ms, 1, 2, x, y, 4 - (x-2)*.28f/.96f, .28f, 0, .96f, &cpu);
+        if (!wet_first) step(ms, 1, 2);
+        assert(queries-before == 9);
+        for (unsigned dt = 0; dt <= 34; dt += 17) {
+            render(ms+dt, narrow == LINE_ONLY ? 0 : 6);
+            if (!last) continue;
+            assert(rdss(VB+12) == 2 && rdss(VB+16) == 1);
+            assert(rdss(VB) > rdss(VB+3*36) && rdss(VB+4) > rdss(VB+2*36+4));
+            for (unsigned i = 0; i < 6; ++i) {
+                float a = rdss(VB+i*36)-2, b = rdss(VB+i*36+4)-1;
+                float u = narrow == STRIP ? a : -.6f*a - .8f*b;
+                float v = narrow == STRIP ? b : .8f*a - .6f*b;
+                if (narrow == POCKET) assert(a >= -.08f && a <= .31f && b >= -.18f && b <= .1f);
+                else assert(u >= -.20f && u <= .25f && v >= -.35f);
+            }
+        }
+        if (narrow == POCKET) {
+            render(ms+340, 6);
+            assert(rdss(VB) == 2.275f && rdss(VB+3*36) == 2);
+            assert(rdss(VB+4) == 1 && rdss(VB+2*36+4) == .8625f);
+        }
+    }
+    narrow = STREET;
 }
 
 /* Read CE's actual vertex output as one bounded, six-vertex wave ages.
@@ -285,6 +401,7 @@ int main(void) {
     render(9165, 0);
     wrf32(0x01C6DE98, 1.f);
     render(9166, 0);
+    check_curb();
     free(g_gta4_mem_base);
     puts("IV CE contact ripples and stock water draw passed");
 }

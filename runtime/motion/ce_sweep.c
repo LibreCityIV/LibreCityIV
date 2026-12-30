@@ -49,21 +49,6 @@ static float dot(IVGetupVec a, IVGetupVec b) {
     return a.x*b.x + a.y*b.y + a.z*b.z;
 }
 
-/* Merge nearly straight sections into a single, slightly wider sweep.
- * The farthest sample from the finite chord bounds every linear segment
- * between samples, including turns back towards the starting point. */
-static float deviation(const IVGetupVec *p, unsigned first, unsigned last) {
-    IVGetupVec d = delta(p[last], p[first]);
-    float length2 = dot(d, d), worst = 0;
-    for (unsigned i = first + 1; i < last; ++i) {
-        IVGetupVec q = delta(p[i], p[first]);
-        float u = length2 > 0 ? fminf(1, fmaxf(0, dot(q, d) / length2)) : 0;
-        IVGetupVec e = {q.x - u*d.x, q.y - u*d.y, q.z - u*d.z};
-        worst = fmaxf(worst, dot(e, e));
-    }
-    return sqrtf(worst);
-}
-
 int gta4_ce_sweep(CPU *c, uint32_t tmp, uint32_t ped, const CEPose *path,
                   unsigned count, float floor_z) {
     if (!c || !tmp || (tmp & 15u) || !ped || !path || count < 2 ||
@@ -71,7 +56,7 @@ int gta4_ce_sweep(CPU *c, uint32_t tmp, uint32_t ped, const CEPose *path,
         ((rd32(ped + 0x28) >> 6) & 15) != 3 || !rd32(ped + 0x7b0)) return -1;
 
     /* Probe radii in metres. Only the test centres are lifted above the
-     * supporting plane, leaving room for up to 2 cm of sweep widening. */
+     * supporting plane. Keep the existing floor clearance. */
     static const struct { unsigned bone; float radius; } probes[] = {
         {CE_POSE_PELVIS, .20f}, {CE_POSE_L_SHOULDER, .10f}, {CE_POSE_R_SHOULDER, .10f},
         {CE_POSE_L_ELBOW, .075f}, {CE_POSE_R_ELBOW, .075f},
@@ -93,21 +78,14 @@ int gta4_ce_sweep(CPU *c, uint32_t tmp, uint32_t ped, const CEPose *path,
     }
     for (unsigned k = 0; k < PROBES; ++k) {
         const IVGetupVec *p = centres[k];
-        for (unsigned first = 0; first + 1 < count;) {
-            unsigned last = count;
-            float extra, length2;
-            do {
-                --last;
-                extra = deviation(p, first, last);
-                IVGetupVec d = delta(p[last], p[first]);
-                length2 = dot(d, d);
-                /* Never skip an out-and-back movement as stationary. */
-            } while (extra > .02f || (!length2 && extra > 0));
-            if (length2 > 0) {
-                int clear = sweep(c, tmp, ped, p[first], p[last], probes[k].radius + extra);
-                if (clear != 1) return clear;
-            }
-            first = last;
+        /* CE omits initial overlaps so a limb may withdraw. Widening a
+         * chord can turn a later hit into such an overlap, or block an
+         * outward bend. Test the original radius on each moving segment. */
+        for (unsigned i = 1; i < count; ++i) {
+            IVGetupVec d = delta(p[i], p[i-1]);
+            if (dot(d, d) == 0) continue;
+            int clear = sweep(c, tmp, ped, p[i-1], p[i], probes[k].radius);
+            if (clear != 1) return clear;
         }
     }
     return 1;

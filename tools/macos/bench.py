@@ -132,16 +132,21 @@ def record(paths, path, size, timeout, watch):
         require(child.returncode == 0, f"guest exit {child.returncode}")
 
 
-def finish(path, meta):
+def recorded_frames(path, size):
     require((path/"fold-pass953.result").is_file(), "stopped before the scene completed")
     result = (path/"fold-pass953.result").read_text().strip()
     require(result.startswith("OK "), result)
     with (path/"frames.csv").open() as f:
         rows = [list(map(int,r)) for r in csv.reader(f)]
-    require(rows and all(len(r) == 5 and r[2:4] == list(meta["inputs"]["size"]) for r in rows), "size mismatch")
+    require(rows and all(len(r) == 5 and r[2:4] == list(size) for r in rows), "size mismatch")
     n = subprocess.check_output(["ffprobe","-v","error","-select_streams","v:0","-count_packets",
                                  "-show_entries","stream=nb_read_packets","-of","csv=p=0",path/"source.mkv"])
     require(int(n) == len(rows), "frame count mismatch")
+    return rows
+
+
+def finish(path, meta):
+    rows = recorded_frames(path, meta["inputs"]["size"])
     audit = scenes.audit(path, path/"main.log")
     for cut in audit["cuts"]:
         frames = [r[0] for r in rows if cut["first"] <= r[0] <= cut["last"]]

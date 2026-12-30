@@ -14,7 +14,11 @@ def probe(chunks):
     chunks = chunks.resolve(strict=True)
     if (chunks.parent / "complete").read_text().strip() != ce.CE_SHA256:
         raise ValueError("use a complete CE translation")
+    # Private precise-pairs inputs require separate rounding of scalar
+    # products. Older chunks don't use this directive. Keep it local to
+    # the Clang fixture, never edit translated inputs or the game target.
     flags = ["clang", "-std=c11", "-O2", "-DGTA4_FOLD8_CE=1", "-Wno-parentheses-equality",
+             '-DGTA4_SSE_SEPARATE_ROUNDING=_Pragma("clang fp contract(off)")',
              "-Iruntime/core", "-Iruntime/motion", "-I", chunks]
     with tempfile.TemporaryDirectory(prefix="fold-getup-") as work:
         ref, selector, exe = (Path(work) / name for name in ("reference.o", "selector.o", "probe"))

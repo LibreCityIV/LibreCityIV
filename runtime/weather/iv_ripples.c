@@ -19,7 +19,7 @@ typedef struct {
     uint32_t born, source;
     float x, y, z, slope_x, slope_y;
     RippleBounds bounds;
-    uint8_t pending, mode;
+    uint8_t mode;
 #ifdef GTA4_PASS953
     int trial;
 #endif
@@ -27,14 +27,21 @@ typedef struct {
 
 enum { MAX_RIPPLES = 12 };
 static Ripple rings[MAX_RIPPLES];
-static unsigned step_next;
+static unsigned step_next, generation;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static int enabled;
 
-void gta4_ripples_start(int on) {
-    enabled = on;
+static void clear_rings(void) {
+    pthread_mutex_lock(&lock);
+    ++generation;
     memset(rings, 0, sizeof rings);
     step_next = 0;
+    pthread_mutex_unlock(&lock);
+}
+
+void gta4_ripples_start(int on) {
+    enabled = on;
+    clear_rings();
     RIPPLE_LOG("event=ripple_start enabled=%d steps_only=1", on);
 }
 
@@ -63,24 +70,25 @@ void gta4_ripple_contact(uint32_t now, uint32_t source, unsigned mode,
             return;
         }
     }
-    float sx = -nx/nz, sy = -ny/nz;
-    Ripple *p = rings + step_next++ % MAX_RIPPLES;
-    *p = (Ripple){now, source, x, y, z, sx, sy, .pending=1, .mode=mode};
-#ifdef GTA4_PASS953
-    p->trial = gta4_ripple_trial.kind;
-#endif
+    unsigned batch = generation;
     pthread_mutex_unlock(&lock);
 
-    /* Never take a collision lock while holding the draw queue lock.
-     * The renderer can discard the batch while a query is in flight. */
+    /* Only the main thread can pass the edge check. Keep live rings
+     * available to the renderer until we have a wet replacement. */
+    float sx = -nx/nz, sy = -ny/nz;
+    RIPPLE_RESULT("edge");
     RippleBounds bounds = gta4_ce_ripple_edge(puddle_cpu, now, x, y, z, sx, sy);
+    if (!(bounds.xp + bounds.xm > 0 && bounds.yp + bounds.ym > 0)) return;
     RIPPLE_RESULT("discarded");
     pthread_mutex_lock(&lock);
-    if (p->pending && p->source == source && p->born == now) {
-        p->pending = 0;
-        p->bounds = bounds;
-        if (!(bounds.xp + bounds.xm > 0 && bounds.yp + bounds.ym > 0)) p->source = 0;
-        RIPPLE_RESULT(p->source ? "created" : "edge");
+    /* A scene reset during collision also cancels this contact. */
+    if (batch == generation) {
+        Ripple *p = rings + step_next++ % MAX_RIPPLES;
+        *p = (Ripple){now, source, x, y, z, sx, sy, bounds, .mode=mode};
+#ifdef GTA4_PASS953
+        p->trial = gta4_ripple_trial.kind;
+#endif
+        RIPPLE_RESULT("created");
     }
     pthread_mutex_unlock(&lock);
 }
@@ -120,7 +128,7 @@ static unsigned waves(Wave *out) {
     float depth = wet > .1f && wet <= 1.f ? fminf(1.f, (wet-.1f)*5.f) : 0;
     for (unsigned i = 0; i < MAX_RIPPLES; ++i) {
         Ripple *p = rings + i;
-        if (!p->source || p->pending) continue;
+        if (!p->source) continue;
         uint32_t age = now - p->born, life = 680u;
         if (!depth || age >= life) {
             p->source = 0;
@@ -180,9 +188,7 @@ void __wrap_L_0144F670(CPU *c) {
     __real_L_0144F670(c);
     if (!scene) return;
     if (!gta4_ripples_active()) {
-        pthread_mutex_lock(&lock);
-        memset(rings, 0, sizeof rings);
-        pthread_mutex_unlock(&lock);
+        clear_rings();
         return;
     }
     Wave batch[MAX_RIPPLES];

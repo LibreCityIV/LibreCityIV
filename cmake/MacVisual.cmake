@@ -13,6 +13,26 @@ add_library(visual_runtime STATIC ${visual_src}
     runtime/composition/session.cpp runtime/composition/guest_entry.c runtime/composition/guest_runtime.cpp
     runtime/weather/iv_weather.c runtime/weather/ripple_contacts.c runtime/weather/ce_ripple_edge.c runtime/weather/iv_ripples.c
     runtime/motion/ce_getup.c runtime/motion/ce_pose.c runtime/motion/ce_sweep.c runtime/motion/ce_phases.c runtime/motion/iv_getup.c)
+option(GTA4_IV_DODGE "CE player dodge window from first pressed sample" OFF)
+option(GTA4_MAC_REPLY "Test a shared guard-release and attack sample in a Mac duel" OFF)
+option(GTA4_MAC_DUEL_PROBE "Observe melee choices during the Mac-only sparring take" OFF)
+option(GTA4_IV_PAIRED_FALL "Use the CE player counter KO transition" OFF)
+if(GTA4_MAC_DUEL_PROBE OR GTA4_IV_PAIRED_FALL)
+    target_sources(visual_runtime PRIVATE runtime/motion/ce_fall.c)
+endif()
+if(GTA4_MAC_DUEL_PROBE)
+    target_compile_definitions(visual_runtime PUBLIC GTA4_MAC_DUEL_PROBE=1)
+endif()
+if(GTA4_MAC_REPLY)
+    if(NOT GTA4_MAC_DUEL_PROBE OR GTA4_IV_DODGE)
+        message(FATAL_ERROR "Test reply timing in a dedicated duel with ordinary dodge rules")
+    endif()
+    target_compile_definitions(visual_runtime PUBLIC GTA4_MAC_REPLY=1)
+    target_sources(visual_runtime PRIVATE runtime/motion/ce_reply.c)
+endif()
+if(GTA4_IV_DODGE OR GTA4_MAC_REPLY)
+    target_sources(visual_runtime PRIVATE runtime/motion/ce_dodge.c)
+endif()
 target_compile_definitions(visual_runtime PUBLIC GTA4_FOLD8_CE=1 GTA4_PASS953=1 GTA4_MAC_VISUAL=1
     GTA4_IV_WEATHER=1 GTA4_IV_GETUP=1 GTA4_ENABLE_SDL2=1 GTA4_ENABLE_DXVK_NATIVE=1
     GTA4_ENABLE_OPENAL=1 GTA4_ENABLE_FFMPEG=1)

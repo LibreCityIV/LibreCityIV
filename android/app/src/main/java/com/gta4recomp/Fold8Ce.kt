@@ -8,6 +8,7 @@ import java.security.MessageDigest
 internal object Fold8Ce {
     const val PACKAGE = "com.gta4recomp.fold8"
     const val LAB_PACKAGE = "$PACKAGE.lab"
+    const val MOTION_PACKAGE = "$PACKAGE.motion"
     const val TAG = "GTA4Fold8"
     const val PROFILE = "gta4_docs/Rockstar Games/GTA IV/Profiles/F0000001"
     const val SIZE = 17_425_752

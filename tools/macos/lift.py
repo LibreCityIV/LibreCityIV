@@ -17,13 +17,14 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "fold8/checks"))
 from fold8.checks import lift as generation
 from build_record import digest as sha
+from ce_hooks import visual_hooks
 
 CORE = ROOT / "runtime/core"
 FLAGS = ["-arch", "arm64", "-std=c11", "-DGTA4_FOLD8_CE=1", "-fvisibility=hidden",
          "-Wno-parentheses-equality", "-I", str(CORE)]
 
 
-def build(src, out, jobs, opt):
+def build(src, out, jobs, opt, *, melee_dodge=False, duel=False, counter_fall=False):
     if out.is_relative_to(ROOT) or out.is_relative_to(src) or src.is_relative_to(out):
         raise ValueError("use a separate output directory outside the clone and the input directory")
     out.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -32,19 +33,16 @@ def build(src, out, jobs, opt):
         manifest, _ = generation.checked(src)
         if manifest["lowering"]["promote_registers"] == "experimental-fp":
             raise ValueError("diagnostic floating point translation is unsuitable for visual comparisons")
-        compile_library(src, out, jobs, opt, manifest)
+        hooks = visual_hooks(ROOT, melee_dodge=melee_dodge, duel=duel, counter_fall=counter_fall)
+        compile_library(src, out, jobs, opt, manifest, hooks, counter_fall=counter_fall)
 
 
-def compile_library(src, out, jobs, opt, manifest):
+def compile_library(src, out, jobs, opt, manifest, hooks, *, counter_fall=False):
     chunks = src / "chunks"
     units = [chunks / name for name in (*generation.CHUNKS, generation.TABLE)]
     decls = chunks / generation.DECLS
     # Keep local calls within the defining unit bound to the original, like
     # ELF --wrap. Other units and the dispatch table reach the wrapper.
-    cmake = (ROOT / "android/app/src/main/cpp/CMakeLists.txt").read_text()
-    hooks = sorted(set(re.findall(r"--wrap=(L_[0-9A-F]{8})", cmake)))
-    if len(hooks) != 10:
-        raise ValueError("check Android CE hook inventory")
     pattern = re.compile(rb"^void (" + b"|".join(s.encode() for s in hooks) + rb")\(", re.M)
     owners = {}
     inputs = {}
@@ -60,6 +58,11 @@ def compile_library(src, out, jobs, opt, manifest):
                 owners[name.decode()] = unit
     if sorted(owners) != hooks:
         raise ValueError("missing CE hook")
+    fall = None
+    if counter_fall:
+        from fold8.checks.counter_fall import stage
+        fall, replacement = stage(chunks, manifest)
+        inputs[fall.name] = hashlib.sha256(replacement).hexdigest()
     objects = out / ("O" + opt)
     objects.mkdir(exist_ok=True)
     adapter = objects / "lift_wrap.c"
@@ -79,6 +82,8 @@ def compile_library(src, out, jobs, opt, manifest):
 
     def compile_unit(unit):
         args = [compiler, *flags, *(f"-D{h}=__real_{h}" for h in hooks if owners[h] == unit)]
+        if unit == fall:
+            args.extend(["-I", str(chunks)])
         key = hashlib.sha256(json.dumps([common, inputs[unit.name], args]).encode()).hexdigest()
         dest = objects / (unit.stem + ".o")
         stamp = dest.with_suffix(".key")
@@ -86,6 +91,9 @@ def compile_library(src, out, jobs, opt, manifest):
             return dest
         with tempfile.TemporaryDirectory(dir=objects) as tmp:
             staged = Path(tmp) / dest.name
+            if unit == fall:
+                unit = Path(tmp) / unit.name
+                unit.write_bytes(replacement)
             subprocess.run([*args, "-c", unit, "-o", staged], check=True, env=environment)
             staged.replace(dest)
             stamp.write_text(key + sha(dest))
@@ -101,6 +109,9 @@ def compile_library(src, out, jobs, opt, manifest):
     receipt = out / "lifted.json"
     contents = dict(objects={obj.name: sha(obj) for obj in results}, opt=opt,
                     source=sha(src / "lift.json"), hooks={h: owners[h].name for h in hooks})
+    if fall:
+        contents["counter_fall"] = {fall.name: inputs[fall.name]}
+        contents["paired_fall"] = True
     if receipt.is_file() and archive.is_file():
         expected = dict(contents, archive=sha(archive))
         if receipt.read_bytes() == json.dumps(expected, indent=2).encode():
@@ -130,5 +141,9 @@ if __name__ == "__main__":
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--opt", default="1", choices=["0", "1"])
     p.add_argument("--jobs", default=4, type=int, choices=range(1, 5))
+    p.add_argument("--melee-dodge", action="store_true", help="include the optional CE player dodge hook")
+    p.add_argument("--duel", action="store_true", help="enable Mac-only sparring observations")
+    p.add_argument("--counter-fall", action="store_true", help="test IV's episode-2 transition for the player's two KO B counters only")
     a = p.parse_args()
-    build(a.lift.resolve(), a.out.resolve(), a.jobs, a.opt)
+    build(a.lift.resolve(), a.out.resolve(), a.jobs, a.opt, melee_dodge=a.melee_dodge,
+          duel=a.duel, counter_fall=a.counter_fall)

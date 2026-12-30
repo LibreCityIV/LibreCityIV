@@ -9,16 +9,16 @@ from frame_diff_test import pack
 import iv_ripple_draw as check
 
 
-def trace(n):
+def trace(n, *, vs=check.VS, ps=check.PS, reference=0, primitives=10):
     states = {
         "state.rt01": [1, 2040, 1540, 113],
-        "state.shader": [1, *check.VS, 2, *check.PS],
+        "state.shader": [1, *vs, 2, *ps],
         "state.vb0": [1, 0, 36],
-        "state.depth": [0]*6 + [1, 0, 4, 0, 0, 1, 3, 0, 240],
+        "state.depth": [0]*6 + [1, 0, 4, 0, 0, 1, 3, reference, 240],
         "state.viewport": [0]*11 + [1, 5, 6, 1],
     }
     parts = [pack(1, "frame.begin", [1], frame=n),
-             pack(2, "dev_draw_primitive", [1, 5, 0, 10], frame=n)]
+             pack(2, "dev_draw_primitive", [1, 5, 0, primitives], frame=n)]
     for key in frame_diff.GROUPS[:8]:
         fields = states.get(key, [])
         parts.append(pack(len(parts)+1, key, fields + [0]*(len(frame_diff.STATES[key])-len(fields)), frame=n))
@@ -46,6 +46,23 @@ class RippleDrawTest(unittest.TestCase):
             states[key] = states[key]._replace(args=(0,)*16)
             with self.subTest(key=key), self.assertRaises(ValueError):
                 check.correlate(10, 100, [self.draw._replace(states=states)], [self.submit], True)
+
+    def test_other_water_cannot_pass_as_control_or_hide_a_second_strip(self):
+        def capture(ps, reference=0):
+            path = self.root / "trace/10.bin"
+            path.write_bytes(trace(10, ps=ps, reference=reference))
+            draw, = frame_diff.draws(frame_diff.read(path))
+            return draw
+
+        alternate = (908, 2754349738, 3477326547)
+        other = capture(alternate)
+        with self.assertRaisesRegex(check.UnexpectedWaterProgram, "frame 10 draw 1"):
+            check.correlate(10, 100, [other], [], False)
+        with self.assertRaises(check.UnexpectedWaterProgram):
+            check.correlate(10, 100, [self.draw, other], [self.submit], True)
+        # Native water stencil or same length alone is not a match.
+        unrelated = [capture(alternate, 16), capture((908, 1, 2))]
+        self.assertEqual(check.correlate(10, 100, unrelated, [], False)["draws"], 0)
 
     def test_invalid_submissions(self):
         for changes in (dict(ms=101), dict(vertices=18), dict(wheels=3), dict(feet=-1),
