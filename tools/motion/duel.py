@@ -709,10 +709,13 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False, dis
                           (stops[0]["active"] == "1" and summary["started_drips"]), "unknown shelter emitter")
         else:
             bench.require(not drips and not stops, "unexpected shelter emitter in control")
+    if name in WET_STREETS and not mode & 32:
+        bench.require(all(int(r.get("plume",0)) == 0 for r in events.get("city_fx", [])),
+                      "plume size changed during a native-radius pass")
     if name == "avenue":
         street_start, = events["avenue_start"]
         rows = events["avenue"]
-        bench.require(mode in (0,39) and street_start["ms"] == start["ms"] and
+        bench.require(mode in (0,7,39) and street_start["ms"] == start["ms"] and
                       street_start["rules"] == ("1196" if mode else "1186") and
                       not any(events.get(k) for k in ("rain_ready", "rain_drive", "rain_pass", "rain_splash",
                                                        "sign_ready", "duel_key", "shelter_walk")) and
@@ -737,7 +740,7 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False, dis
     if name == "crossing":
         site, = events["crossing_site"]
         board, = events["sign_ready"]
-        bench.require(mode in (0, 47) and site["rules"] == ("1196" if mode else "1186")
+        bench.require(mode in (0,15,47) and site["rules"] == ("1196" if mode else "1186")
                       and board["mode"] == "3" and site["ms"] <= board["ms"] <= start["ms"]
                       and not events.get("sign_approach") and not events.get("duel_key")
                       and end["commands"] == ("0" if hands_on else "1"),
@@ -979,8 +982,9 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         bench.require(street and opponent == "factory" and city_mode is not None and
                       0 <= city_mode <= CITY_LIMITS[drill], "use --street and an explicit street mode")
         if drill in ("crossing", "avenue") and city_mode:
-            bench.require(city_mode == CITY_LIMITS[drill] and mode == "contact" and dodge and left_only
-                          and not same_sample, "use contact --left-only for crossing 47 or avenue 39")
+            bench.require(city_mode in (CITY_LIMITS[drill], CITY_LIMITS[drill] & ~32) and mode == "contact"
+                          and dodge and left_only and not same_sample,
+                          "use contact --left-only for crossing 15/47 or avenue 7/39")
         else:
             bench.require(mode == "stock" and not (dodge or same_sample or left_only), "use stock melee")
         bench.require(all(" T ___wrap_"+h+"\n" in symbols for h in CITY), "build --duel --city")
@@ -1214,8 +1218,9 @@ if __name__ == "__main__":
                    "128 shift more spray to trailing wheels with 32. "
                    "Shelter 0 original, 1 roof drips. Dukes bits 1 loose brick with --hands-on, 2 roof drips, "
                    "or a recorded IV collision test (4 slow, 8 fast, 16 controller replay). "
-                   "Crossing 0 original, 47 rain plus gait and contact melee. Both use a free sign. "
-                   "Avenue with native traffic and no staged actors: 0 original, 39 enhanced. "
+                   "Crossing 0 original, 15 rain plus gait and contact melee, 47 with larger spray. "
+                   "All use a free sign. Avenue with live traffic and no staged actors: 0 original, "
+                   "7 enhanced, 39 with larger spray. "
                    "Puddle 0 original, 1 foot rings, 2 stronger rings, recorded or hands-on. "
                    "Hydrant 0 original, 1 gait on foot. Across shifts the driver away from the pipe.")
     p.add_argument("--street", choices=("along", "across"), help="IV camera and normal targeting at 960 x 540")

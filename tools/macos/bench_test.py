@@ -553,6 +553,11 @@ class BenchTest(unittest.TestCase):
         report = duel.city_result(events, "along", "avenue", 39)
         self.assertEqual(report["loaded_cars"], 9)
         self.assertEqual(report["street_effects"]["plume"], 3)
+        narrow = dict(events, city_start=[dict(events["city_start"][0],mode="7")],
+                      city_fx=[dict(v,plume="0") for v in events["city_fx"]])
+        self.assertEqual(duel.city_result(narrow,"along","avenue",7)["street_effects"]["plume"],0)
+        with self.assertRaises(ValueError):
+            duel.city_result(dict(narrow,city_fx=events["city_fx"]),"along","avenue",7)
         play = dict(events, city_play=[dict(ms=55,roam_ms="300000")],
                     city_light=[dict(hour="21",minute="49",weather="4")],
                     city_pos=[dict(ms=55,foot="1"),dict(ms=240050,foot="0")],
@@ -600,6 +605,8 @@ class BenchTest(unittest.TestCase):
             return duel.city_result({**events, **change}, "along", "crossing", 47)
 
         self.assertEqual(result()["sign_offset_m"], 5.)
+        narrow = dict(events, city_start=[dict(events["city_start"][0],mode="15")])
+        self.assertEqual(duel.city_result(narrow,"along","crossing",15)["sign_offset_m"],5.)
         self.assertEqual(result()["vehicle_contacts"], 1)
         self.assertFalse(result()["detached"])
         self.assertEqual(result(sign_car=[])["vehicle_contacts"], 0)
