@@ -22,18 +22,20 @@ SP = DATA + 0x30000
 
 
 def pose(image, n, bind):
-    # No game assets. A torso, head, two feet and an arm, in world space.
-    tags = {0x4B2: 2, 0x4B4: 3, 0x4B5: 4, 0x1A4: 5, 0x1A9: 6}
-    parents = [0, 0, 1, 2, 3, 1, 1, 2] + [1]*(n-8)
+    # No game assets. One free arm, one raised, in world space.
+    tags = {0x4B2: 2, 0x4B4: 3, 0x4B5: 4, 0x1A4: 5, 0x1A9: 6,
+            0x4C8: 7, 0x4C9: 8, 0x4D0: 9, 0x4C1: 10, 0x4C2: 11, 0x4C3: 12}
+    parents = [0, 0, 1, 2, 3, 1, 1, 2, 7, 8, 2, 10, 11] + [1]*(n-13)
     points = [(0, 0, 0), (0, 0, .9), (0, 0, 1), (0, 0, 1.48),
-              (0, 0, 1.65), (-.2, 0, .1), (.2, .3, .1), (.3, 0, 1.4)]
+              (0, 0, 1.65), (-.2, 0, .1), (.2, .3, .1), (.3, 0, 1.4),
+              (.3, -.10, 1.15), (.3, 0, .86), (-.3, 0, 1.4), (-.3, .15, 1.18), (-.3, .38, 1.38)]
     world = b"".join(matrix(x+12, y+5, z+3) for x, y, z in points)
     mem = {PED+0x100: words(SKEL), PED+0x20: words(MAT), PED+0x219: b"\1", PED+0x1F0: floats(200),
            SKEL+4: words(C), SKEL+16: words(n, WORLD, BANK), BANK: words(WORLD),
            C: words(0, I, 0, J), I: words(*parents), J: matrix(0, 0, 0)*n,
            C+0x14: words(n), C+0x1C: words(14 if bind else 2, F, len(tags)),
            F: b"".join(struct.pack("<HH", k, v) for k, v in sorted(tags.items())),
-           WORLD: world + matrix(12, 5, 3)*(n-8), OUT: words(n),
+           WORLD: world + matrix(12, 5, 3)*(n-13), OUT: words(n),
            SP: words(RETURN, SKEL, int(bind), 1)}
     if bind:
         mem[SKEL+0x24] = words(BANK+16)
@@ -111,7 +113,7 @@ def check(image, dll, memory, n, bind):
         result = memory[OUT:OUT+len(raw)]
         if (result != raw) != active or dll.gta4_stride_applied() != count + active:
             raise ValueError("unexpected palette edit")
-        for i in ((3, 4) if driver else (2, 3, 4, 7)):
+        for i in ((3, 4) if driver else (2, 3, 4, 7, 8, 9, 10, 11, 12)):
             slot = OUT + 32 + 48*i
             memory[slot:slot+48] = raw[slot-OUT:slot-OUT+48]
         if arena != memory[DATA:SP+16]:
@@ -164,6 +166,33 @@ def check(image, dll, memory, n, bind):
 
     if n != 80 or bind:
         return
+    for step in (16, 33, 50):
+        motion = {}
+        for flags in (1, 17):
+            dll.gta4_stride_sample(0, 0, 0)
+            for i in range(-12, 1):
+                memory[MAT:MAT+64] = matrix(0, 3.6*i*step*.001, 0)
+                dll.gta4_stride_sample(PED, 1000+i*step, flags)
+            series = []
+            for t in range(step, 780, step):
+                dll.gta4_stride_sample(PED, 1000+t, flags)
+                result = draw(t < 720)
+
+                def joint(k):
+                    m = struct.unpack_from("<12f", result, 32+48*k)
+                    return m[3], m[7], m[11]
+
+                if abs(math.dist(joint(7), joint(9))-.54) > .00001:
+                    raise ValueError("arm stretched during release")
+                series.append((joint(7)[1], joint(9)[1], joint(12)[1]))
+            motion[flags] = list(zip(*series))
+        shoulder, wrist, raised = motion[17]
+        lag = step*(wrist.index(max(wrist))-shoulder.index(max(shoulder)))
+        if not (min(motion[1][1]) < -.02 and .098 < max(wrist) < .11 and 0 < lag < 100
+                and max(abs(a-b) for a, b in zip(raised, motion[1][2])) < .0005):
+            raise ValueError(f"unexpected wrist follow-through at {step} ms")
+        print("wrist", step, "ms forward %.1f mm, lag %d ms" % (max(wrist)*1000, lag))
+
     for step in (16, 33, 50):
         peaks = []
         for duration in (250, 1000, None):
