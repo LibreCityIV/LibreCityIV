@@ -108,6 +108,8 @@ static_assert(sizeof(D3DGAMMARAMP) == 1536, "D3DGAMMARAMP layout mismatch");
 #include "fold8_submit.h"
 #ifdef __ANDROID__
 #include "fold8_post_check.h"
+#include "fold8_range.h"
+#include "fold8_range_map.h"
 #endif
 
 extern "C" void gta4_fold_start(const char *files) {
@@ -2441,6 +2443,10 @@ uint32_t gta4_dxvk_release(uint32_t guest_obj) {
     std::vector<uint32_t> to_recycle;
     ULONG rc = 1u;
     const bool is_active_dev = (guest_obj != 0u && guest_obj == g_active_device_va.load(std::memory_order_acquire));
+#if defined(GTA4_FOLD8_CE) && defined(__ANDROID__)
+    if (is_active_dev && fold_batch::gpu.rangeMode != fold_batch::Submitter::Range::Off)
+        fold_batch::gpu.dropMaps();
+#endif
     DxvkDeviceLockGuard dev_lock(!is_active_dev);
     {
         std::lock_guard<std::recursive_mutex> lk(g_mtx);
@@ -3678,6 +3684,10 @@ uint32_t gta4_dxvk_dev_get_sampler_state(uint32_t dev_va, uint32_t sampler, uint
 uint32_t gta4_dxvk_dev_set_sampler_state(uint32_t dev_va, uint32_t sampler, uint32_t type, uint32_t value) {
     IDirect3DDevice9 *dev = lookup_as<IDirect3DDevice9>(dev_va);
     if (!dev) return hr_u32(D3D_OK);
+#if defined(GTA4_FOLD8_CE) && defined(__ANDROID__)
+    if (sampler == 15 && type == D3DSAMP_MIPMAPLODBIAS && value == MAKEFOURCC('G','E','T','4'))
+        fold_batch::range::fetch4 = true;
+#endif
     return hr_u32(dev->SetSamplerState(sampler, static_cast<D3DSAMPLERSTATETYPE>(type), value));
 }
 
@@ -3890,13 +3900,24 @@ uint32_t gta4_dxvk_dev_draw_primitive(uint32_t dev_va, uint32_t prim_type, uint3
     if (fold_trace::active() && fold_trace::ripple::observe(dev, prim_type, start_vertex, prim_count, result))
         return result;
 #endif
+    if (prim_count == 2 && !start_vertex && prim_type == D3DPT_TRIANGLESTRIP &&
+        fold_batch::gpu.rangeMode != fold_batch::Submitter::Range::Off) {
+        const auto frame = fold_batch::gpu.postCheckFrame.load();
+        if (frame && fold_batch::range::apply(dev,frame,result)) return result;
+    }
 #endif
     const auto type = static_cast<D3DPRIMITIVETYPE>(prim_type);
     const HRESULT hr = dev->DrawPrimitive(type, start_vertex, prim_count);
 #if defined(GTA4_FOLD8_CE) && defined(__ANDROID__)
-    if (fold8_post_control && prim_count == 2 && SUCCEEDED(hr)) {
+    if (prim_count == 2 && SUCCEEDED(hr)) {
         const auto check = fold_batch::gpu.postCheckFrame.load(std::memory_order_acquire);
-        if (check && fold8_post_control(2) && !fold_batch::gpu.comparePost(check, [&] {
+        if (check && fold_batch::gpu.rangeCheck) {
+            if (!start_vertex && type == D3DPT_TRIANGLESTRIP && !fold_batch::gpu.comparePost(check, [&] {
+                    return fold_batch::range::check(dev, check);
+                }))
+                __android_log_print(ANDROID_LOG_ERROR, "FoldRange", "unverified frame=%u", check);
+        } else if (check && fold_batch::gpu.rangeMode == fold_batch::Submitter::Range::Off &&
+                   fold8_post_control && fold8_post_control(2) && !fold_batch::gpu.comparePost(check, [&] {
                 return fold_batch::postCompare(dev, type, start_vertex, prim_count, check);
             }))
             __android_log_print(ANDROID_LOG_ERROR, "Fold8PostCheck", "unverified frame=%u", check);
