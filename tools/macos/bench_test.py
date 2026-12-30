@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 import bench
-from ce_hooks import CITY, DIE, DODGE, DUEL, IMG_LIST, IMG_MEMBER, visual_hooks
+from ce_hooks import CITY, DIE, DODGE, DUEL, IMG_LIST, IMG_MEMBER, RECEIVE, visual_hooks
 import scenes
 
 
@@ -60,12 +60,13 @@ class BenchTest(unittest.TestCase):
         changes["duel_guard"].reverse()
         with self.assertRaisesRegex(ValueError, "repeated approach"):
             duel.check_view({**events, **changes}, "along", "factory", guard_motion=7, run_in=True)
-        jab = dict(ms=1370, other="fb079a68", changed="1", rate="16.00")
+        jab = dict(ms=1370, other="fb079a68", changed="1", rate="16.00", site="start", npc="0")
         for mode, change in [(8, {}), (8, {"other":"12bf2c27"}), (3, {}), (8, {"other":"0"}),
-                             (8, {"rate":"1000.00"})]:
+                             (8, {"rate":"1000.00"}), (8, {"site":"late"}), (8, {"npc":"1"}),
+                             (8, {"npc":"1","other":"9f660a0b"}), (8, {"other":"c43ca0e8"})]:
             take = dict(events, duel_spawn=[dict(spawn, guard=str(mode), run_in="0")],
                         duel_receive=[dict(jab, **change)])
-            if mode == 8 and (not change or change.get("other") == "12bf2c27"):
+            if mode == 8 and (not change or change.get("other") in ("12bf2c27","9f660a0b")):
                 duel.check_view(take, "along", "factory", guard_motion=mode)
             else:
                 with self.assertRaisesRegex(ValueError, "incoming jab"):
@@ -109,6 +110,14 @@ class BenchTest(unittest.TestCase):
             events["shelter_instance"] = [obj, {**obj, "ms":15080, **change}]
             return duel.city_result(events, "along", "shelter", 0)["shelter_side"]
         self.assertEqual(verify(), -1)
+        wet = dict(events, city_start=[dict(events["city_start"][0], mode="1")],
+                   shelter_drips=[dict(ms=55, started="1", x="129.8708", y="896.7229", roof_z="16.21")],
+                   shelter_drips_end=[dict(active="1", cleared="1")])
+        self.assertTrue(duel.city_result(wet, "along", "shelter", 1)["started_drips"])
+        for bad in (dict(shelter_drips=[]), dict(shelter_drips_end=[]),
+                    dict(shelter_drips=[dict(wet["shelter_drips"][0], x="131.7308")])):
+            with self.assertRaises(ValueError):
+                duel.city_result({**wet, **bad}, "along", "shelter", 1)
         events["city_pos"][-1]["x"] = 133.8
         with self.assertRaisesRegex(ValueError, "discontinuous"):
             verify()
@@ -153,6 +162,25 @@ class BenchTest(unittest.TestCase):
         def verify(**change):
             return duel.city_result({**events, **change}, "along", "sign", 2, hands_on=True, sunset=True)
         self.assertEqual(verify()["elapsed_ms"], 60025)
+        obj = dict(model="4bca75ef",state="found",x="1817.158",y="638.186",z="27.746")
+        dukes = dict(events, city_start=[dict(events["city_start"][0], name="dukes", mode="1")],
+                     shelter_instance=[dict(obj,ms=55),dict(obj,ms=60080)],
+                     dukes_brick=[dict(ms=60,x="1815.758", y="637.436", z="27.75")])
+        parts = [dict(ms=100+j*300,event=k) for j,k in enumerate(("ready","held","released","contact","after"))]
+        def replay(**kw):
+            sample = dict(dukes, shelter_parts=parts)
+            return duel.city_result({**sample, **kw}, "along", "dukes", 1, hands_on=True, sunset=True)
+        self.assertTrue(replay()["brick_contact"])
+        drop = replay(shelter_parts=parts[:3]+[dict(ms=2500,event="unconfirmed")])
+        self.assertTrue(drop["brick_released"])
+        self.assertFalse(drop["brick_contact"])
+        self.assertFalse(replay(shelter_parts=parts[:1])["brick_contact"])
+        for change in (dict(shelter_visit=[{}]), dict(dukes_brick=[]),
+                       dict(shelter_parts=[parts[0],parts[2]]), dict(shelter_parts=parts[1:]),
+                       dict(shelter_parts=parts[:2]+parts[3:]),
+                       dict(dukes_brick=[dict(dukes["dukes_brick"][0],x="1818.55")])):
+            with self.assertRaises(ValueError):
+                replay(**change)
         end = events["city_end"][0]
         for change in (dict(city_play=[]), dict(city_light=[]), dict(duel_key=[{}]), dict(sign_approach=[{}]),
                        dict(city_end=[{**end, "commands":"1"}]),
@@ -163,6 +191,34 @@ class BenchTest(unittest.TestCase):
             duel.city_result(events, "along", "sign", 2, hands_on=True)
         with self.assertRaisesRegex(ValueError, "unexpected player session"):
             duel.city_result(events, "along", "sign", 2, sunset=True)
+
+    def test_crossing_separates_pass_impact_release_and_motion(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        lines = [
+            "weather gusts=1 reflections=0", "ripple_start enabled=0", "getup_start enabled=0",
+            "street ms=11 camera=game across=0", "crossing_site ms=12 rules=1196",
+            "sign_ready ms=30 mode=3", "city_start ms=55 name=crossing mode=47 across=0",
+            "sign_position ms=120 phase=1 x=1 y=2 up=1",
+            "rain_ready ms=55 car=39da2754 walker=da0e92d1", "rain_drive ms=4356",
+            "rain_pass ms=5555 speed=8.9", "sign_car ms=5600 speed=10.5",
+            "sign_position ms=14980 phase=1 x=4 y=6 up=-0.38",
+            "city_end ms=15080 t=15025 applied=2 commands=1"]
+        events = scenes.iv_trial.parse("IvTrial: "+s for s in lines)
+
+        def result(**change):
+            return duel.city_result({**events, **change}, "along", "crossing", 47)
+
+        self.assertEqual(result()["sign_offset_m"], 5.)
+        self.assertEqual(result()["vehicle_contacts"], 1)
+        self.assertFalse(result()["detached"])
+        self.assertEqual(result(sign_car=[])["vehicle_contacts"], 0)
+        for change in (dict(sign_position=[]), dict(sign_car=[dict(ms=4300, speed="10.5")]),
+                       dict(sign_ready=[dict(ms=30, mode="2")]), dict(sign_approach=[{}]),
+                       dict(crossing_site=[dict(ms=12, rules="1186")]),
+                       dict(sign_release=[dict(ms=5600)]), dict(sign_departed=[dict(ms=5598)])):
+            with self.assertRaises(ValueError):
+                result(**change)
 
     def test_rain_takes_need_a_real_pass_and_yield_to_other_reactions(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
@@ -415,7 +471,7 @@ class BenchTest(unittest.TestCase):
             probe = (bench.ROOT / "runtime/win32/fold8_visual_melee.h").read_text()
             fall = (bench.ROOT / "runtime/motion/ce_fall.c").read_text()
             self.assertEqual(re.findall(r"void __wrap_(L_[0-9A-F]{8})\(", fall), [DIE])
-            self.assertCountEqual(re.findall(r"void __wrap_(L_[0-9A-F]{8})\(", probe + fall), DUEL)
+            self.assertCountEqual(re.findall(r"void __wrap_(L_[0-9A-F]{8})\(", probe + fall), [*DUEL, RECEIVE])
             self.assertTrue(set(DUEL).isdisjoint(actual))
             self.assertEqual(visual_hooks(bench.ROOT, melee_dodge=enabled, counter_fall=True),
                              sorted([*actual, DIE]))
@@ -424,7 +480,7 @@ class BenchTest(unittest.TestCase):
             self.assertEqual(visual_hooks(bench.ROOT, melee_dodge=enabled, duel=True),
                              sorted([*actual, *DUEL]))
             self.assertEqual(visual_hooks(bench.ROOT, melee_dodge=enabled, duel=True, city=True),
-                             sorted([*actual, *DUEL, *CITY]))
+                             sorted([*actual, *DUEL, *CITY, RECEIVE]))
         android = Path("android/app/src/main/cpp/CMakeLists.txt")
         (self.root / android).parent.mkdir(parents=True)
         raw = (bench.ROOT / android).read_text()

@@ -168,13 +168,87 @@ def receive(image, dll, memory):
         if edited != stock[:offset]+floats(16)+stock[offset+4:]:
             raise ValueError("changed more than the pending blend rate")
 
-    for state, fade_out, fade_in in ((stock, 1000, 1000), (stock, 1000, 16), (edited, 16, 16)):
-        start = anim.resume(first, state, first["va"], task, first["args"])
+    # Reverse the exchange. Transfer the synthetic mixer to the NPC.
+    # In guard-e2 the same player recoil feeds a block as well as two hits.
+    target = dll.gta4_stride_jab_target
+    memory[A:A+len(arena)] = stock
+    memory[player+0x78:player+0x7C] = words(0)
+    memory[npc+0x78:npc+0x7C] = words(anim.MIXER)
+    memory[npc+0x1F0:npc+0x1F4] = floats(178)
+    memory[task+0x1C:task+0x20] = words(player)
+    reverse = memory[A:A+len(arena)]
+    punch, back = 0xC43CA0E8, 0x9F660A0B
+    for actor, move, at, patch in (
+            (player, punch, 0, b""), (C, punch, 0, b""), (npc, jab, 0, b""),
+            (npc, 0, 0, b""), (npc, back, result, words(0xCE16B555)),
+            (npc, punch, result, words(0x0EF75F3D)), (npc, back, task+0x1C, words(C)),
+            (npc, punch, player+0x219, b"\0"), (npc, back, npc+0x219, b"\1"),
+            (npc, back, npc+0x1F0, floats(99)), (npc, punch, player+0x1F0, floats(0)),
+            (npc, back, npc+0x26C, b"\4"), (npc, punch, player+0x26C, b"\4")):
+        memory[at:at+len(patch)] = patch
+        before = memory[A:A+len(arena)]
+        if target(player, actor, task, npc, move) or memory[A:A+len(arena)] != before:
+            raise ValueError(f"unrelated jab target edited at {at:#x}")
+        memory[A:A+len(arena)] = reverse
+    for move in (punch, back):
+        memory[A:A+len(arena)] = reverse
+        if not target(player, npc, task, npc, move) or target(player, npc, task, npc, move):
+            raise ValueError("NPC reaction must be edited exactly once")
+        hit_npc = memory[A:A+len(arena)]
+        if hit_npc != reverse[:offset]+floats(16)+reverse[offset+4:]:
+            raise ValueError("changed more than the pending NPC blend rate")
+
+    # Guard-j1 at 8360 and 6032 ms. Both actors lost HP before their
+    # tasks changed. In e2 at 13889 ms the same two crosses hit only once.
+    trade = dll.gta4_stride_trade
+    trade.restype = ctypes.c_uint32
+    enter = dll.gta4_stride_trade_start
+    cross, right, hurt = 0x9C896FEF, 0xF8CA225D, 0x027479CA
+    hook, upper = 0x31F6BFED, 0xEC7D2427
+    if (trade(cross, right, 169, 169, 169, 178) or trade(cross, right, 169, 192, 176, 192)
+            or trade(cross, right, 169, 99, 176, 192) or trade(hook, upper, 99, 192, 186, 200)
+            or trade(hook, right, 169, 183, 176, 192) or trade(cross, upper, 169, 183, 176, 192)):
+        raise ValueError("unrelated swing, single hit or fall marked as mutual")
+    trades = []
+    for own, other, hp, previous, reactions in (
+            (cross, right, (169, 183), (176, 192), (hurt, hurt)),
+            (hook, upper, (176, 192), (186, 200), (0x94A590B3, 0x41B7E5CD))):
+        token = trade(own, other, *hp, *previous)
+        if not token or trade(own, other, *hp, *hp):
+            raise ValueError("missed or repeated mutual hit")
+        for actor, state, reaction in zip((player, npc), (stock, reverse), reactions):
+            memory[A:A+len(arena)] = state
+            memory[player+0x398:player+0x39C] = words(npc)
+            memory[player+0x1F0:player+0x1F4] = floats(hp[0])
+            memory[npc+0x1F0:npc+0x1F4] = floats(hp[1])
+            memory[result:result+4] = words(reaction)
+            before = memory[A:A+len(arena)]
+            for who, kind, at, patch in (
+                    (C, token, 0, b""), (actor, 0, 0, b""), (actor, token, task+0x1C, words(C)),
+                    (actor, token, player+0x398, words(C)), (actor, token, actor+0x1F0, floats(99)),
+                    (actor, token, actor+0x26C, b"\4"), (actor, token, result, words(0x2A8B556E)),
+                    (actor, token, result, words(hit)), (actor, token, result, words(0x0EF75F3D))):
+                memory[at:at+len(patch)] = patch
+                initial = memory[A:A+len(arena)]
+                if enter(player, who, task, npc, kind) or memory[A:A+len(arena)] != initial:
+                    raise ValueError("unrelated task changed after mutual hit")
+                memory[A:A+len(arena)] = before
+            if not enter(player, actor, task, npc, token) or enter(player, actor, task, npc, token):
+                raise ValueError("mutual reaction must be edited exactly once per task")
+            after = memory[A:A+len(arena)]
+            if after != before[:offset]+floats(16)+before[offset+4:]:
+                raise ValueError("mutual hit changed more than one rate")
+            trades.append((after, actor, 16, 16))
+
+    for state, actor, fade_out, fade_in in (
+            (stock, player, 1000, 1000), (stock, player, 1000, 16), (edited, player, 16, 16),
+            (reverse, npc, 1000, 1000), (hit_npc, npc, 16, 16), *trades):
+        start = anim.resume(first, state, first["va"], task, [actor, 1])
         pair, = reference(start, image)["out"]
         new = anim.u32(pair, task+0x24)
         if new != old+0x100 or anim.u32(pair, new) != 0x185B7CC:
             raise ValueError("missing second animation player")
-        if fade_in == 16:
+        if actor == player and fade_in == 16 and anim.u32(state, result) == hit:
             late = dll.gta4_stride_receive
             memory[A:A+len(pair)] = pair
             if (late(player, npc, hit, new, jab) or late(player, player, hit, new, 0x8F6D27BF)
@@ -199,8 +273,8 @@ def receive(image, dll, memory):
                     progress = min(1., tick*rate/hz)
                     expected = progress if clip == new else 1-progress
                     if not math.isclose(weight, expected, abs_tol=1e-6):
-                        raise ValueError(f"unexpected CE jab reaction at {hz} Hz")
-    print("jab reaction, stock, late edit, other task, KO and both CE tracks at 15/20/30/60 Hz passed")
+                        raise ValueError(f"unexpected CE hit reaction at {hz} Hz")
+    print("jab, mutual hits, stock, late edit, block, KO and both CE tracks at 15/20/30/60 Hz passed")
 
 
 def check(image, dll, memory, n, bind):
@@ -347,6 +421,51 @@ def check(image, dll, memory, n, bind):
     memory[PED+0x398:PED+0x39C] = words(0)
     print("opening offhand, lock, movement, repeated tick and second jab passed")
 
+    # In guard-e2 and builder-h2 the right arm stays down under LT until
+    # the first action. Keep the elbow fixed, then yield to the real clip.
+    for step in (16, 33, 50):
+        memory[MAT:MAT+64] = matrix(0, 0, 0)
+        for move in (0xC43CA0E8, 0xE015DF2B, 0x320C2C27, 0x93EA53DB, 0):
+            dll.gta4_stride_guard(0, 0, 0, 0)
+            memory[PED+0x398:PED+0x39C] = words(C)
+            previous = 0
+            for t in range(0, 800, step):
+                dll.gta4_stride_approach(PED, 1000+t, 1)
+                raw = draw(False if t <= 320 else True if t >= 640 else None)
+                if raw[:32+48*8] != mem[OUT][:32+48*8] or raw[32+48*10:] != mem[OUT][32+48*10:]:
+                    raise ValueError("preparation changed more than the low forearm")
+                _, elbow, wrist = free_arm(raw)
+                if (abs(math.dist(elbow, wrist)-math.hypot(.29, .10)) > 1e-5 or
+                        not -.0001 <= wrist[1]-previous < .0011*step):
+                    raise ValueError("forearm snapped or stretched before lock-on attack")
+                previous = wrist[1]
+            _, _, rest = free_arm(mem[OUT])
+            if not (.14 < wrist[1]-rest[1] < .16 and .10 < wrist[2]-rest[2] < .13):
+                raise ValueError(f"unexpected prepared wrist {wrist}")
+            memory[WORLD+9*64:WORLD+10*64] = matrix(12.3, 5, 4.35)
+            draw(False)
+            memory[WORLD:WORLD+n*64] = mem[WORLD]
+            for age in range(0, 201, step):
+                if move:
+                    dll.gta4_stride_guard(PED, 1000+t+step+age, move, 4)
+                else:
+                    memory[PED+0x398:PED+0x39C] = words(0)
+                    dll.gta4_stride_approach(PED, 1000+t+step+age, 0)
+                # Builder-c2: a low hit still has weight zero at 2838 ms.
+                # Never drop the wrist for that tick just to lift it again.
+                if move == 0x93EA53DB:
+                    if draw(not age) != (mem[OUT] if age else raw):
+                        raise ValueError("wrong release at the first low hit")
+                    continue
+                result = draw(False if move == 0x320C2C27 or age >= 160 else None)
+                _, _, hand = free_arm(result)
+                if move in (0xC43CA0E8, 0xE015DF2B) and not age and result != raw:
+                    raise ValueError("arm jumped on the zero-weight entry frame")
+                if move != 0x320C2C27 and not -.002*step < hand[1]-previous < .0001:
+                    raise ValueError(f"unexpected offhand release at {age} ms")
+                previous = hand[1]
+    print("prepared forearm, early hit, opening block, jab, release and raised hand passed")
+
     if n != 80 or bind:
         return
     # CDrawPedPropsDC compresses out absent slots. Compare world-space
@@ -452,7 +571,27 @@ def check(image, dll, memory, n, bind):
                         break
                 elif not expected or t >= 280:
                     draw(False)
-        print("approach", step, "ms, both sides, walk, wrong target, late stop and re-lock passed")
+        # Enter LT either on the braking step or just after it. An old
+        # stop must not keep both hands down indefinitely during the wait.
+        for at in (0, 100):
+            dll.gta4_stride_sample(0, 0, 0)
+            for t in range(-12*step, 1450, step):
+                memory[MAT:MAT+64] = matrix(0, min(t, 0)*.0036, 0)
+                lock = t > at
+                memory[PED+0x398:PED+0x39C] = words(C if lock else 0)
+                dll.gta4_stride_approach(PED, 1000+t, lock)
+                if 0 < t <= 150:
+                    draw(True)
+                if (720 if at else 280) <= t <= (970 if at else 530):
+                    draw(False)
+            ready = draw(True)
+            _, _, hand = free_arm(ready)
+            if not .14 < hand[1] < .16:
+                raise ValueError("the expired stop still owns the arm")
+            dll.gta4_stride_guard(PED, 1000+t+step, 0xC43CA0E8, 4)
+            if draw(True) != ready:
+                raise ValueError("opening jab broke the settled stance after braking")
+        print("approach", step, "ms, walk, wrong target, re-lock and preparation after braking passed")
         # At the first city stop, LT may land just after speed dips
         # below running pace. A turn or prolonged jog cancels the carry.
         ticks = round(132/step)

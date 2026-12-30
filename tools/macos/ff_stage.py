@@ -60,6 +60,9 @@ def prepare(sdk, source, game, chunks, output):
     checks, bridge = sdk/"fold8/checks", sdk/"runtime/fusionfix"
     pinned(checks, CHECKS, True)
     pinned(bridge, BRIDGE)
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from fold8.checks.iv_weather_clock import scene_weather
+
     sys.path.insert(0, str(checks))
     import ff_hooks
     import ff_night
@@ -85,6 +88,11 @@ def prepare(sdk, source, game, chunks, output):
                 "ce_hooks.c", "commands.c", "settings.c", "lighting.c",
                 "night.cpp", "weather.c", "shader_params.c"):
             shutil.copyfile(p, output/p.name)
+    # Keep both clock paths in one immutable, fingerprinted translation.
+    # The unmodified SDK stays outside the clone and is never edited.
+    weather = scene_weather((bridge/"weather.c").read_bytes(), (bridge/"ce_hooks.c").read_bytes())
+    (output/"weather.c").write_bytes(
+        weather+b"\nint gta4_ff_scene_clock(void) { return ff_follow_scene; }\n")
     (output/"iv_ce_bindings.h").write_bytes(sdk_bind.header)
     ff_post.generate(source, output)
     ff_night.generate(source, output)

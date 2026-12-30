@@ -32,7 +32,7 @@ void gta4_stride_seated(uint32_t ped, uint32_t ms, float speed, int flags);
  * selector's candidate. Disable on loss of control or exit. */
 enum {
     GTA4_GUARD_IMPACT = 1, GTA4_GUARD_SLIP = 2,
-    GTA4_GUARD_ENTRY = 4,  /* Opening jab from a running stop or a low guard. */
+    GTA4_GUARD_ENTRY = 4,  /* Brake, prepare the free arm, enter the first jab or block. */
     GTA4_GUARD_RECEIVE = 8 /* Separate live task call below. */
 };
 void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags);
@@ -44,6 +44,18 @@ int gta4_stride_receive(uint32_t player, uint32_t actor, uint32_t result,
                         uint32_t clip, uint32_t opponent_result);
 int gta4_stride_receive_start(uint32_t player, uint32_t actor, uint32_t task,
                               uint32_t opponent, uint32_t opponent_result);
+/* Optional reverse direction at the early site. Only for the live,
+ * unarmed opponent of the player. Supply the player's current result. */
+int gta4_stride_jab_target(uint32_t player, uint32_t actor, uint32_t task,
+                           uint32_t opponent, uint32_t player_result);
+
+/* Optional mutual hit. Compare two consecutive live unarmed samples of
+ * the same pair. Use the return value only on the next tick at 01665730,
+ * for either actor. Clear it on exit, a gap or a change of target. */
+uint32_t gta4_stride_trade(uint32_t own, uint32_t other, unsigned h, unsigned k,
+                           unsigned previous_h, unsigned previous_k);
+int gta4_stride_trade_start(uint32_t player, uint32_t actor, uint32_t task,
+                            uint32_t opponent, uint32_t trade);
 
 /* Count changed render palettes, not stops or simulation ticks. */
 unsigned gta4_stride_applied(void);
