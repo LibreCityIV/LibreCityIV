@@ -2,6 +2,7 @@
 
 python3 -B fold8/checks/ps3_scene.py OUT --dxvk DXVK --nv8 NV8
 ANDROID_NDK_HOME points at NDK r28c. --host builds for a local Vulkan ICD.
+--jni builds libfoldscene.so for one guarded Lab3 call per process.
 Use the private Android HAL launcher from gpu_local. Never publish the binary.
 """
 import argparse
@@ -133,7 +134,9 @@ def candidate(data):
     return bytes(result)
 
 
-def build(out, dxvk, nv8, host=False):
+def build(out, dxvk, nv8, host=False, jni=False):
+    if jni and (host or out.name != "libfoldscene.so"):
+        raise ValueError("JNI requires an Android libfoldscene.so output")
     if out.resolve().is_relative_to(HERE.parents[1]) or out.exists() or out.is_symlink():
         raise ValueError("use a new private output path outside Git")
     ndk = Path(os.environ["ANDROID_NDK_HOME"])
@@ -162,11 +165,20 @@ def build(out, dxvk, nv8, host=False):
                 print(f"static const uint32_t {name}[] = {{{words}}};", file=header)
                 print(name, len(blob), hashlib.sha256(blob).hexdigest())
         source = HERE/"ps3_scene.cpp"
-        fragcoord.hal_dispatch(source, tmp)
+        fragcoord.hal_dispatch(source, tmp, printer="sceneLog")
         cc = ndk/"toolchains/llvm/prebuilt/darwin-x86_64/bin/aarch64-linux-android29-clang++"
         flags = ["-DHOST_ICD", "-I", dxvk/"include/vulkan/include"] if host else []
+        if jni:
+            exports = tmp/"exports.map"
+            exports.write_text("{ global: Java_com_gta4recomp_FoldScene_run; local: *; };\n")
+            flags += ["-DFOLD_SCENE_JNI", "-shared", "-fPIC", "-fvisibility=hidden",
+                      "-static-libstdc++", "-llog", "-Wl,-soname,libfoldscene.so",
+                      "-Wl,-z,max-page-size=16384,-z,relro,-z,now,-z,defs,--exclude-libs,ALL,-s",
+                      f"-Wl,--version-script={exports}"]
+        else:
+            flags.append("-nostdlib++")
         subprocess.run(["clang++" if host else cc, "-std=c++17", "-Wall", "-Wextra", "-Werror",
-                        "-Wno-missing-field-initializers", "-O2", "-nostdlib++", "-I", tmp,
+                        "-Wno-missing-field-initializers", "-O2", "-I", tmp,
                         *flags, "-DVK_NO_PROTOTYPES", source, "-ldl", "-o", out], check=True)
         out.chmod(0o700)
         print("binary", hashlib.sha256(out.read_bytes()).hexdigest())
@@ -177,7 +189,9 @@ if __name__ == "__main__":
     parser.add_argument("out", type=Path)
     parser.add_argument("--dxvk", type=Path, required=True)
     parser.add_argument("--nv8", type=Path, required=True)
-    parser.add_argument("--host", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--host", action="store_true")
+    mode.add_argument("--jni", action="store_true")
     args = parser.parse_args()
     os.umask(0o077)
-    build(args.out, args.dxvk, args.nv8, args.host)
+    build(args.out, args.dxvk, args.nv8, args.host, args.jni)

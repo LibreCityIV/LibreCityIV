@@ -113,7 +113,7 @@ def controls2(data, mask):
     return data[:cap_end*4] + cap + data[cap_end*4:modes_end*4] + mode + data[modes_end*4:]
 
 
-def hal_dispatch(source, tmp):
+def hal_dispatch(source, tmp, printer="fprintf"):
     """Resolve the same Vulkan calls through the supplied HAL, without libvulkan."""
     names = set(re.findall(r"\b(vk[A-Z][A-Za-z0-9_]+)\(", source.read_text()))
     names.remove("vkCreateInstance")
@@ -127,7 +127,7 @@ def hal_dispatch(source, tmp):
             for name in sorted(functions):
                 print(f'auto {name} = reinterpret_cast<PFN_{name}>({reader}({obj}, "{name}"));',
                       file=stream)
-                print(f'if (!{name}) {{ fprintf(stderr,"Missing {name}\\n"); return 2; }}', file=stream)
+                print(f'if (!{name}) {{ {printer}(stderr,"Missing {name}\\n"); return 2; }}', file=stream)
 
 
 def build(out, hal=False):

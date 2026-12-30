@@ -11,9 +11,34 @@
 #include "fragcoord_hal.h"
 #endif
 
-#define REQUIRE(expr) do { if (!(expr)) { fprintf(stderr,"failed at %d: %s\n",__LINE__,#expr); exit(2); } } while (0)
+#ifdef FOLD_SCENE_JNI
+#include <android/log.h>
+#include <jni.h>
+#include <stdarg.h>
+struct SceneFailure {};
+[[noreturn]] static void failScene() { throw SceneFailure{}; }
+
+__attribute__((format(printf,2,3)))
+static int sceneLog(FILE *stream,const char *format,...) {
+    char line[768];
+    va_list args;
+    va_start(args,format);
+    int n=vsnprintf(line,sizeof(line),format,args);
+    va_end(args);
+    if (n<0 || size_t(n)>=sizeof(line)) failScene();
+    line[strcspn(line,"\r\n")]=0;
+    int written=__android_log_write(stream==stderr?ANDROID_LOG_ERROR:ANDROID_LOG_INFO,"FoldScene",line);
+    if (written<=0) failScene();
+    return written;
+}
+#else
+[[noreturn]] static void failScene() { exit(2); }
+static constexpr auto sceneLog=fprintf;
+#endif
+
+#define REQUIRE(expr) do { if (!(expr)) { sceneLog(stderr,"failed at %d: %s\n",__LINE__,#expr); failScene(); } } while (0)
 #define CHECK(expr) do { VkResult r_=(expr); if (r_!=VK_SUCCESS) { \
-    fprintf(stderr,"Vulkan %d at %d: %s\n",int(r_),__LINE__,#expr); exit(2); } } while (0)
+    sceneLog(stderr,"Vulkan %d at %d: %s\n",int(r_),__LINE__,#expr); failScene(); } } while (0)
 
 using U=uint32_t;
 struct Image { VkImage handle; VkDeviceMemory memory; VkImageView view; };
@@ -39,12 +64,10 @@ static int hasKill(const char *text, bool assembly) {
     return 0;
 }
 
-int main(int argc,char **argv) {
-    setvbuf(stdout,nullptr,_IOLBF,0);
+static int runScene(bool smoke,const char *driverPath) {
 #ifdef HOST_ICD
     constexpr U host=1;
-    REQUIRE(argc>=2);
-    void *lib=dlopen(argv[1],RTLD_NOW|RTLD_LOCAL);
+    void *lib=dlopen(driverPath,RTLD_NOW|RTLD_LOCAL);
     REQUIRE(lib);
     struct { PFN_vkGetInstanceProcAddr get; } icd{
         reinterpret_cast<PFN_vkGetInstanceProcAddr>(dlsym(lib,"vkGetInstanceProcAddr"))};
@@ -52,16 +75,12 @@ int main(int argc,char **argv) {
     REQUIRE(hal->get);
     auto vkCreateInstance=PFN_vkCreateInstance(hal->get(nullptr,"vkCreateInstance"));
     REQUIRE(vkCreateInstance);
-    ++argv;
-    --argc;
 #else
     constexpr U host=0;
-    auto *hal=openTurnipDriver();
+    auto *hal=openTurnipDriver(driverPath,sceneLog);
     REQUIRE(hal);
     auto vkCreateInstance=hal->create;
 #endif
-    const bool smoke=argc==2 && !strcmp(argv[1],"--smoke");
-    REQUIRE(smoke || argc==1);
     const U w=smoke?127:2040,h=smoke?73:1540,n=w*h;
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
     app.apiVersion=VK_API_VERSION_1_3;
@@ -107,7 +126,7 @@ int main(int argc,char **argv) {
     constexpr auto bc=VK_FORMAT_BC1_RGBA_UNORM_BLOCK;
     REQUIRE(supported(bc,VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT|VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT|
                          VK_FORMAT_FEATURE_TRANSFER_DST_BIT));
-    printf("scene width=%u height=%u depth=%u stats=%u host=%u\n",w,h,d24?24u:32u,U(stats),host);
+    sceneLog(stdout,"scene width=%u height=%u depth=%u stats=%u host=%u\n",w,h,d24?24u:32u,U(stats),host);
     VkQueueFamilyProperties queues[32]{};
     count=32;
     vkGetPhysicalDeviceQueueFamilyProperties(gpu,&count,queues);
@@ -149,7 +168,8 @@ int main(int argc,char **argv) {
             CHECK(vkAllocateMemory(dev,&ai,nullptr,&result));
             return result;
         }
-        exit(2);
+        sceneLog(stderr,"No compatible memory type\n");
+        failScene();
     };
     auto image=[&](VkFormat format,U x,U y,U levels,VkImageAspectFlags aspect,VkImageUsageFlags use) {
         Image out{};
@@ -344,7 +364,7 @@ int main(int argc,char **argv) {
             }
             free(text);
         }
-        printf("code mask=%u nir=%d ir3=%d tag=%d\n",mask,nir,ir3,tag);
+        sceneLog(stdout,"code mask=%u nir=%d ir3=%d tag=%d\n",mask,nir,ir3,tag);
         REQUIRE(ir3==int(!mask) && tag==ir3 && nir==ir3);
     };
     VkPipeline pipelines[2];
@@ -496,7 +516,7 @@ int main(int argc,char **argv) {
                 for (U j=0;j<n;j++) diff[i]+=memcmp(a+j*bytes[i],b+j*bytes[i],bytes[i])!=0;
             }
         }
-        printf("trial scene=%s query=%s mask=%u value=%llu diffs=%u,%u,%u,%u,%u,%u\n",
+        sceneLog(stdout,"trial scene=%s query=%s mask=%u value=%llu diffs=%u,%u,%u,%u,%u,%u\n",
                names[scene],fs?"fs":"samples",mask,(unsigned long long)value,
                diff[0],diff[1],diff[2],diff[3],diff[4],diff[5]);
         REQUIRE(!badDepth && !badStencil);
@@ -539,5 +559,35 @@ int main(int argc,char **argv) {
 #if !defined(HOST_ICD)
     hal->common.close(&hal->common);
 #endif
-    puts("PASS");
+    sceneLog(stdout,"PASS\n");
+    return 0;
 }
+
+#ifdef FOLD_SCENE_JNI
+// One private process per trial. On failure return to the guarded caller.
+// Never exit the VM, retry with partial Vulkan state, or change cwd/stdio.
+extern "C" JNIEXPORT jint JNICALL Java_com_gta4recomp_FoldScene_run(JNIEnv*,jobject,jboolean smoke) {
+    static bool claimed=false;
+    if (__atomic_exchange_n(&claimed,true,__ATOMIC_ACQ_REL)) return 2;
+    try {
+        return runScene(smoke==JNI_TRUE,"libvulkan_freedreno.so");
+    } catch (...) {
+        return 2;
+    }
+}
+#else
+int main(int argc,char **argv) {
+    setvbuf(stdout,nullptr,_IOLBF,0);
+#ifdef HOST_ICD
+    REQUIRE(argc>=2);
+    const char *path=argv[1];
+    ++argv;
+    --argc;
+#else
+    const char *path="./libvulkan_freedreno.so";
+#endif
+    const bool smoke=argc==2 && !strcmp(argv[1],"--smoke");
+    REQUIRE(smoke || argc==1);
+    return runScene(smoke,path);
+}
+#endif

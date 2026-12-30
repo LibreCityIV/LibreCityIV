@@ -30,27 +30,28 @@ struct VulkanHal {
 };
 static_assert(sizeof(HardwareModule)==248 && sizeof(VulkanHal)==144);
 static_assert(offsetof(HardwareModule, methods)==32 && offsetof(VulkanHal, get)==136);
-static VulkanHal* openTurnipDriver() {
-    void* library = dlopen("./libvulkan_freedreno.so",RTLD_NOW | RTLD_LOCAL);
-    if (!library) { fprintf(stderr,"Turnip A8xx unavailable: %s\n",dlerror()); return nullptr; }
+static VulkanHal* openTurnipDriver(const char *path="./libvulkan_freedreno.so",
+                                   int (*log)(FILE*,const char*,...)=fprintf) {
+    void* library = dlopen(path,RTLD_NOW | RTLD_LOCAL);
+    if (!library) { log(stderr,"Turnip A8xx unavailable: %s\n",dlerror()); return nullptr; }
     auto* module = static_cast<HardwareModule*>(dlsym(library,"HMI"));
     if (!module || module->tag!=0x48574d54 || !module->id ||
         strcmp(module->id,"vulkan") || !module->methods || !module->methods->open) {
-        fprintf(stderr,"No compatible Vulkan HAL module\n");
+        log(stderr,"No compatible Vulkan HAL module\n");
         return nullptr;
     }
     HardwareDevice* base=nullptr;
     int status=module->methods->open(module,"vk0",&base);
     if (status || !base || base->tag!=0x48574454) {
-        fprintf(stderr,"Opening Vulkan HAL device failed (%d)\n",status);
+        log(stderr,"Opening Vulkan HAL device failed (%d)\n",status);
         return nullptr;
     }
     auto* driver=reinterpret_cast<VulkanHal*>(base);
     if (!driver->create || !driver->get) {
-        fprintf(stderr,"Incomplete Vulkan HAL device\n");
+        log(stderr,"Incomplete Vulkan HAL device\n");
         return nullptr;
     }
-    printf("Turnip A8xx HAL: %s [%s]\n",module->name,module->author);
-    fflush(stdout);
+    log(stdout,"Turnip A8xx HAL: %s [%s]\n",module->name,module->author);
+    if (log==fprintf) fflush(stdout);
     return driver;
 }
