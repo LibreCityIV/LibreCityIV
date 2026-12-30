@@ -1,5 +1,5 @@
 #pragma once
-/* Private Mac street take, after fold8_survey.h. Call once on a live,
+/* Private Mac street take, after fold8_visual_shelter.h. Call once on a live,
  * intact bm_busstop7 with its long axis along world Y. The caller selects
  * the entrance side and releases the returned handle on the same thread. */
 #ifdef GTA4_MAC_CITY
@@ -21,10 +21,13 @@ static inline uint32_t gta4_shelter_drips_start(struct fold_drive_call *d,
     float side = from_east ? 1.f : -1.f;
     float in = x + side*.81f, out = x + side*.97f;
     y += 1.25f;
-    struct fold_survey_site roof, outside;
-    if (!survey_ray(d,in,y,z+2.8f,in,y,z+2.25f,&roof) ||
+    /* The road query (mask 6) excludes the live shelter (type 0x80).
+     * Require that very body inside and a clean miss outside. A foreign
+     * hit or lost object cannot establish either side of the lip. */
+    struct fold_shelter_hit roof, outside;
+    if (fold_shelter_ray(d,in,y,z+2.8f,in,y,z+2.25f,&roof) != 1 ||
         !(roof.z >= z+2.35f && roof.z <= z+2.62f) ||
-        survey_ray(d,out,y,z+2.8f,out,y,z+2.25f,&outside) || d->failed) return 0;
+        fold_shelter_ray(d,out,y,z+2.8f,out,y,z+2.25f,&outside) != 0 || d->failed) return 0;
 
     /* The core dictionary already contains this looping emitter in IV
      * and FF. START_PTFX hashes its name synchronously and registers the
