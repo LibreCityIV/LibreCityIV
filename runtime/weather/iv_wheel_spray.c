@@ -26,7 +26,7 @@ typedef struct {
     float x, y, z, peak;
     uint32_t seen, hit;
 } Vent;
-enum { VENTS = 8 };
+enum { VENTS = 8, VENT_POSITION = 0x4c };
 static _Thread_local Vent vents[VENTS];
 
 void gta4_street_wake_start(int on) {
@@ -100,8 +100,8 @@ static int counting(void) {
     return __atomic_load_n(&probing, __ATOMIC_ACQUIRE);
 }
 
-static void changed(unsigned group) {
-    __atomic_fetch_add(changes+group, 1, __ATOMIC_RELAXED);
+static unsigned changed(unsigned group) {
+    return __atomic_fetch_add(changes+group, 1, __ATOMIC_RELAXED);
 }
 
 void gta4_street_fx_report(unsigned ms) {
@@ -163,7 +163,7 @@ static unsigned street_wind(CPU *c) {
      * setter's return address and two arguments add 12 bytes. */
     float gust = wind;
     if (wake && group == FX_VENT)
-        wind += (1 - wind) * at_vent(c->esp + 0x4c, now);
+        wind += (1 - wind) * at_vent(c->esp + VENT_POSITION, now);
     if (wind == original) return FX_UNCHANGED;
     wrf32(c->esp + 8, wind);
     return wind != gust ? FX_WAKE : group;
@@ -247,10 +247,18 @@ void __wrap_L_00F97490(CPU *c) {
          * without a parameter table or when the effect lacks "wind".
          * 00F974B7 uses the returned index only after both checks. */
         uint32_t fx = c->ecx, rule = rd32(fx+0x78), value = rd32(c->esp+8);
+        uint32_t position = c->esp + VENT_POSITION;
         int bound = rule && rd32(rule+0x100);
         __real_L_00F97490(c);
-        if (bound && (int32_t)c->eax >= 0 && rd32(fx+0x1a4+4*c->eax) == value)
-            changed(group);
+        if (bound && (int32_t)c->eax >= 0 && rd32(fx+0x1a4+4*c->eax) == value) {
+            unsigned prior_count = changed(group);
+            /* A city-wide count cannot place the camera. Reuse the
+             * caller's wind sample for the first vent and first wake. */
+            if (!prior_count && wake && (group==FX_VENT || group==FX_WAKE))
+                GTA4_TRIAL_LOG("city_vent ms=%u wake=%d x=%.3f y=%.3f z=%.3f",
+                               rd32(GVA(0x01B035B4u)), group==FX_WAKE,
+                               rdf32(position), rdf32(position+4), rdf32(position+8));
+        }
         return;
     }
 #else
