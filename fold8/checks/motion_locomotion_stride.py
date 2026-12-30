@@ -105,6 +105,19 @@ def breaths(image, gait, step):
     return clock[frames:]
 
 
+def vehicle_clips(image):
+    """Resolve the actual veh@base registration with CE's own index and hashes."""
+    reg = DATA+0x20000
+    fields = {0x206D640: words(reg-81*88), reg+56: words(102, 0x19DA838, reg+128, 0x19DA9D0)}
+    case = dict(va=0x15FE7E0, name="vehicle", args=[81], ecx=0, mem=fields, out=[(reg+128, 102*8)])
+    data, = reference(case, image)["out"]
+    lookup = {key: slot for slot, key in struct.iter_unpack("<II", data)}
+    for name in ("HEAVY_BRAKE_DS", "HEAVY_BRAKE_PS", "LEAN_RIGHT_DS", "LEAN_LEFT_PS",
+                 "SHOCK_LEFT", "SHUNT_DS", "JUMP", "sit_pass"):
+        tag = dict(case, va=0xD9BA60, args=[reg, 0], mem={reg: name.encode()+b"\0"}, out=[])
+        yield name, lookup[reference(tag, image)["eax"]]
+
+
 def check(image, dll, memory, n, bind):
     mem = pose(image, n, bind)
     for address, data in mem.items():
@@ -453,6 +466,8 @@ def check(image, dll, memory, n, bind):
         print("stopped at edge", rotation, "rad head %.1f mm" % (dx*1000))
 
     car = DATA+0x20000
+    mixer, node = car+0x2000, car+0x4000
+    memory[PED+0x78:PED+0x7C] = words(mixer)
     memory[PED+0xB30:PED+0xB34] = words(car)
     memory[car+32:car+36] = words(MAT)
     for driver in (False, True):
@@ -485,6 +500,26 @@ def check(image, dll, memory, n, bind):
             seated(2000+(j+1)*step, 10)
             draw(False)
             print("driver" if driver else "passenger", step, "ms brake %.1f mm" % (travel*1000))
+
+    memory[PED+0x26C] = 4
+    memory[car+0xF50:car+0xF54] = words(PED+1024)
+    memory[mixer+0x1A28:mixer+0x1A2C] = words(node)
+    memory[node+0x44:node+0x4C] = words(node+0x100, 1)
+    for name, clip in vehicle_clips(image):
+        for weight, group in ((1., 81), (.5, 132), (1., 47)):
+            memory[node+0x10:node+0x18] = words(clip, group)
+            memory[node+0x5C:node+0x60] = floats(weight)
+            dll.gta4_stride_seated(0, 0, ctypes.c_float(0), 0)
+            for i in range(13):
+                memory[MAT:MAT+64] = matrix(0, 0, 0)
+                dll.gta4_stride_seated(PED, i*33, ctypes.c_float(10-.198*i), 1)
+            room = 1 if name == "sit_pass" or group == 47 else 1-weight
+            result = draw(bool(room))
+            travel = struct.unpack_from("<f", result, 32+48*4+28)[0]
+            if abs(travel-.0634*room) > .0005:
+                raise ValueError(f"{name} group {group} weight {weight} travel {travel}")
+    print("vehicle clip priority, partial blend and unrelated group passed")
+    memory[PED+0x26C] = 0
 
 
 if __name__ == "__main__":

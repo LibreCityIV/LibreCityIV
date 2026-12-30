@@ -308,6 +308,31 @@ void gta4_stride_sample(uint32_t ped, uint32_t ms, int flags) {
     __atomic_store_n(&published, value, __ATOMIC_RELEASE);
 }
 
+/* Follow the active players like 014E5E40 without touching its iterator.
+ * The 52 CE vehicle registrations share the same clip numbers. */
+static float seat_room(uint32_t ped) {
+    uint32_t mixer = rd32(ped+0x78);
+    if (!range_ok(mixer, 0x1a2c, GTA4_PROT_READ)) return 0;
+    uint32_t node = rd32(mixer+0x1a28);
+    float room = 1;
+    for (unsigned i = 0; node && room > 0; ++i) {
+        if (i >= 16 || !range_ok(node, 0x90, GTA4_PROT_READ)) return 0;
+        if (rd16(node+0x48) == 1 && rd32(node+0x44)) {
+            uint32_t group = rd32(node+0x14), clip = rd32(node+0x10);
+            if (group >= 81 && group <= 132 &&
+                    ((clip >= 0x189 && clip <= 0x18f) || /* lean, hard braking, jump */
+                     (clip >= 0x179 && clip <= 0x17b) || /* shunt */
+                     (clip >= 0x12d && clip <= 0x133 && (clip&1)))) {
+                float weight = rdf32(node+0x5c);
+                if (!(weight >= 0 && weight <= 1)) return 0;
+                room -= weight;
+            }
+        }
+        node = rd32(node+0x8c);
+    }
+    return fmaxf(0, room);
+}
+
 static uint64_t ride(uint32_t ped, uint32_t car, uint32_t skel, uint32_t ms, float speed) {
     const uint32_t mat = rd32(car+0x20);
     if (!range_ok(mat, 64, GTA4_PROT_READ) || !(rdf32(mat+0x28) > .94f)) {
@@ -346,7 +371,9 @@ static uint64_t ride(uint32_t ped, uint32_t car, uint32_t skel, uint32_t ms, flo
     seated.dx = dx;
     seated.dy = dy;
     seated.speed = speed;
-    return pack(skel, driver ? NECK : NORMAL, dx*pitch+dy*roll, dy*pitch-dx*roll);
+    if (pitch*pitch+roll*roll < .002f*.002f) return 0;
+    float room = seat_room(ped);
+    return pack(skel, driver ? NECK : NORMAL, room*(dx*pitch+dy*roll), room*(dy*pitch-dx*roll));
 }
 
 void gta4_stride_seated(uint32_t ped, uint32_t ms, float speed, int enabled) {
