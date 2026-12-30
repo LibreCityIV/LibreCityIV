@@ -142,6 +142,30 @@ static uint32_t duel_result(uint32_t ptr) {
     return 0;
 }
 
+#ifdef GTA4_MAC_CITY
+/* The CE mixer consumes the pending task at 0166581A, before the tick
+ * observed below. Setting just the incoming track later would discard
+ * the old pose in one tick. Leave every other duel on the original path. */
+void __real_L_01665730(CPU *c);
+void __wrap_L_01665730(CPU *c) {
+    uint32_t npc=__atomic_load_n(&duel_receive_npc,__ATOMIC_ACQUIRE);
+    if (npc && npc==__atomic_load_n(&duel_participants[1],__ATOMIC_ACQUIRE)) {
+        uint32_t player=__atomic_load_n(&duel_participants[0],__ATOMIC_ACQUIRE);
+        uint32_t task=c->ecx, actor=rd32(STACK_BASE(c)+c->esp+4);
+        if (actor==player && player && task && fold_trip_readable(task,0x50)) {
+            uint32_t result=rd32(task+0x14);
+            if (result && fold_trip_readable(result,4) && rd32(result)==0x320c2c27u) {
+                uint32_t action=duel_result(npc);
+                int changed=gta4_stride_receive_start(player,actor,task,npc,action);
+                PASS953_LOG("duel_receive ms=%u other=%08x changed=%d rate=%.2f site=start",
+                            rd32(GVA(0x01B035B4u)),action,changed,rdf32(task+0x4c));
+            }
+        }
+    }
+    __real_L_01665730(c);
+}
+#endif
+
 /* Observe the action task in IV's own update of paired damage. The public
  * task list above contains only a summary. Do not treat it as the live
  * clip owner or infer that a marker by itself caused damage. */
@@ -162,14 +186,6 @@ void __wrap_L_01664590(CPU *c) {
     const int live=clip && fold_trip_readable(clip,0x78) && rd16(clip+0x44)==1 && rd32(clip+0x40);
     const uint32_t events=live ? rd32(clip+0x74) : 0;
     const float t=live ? rdf32(clip+0x4c) : -1.f, w=live ? rdf32(clip+0x58) : 0.f;
-#ifdef GTA4_MAC_CITY
-    if (actor==player && live && !t && !w && id==0x320c2c27u &&
-        __atomic_load_n(&duel_receive_npc,__ATOMIC_ACQUIRE)==npc) {
-        uint32_t action=duel_result(npc);
-        int changed=gta4_stride_receive(player,actor,id,clip,action);
-        PASS953_LOG("duel_receive ms=%u other=%08x changed=%d rate=%.2f",ms,action,changed,rdf32(clip+0x60));
-    }
-#endif
     __real_L_01664590(c);
     PASS953_LOG("duel_clip ms=%u npc=%d result=%08x phase=%.5f weight=%.5f events=%08x applied=%u,%u",
                 ms,actor==npc,id,t,w,events,before,(unsigned)(rd8(task+0x5c)>>7));

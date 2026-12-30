@@ -5,6 +5,7 @@ DODGE = "L_0172D6A0"
 DIE = "L_01659FB0"
 DUEL = ("L_01664590", "L_01665A30", "L_01732050", DIE, "L_0165BE90")
 CITY = ("L_00DE93E0", "L_00F97490", "L_01449BC0")
+RECEIVE = "L_01665730"
 IMG_LIST = "L_01366080"
 IMG_MEMBER = "L_01425090"
 
@@ -24,6 +25,7 @@ def visual_hooks(root, *, melee_dodge=False, duel=False, counter_fall=False, cit
         if not duel:
             raise ValueError("city scenes use the private street camera and actor host")
         hooks.update(CITY)
+        hooks.add(RECEIVE)
     if mods:
         if not city:
             raise ValueError("the read-only mod pack needs a private city host")

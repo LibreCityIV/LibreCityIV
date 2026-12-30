@@ -14,7 +14,7 @@ import guard
 import roster
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "macos"))
 import bench
-from ce_hooks import CITY, DODGE, DUEL, IMG_LIST, IMG_MEMBER
+from ce_hooks import CITY, DODGE, DUEL, IMG_LIST, IMG_MEMBER, RECEIVE
 from fragment_survey import model_id
 import iv_trial
 
@@ -383,7 +383,7 @@ def check_view(events, street, opponent, hold_lock=False, guard_motion=0, run_in
         bench.require(all(a in (0, 1) for a in approach) and approach == sorted(approach, reverse=True) and
                       (guard_motion & 4 or not any(approach)), "unexpected repeated approach")
     for r in events.get("duel_receive", []):
-        bench.require(guard_motion & 8 and r["changed"] in ("0", "1") and
+        bench.require(guard_motion & 8 and r.get("site") == "start" and r["changed"] in ("0", "1") and
                       (r["changed"] == "0" or (r["other"] in ("fb079a68", "12bf2c27") and
                                                float(r["rate"]) == 16)), "wrong incoming jab")
     if hold_lock and events.get("duel_fall"):
@@ -468,7 +468,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     bench.require(not hold_lock or (street and drill != "play" and not city),
                   "hold LT only in a scripted street fight")
     bench.require(not guard_motion or (guard_motion in range(1,16) and street and not city and
-                  (not guard_motion & 8 or " T _gta4_stride_receive\n" in symbols) and
+                  (not guard_motion & 8 or (" T _gta4_stride_receive_start\n" in symbols and
+                                            " T ___wrap_"+RECEIVE+"\n" in symbols)) and
                   (not guard_motion & 4 or " T _gta4_stride_approach\n" in symbols) and
                   all(" T ___wrap_"+h+"\n" in symbols for h in CITY) and
                   " T _gta4_stride_guard\n" in symbols), "use a --duel --city host for guard motion")

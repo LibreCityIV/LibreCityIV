@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 import bench
-from ce_hooks import CITY, DIE, DODGE, DUEL, IMG_LIST, IMG_MEMBER, visual_hooks
+from ce_hooks import CITY, DIE, DODGE, DUEL, IMG_LIST, IMG_MEMBER, RECEIVE, visual_hooks
 import scenes
 
 
@@ -60,9 +60,9 @@ class BenchTest(unittest.TestCase):
         changes["duel_guard"].reverse()
         with self.assertRaisesRegex(ValueError, "repeated approach"):
             duel.check_view({**events, **changes}, "along", "factory", guard_motion=7, run_in=True)
-        jab = dict(ms=1370, other="fb079a68", changed="1", rate="16.00")
+        jab = dict(ms=1370, other="fb079a68", changed="1", rate="16.00", site="start")
         for mode, change in [(8, {}), (8, {"other":"12bf2c27"}), (3, {}), (8, {"other":"0"}),
-                             (8, {"rate":"1000.00"})]:
+                             (8, {"rate":"1000.00"}), (8, {"site":"late"})]:
             take = dict(events, duel_spawn=[dict(spawn, guard=str(mode), run_in="0")],
                         duel_receive=[dict(jab, **change)])
             if mode == 8 and (not change or change.get("other") == "12bf2c27"):
@@ -438,7 +438,7 @@ class BenchTest(unittest.TestCase):
             probe = (bench.ROOT / "runtime/win32/fold8_visual_melee.h").read_text()
             fall = (bench.ROOT / "runtime/motion/ce_fall.c").read_text()
             self.assertEqual(re.findall(r"void __wrap_(L_[0-9A-F]{8})\(", fall), [DIE])
-            self.assertCountEqual(re.findall(r"void __wrap_(L_[0-9A-F]{8})\(", probe + fall), DUEL)
+            self.assertCountEqual(re.findall(r"void __wrap_(L_[0-9A-F]{8})\(", probe + fall), [*DUEL, RECEIVE])
             self.assertTrue(set(DUEL).isdisjoint(actual))
             self.assertEqual(visual_hooks(bench.ROOT, melee_dodge=enabled, counter_fall=True),
                              sorted([*actual, DIE]))
@@ -447,7 +447,7 @@ class BenchTest(unittest.TestCase):
             self.assertEqual(visual_hooks(bench.ROOT, melee_dodge=enabled, duel=True),
                              sorted([*actual, *DUEL]))
             self.assertEqual(visual_hooks(bench.ROOT, melee_dodge=enabled, duel=True, city=True),
-                             sorted([*actual, *DUEL, *CITY]))
+                             sorted([*actual, *DUEL, *CITY, RECEIVE]))
         android = Path("android/app/src/main/cpp/CMakeLists.txt")
         (self.root / android).parent.mkdir(parents=True)
         raw = (bench.ROOT / android).read_text()
