@@ -4,6 +4,48 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-alpha-samples"></a>
+## 30 December 2026 · Count passing samples on the original High geometry
+
+Fold8 USB Lab3 `r4gate11`, private `ea4706c`, APK SHA-256 `619306ce751e2d9b4609de0f11098559395dd395bda8c5e50b0318f5dec5752a`. Same High 2040×1540 drive and inputs as [the previous diagnostic](#lab-alpha). Added the SYSTEMMEM fix `43eb4b7`, original draw queries `622ac1c` and [DMA accounting](#lab-dma-observed) `4e41701`. Only the packaged game library changed. Turnip, PS12, absolute sleep, reserve, navigation wake, profiler, watch, alpha and alpha-samples active. No R32 or Z24 acceleration. No change to geometry, shaders, color masks or stencil. The host rejected conflicting controls before device access in all invalid cases across 64 marker combinations.
+
+**Two captures.** 45,018 and 50,344 events, zero drops. Matched all 993 and 1,376 precise occlusion queries by frame and draw ordinal against the complete four-target passes. All returned OK. Two readers agreed on the interval from the first draw through the draw just before the first tree. No geometry memory limit hit. All 1,097 matched PS3 draws had `c39.x=1`. Every selected texture was DXT1.
+
+| Frame | Goal | Selected / all draws | Selected / all triangles | Selected / all passing samples | Share | Selected draws passing zero samples |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2,582 | 0 | 393 / 612 | 166,582 / 299,868 | 2,189,612 / 4,315,570 | 50.74% | 182 |
+| 5,545 | 2 | 348 / 637 | 68,948 / 197,746 | 1,304,818 / 3,111,997 | 41.93% | 210 |
+
+The 600-byte PS led the first selection with 2,128,632 samples. The 1,232-byte PS led the second with 1,186,055. The selected totals amount to 0.697 and 0.415 screens, including overdraw. A zero can come from clipping, culling or failed tests. These counts establish neither shader invocation counts nor savings. Check the real shader pipeline and all outputs before a timing experiment. Disable the sample queries for timing. Removing `fold-alpha-samples` retains the corrected tracker. Return to `b36a9eb` for the exact prior control.
+
+**Reused allocations.** The CE texture request at `00DB8940` can reuse a cached object through `00DB9240` and bypass `00DB9325`. RAGE exercised 27 classes, 108 transfers and 512 complete lock cycles on the host. A source could feed three live destinations. After one return, both source and destination were reused. The same cache accepted matching VB and IB sizes and rejected larger requests. Keep the [conservative input filter](#lab-alpha). Resetting texture knowledge alone cannot prove the associated vertex or index contents.
+
+**Closure.** Live temperature 26.2 °C on final preflight, 27.8 → 36.6 during monitoring. Highest guard reading 37.9 °C, status 0. Clean F10, slots unchanged, isolated settings restored. Separate post-run verification passed for all protected copies and 150. No performance comparison with the observers active.
+
+<a id="lab-dma-observed"></a>
+## 30 December 2026 · Separate startup DMA events from source restart
+
+In [the same run](#lab-alpha-samples) the first two-second report already had seven stale input pulls. No further increments across 123 reports spanning 244.121 s. Queue depth snapshots ranged from 7 to 10. Zero observed stopped sources, zero refill decisions, zero requested or confirmed recovery silence buffers, zero ordering errors, deadlocks or AL errors. Every report satisfied [the two-cause identity](#r4-dma). Initial Play priming is outside the refill counters. Device stream xruns were unavailable. Audibility and the two later increments in the earlier long drive remain open.
+
+Runtime also checked a stopped source with a full queue, simultaneous causes and incomplete recovery. Its 6,144 loopback float samples matched the control bit for bit. Core reran the combined experiment under ASan/UBSan and TSan with pinned OpenAL Soft 1.24.3. Keep playback and scheduling unchanged.
+
+<a id="lab-repeat-depth"></a>
+## 30 December 2026 · Preserve the first depth clear
+
+RAGE identified two sources for the same depth-only request. The viewport path reaches `014914EB` in mode zero. The scene command can return through `0126CB25`. The latter depends on flags, command presence and viewport state. Across 60 synthetic CE cases RAGE confirmed that the second operation can be absent. The live callers are unverified. Removing the first at its source would require a stronger guarantee.
+
+Rechecked [the two full-size operations](#lab-empty-depth) across 22 High frames, including `r4gate10/11`. Both wrote depth 1 with flags 2, no rectangles, viewport 2040×1540 and the same tracked INTZ, without an intervening draw to it. Native full coverage also depends on scissor and attachment state. The second interval averaged 0.0684 of 7.4833 estimated Mcycles per High frame. Look for an existing lifetime rule that proves the value at the second clear. Never infer it from ordinal alone.
+
+<a id="lab-cab-outcome"></a>
+## 30 December 2026 · Distinguish mission teardown from a failed return
+
+RAGE replayed the [403 observations after reboarding](#lab-story-return) and tested four synthetic continuations with stubs and lifted functions under ASan/UBSan. Clearing the mission flag, losing the single instance, losing both, or clearing the flag while incrementing stat 254 all produced the same 1,548-row output and `FAIL cab-script`. The current reporter returns before logging that row. Multiple instances have a separate guard. Inspect the owner and outcome before cleanup at `01511B90` and flag reset at `0139AEF9`. Preserve the existing depot, mission and save criteria.
+
+<a id="r4-role-cost"></a>
+## 30 December 2026 · Attribute the sampled leaf before selecting a CPU change
+
+Reclassified [six earlier PGO profiles](#lab-surface-data) by leaf library and nearest visible guest calls. 369,140 of 396,137 samples had no reported unwind error. Verified the package and game library build IDs and reproduced the per-run [worker counts](#r4-worker). Of 20,346 valid samples with `00DB6180` as the nearest visible guest function, 9,594 landed in DXVK, 8,445 in the game library, 1,777 in libc and 530 elsewhere. The game library includes the bridge. Only 3,098 landed in the lifted function itself. A sampled guest ancestor can include extensive native work. Inclusive counts overlap and sampling has skid.
+
 <a id="lab-alpha"></a>
 ## 30 December 2026 · Trace the actual inputs of opaque geometry
 
