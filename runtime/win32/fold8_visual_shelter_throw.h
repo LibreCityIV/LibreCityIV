@@ -26,6 +26,31 @@ unknown:
     PASS953_LOG("shelter_parts ms=%u event=%s state=unknown",ms,event);
 }
 
+static int fold_shelter_loaded(struct fold_drive_call *d, uint32_t ms) {
+    struct fold_sign_part *p=&fold_sign.brick;
+    if (ms-fold_sign.began>5000) {
+        PASS953_LOG("dukes_test ms=%u event=%s handle=%u",ms,
+                    p->object ? "body_timeout" : "model_timeout",p->handle);
+        return -1;
+    }
+    if (!FD(HAS_MODEL_LOADED,p->model)) return d->failed ? -1 : 0;
+    return 1;
+}
+
+static int fold_shelter_prepare(struct fold_drive_call *d, uint32_t ms,
+                                float x, float y, float z) {
+    struct fold_sign_part *p=&fold_sign.brick;
+    int waiting=!!p->object;
+    int result=fold_sign_prepare(d,p,x,y,z);
+    if (result<0)
+        PASS953_LOG("dukes_test ms=%u event=spawn_failed handle=%u object=%d failed=%d",
+                    ms,p->handle,!!p->object,d->failed);
+    else if ((!waiting && !result) || (waiting && result))
+        PASS953_LOG("dukes_test ms=%u event=%s handle=%u elapsed=%u",ms,
+                    result ? "body_ready" : "body_pending",p->handle,ms-fold_sign.began);
+    return result;
+}
+
 static int fold_shelter_offer(struct fold_drive_call *d, uint32_t ms,
                               float x, float y, float ground_z) {
     struct fold_sign_state *s=&fold_sign;
@@ -50,17 +75,18 @@ static int fold_shelter_offer(struct fold_drive_call *d, uint32_t ms,
         FD(REQUEST_MODEL,p->model);
         return d->failed ? -1 : 0;
     }
-    if (!p->object) {
-        if (ms-s->began>5000) return -1;
-        if (!FD(HAS_MODEL_LOADED,p->model)) return d->failed ? -1 : 0;
-        if (!fold_drive_vacant(d,s->x,s->y,s->floor,.18f,.18f) ||
-            !fold_sign_spawn(d,p,s->x,s->y,s->floor+.01f)) return -1;
+    if (!s->phase) {
+        int loaded=fold_shelter_loaded(d,ms);
+        if (loaded!=1) return loaded;
+        if (!fold_drive_vacant(d,s->x,s->y,s->floor,.18f,.18f)) return -1;
+        int ready=fold_shelter_prepare(d,ms,s->x,s->y,s->floor+.01f);
+        if (ready!=1) return ready;
         fold_sign_unpin(d,p->handle);
         FD(SIGN_PICKABLE,p->handle,1);
         FD(SIGN_RECORD,p->handle,1);
         if (d->failed) return -1;
         fold_shelter_parts(ms,"ready");
-        return 1;
+        return s->phase=1;
     }
     if (!fold_sign_owned(d,p) || !fold_trip_readable(p->object,0x16c)) return -1;
     uint32_t holder=FD(SIGN_HOLDER,p->handle);
@@ -190,9 +216,9 @@ static inline int fold_dukes_test(struct fold_drive_call *d, uint32_t ms, uint32
         FD(REQUEST_MODEL,p->model);
         return d->failed ? -1 : 0;
     }
-    if (!p->object) {
-        if (ms-s->began>5000) return -1;
-        if (!FD(HAS_MODEL_LOADED,p->model)) return d->failed ? -1 : 0;
+    if (!s->phase) {
+        int loaded=fold_shelter_loaded(d,ms);
+        if (loaded!=1) return loaded;
         if (FD0(GET_MISSION_FLAG) || !FD(IS_CHAR_ON_FOOT,fd_state.ped) ||
             fold_drive_out(d,FD_GET_CURRENT_CHAR_WEAPON,fd_state.ped) || d->failed) return -1;
         fold_shelter_glass(d,ms);
@@ -201,6 +227,20 @@ static inline int fold_dukes_test(struct fold_drive_call *d, uint32_t ms, uint32
          * Never substitute the central post or the other pane. */
         float side=east ? 1.f : -1.f, x=site->x, y=site->y-site->bay, z=site->probe_z;
         float from=x+side*1.5f, to=x-side*1.5f;
+        int waiting=!!p->object;
+        if (waiting) {
+            int ready=fold_shelter_prepare(d,ms,s->x+side*.50f,y,z-.035f);
+            if (ready!=1) return ready;
+            if (!fold_sign_has_matrix(p->object)) return -1;
+            uint32_t pos=rd32(p->object+0x20)+0x30;
+            float bx=rdf32(pos), by=rdf32(pos+4), bz=rdf32(pos+8);
+            if (!(fabsf(bx-(s->x+side*.50f))<.03f &&
+                  fabsf(by-y)<.03f && fabsf(bz-(z-.035f))<.03f)) {
+                PASS953_LOG("dukes_test ms=%u event=brick_moved",ms);
+                return -1;
+            }
+            from=s->x+side*.23f; /* Recheck the panel beyond the brick. */
+        }
         struct fold_shelter_hit hit;
         int group,bone;
         uint32_t type;
@@ -216,13 +256,13 @@ static inline int fold_dukes_test(struct fold_drive_call *d, uint32_t ms, uint32
                 edge.part!=hit.part || fabsf(edge.x-hit.x)>.03f) return -1;
         }
         if (!fold_drive_vacant(d,x,y,site->z,1.8f,.75f)) return -1;
-        fold_shelter_parts(ms,"test_before");
-        if (!fold_sign_spawn(d,p,hit.x+side*.50f,y,z-.035f)) {
-            /* Recheck only the private handle. Never retry CREATE. */
-            int owned=!d->failed && fold_sign_owned(d,p);
-            int body=owned ? !!FD(SIGN_BODY,p->handle) : -1;
-            PASS953_LOG("dukes_test ms=%u event=spawn_failed handle=%u object=%d "
-                        "owned=%d body=%d failed=%d",ms,p->handle,!!p->object,owned,body,d->failed);
+        if (!waiting) {
+            s->x=hit.x;
+            fold_shelter_parts(ms,"test_before");
+            int ready=fold_shelter_prepare(d,ms,s->x+side*.50f,y,z-.035f);
+            if (ready!=1) return ready;
+        } else if (!(fabsf(hit.x-s->x)<.03f)) {
+            PASS953_LOG("dukes_test ms=%u event=panel_moved",ms);
             return -1;
         }
         fold_sign_unpin(d,p->handle);

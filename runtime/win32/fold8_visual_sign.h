@@ -75,19 +75,30 @@ static void fold_visual_sign_finish(struct fold_drive_call *d) {
     fold_sign=(struct fold_sign_state){0};
 }
 
-static int fold_sign_spawn(struct fold_drive_call *d, struct fold_sign_part *p,
-                           float x, float y, float z) {
-    uint32_t out=d->ctx+96;
-    wr32(out,UINT32_MAX);
-    FD(SIGN_CREATE,p->model,FD_F(x),FD_F(y),FD_F(z),out,0);
-    if (d->failed || !rd32(out) || rd32(out)==UINT32_MAX) return 0;
-    p->handle=rd32(out);
-    p->object=fold_sign_object(p->handle);
-    if (!fold_sign_owned(d,p) || !FD(SIGN_BODY,p->handle)) return 0;
+/* CE can queue the body after CREATE (014A4EBA, 0138FDE0). Return 0
+ * while pending, 1 when pinned, -1 on failure. Keep the original handle
+ * for the next poll and for cleanup, including on timeout. */
+static int fold_sign_prepare(struct fold_drive_call *d, struct fold_sign_part *p,
+                             float x, float y, float z) {
+    if (!p->object) {
+        uint32_t out=d->ctx+96;
+        wr32(out,UINT32_MAX);
+        FD(SIGN_CREATE,p->model,FD_F(x),FD_F(y),FD_F(z),out,0);
+        if (d->failed || !rd32(out) || rd32(out)==UINT32_MAX) return -1;
+        p->handle=rd32(out);
+        p->object=fold_sign_object(p->handle);
+    }
+    if (!fold_sign_owned(d,p)) return -1;
+    if (!FD(SIGN_BODY,p->handle)) return d->failed ? -1 : 0;
     FD(SIGN_FREEZE,p->handle,1);
     FD(SIGN_INVINCIBLE,p->handle,1);
     FD(SIGN_COLLISION,p->handle,1);
-    return !d->failed;
+    return d->failed ? -1 : 1;
+}
+
+static int fold_sign_spawn(struct fold_drive_call *d, struct fold_sign_part *p,
+                           float x, float y, float z) {
+    return fold_sign_prepare(d,p,x,y,z)==1;
 }
 
 /* The sign includes its own legs. The free take settled with its origin
