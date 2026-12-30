@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 import bench
-from ce_hooks import DIE, DODGE, DUEL, visual_hooks
+from ce_hooks import CITY, DIE, DODGE, DUEL, visual_hooks
 import scenes
 
 
@@ -217,8 +217,14 @@ class BenchTest(unittest.TestCase):
     def test_visual_hooks_follow_the_selected_runtime(self):
         manifest = (bench.ROOT / "cmake/MacVisual.cmake").read_text()
         sources = re.findall(r"runtime/(?:weather|motion)/\w+\.c", manifest)
+        city = {"runtime/motion/ce_stride.c", "runtime/weather/iv_wheel_spray.c"}
+        self.assertTrue(city.issubset(sources))
+        self.assertCountEqual([h for p in city for h in re.findall(
+            r"void __wrap_(L_[0-9A-F]{8})\(", (bench.ROOT / p).read_text())], CITY)
+        with self.assertRaises(ValueError):
+            visual_hooks(bench.ROOT, city=True)
         for enabled in (False, True):
-            actual = sorted(name for src in sources if src != "runtime/motion/ce_fall.c"
+            actual = sorted(name for src in sources if src not in city and src != "runtime/motion/ce_fall.c"
                             if enabled or src != "runtime/motion/ce_dodge.c"
                             for name in re.findall(r"void __wrap_(L_[0-9A-F]{8})\(", (bench.ROOT / src).read_text()))
             self.assertEqual(visual_hooks(bench.ROOT, melee_dodge=enabled), actual)
@@ -234,6 +240,8 @@ class BenchTest(unittest.TestCase):
                              sorted([*actual, *DUEL]))
             self.assertEqual(visual_hooks(bench.ROOT, melee_dodge=enabled, duel=True),
                              sorted([*actual, *DUEL]))
+            self.assertEqual(visual_hooks(bench.ROOT, melee_dodge=enabled, duel=True, city=True),
+                             sorted([*actual, *DUEL, *CITY]))
         android = Path("android/app/src/main/cpp/CMakeLists.txt")
         (self.root / android).parent.mkdir(parents=True)
         raw = (bench.ROOT / android).read_text()

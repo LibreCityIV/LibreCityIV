@@ -9,7 +9,10 @@ extern "C" {
  * One game-thread call per tick. Supply the guest CPed, game time in ms
  * and selected effects during free movement on foot with no weapon.
  * Pass flags=0 at scene exit or whenever another task takes over. */
-enum { GTA4_STRIDE_STOP = 1, GTA4_STRIDE_CURB = 2, GTA4_STRIDE_TURN = 4 };
+enum {
+    GTA4_STRIDE_STOP = 1, GTA4_STRIDE_CURB = 2, GTA4_STRIDE_TURN = 4,
+    GTA4_STRIDE_BREATH = 8
+};
 void gta4_stride_sample(uint32_t ped, uint32_t ms, int flags);
 
 /* Instead of the walking sample, for one seated occupant of a forward

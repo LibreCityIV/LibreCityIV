@@ -1,6 +1,6 @@
 #pragma once
 /* Mac Visual, offline CE 1.2.0.59. Include inside pass953 after FoldDrive's
- * actor and native checks. Only the two objects created here are writable.
+ * actor and native checks. Only objects created here are writable.
  * The caller owns the camera, input, world guard, take and unconditional exit.
  * Handler addresses verified against the IV SDK hashes with motion_handoff. */
 enum fold_sign_native {
@@ -18,12 +18,17 @@ enum fold_sign_native {
     FD_SIGN_DYNAMIC = 0x01391CE0,      /* 2C591CCD */
     FD_SIGN_VELOCITY = 0x01391D80,     /* 41ED206B */
     FD_SIGN_SPIN = 0x01391D40,         /* 1C7C4B89 */
-    FD_SIGN_CAR_TOUCH = 0x01556E20     /* 06CD4EB4 IS_VEHICLE_TOUCHING_OBJECT */
+    FD_SIGN_CAR_TOUCH = 0x01556E20,    /* 06CD4EB4 IS_VEHICLE_TOUCHING_OBJECT */
+    FD_SIGN_PICKABLE = 0x01391C20,     /* 2DDE3785 SET_OBJECT_AS_STEALABLE */
+    FD_SIGN_RECORD = 0x01391EE0,       /* 0CA93513 */
+    FD_SIGN_HOLDER = 0x01390EF0,       /* 755D6DF8 GET_PED_OBJECT_IS_ATTACHED_TO */
+    FD_SIGN_IMPACT = 0x01391610,       /* 6A2E514F IS_OBJECT_TOUCHING_OBJECT */
+    FD_SIGN_RETURN = 0x013917C0        /* 493B655B MARK_OBJECT_AS_NO_LONGER_NEEDED */
 };
 
 struct fold_sign_part { uint32_t model, handle, object; };
 static struct fold_sign_state {
-    struct fold_sign_part crate, board;
+    struct fold_sign_part crate, board, brick;
     uint32_t began, last, impact;
     float x, y, top;
     unsigned mode;
@@ -31,6 +36,8 @@ static struct fold_sign_state {
     uint32_t car, vehicle, sample_ms;
     float car_x, car_y;
     int clipped;
+    uint32_t carried_ms;
+    int carried;
 } fold_sign;
 
 static uint32_t fold_sign_object(uint32_t handle) {
@@ -47,12 +54,15 @@ static int fold_sign_owned(struct fold_drive_call *d, const struct fold_sign_par
 }
 
 static void fold_visual_sign_finish(struct fold_drive_call *d) {
-    struct fold_sign_part *pieces[]={ &fold_sign.board, &fold_sign.crate };
-    for (unsigned i=0;i<2;++i) {
+    struct fold_sign_part *pieces[]={ &fold_sign.brick, &fold_sign.board, &fold_sign.crate };
+    for (unsigned i=0;i<sizeof(pieces)/sizeof(pieces[0]);++i) {
         struct fold_sign_part *p=pieces[i];
         if (fold_sign_owned(d,p)) {
             wr32(d->ctx+96,p->handle);
-            FD(SIGN_DELETE,d->ctx+96);
+            /* Leave a carried prop to IV if the take ends during pickup. */
+            if (p==&fold_sign.brick && FD(SIGN_HOLDER,p->handle))
+                FD(SIGN_RETURN,d->ctx+96);
+            else FD(SIGN_DELETE,d->ctx+96);
         }
         if (p->model) FD(MARK_MODEL_AS_NO_LONGER_NEEDED,p->model);
     }
@@ -241,4 +251,55 @@ static inline int fold_visual_sign_traffic(struct fold_drive_call *d, uint32_t m
     PASS953_LOG("sign_car ms=%u speed=%.2f",ms,speed);
     if (mode!=2 || !(speed>=2.f && speed<=25.f)) return phase;
     return fold_sign_release(d,dx/travel,dy/travel,fminf(4.f,.45f*speed));
+}
+
+/* Optional throw from the south. The player chooses whether to pick up and
+ * throw the brick. No input, weapon, task or attachment is set here. */
+static inline int fold_visual_sign_throw(struct fold_drive_call *d, uint32_t ms,
+                                        unsigned mode, float x, float y, float ground_z) {
+    int phase=fold_visual_sign_step(d,ms,mode,x,y,ground_z);
+    struct fold_sign_state *s=&fold_sign;
+    struct fold_sign_part *p=&s->brick;
+    if (!mode || phase<0 || phase==3) return phase;
+    if (!p->model) {
+        if (!gta4_dispatch_lookup(FD_SIGN_PICKABLE) || !gta4_dispatch_lookup(FD_SIGN_RECORD) ||
+            !gta4_dispatch_lookup(FD_SIGN_HOLDER) || !gta4_dispatch_lookup(FD_SIGN_IMPACT) ||
+            !gta4_dispatch_lookup(FD_SIGN_RETURN)) return -1;
+        p->model=0xFE520830u; /* cj_proc_brick, stock ThrownWeaponInfo grip */
+        FD(REQUEST_MODEL,p->model);
+        return d->failed ? -1 : 0;
+    }
+    if (!phase) return 0;
+    if (!p->object) {
+        if (ms-s->began>5000) return -1;
+        if (!FD(HAS_MODEL_LOADED,p->model)) return d->failed ? -1 : 0;
+        float bx=s->x+.40f, by=s->y-1.85f, bz=s->top-.39f;
+        if (!fold_drive_vacant(d,bx,by,bz,.18f,.12f) ||
+            !fold_sign_spawn(d,p,bx,by,bz)) return -1;
+        fold_sign_unpin(d,p->handle);
+        FD(SIGN_PICKABLE,p->handle,1);
+        FD(SIGN_RECORD,s->board.handle,1);
+        PASS953_LOG("sign_brick ms=%u",ms);
+        return d->failed ? -1 : phase;
+    }
+    if (!fold_sign_owned(d,p)) return -1;
+    uint32_t holder=FD(SIGN_HOLDER,p->handle);
+    if (d->failed) return -1;
+    if (holder) {
+        if (holder==fd_state.ped && !s->carried) PASS953_LOG("sign_carry ms=%u",ms);
+        s->carried=holder==fd_state.ped;
+        s->carried_ms=ms;
+        return phase;
+    }
+    if (!s->carried || ms-s->carried_ms>1500) {
+        s->carried=0;
+        return phase;
+    }
+    if (!FD(SIGN_IMPACT,s->board.handle,p->handle)) return d->failed ? -1 : phase;
+    s->carried=0;
+    PASS953_LOG("sign_hit ms=%u phase=%d",ms,phase);
+    if (mode!=2) return phase;
+    if (phase==2) return fold_sign_release(d,0,1,2.15f);
+    s->impact=ms;
+    return s->phase=2;
 }
