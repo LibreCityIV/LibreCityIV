@@ -119,6 +119,50 @@ def vehicle_clips(image):
         yield name, lookup[reference(tag, image)["eax"]]
 
 
+def receive(image, dll, memory):
+    """Run the same CE weight update on the original and the edited player."""
+    hit, jab, recoil = 0x320C2C27, 0xFB079A68, 0x12BF2C27
+    clip = DATA+0x44000
+    raw = bytearray(0x78)
+    raw[:4], raw[0x2C:0x30] = words(0x185B7CC), floats(-1)
+    raw[0x40:0x48] = words(F, 0x200001)
+    raw[0x5C:0x64] = floats(1, 1000)
+    memory[PED+0x219] = 1
+    memory[PED+0x1F0:PED+0x1F4] = floats(196)
+    change = dll.gta4_stride_receive
+    for actor, result, other, at, patch in (
+            (B, hit, jab, 0, b""), (PED, 0x2A8B556E, jab, 0, b""),
+            (PED, hit, 0x8F6D27BF, 0, b""), (PED, hit, 0, 0, b""),
+            (PED, hit, jab, PED+0x1F0, floats(99)), (PED, hit, jab, PED+0x26C, b"\x04"),
+            *((PED, hit, jab, clip+off, data) for off, data in (
+                (0, words(0)), (0x40, words(0)), (0x44, words(1)), (0x4C, floats(.04)),
+                (0x58, floats(.1)), (0x5C, floats(0)), (0x60, floats(32))))):
+        memory[clip:clip+len(raw)] = raw
+        old = memory[at:at+len(patch)]
+        memory[at:at+len(patch)] = patch
+        before = memory[PED:clip+len(raw)]
+        if change(PED, actor, result, clip, other) or memory[PED:clip+len(raw)] != before:
+            raise ValueError(f"unrelated reaction edited at {at:#x}")
+        memory[at:at+len(patch)] = old
+    for other in (jab, recoil):
+        memory[clip:clip+len(raw)] = raw
+        if not change(PED, PED, hit, clip, other) or change(PED, PED, hit, clip, other):
+            raise ValueError("incoming jab must be edited exactly once")
+        edited = memory[clip:clip+len(raw)]
+        if edited != raw[:0x60]+floats(16)+raw[0x64:]:
+            raise ValueError("changed more than the blend rate")
+    for hz in (20, 30, 60):
+        for rate, state in ((1000, bytes(raw)), (16, edited)):
+            for tick in range(1, 5):
+                case = dict(name="receive", va=0x15F2EE0, ecx=clip, args=[],
+                            mem={clip: state, 0x1B035BC: floats(1/hz)}, out=[(clip, len(raw))])
+                state, = reference(case, image)["out"]
+                weight, = struct.unpack_from("<f", state, 0x58)
+                if not math.isclose(weight, min(1., tick*rate/hz), abs_tol=1e-6):
+                    raise ValueError(f"unexpected CE jab reaction at {hz} Hz")
+    print("player jab reaction, stock, weapon, KO threshold and CE blend 20/30/60 Hz passed")
+
+
 def check(image, dll, memory, n, bind):
     mem = pose(image, n, bind)
     for address, data in mem.items():
@@ -705,6 +749,7 @@ if __name__ == "__main__":
     image = ce_jit.read_image(parser.parse_args().pe)
     with tempfile.TemporaryDirectory() as work:
         dll, memory = native(Path(work))
+        receive(image, dll, memory)
         for n in (80, 90):
             for bind in (False, True):
                 check(image, dll, memory, n, bind)

@@ -504,11 +504,31 @@ static uint32_t start_guard(uint32_t ped, uint32_t result, int flags) {
     return render_skeleton(ped);
 }
 
+int gta4_stride_receive(uint32_t player, uint32_t actor, uint32_t result,
+                        uint32_t clip, uint32_t opponent_result) {
+    /* Hit_Jab is also used for pistol and rifle strikes. Require the
+     * opponent's Tough_Jab or its own immediate recoil, never a pair. */
+    if (!player || player != actor || result != 0x320c2c27u ||
+            (opponent_result != 0xfb079a68u && opponent_result != 0x12bf2c27u)) return 0;
+    if (!range_ok(player, 0x270, GTA4_PROT_READ) || !rd8(player+0x219)
+            || (rd8(player+0x26c)&4) || !(rdf32(player+0x1f0) > 99.f)) return 0;
+    /* CE CAnimPlayer::Update at 015F2EE0 advances the weight towards
+     * +5c. Keep the start frame, playback rate, target and tags intact.
+     * Accept only the stock rate and a pending blend from zero. */
+    if (!range_ok(clip, 0x64, GTA4_PROT_RW) || rd32(clip) != GVA(0x0185b7ccu)
+            || !rd32(clip+0x40) || (rd32(clip+0x44)&0x20ffffu) != 0x200001u
+            || rdf32(clip+0x4c) != 0 || rdf32(clip+0x58) != 0
+            || rdf32(clip+0x5c) != 1 || rdf32(clip+0x60) != 1000.f) return 0;
+    wrf32(clip+0x60, 16.f); /* Hit_stun's blend-in. */
+    return 1;
+}
+
 void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags) {
     /* A task has to start while observed. A held block, a pre-existing
      * reaction or a repeated tick is not a new impact. */
     const int jab = result == 0xc43ca0e8;
     uint64_t value = 0;
+    flags &= ~GTA4_GUARD_RECEIVE;
     if (!flags || flags & ~(GTA4_GUARD_IMPACT|GTA4_GUARD_SLIP|GTA4_GUARD_ENTRY)) ped = 0;
     int fresh = !ped || ped != guard.ped || ms-guard.ms > 100 || flags != guard.flags;
     if (fresh || result != guard.result) {
