@@ -4,6 +4,17 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-story-call"></a>
+## 30 December 2026 · IV reaches the first call on Dillon Street
+
+`r3save34` on Fold8, `2d42eb6` (`5ce0880` on [the combined Lab build](#lab-story-ride)), APK SHA-256 `16f8c3bab17c3a3a4c73c01a7b464d47b0e2a9d268d4f572e1a29e0cbf35fff1`. Same offline IV High settings, Clip Capture off, PS12, Turnip, 60 Hz, reserve, absolute sleep, fresh process and disposable single-slot copy. No manual steering or IVPilot. The [mission sequence](https://www.grandtheftwiki.com/It%27s_Your_Call/Walkthrough) separates the first conversation from the subsequent warning and escape.
+
+* `pick2`. 315.04 m to the east point by 79.933 s, six matching navigation tasks and 323.07 m on foot including the scripted P1 approach. Neutral stick from 85.433 s. One 566 ms script gap with 16 more Presents in the final transition. A fresh observation confirmed control and boarding at 216.699 s, Roman in the passenger seat at 221.933 s. New mission, cab, passenger and destination handles compared with 33. Same ownership checks passed.
+* IV's vehicle task took the actual goal at 222.933 s. Initial range 541.04 m. 722.71 m of sampled road travel through arrival. Entered 8 m at 362.933 s. By 367.167 s the original marker was gone and the cab was stationary 2.87 m from its destination. Verified the same living Roman on foot, 1.42 m away. Control was off at exit and returned at 390.467 s.
+* Incoming ring at 424.967 s. One mapped A request at 425.533 s, released 100 ms later. The in-game conversation began at 426.733 s. Both participant checks, two lines in order with different speaker IDs and a normal end at 435.533 s. Latest observation `ended` at 436.066 s, 4,093 rows. The game state proves the conversation, with no acoustic or physical pad claim. No outbound warning, escape, second mission completion or autosave yet.
+
+Live SKIN 35.9 to 41.1 °C, status 1. Clean shutdown, identical profile, still one passed mission, restored disposable template and unchanged original trial, old Lab and reference 150. Performance independently confirmed the exit, both lines, 433 consecutive observations with player control after its return, and a maximum 134 ms sample gap during the trip and call. Integrated opt-in Lab probes in `2e96c40` for the standard Lab suffix. 72 portable checks, 756 of 759 extended, three unavailable trace fixtures, native checks and CE handler replay under ASan and UBSan passed on Mac.
+
 <a id="lab-story-ride"></a>
 ## 30 December 2026 · A real Roman2 taxi ride on the combined build
 
