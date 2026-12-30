@@ -45,7 +45,7 @@ Before another local fix, ask **what creates this failure mode and what would ch
 
 **Look for a working solution first.** For a substantial change or a review of existing work, check if the mechanism is needed at all. Look at platform features, upstream code, related projects, forks, issues, PRs, experimental branches and research, including failed attempts. Reuse an implementation or adapt the idea when the license, compatibility, cost and game behavior fit. Keep local code only for a specific gap. Test any simplification against the same control and explain the choice in the existing change or log.
 
-Prioritize confirmed problems and keep room for architectural alternatives. Judge each by what it changes for the player. No quotas, activity targets or extra reports.
+Size the checks to the cost of a wrong decision. Pick a useful signal for each experiment from its expected player impact, observer cost and control spread. A 5% GPU saving might justify a longer test for a specific renderer change. [Acceptance](#sustained) still depends on sustained delivery, heat, responsiveness, sound and progress. Judge a fix for a crash or a lost save by its own evidence.
 
 - **Routine fix.** Keep the change and its regression test together.
 - **Experiment.** When a reversible trial beats debate, run it. Pick the cheapest comparison that could disprove the idea. Estimates can come from the trial. Keep the control and comparison criteria fixed. Core records each series once in the [log](fold8/STATUS.md). For an abandoned idea, keep the reason and what would reopen it.
@@ -305,7 +305,7 @@ Resolve [permissions](notices/README.md) per component before redistribution. Ke
 <a id="team"></a>
 ## Working in parallel
 
-Five independent chats and worktrees. Core selects one device experiment at a time. While it runs, owners can prepare the next decision on the host. A brief gives the goal, new evidence, write boundary and what would change the decision. Reuse existing permissions within their scope.
+Five independent chats and worktrees. Give the owner a goal, fresh evidence, a write boundary and what would change the decision. Owners take the technical question through investigation, implementation, verification and rollback. They can challenge the premise, explore a different architecture and remove ineffective work. Reuse existing permissions within scope.
 
 | Owner | Decision and write boundary |
 | --- | --- |
@@ -315,9 +315,9 @@ Five independent chats and worktrees. Core selects one device experiment at a ti
 | Runtime | Remove CPU work, copies and wakeups. Own the lift, guest ABI, native execution, Win32, allocation, streaming and audio. Validate state, lifetimes and fallback. |
 | Performance | Independently assess comparability and player impact. Own clocks, frame timing, limiter, Perfetto and system analysis. Separate thermal trends, stalls and observer cost. Challenge findings on held-out data. |
 
-Agree one writer per file. Owners choose methods, run related checks, try independent alternatives and challenge priorities. They can replace or remove their own ineffective work. RAGE identifies the material, object and list at the source. Runtime tracks guest lifetime and Graphics tracks resource lifetime. Performance checks in advance whether a useful effect is distinguishable. Keep the [frame sources](#measure) and [clock mapping](fold8/STATUS.md#lab-road-clock).
+Agree one writer per file. Talk directly within the team and use local project tools, builds and experiments independently. Coordinate heavy jobs and shared writes with Core. Light work can continue throughout a device trial. Core selects one device experiment at a time and retains signing, integration, the phone and protection of private data. Keep the [frame sources](#measure) and [clock mapping](fold8/STATUS.md#lab-road-clock).
 
-Use finished, authorized evidence directly. Core supplies a minimal snapshot when needed. Hand off once with the conclusion, tested revisions, checks, skips, limits and rollback. Core reads the result, verifies decisive claims and resumes a chat when a new decision warrants it. Avoid a backlog of untested changes. Preserve independent evidence and compare each parent with the combination. Core alone schedules heavy builds, timing sessions and device tests.
+Share finished, de-identified evidence in the local Research area outside Git. Keep its build, control, active options, analysis version, claim and limits alongside it. Source permissions stay unchanged. Hand off the result once with tested revisions, checks, skips and rollback. Preserve independent evidence and compare each parent with the combination. Core verifies decisive claims and revisits a question when new evidence warrants it. Avoid a backlog of untested changes.
 
 <a id="team-start"></a>
 ### Start, resume and integrate
