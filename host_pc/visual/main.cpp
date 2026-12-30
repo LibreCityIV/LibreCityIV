@@ -218,7 +218,7 @@ int main(int argc, char **argv) try {
             unsigned rain = 0;
 #ifdef GTA4_MAC_CITY
             const char *place = getenv("GTA4_MAC_CITY");
-            if (place && (!strcmp(place, "rain") || !strcmp(place, "crossing"))) {
+            if (place && (!strcmp(place, "rain") || !strcmp(place, "crossing") || !strcmp(place, "avenue"))) {
                 const char *value = getenv("GTA4_MAC_CITY_MODE");
                 if (!trial || !getenv("GTA4_MAC_STREET") || !value || !*value ||
                     strlen(value)>3 || strspn(value,"0123456789")!=strlen(value) ||

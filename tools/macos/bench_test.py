@@ -72,6 +72,48 @@ class BenchTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "incoming jab"):
                     duel.check_view(take, "along", "factory", guard_motion=mode)
 
+    def test_only_the_next_pair_of_tasks_can_use_a_live_mutual_hit(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        guards = [dict(ms=t, live="1") for t in (210, 243, 276)]
+        rows = [dict(ms=210, hp="176,192"), dict(ms=243, hp="169,183", moves="9c896fef,f8ca225d"),
+                dict(ms=276)]
+        pair = [dict(ms=276, hit="243", npc=n, result="027479ca", changed="1", rate="16") for n in "01"]
+        take = dict(duel=rows, duel_guard=guards, duel_trade=pair)
+        duel.check_trades(take, 16)
+        duel.check_trades(dict(take, duel_trade=pair[:1]), 24)
+        with self.assertRaises(ValueError):
+            duel.check_trades(take, 8)
+        for bad in (dict(duel_trade=pair*2), dict(duel_guard=guards[1:]),
+                    dict(duel_trade=[dict(pair[0], rate="1000")]), dict(duel_trade=[dict(pair[1], ms=277)]),
+                    dict(duel_trade=[dict(pair[1], result="94a590b3")])):
+            with self.assertRaises(ValueError):
+                duel.check_trades({**take, **bad}, 16)
+        for hp in ("176,183", "169,192", "99,183", "169,0"):
+            with self.assertRaises(ValueError):
+                duel.check_trades(dict(take, duel=[rows[0],dict(rows[1],hp=hp),rows[2]]), 16)
+
+    def test_interrupted_moves_only_blend_the_player_when_the_other_health_is_unchanged(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        guards = [dict(ms=t, live="1") for t in (210, 243, 276)]
+        for moves, result in (("9c896fef,f8ca225d","027479ca"), ("027479ca,e7ed0493","bfeb0ffb"),
+                              ("bfeb0ffb,ec7d2427","94a590b3"), ("41b7e5cd,220ddb00","c9a8d740")):
+            hit = dict(ms=243, hp="169,192", moves=moves)
+            task = dict(ms=276, hit="243", npc="0", result=result, changed="1", rate="16")
+            def sample(h, task):
+                return dict(duel=[dict(ms=210, hp="176,192"), h, dict(ms=276)],
+                            duel_guard=guards, duel_trade=[task])
+            duel.check_trades(sample(hit,task), 32)
+            duel.check_trades(sample(hit,task), 63)
+            duel.check_trades(sample(hit,dict(task,npc="1", changed="0", rate="1000")), 32)
+            for mode, change, row in ((16,hit,task), (32,hit,dict(task,npc="1")),
+                                      (32,dict(hit,moves="00000000,f8ca225d"),task),
+                                      (32,dict(hit,hp="169,191"),task), (32,dict(hit,hp="169,193"),task),
+                                      (32,dict(hit,hp="176,192"),task), (32,hit,dict(task,result="00000000"))):
+                with self.assertRaises(ValueError):
+                    duel.check_trades(sample(change,row), mode)
+
     def test_street_activity_needs_real_start_end_and_matched_mode(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
             import duel
@@ -191,6 +233,59 @@ class BenchTest(unittest.TestCase):
             duel.city_result(events, "along", "sign", 2, hands_on=True)
         with self.assertRaisesRegex(ValueError, "unexpected player session"):
             duel.city_result(events, "along", "sign", 2, sunset=True)
+
+    def test_dukes_probe_needs_native_contact_and_an_opening_with_intact_neighbours(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        launch = dict(ms=5300,event="launch",east="0",bay="-1",part="16",tag="6512",speed="3.0")
+        hit = dict(ms=5333,event="flight",dt="33",age="33",list="1")
+        parts = [dict(ms=t,handle="516",live=bits,event="test_"+name) for t,bits,name in
+                 [(5300,"1ffff","before"),(5333,"1ffff","contact"),(5600,"0ffff","after")]]
+        first = dict(ms=5300,handle="516",bay="-1",east="1",state="hit",part="16",tag="6512",mat="74")
+        miss = dict(ms=15100,handle="516",bay="-1",east="1",state="miss")
+        posts = [dict(first,ms=15100,bay="0",mat="55"),dict(first,ms=15100,bay="1",tag="6143")]
+        events = dict(dukes_test=[launch,hit], shelter_parts=parts, shelter_pane=[first,miss,*posts])
+
+        def replay(**change):
+            return duel.dukes_probe({**events, **change}, 4, 100, 15100, "0", [dict(handle="516")])
+
+        self.assertTrue(replay()["test_opening"])
+        pending = dict(ms=5267,event="body_pending",handle="501",elapsed="40")
+        ready = dict(ms=5300,event="body_ready",handle="501",elapsed="73")
+        delayed = dict(dukes_test=[pending,ready,launch,hit], shelter_parts=[dict(parts[0],ms=5267),*parts[1:]])
+        self.assertTrue(replay(**delayed)["test_opening"])
+        with self.assertRaises(ValueError):
+            replay(**dict(delayed,dukes_test=[pending,dict(ready,handle="502"),launch,hit]))
+        self.assertFalse(replay(shelter_pane=[first,dict(first,ms=15100),*posts])["test_opening"])
+        absent = [parts[0],dict(parts[-1],event="test_unconfirmed")]
+        self.assertFalse(replay(shelter_parts=absent,dukes_test=[launch])["test_opening"])
+        for bad in (dict(dukes_test=[launch,dict(hit,list="0")]),
+                    dict(dukes_test=[dict(launch,speed="6.0"),hit]),
+                    dict(dukes_test=[launch,dict(hit,dt="122")]), dict(shelter_pane=[first,miss]),
+                    dict(shelter_parts=[parts[0],parts[1],dict(parts[2],handle="513")])):
+            with self.assertRaises(ValueError):
+                replay(**bad)
+
+    def test_avenue_has_live_traffic_and_no_staged_driver(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        lines = [
+            "weather gusts=1 reflections=0", "ripple_start enabled=0", "getup_start enabled=0",
+            "street ms=11 camera=game across=0", "city_start ms=55 name=avenue mode=39 across=0",
+            "avenue_start ms=55 rules=1196", "avenue ms=55 cars=3 people=1 traffic=1 parked=1",
+            "city_fx ms=55 road=0 puddle=0 wake=0 plume=0",
+            "avenue ms=15080 cars=9 people=5 traffic=1 parked=1",
+            "city_fx ms=15080 road=13 puddle=2 wake=0 plume=3",
+            "city_end ms=15080 t=15025 applied=2 commands=454"]
+        events = scenes.iv_trial.parse("IvTrial: "+s for s in lines)
+        report = duel.city_result(events, "along", "avenue", 39)
+        self.assertEqual(report["loaded_cars"], 9)
+        self.assertEqual(report["street_effects"]["plume"], 3)
+        a, b = events["avenue"]
+        for bad in (dict(avenue=[a,dict(b,traffic="0")]), dict(rain_drive=[{}]),
+                    dict(city_fx=events["city_fx"][:-1]), dict(avenue=[dict(a,cars="-1"),b])):
+            with self.assertRaises(ValueError):
+                duel.city_result({**events, **bad}, "along", "avenue", 39)
 
     def test_crossing_separates_pass_impact_release_and_motion(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
