@@ -776,7 +776,7 @@ void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags) {
     const int opening = jab || result == cross_r || result == lowblow_l ||
                         result == lowblow_r || result == 0xe015df2bu ||
                         result == 0xd89a7251u || result == 0xb386984eu;
-    const int low_hit = result == hit_lowblow_l;
+    const int first_hit = result == hit_lowblow_l || result == hit_cross_r;
     uint64_t value = 0;
     flags &= ~GTA4_GUARD_RECEIVE;
     if (!flags || flags & ~(GTA4_GUARD_IMPACT|GTA4_GUARD_SLIP|GTA4_GUARD_ENTRY)) ped = 0;
@@ -786,7 +786,7 @@ void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags) {
         guard.start = ms;
         guard.arm_mode = 0;
         /* Finish a visible running stop from its last sample. */
-        if ((opening || low_hit) && (flags & GTA4_GUARD_ENTRY) && ped &&
+        if ((opening || first_hit) && (flags & GTA4_GUARD_ENTRY) && ped &&
                 walking.ped == ped && walking.skel &&
                 ms-walking.ms < 100 && range_ok(ped, 0x7b8, GTA4_PROT_READ) &&
                 walking.target && rd32(ped+0x398) == walking.target &&
@@ -797,10 +797,10 @@ void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags) {
              * the wide elbows of an unlocked stop. */
             if ((last >> 32) == (walking.skel | ARMS) &&
                     (launch || (last & (READY | 3u)) == (READY | OFFHAND))) {
-                /* Yield the prepared forearm to an incoming low hit
+                /* Yield the prepared forearm to the incoming reaction
                  * on its first update after the zero-weight entry. */
                 guard.skel = walking.skel;
-                guard.duration = low_hit ? 1 : 125;
+                guard.duration = first_hit ? 1 : 125;
                 guard.arm_mode = launch ? ARMS : READY;
                 if (launch) {
                     /* LT already started releasing the first swing.
