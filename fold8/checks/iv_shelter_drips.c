@@ -6,16 +6,20 @@
 
 uint8_t *g_gta4_mem_base;
 uint32_t g_image_delta;
-static int starts, stops, registered, rays, side, roof, missing;
+static int starts, stops, registered, rays, side, missing;
+static int inside, outside;
+static float height;
 static uint32_t handle;
 struct fold_drive_call { uint32_t ctx; int failed; };
-struct fold_survey_site { float z; };
-static int survey_ray(struct fold_drive_call *d, float x, float y, float z,
-                      float ex, float ey, float ez, struct fold_survey_site *p) {
-    assert(!d->failed && x==ex && y==ey && z>ez && y==21.25f && (x-10)*side>0);
+struct fold_shelter_hit { float z; };
+static int fold_shelter_ray(struct fold_drive_call *d, float x, float y, float z,
+                            float ex, float ey, float ez, struct fold_shelter_hit *p) {
+    assert(!d->failed && x==ex && y==ey && z==5.8f && ez==5.25f && y==21.25f);
+    int inner=x==10+side*.81f;
+    assert(inner || x==10+side*.97f);
     ++rays;
-    p->z=roof==2 ? 5.3f : 5.5f;
-    return roof && fabsf(x-10)<(roof==3 ? 1.f : .9f);
+    p->z=height;
+    return inner ? inside : outside;
 }
 static int gta4_dispatch_lookup(int va) { return va!=missing; }
 static uint32_t bits(float f) { uint32_t u; memcpy(&u,&f,4); return u; }
@@ -72,19 +76,28 @@ int main(void) {
         assert(!gta4_shelter_drips_start(&d,10,20,3,side>0));
         missing=0;
         assert(!rays);
-        for (roof=0;roof<4;++roof) {
-            if (roof==1) continue;
-            assert(!gta4_shelter_drips_start(&d,10,20,3,side>0));
+        /* -2 other body, -1 unavailable, 0 miss, 1 live shelter.
+         * Even a plausible height on a different body must not start FX. */
+        height=5.5f;
+        for (inside=-2;inside<=1;++inside) {
+            for (outside=-2;outside<=1;++outside) {
+                if (inside==1 && outside==0) continue;
+                rays=0;
+                assert(!gta4_shelter_drips_start(&d,10,20,3,side>0));
+                assert(rays==(inside==1 ? 2 : 1));
+            }
         }
+        inside=1; outside=0; height=5.3f; rays=0;
+        assert(!gta4_shelter_drips_start(&d,10,20,3,side>0) && rays==1);
         assert(!starts);
-        roof=1;
+        height=5.5f; rays=0;
         for (handle=0;handle<=1;++handle) {
             uint32_t fx=gta4_shelter_drips_start(&d,10,20,3,side>0);
             assert(fx==handle && registered==(int)handle);
             gta4_shelter_drips_stop(&d,fx);
             assert(!registered);
         }
-        assert(starts==2 && stops==1 && rays==8);
+        assert(starts==2 && stops==1 && rays==4);
         starts=stops=rays=0;
     }
     free(g_gta4_mem_base);
