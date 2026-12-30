@@ -193,6 +193,49 @@ def rain_programs(out, events, phases):
     return slots
 
 
+def clearing(events, start_ms, end_ms, fade):
+    """Audit the shared avenue weather change, independently of pixel visibility."""
+    clock = events.get("clearing", [])
+    require(end_ms-start_ms >= 148000 and clock and clock[0]["ms"] == start_ms and
+            start_ms+147000 <= clock[-1]["ms"] <= start_ms+150000 and
+            all(0 < b["ms"]-a["ms"] <= 1300 for a,b in zip(clock,clock[1:])),
+            "incomplete clearing clock")
+    wet = 1.
+    for r in clock:
+        elapsed = r["ms"]-start_ms
+        h,m = int(r["hour"]),int(r["minute"])
+        value,blend = map(iv_trial.number,(r["wet"],r["blend"]))
+        expected = 1. if h == 21 else 1.-blend if h == 22 else 0.
+        require(0 <= m < 60 and abs(((h-21)*60 + m-49)*2000-elapsed) <= 2300 and
+                0 <= value <= wet+.00001 and 0 <= blend <= 1 and
+                abs(value-expected) < .001 and
+                (h != 22 or (r["old"], r["next"]) == ("4","1")),
+                "unexpected clearing time or weather")
+        wet = value
+    require(wet == 0., "rain did not end")
+    # Keep the older pass953 stock check strict. A clearing take may
+    # change c72.y, but never the wet-pass decision or its dry endpoint.
+    levels, lights = (film_audit.series(events, name, start_ms, start_ms+145000)
+                      for name in ("reflection","wetpass"))
+    require(all(r["mission"] == "0" and r["original"] == r["result"] for r in lights)
+            and lights[0]["result"] == "1" and lights[-1]["result"] == "0" and
+            all(iv_trial.number(r["wet"]) <= .1 for r in lights if r["result"] == "0"),
+            "wet pass changed while clearing")
+    gains = []
+    for r in levels:
+        wet, strength, old, new = map(iv_trial.number,(r[k] for k in ("wet","strength","original","result")))
+        require(r["mission"] == "0" and 0 <= wet <= 1 and 0 < strength <= 1 and
+                abs(old-wet*strength) < .00001 and old <= new <= strength and
+                (old == new or (fade and .1 < wet < 1)), "unexpected clearing reflection")
+        gains.append((new-old,r["ms"]-start_ms))
+    peak, at = max(gains)
+    require(bool(peak) == fade and iv_trial.number(levels[-1]["result"]) == 0.,
+            "missing fade or residual reflection")
+    off = next(r["ms"] for r in lights if r["result"] == "0")
+    return dict(peak=round(peak,6), peak_ms=at if peak else None, off_ms=off-start_ms,
+                reflections=len(levels), wet_passes=len(lights))
+
+
 def transition(events, done, full=False):
     start, = events["transition_start"]
     end, = events["transition_end"]

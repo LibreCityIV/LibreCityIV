@@ -42,6 +42,34 @@ class ScenesTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 scenes.plan("gusts", **extra)
 
+    def test_clearing_does_not_extend_the_wet_pass(self):
+        events = defaultdict(list)
+        for ms in range(0,148001,125):
+            hour,minute = divmod(49+ms//2000,60)
+            rain = min(1.,max(0.,(142000-ms)/120000))
+            if not ms%1000:
+                events["clearing"].append(dict(ms=ms, hour=21+hour, minute=minute, wet=str(rain),
+                    blend=str(1-rain),old="4" if hour<2 else "1",next="1" if hour else "4"))
+            for name,value in (("reflection",rain*.5),("wetpass",int(rain>.1))):
+                events[name].append(dict(ms=ms,wet=str(rain),mission="0",strength=".5",
+                                         original=str(value),result=str(value)))
+        def verify(fade=True):
+            return scenes.clearing(events,0,148000,fade)
+        self.assertEqual(verify(False)["off_ms"],130000)
+        with self.assertRaisesRegex(ValueError,"missing fade"):
+            verify()
+        events["reflection"][820]["result"]="0.2"
+        self.assertEqual(verify()["peak_ms"],102500)
+        with self.assertRaisesRegex(ValueError,"reflection"):
+            verify(False)
+        for stream,i,field,v in (("clearing",44,"hour",21),("wetpass",1050,"result","1"),
+                                 ("reflection",1050,"result",".2"),("reflection",17,"mission","1")):
+            row=events[stream][i]
+            old,row[field]=row[field],v
+            with self.assertRaises(ValueError):
+                verify()
+            row[field]=old
+
     def test_stock_transition(self):
         for full in (False, True):
             n = 118 if full else 42
