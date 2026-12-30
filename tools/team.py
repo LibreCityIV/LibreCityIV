@@ -212,6 +212,9 @@ def brief(anchors, revision, local=False):
     team = re.fullmatch(r"team/([a-z0-9][a-z0-9-]{0,39})/([a-z]+)(?:[-/].+)?", current)
     if team and team[2] not in (*ROLES, "rage"):
         team = None
+    # Frozen Lab branches predate the current plan. Only explicit round tags count.
+    if not team:
+        team = re.fullmatch(r"experiments/iv-(r[0-9]+)-.+", current)
     if team and not local and revision is None:
         revision = f"refs/heads/team/{team[1]}/core"
         require(git(ROOT, "for-each-ref", "--format=%(refname)", revision) == revision,
