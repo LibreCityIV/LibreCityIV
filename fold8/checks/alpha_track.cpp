@@ -164,6 +164,18 @@ static void transfers() {
     assert(read().texture&Overlap);
     prepare();q=first();upload(0);a.finish(q,true);
     assert(read().texture&Overlap);
+    // The first UpdateTexture can consume the *next* complete upload and
+    // clear its dirty box before the second call. D3D_OK need not copy.
+    for (U j=0;j<4;++j) {
+        prepare();
+        q=j==0 ? a.begin(1,4,&x,nullptr) : first();
+        upload(0);upload(1);
+        if (j==1) a.finish(q,true);
+        if (j==2) { create(2,&y,0);a.finish(q,true); }
+        a.finish(a.begin(1,3,&x,&z),true);
+        if (j==3) a.finish(q,true);
+        assert(read(&z).texture && read(&z).texel==256);
+    }
     prepare();q=first();create(1,&x,2);a.finish(q,true);
     assert(read().texture&Overlap);
     prepare();q=first();create(2,&y,0);a.finish(q,true);

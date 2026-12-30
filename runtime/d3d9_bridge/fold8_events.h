@@ -122,6 +122,20 @@ inline auto invoke(const char *op, Args... args) {
         if (fold_trace::active()) fold_trace::event(op, 0, {word(args)...});
     } else {
         if constexpr (mode == Draw) {
+#ifdef GTA4_FOLD_ALPHA
+            // Hold exclusive dispatch from before the query through the
+            // snapshot. A competing call leaves a hole, never a fake zero.
+            if (!sample && fold_trace::active()) {
+                uint32_t hr=0;
+                if (fold_batch::gpu.observeDraw([&](auto &samples) {
+                    const uint32_t fields[]={word(args)...};
+                    const uint32_t ordinal=fold_trace::writer.draws.fetch_add(1,std::memory_order_relaxed)+1;
+                    auto *dev=lookup_as<IDirect3DDevice9>(fields[0]);
+                    hr=samples.draw(dev,fold_trace::frame(),ordinal,[&]{return fn(args...);});
+                    fold_trace::draw(dev,op,hr,{word(args)...});
+                })) return hr;
+            }
+#endif
             if (fold_trace::active()) fold_trace::writer.draws.fetch_add(1, std::memory_order_relaxed);
         }
         auto result = fn(args...);
