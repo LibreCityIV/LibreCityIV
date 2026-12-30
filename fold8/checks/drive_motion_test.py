@@ -69,6 +69,37 @@ class DriveMotionTest(unittest.TestCase):
             log.write_text("".join(boundaries(new_year-2)))
             self.assertEqual(motion.arm_start(root, new_year+3, timezone.utc), (new_year-2, 2, 0))
 
+    def test_assignment_before_first_log_line(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)/"a"
+            fixture(root, 2, False)
+            log = root/"run.log"
+            telemetry = log.read_text()
+            # The AI assignment delayed just the first log by five ms.
+            a, b = boundaries(START+.005, drift_ms=-5)
+            log.write_text(a+telemetry+b)
+            with self.assertRaisesRegex(ValueError, "clocks"):
+                next(motion.analyze(root, False, OFFSETS, timezone.utc))
+            first = (START*10**9-sum(OFFSETS))//10**6
+            start = a.replace(" stream_", f" mono_ms={first} stream_")
+            done = b.replace(" stream_", f" mono_ms={first+190250} stream_")
+            log.write_text(start+telemetry+done)
+            row = next(motion.analyze(root, False, OFFSETS, timezone.utc))
+            self.assertEqual((row["start_s"], row["telem_spread_ms"]), (5, 0))
+            with self.assertRaisesRegex(ValueError, "anchors"):
+                motion.arm_start(root, START+5, timezone.utc)
+            for bad in (a+done, start+b, start+done.replace(str(first+190250), str(first+190251)),
+                        start+done.replace("mono_ms=", "mono_ms=1 mono_ms="),
+                        start+done.replace("mono_ms=", "mono_ms=x"),
+                        start+done.replace("mono_ms=", "mono_ms=-")):
+                with self.subTest(bad=bad), self.assertRaises(ValueError):
+                    log.write_text(bad+telemetry)
+                    next(motion.analyze(root, False, OFFSETS, timezone.utc))
+            log.write_text(start+telemetry+done)
+            for shift in (-200, 8):
+                with self.assertRaisesRegex(ValueError, "clocks"):
+                    motion.arm_start(root, START+5, timezone.utc, sum(OFFSETS)+shift*10**6)
+
     def test_bad_boundaries_never_fall_back_to_good_telemetry(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)/"a"
