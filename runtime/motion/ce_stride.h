@@ -30,7 +30,10 @@ void gta4_stride_seated(uint32_t ped, uint32_t ms, float speed, int flags);
 /* Instead of the walking sample, once per tick during unarmed melee.
  * Pass the player's current task result, including zero, never the
  * selector's candidate. Disable on loss of control or exit. */
-enum { GTA4_GUARD_IMPACT = 1, GTA4_GUARD_SLIP = 2 };
+enum {
+    GTA4_GUARD_IMPACT = 1, GTA4_GUARD_SLIP = 2,
+    GTA4_GUARD_ENTRY = 4  /* Release a running stop into the opening jab. */
+};
 void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags);
 
 /* Count changed render palettes, not stops or simulation ticks. */
