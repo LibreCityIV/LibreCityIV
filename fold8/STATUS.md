@@ -27,6 +27,15 @@ In [A38](#lab-selected-cost), three 58.31 ms intervals followed two displaced di
 
 Only A38 had the 16.67 → 50 ms pair within ten requests (±0.1 ms) in 183,595 intervals of 36 short histories. None in 163,294 intervals across sz02, sz05, scene01, joint03 and lap01. These include unsuccessful drives for event detection only. Performance replayed the [clock](../tools/android/fold8_clock.h) on the host. A third off-phase report before reset prevented the three shifts in the reconstruction. A real −4.167 ms phase change and 7.5 ms preparation gave a counterexample, changing a 29.167 ms step to 16.667 → 45.833. Keep the existing behavior. Revisit only if the pattern recurs with internal decision timestamps. The inferred submissions preceded Queue by 125–270 µs.
 
+<a id="lab-mini-stop"></a>
+## 30 December 2026 · A layout dependency blocked the test, owner activity ended it
+
+Fold8 USB Lab `r3mini01`, private `950ed3f`, SHA-256 `5e41d9c7b46a941e1e5b1dc5047c2c9398fea5ba4e5ff77bcf3e239e126d9e35`. Same IV High, Clip Capture off and [profiled controls](#lab-observe-lite) with stock indirect layout. 74 quick and 764/767 extended tests, three private skips and native passed. The first driver build stopped because the pinned header included the existing rotation member. Verified that exact diff before building. ASan/UBSan verified 20,400 decisions, access forwarding and 75 refusals.
+
+* **Interrupted.** Owner activity at +184 s of the drive. The guard stopped the isolated app. No F10 or complete Present stream. After idle, rechecked the APK, copied slot, profile and High/off, saved the partial outputs and removed only the ten verified trial files. One check detected a different activity timestamp before cleanup. Rechecked quiet launcher and stable timestamps first. Trial, older Lab and reference 150 unchanged. Live start 35.2 °C, peak 42.5, maximum status 2. Exclude from paired performance results.
+* No writes skipped. The [PS11 probe](#lab-tail-repeat) saw an image Read on the very first write and vetoed every block. [DXVK](https://github.com/doitsujin/dxvk/blob/19ed75f1c86109b3a4b9dddf1937d12fc32230e3/src/dxvk/dxvk_context.cpp#L9546-L9561) also records Read while restoring layout. Label that call separately without modifying dependency tracking.
+* 5,099 intervals in the completed 170 s display trace, two above 49.9 ms. At +21.233 s, display 2427 → 2428 took 91.54 ms. On dxvk-cs the GPU memory counter rose 128 KiB at +2.11 ms, direct reclaim lasted +2.33…68.37 ms, then another 256 KiB appeared at +69.52 ms. Queue +70.90 ms, acquire +86.76 ms. Three reported ready substitutions in this series. Perfetto lost no events. Inspect whether previously retired storage could have served this demand. Keep this event separate from the 64 MiB increase on Render.
+
 <a id="lab-layout-use"></a>
 ## 30 December 2026 · Better code locality did not establish a saving on the road
 
