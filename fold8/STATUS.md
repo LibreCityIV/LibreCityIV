@@ -11,6 +11,21 @@ The [timed control](#lab-lit-cost) skipped 403,741,100 of 564,081,797 submitted 
 
 Mac ARM64 only. Compared a range test and four-register NEON masks to the original mirror. State, valid and dirty bits and counters matched in 6,000 ASan/UBSan examples including aliases. With about 71% of registers unchanged, four-register calls with scattered changes took 5.40 ns for NEON and 5.31 ns for a range test against 4.25 ns for the original. Sixteen-register calls with whole-range repeats favored NEON at 8.98 vs 14.45 ns. Synthetic inputs do not establish the distribution on the phone. Keep the existing setter until the workload justifies bypassing an entire update or specializing long ranges.
 
+<a id="lab-z-abba"></a>
+## 30 December 2026 · Alternate depth clears with R32 active throughout
+
+Fold8 USB Lab `r3trace32`, `4f3c5c9`, APK SHA-256 `aae318ec80b548b6a0960684352a062f2e7e39212c06e04938d471318458600c`. Main IV, High, Clip Capture off, PS12, Turnip, 60 Hz layer, absolute sleep, reserve, copied slot. The [R32 replacement](#lab-clear-abba) stayed on. A retained the ordinary depth-only clear. B repeated the [known zero](#lab-z-proof) on the paired stencil plane. No comparison reader. 72 quick, 756/759 extended with three private skips and native checks passed.
+
+**Cost.** 12,228 paired clears. 22 complete 255-Present blocks after the initial boundary. Exclude transition blocks 1 and 2, with 0 and 252 eligible frames. Of 100 windows, 62 had both display and meter endpoints inside a phase with 150 ms clearance. Across the four complete A–B–B–A groups, 1,223 / 1,273 intervals, **8.138 → 7.765 estimated GPU Mcycles per display (−4.58%)**, 25.395 → 25.392 active ms, 320.46 → 305.83 MHz. Each group favored B (−4.49%, −2.39%, −6.28%, −4.39%). Same schedule on six fixed controls 25–28 and 30–31 gave −2.43% to +2.50%. Process CPU 52.02 → 52.54 ms. Draws −0.50%, constants +2.86%. Independent check gave −1.63% GPU while moving with 8.33% more draws, −4.39% in the stopped group. **Only 546 m in 190 s**, much slower traffic than the other drives. No estimate of energy savings or thermal equilibrium.
+
+**Stalls.** 5,099 intervals in 170 s, 29.992 FPS, p99 37.50 ms, two layer replacements. All three gaps over 49.9 ms occurred in B, well away from switches. The six displays around each real or sham switch stayed within 41.67 ms.
+
+* Block 6, 108.15 ms. Direct reclaim on dxvk-cs overlapped by 59.69 ms. Queue 2,486 had no display. For 2,487, Queue +65.62, Acquire +104.25 ms. In blocks 5–20 direct reclaim totaled 23.95 / 74.15 ms. Allocation timing also favored A on fixed controls. Keep the failure, do not infer a cause from phase alone.
+* Block 14, 149.68 ms. Render waited 112.85 ms for Main. Main's 126.61 ms episode included two 50 ms timeouts and wakes from worker 2017 after 11.83 and 14.40 ms. Ten worker sleeps overlapped the episode by 98.97 ms. No switch stacks or [caller witness](#lab-nav-witness) in this build. The lock remains unconfirmed.
+* Block 19, 50.00 ms while stationary. Render consumed 23.80 ms of CPU and spent 8.41 ms runnable. Acquire +38.94 ms. No direct reclaim.
+
+Live SKIN 33.6 → 40.2 °C, status 1. Audio count stayed at one. No failed or skipped Presents. Exit, settings, slot, original trial, old Lab and reference 150 verified. Retain the paired clear as a separate test option. Check sustained delivery, CPU, pressure and both causes of long gaps on the integrated candidate.
+
 <a id="lab-size-lookup"></a>
 ## 30 December 2026 · Resolve the Android size callback once
 
