@@ -4,6 +4,46 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-xyz-time"></a>
+## 30 December 2026 · Binding the compact shadow stream cost render CPU
+
+Fold8 USB Lab3 High 2040×1540. Same training as [r4gate22](#lab-xyz-proof), Turnip, PS12, reserve, navigation, absolute sleep and profiler. No watch or R32/Z24 shortcut. `fold-gpu` selected `pace36`. No duplicate draws, readback or per-draw clocks. Both arms maintained the same 96 MiB source budget and 16 MiB logical buffer cache by generation. P prepared XYZ and used the original stream. B also bound XYZ and restored the original immediately after each eligible draw.
+
+- `r4gate26`, private `7af5520`, APK SHA-256 `9c827225d50ce169545e6b5c2557b182d530ec99ac8fcbe868bf58acfeef6a4a`. Stopped on an unexpected call in cascade two of frame 2,216. Only 15 complete measurements. No timing inference. Peak 37.9 °C.
+- `r4gate28`, private `63faa27`, APK SHA-256 `b9a6bfba4f2bfa2960cfdafb3ee067ea4d24482cc53adf019c08280e2a26e6b7`. Unexpected calls returned the remainder of that cascade to stock. The first examples included texture creation, lock, index buffer creation and release on the same thread. All 3,492 timestamps usable from 74.46 to 797.91 m. Peak 39.4 °C. Both trials ended with clean F10, unchanged slots and restored profile and settings, status 0.
+
+One 36-Present warm-up cycle, then 96 cycles of 9 P, 18 B, 9 P with no switch between adjacent P. Among 1,728 Presents per arm P prepared 1,473,418 draws and B used 1,474,904 packed draws. Early returns affected 71 and 64 Presents respectively, with no foreign calls or skipped ordinals. Ready triangle counts differed by 0.033%. Including warm-up, peak source storage 48,701,442 bytes, peak logical buffers 4,196,436 bytes and uploads 18,081,036 bytes. No capacity refusals.
+
+| Span | P ms | B ms | Saving | Saving excluding first three after each switch |
+| --- | ---: | ---: | ---: | ---: |
+| First depth clear end through cascade exit | 8.7185 | 8.6458 | 0.83% | 0.91% |
+| First RT0 change to pre-Present | 24.8299 | 24.7893 | 0.16% | 0.04% |
+| Render thread CPU during cascades | 4.6675 | 4.8985 | −4.95% | −6.14% |
+| Render thread CPU between Present starts | 12.5387 | 12.8218 | −2.26% | −3.79% |
+
+The first two spans include waits. Frequency windows mix both arms. Excluding switch triples left 1,440 observations per arm. Dropping any one of twelve eight-cycle blocks left the full timestamp saving between −0.09% and +0.30%. Cascade CPU rose in all twelve blocks. Even the 35 complete cycles without early returns had a 0.83% longer full timestamp span. This test excludes the common cost of preparing XYZ and gives no energy estimate. Keep stock buffers. Reopen only for a mechanism that avoids the extra work per draw.
+
+<a id="lab-mixer-live"></a>
+## 30 December 2026 · Integrated mixer completed a cold High road
+
+Fold8 USB Lab3 `r4gate27`, private `4bfe1cd` (Runtime `272d6f4` on `ea4706c`), APK SHA-256 `668bc3a9a5ed45074a72034448f10859aa9add943937fd99fa4b06794164aebc`. High 2040×1540, unchanged training, Turnip, PS12, R32, Z24, navigation, reserve, absolute sleep and profiler. Removed the [mixer comparison](#lab-mixer-proof) and timing probes. No frame capture.
+
+The first 100 windows covered 38.05–867.57 m, 5,100 display intervals and 5,100 Presents at 30.000 FPS. P99 37.50 ms, nine over 49.9 ms, maximum 58.32 ms. GPU 7.3596 million cycles per display at 292.71 MHz. Across 124 DMA reports queue depth stayed at 7–10, stale pulls rose from one to two, with no source stops, AL errors or requested silence. Clean F10, profile and settings restored, peak live 38.7 °C, status 0. Retain for integrated tests. This run cannot establish audibility, process CPU savings or sustained play.
+
+<a id="host-wvp-chain"></a>
+## 30 December 2026 · Sampled constant setters shared one WVP parent
+
+Rechecked six [High CPU profiles](#r4-role-cost) at 251 Hz, excluding reported unwind errors. All 2,711 shader constant setter leaves under `L_00DC0F00` passed through `try_fast_set_const_f` immediately below `gta4_native_grc_set_wvp_consts`. All 121 fast setter leaves shared that parent. Another 694 leaves fell inside the wrapper. The 3,526 disjoint leaves over 30,597 display intervals correspond to about 0.459 ms of sampled CPU per display. Inlining, skid and unwinding limit attribution.
+
+Runtime `2bec4f7` proposes a paired update with independent constant and dirty masks. Check actual ownership, callbacks, state blocks, fallback frequency, changed registers and bitwise equality on live inputs. The profile cannot establish activation or a saving. Measure both orders and same-path controls before integrating.
+
+<a id="lab-return-arc"></a>
+## 30 December 2026 · The short Roman2 reverse arc ran out of clear space
+
+Fold8 USB Lab3 `r4save03`, private `7e315ed` (RAGE `b0fa933` on [r4save02](#lab-return-cruise)), APK SHA-256 `74c492a3d0bddbc88a0cd1445de96830330256a1b2c7b8b424c4afa4aa07051f`. Same High and campaign controls. `turn2` tried a single P1 reverse arc before the return task. The held inputs expire on slot or packet change. The original task requires neutral and a stop below 0.5 m/s.
+
+Across 17 decisions in 1.700 s the car reversed 3.67 m at up to 3.30 m/s. Its forward vector went from (1.000, 0.023) to (0.772, −0.636). The direction cosine toward the live destination rose from −0.756 to −0.141. The probe five metres behind the car rejected further reverse motion. `FAIL turn-blocked` preceded any return task, so this run cannot test the 24/2 handoff or the pursuit outcome. The 20 recorded return polls cover 3.34 m and end before the rejected decision. Keep the space check. No new save or cold load. Clean F10, profile, template, slots and settings restored. Peak 38.3 °C, status 0.
+
 <a id="lab-xyz-proof"></a>
 ## 30 December 2026 · Eight High shadow cascades matched with packed positions
 
