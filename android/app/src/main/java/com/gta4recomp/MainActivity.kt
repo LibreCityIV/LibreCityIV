@@ -303,7 +303,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         check(packageName == Fold8Ce.PACKAGE || packageName == Fold8Ce.LAB_PACKAGE ||
-            packageName == Fold8Ce.MOTION_PACKAGE)
+            packageName == Fold8Ce.MOTION_PACKAGE || packageName == Fold8Ce.BUILDER_PACKAGE)
         nativeAttachActivity()
         currentGameDir = detectDefaultByogDir()
         buildHandheldUi()
@@ -1424,7 +1424,12 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
         updateActionButtonsEnabled()
         statusText.text = "Checking GTAIV.exe SHA-256…"
         Thread({
-            val result = runCatching { Fold8Ce.verifiedExe(getExternalFilesDir(null)) }
+            val result = runCatching {
+                val storage = getExternalFilesDir(null)
+                val exe = Fold8Ce.verifiedExe(storage)
+                if (packageName == Fold8Ce.BUILDER_PACKAGE) Fold8Ce.prepareSupport(storage, filesDir)
+                exe
+            }
             mainHandler.post {
                 if (isFinishing || isDestroyed) return@post
                 verifyingExe = false

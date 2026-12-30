@@ -91,6 +91,19 @@ fun main(args: Array<String>) {
         check(dst.createNewFile())
     }
     fun has(episode: Int) = Fold8Ce.checkAssets(game, episode).startsWith("OK:")
+    val internal = File(root, "internal")
+    val support = File(root, "support")
+    reject("original Social Club") { Fold8Ce.prepareSupport(root, internal) }
+    check(!internal.exists())
+    Files.createSymbolicLink(support.toPath(), root.toPath())
+    reject("Redirected support") { Fold8Ce.prepareSupport(root, internal) }
+    check(support.delete() && support.mkdir())
+    val wrong = File(support, "wrong.dll")
+    wrong.writeBytes(ByteArray(1_586_152))
+    reject("original Social Club") { Fold8Ce.prepareSupport(root, internal) }
+    check(!internal.exists() && wrong.length() == 1_586_152L)
+    println("PASS: missing, redirected and invalid Social Club inputs leave private storage untouched")
+
     reject("unavailable") { Fold8Ce.gameDir(null) }
     Files.createSymbolicLink(game.toPath(), root.toPath())
     reject("Redirected") { Fold8Ce.gameDir(root) }

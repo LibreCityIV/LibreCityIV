@@ -7,6 +7,7 @@ import java.security.MessageDigest
 /** Stage 1's CE fingerprint, checked on every launch before handing the same bytes to JNI. */
 internal object Fold8Ce {
     const val PACKAGE = "com.gta4recomp.fold8"
+    const val BUILDER_PACKAGE = "org.librecityiv.android"
     const val LAB_PACKAGE = "$PACKAGE.lab"
     const val MOTION_PACKAGE = "$PACKAGE.motion"
     const val TAG = "GTA4Fold8"
@@ -38,6 +39,48 @@ internal object Fold8Ce {
         val missing = required.filterNot { File(game, it).isFile } + dirs.filterNot { File(game, it).isDirectory }
         if (missing.isNotEmpty()) return "MISSING: " + missing.joinToString()
         return "OK: ${extra ?: "IV"} paths present. SHA-256 checked at launch."
+    }
+
+    // A non-debug installation cannot receive files in its private directory via run-as.
+    // Accept just the original offline runtime, never an entire profile or an arbitrary DLL.
+    private const val SUPPORT_SHA = "b0d37c9cc7b5d47d0d7122c201060422b5b265bd30339f9d56b3e430b5f28372"
+    private const val SUPPORT_SIZE = 1_586_152
+
+    private fun originalSupport(dir: File): Pair<String, ByteArray>? {
+        check(dir.canonicalFile == dir) { "Redirected support directory" }
+        val candidates = dir.listFiles() ?: return null
+        for (file in candidates) {
+            if (!file.name.matches(Regex("[A-Za-z0-9_ .-]{1,120}[.][dD][lL][lL]")) ||
+                file.canonicalFile != file || !file.isFile || file.length() != SUPPORT_SIZE.toLong()) continue
+            val bytes = ByteArray(SUPPORT_SIZE)
+            DataInputStream(file.inputStream()).use {
+                it.readFully(bytes)
+                check(it.read() == -1) { "Support file changed during import" }
+            }
+            val hash = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+            if (hash == SUPPORT_SHA) return Pair(file.name, bytes)
+        }
+        return null
+    }
+
+    fun prepareSupport(externalFiles: File?, internalFiles: File) {
+        val dest = File(internalFiles.canonicalFile, "gta4_docs/Rockstar Games/Social Club")
+        if (originalSupport(dest) != null) return
+        val source = File(checkNotNull(externalFiles) { "App storage unavailable" }.canonicalFile, "support")
+        val (name, bytes) = checkNotNull(originalSupport(source)) {
+            "Copy the original Social Club DLL to $source and retry."
+        }
+        check(dest.mkdirs() || dest.isDirectory) { "Cannot create support directory" }
+        check(dest.canonicalFile == dest) { "Redirected support directory" }
+        val target = File(dest, name)
+        check(!target.exists() && target.canonicalFile == target) { "Conflicting support file" }
+        val tmp = File.createTempFile("runtime-", ".tmp", dest)
+        try {
+            tmp.outputStream().use { it.write(bytes); it.fd.sync() }
+            java.nio.file.Files.move(tmp.toPath(), target.toPath())
+        } finally {
+            tmp.delete()
+        }
     }
 
     fun verifiedExe(externalFiles: File?): ByteArray {
