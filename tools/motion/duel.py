@@ -298,7 +298,7 @@ def player_preview(paths, out, size, street, opponent, guard_motion=0):
 
 def run(config, host, out, trial, drill, after_block=False, profile=None, *, adaptive=False,
         street=None, opponent="factory", wave=False, left_only=False, city_mode=None,
-        hold_lock=False, guard_motion=0, layer=None, mod_pack=None, watch=None):
+        hold_lock=False, guard_motion=0, layer=None, mod_pack=None, watch=None, sunset=False):
     bench.require("GTA4_MAC_MANUAL" not in os.environ, "unset GTA4_MAC_MANUAL")
     bench.require(not out.is_symlink(), "use a new directory")
     out = out.resolve()
@@ -317,6 +317,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
                   "unknown street take")
     bench.require(drill != "play" or (street and not wave), "use --input play with --street and no --wave")
     city = drill in CITY_LIMITS
+    bench.require(not sunset or drill in ("sign", "stride"), "use --sunset for a dry sign or stride take")
     bench.require(not hold_lock or (street and drill != "play" and not city),
                   "hold LT only in a scripted street fight")
     bench.require(not guard_motion or (guard_motion in (1, 2, 3) and street and not city and
@@ -333,7 +334,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     bench.require(not any(k in os.environ for k in ("GTA4_MAC_STREET", "GTA4_MAC_WAVE", "GTA4_MAC_MODS",
                                                    "GTA4_MAC_LEFT_ONLY", "GTA4_MAC_DUEL_OPPONENT",
                                                    "GTA4_MAC_CITY", "GTA4_MAC_CITY_MODE",
-                                                   "GTA4_MAC_HOLD_LOCK", "GTA4_MAC_GUARD_MOTION", "FOLD_MOD_WATCH")),
+                                                   "GTA4_MAC_HOLD_LOCK", "GTA4_MAC_GUARD_MOTION",
+                                                   "GTA4_MAC_SUNSET", "FOLD_MOD_WATCH")),
                   "choose street options on the command line")
     if watch is not None:
         city_mods.watch_name(watch)
@@ -365,6 +367,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         inputs.update(layer=layer, pack=pack)
     if city:
         inputs["city_mode"] = city_mode
+        inputs["sunset"] = sunset
     if watch:
         inputs["member"] = watch
     if same_sample:
@@ -376,6 +379,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         environment["GTA4_MAC_MODS"] = str(mod_pack.resolve())
     if watch:
         environment["FOLD_MOD_WATCH"] = watch
+    if sunset:
+        environment["GTA4_MAC_SUNSET"] = "1"
     environment["GTA4_MAC_DUEL_OPPONENT"] = opponent
     if hold_lock:
         environment["GTA4_MAC_HOLD_LOCK"] = "1"
@@ -409,6 +414,10 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
             meta["member"] = city_mods.selection(log, watch)
         events = iv_trial.parse(log.splitlines())
         if city:
+            if sunset or events["city_light"]:
+                light, = events["city_light"]
+                expected = ("17", "49", "1") if sunset else ("21" if drill == "rain" else "14", "49", "4")
+                bench.require((light["hour"], light["minute"], light["weather"]) == expected, "wrong city light")
             summary = city_result(events, street, drill, city_mode)
             first = int(events["city_start"][0]["host_frame"])
             last = int(events["city_end"][0]["host_frame"])
@@ -454,6 +463,7 @@ if __name__ == "__main__":
     p.add_argument("--layer", choices=city_mods.LAYERS, help="content and gameplay comparison")
     p.add_argument("--mod-pack", type=Path, help="verified city_mods.py pack for Enhanced or Remake")
     p.add_argument("--watch-member", help="observe one CE archive member at both ends of a city take")
+    p.add_argument("--sunset", action="store_true", help="sunny 17:49 control for a dry street")
     p.add_argument("--guard", action="store_true")
     p.add_argument("--after-block", action="store_true", help="enable player replies in the action table")
     p.add_argument("--profile", choices=["stock", *guard.TABLES, "contact", "early-cover"],
@@ -478,7 +488,7 @@ if __name__ == "__main__":
                        args.guard, args.input, args.after_block, args.profile, adaptive=args.adaptive,
                        street=args.street, opponent=args.opponent, wave=args.wave, left_only=args.left_only,
                        city_mode=args.city_mode, hold_lock=args.hold_lock, guard_motion=args.guard_motion,
-                       layer=args.layer, mod_pack=args.mod_pack, watch=args.watch_member)
+                       layer=args.layer, mod_pack=args.mod_pack, watch=args.watch_member, sunset=args.sunset)
         print(json.dumps(observed, indent=2))
     except (OSError, ValueError, RuntimeError, KeyError, TypeError, IndexError, subprocess.SubprocessError) as error:
         p.error(str(error))

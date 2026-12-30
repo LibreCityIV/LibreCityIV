@@ -4,10 +4,28 @@
 #include "../motion/ce_stride.h"
 #include "fold8_visual_sign.h"
 
+#ifdef GTA4_MAC_MODS
+#include <libproc.h>
+#include <sys/resource.h>
+#include <unistd.h>
+
+/* Sample the local process only. CPU across all threads and sampled
+ * physical footprint include capture overhead, not GPU duration. */
+static void city_usage(uint32_t ms) {
+    struct rusage a;
+    struct rusage_info_v0 b;
+    if (getrusage(RUSAGE_SELF,&a) || proc_pid_rusage(getpid(),RUSAGE_INFO_V0,(rusage_info_t *)&b)) return;
+    unsigned long long us=(a.ru_utime.tv_sec+a.ru_stime.tv_sec)*1000000ull+
+                          a.ru_utime.tv_usec+a.ru_stime.tv_usec;
+    PASS953_LOG("city_usage ms=%u cpu_us=%llu footprint=%llu",
+                ms,us,(unsigned long long)b.ri_phys_footprint);
+}
+#endif
+
 enum { CITY_STRIDE=1, CITY_SIGN=2, CITY_RAIN=3 };
 static struct fold_city {
     int scene, mode, run, task;
-    uint32_t began, previous;
+    uint32_t began, previous, usage;
     float x,y,z;
 } city;
 
@@ -115,6 +133,12 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
 #endif
     }
     const uint32_t t=ms-city.began;
+#ifdef GTA4_MAC_MODS
+    if (!city.usage || ms-city.usage>=1000 || t>=15000) {
+        city_usage(ms);
+        city.usage=ms;
+    }
+#endif
     if (city.scene==CITY_STRIDE) {
         city_stride(t,duel.across);
         int safe=FD(IS_PLAYER_CONTROL_ON,s->id) && !FD(IS_PED_RAGDOLL,s->ped) &&
