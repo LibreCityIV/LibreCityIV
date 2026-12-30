@@ -135,11 +135,26 @@ static uint32_t fold_warn_text(uint32_t key, unsigned *sources) {
     return 0;
 }
 
+/* IV's Russian GXT uses font indices even in 16-bit cells. Resolve
+ * the five stock labels in the current main bank, without decoding,
+ * caching guest pointers across polls, or assuming a locale. */
+static void fold_warn_words(struct fold_drive_call *d, uint32_t words[5]) {
+    static const char keys[5][16]={"CP_NAV_MENU","CP_NAV_SELECT","CP_OPT_PBOOK",
+                                   "CONT_F1","CP_NAV_CALL"};
+    for (unsigned i=0;i<5;i++) {
+        unsigned bank=0;
+        memcpy(GTA4_PTR(d->ctx+112),keys[i],16);
+        uint32_t p=fold_warn_text(FD(GET_HASH_KEY,d->ctx+112),&bank);
+        words[i]=bank==UI_MAIN && fold_trip_readable(p,40) && rd16(p) ? p : 0;
+    }
+}
+
 /* 012DAD40 renders the translated label at +48, then substitutes wide
  * strings (+58) and literal slots (+74) through 0128B560 and 012DB8C0.
  * Only accept a whole word or one complete ~a~/~e~ substitution. Never
  * search arbitrary arguments for a name, or log text, keys or hashes. */
-static unsigned fold_warn_label(struct fold_drive_call *d, uint32_t q, unsigned *sources) {
+static unsigned fold_warn_label(struct fold_drive_call *d, uint32_t q,
+                                const uint32_t words[5], unsigned *sources) {
     if (!memchr(GTA4_PTR(q+0x48),0,16)) return 0;
     uint32_t p=fold_warn_text(FD(GET_HASH_KEY,q+0x48),sources);
     if (!fold_trip_readable(p,8)) {*sources|=UI_MISSING;return 0;}
@@ -157,21 +172,30 @@ static unsigned fold_warn_label(struct fold_drive_call *d, uint32_t q, unsigned 
             *sources|=UI_SLOT;
         } else {*sources|=UI_FORMAT;return 0;}
     }
-    uint16_t word[20]={0};
-    if (!fold_trip_readable(p,sizeof(word))) {*sources|=UI_MISSING;return 0;}
-    for (unsigned j=0;j<20;j++) {
-        uint16_t c=rd16(p+2*j);
-        word[j]=((c>='A' && c<='Z') || (c>=0x410 && c<=0x42f)) ? c+32 : c;
-        if (!c) break;
+    if (!fold_trip_readable(p,40)) {*sources|=UI_MISSING;return 0;}
+    unsigned match=0;
+    for (unsigned i=0;i<5;i++) if (words[i]) {
+        for (unsigned j=0;j<40;j+=2) {
+            uint16_t c=rd16(p+j);
+            if (c!=rd16(words[i]+j)) break;
+            if (!c) {
+                if (match) return 0;
+                match=1u<<i;
+                break;
+            }
+        }
     }
-#define MATCH(w) (!memcmp(word,u##w,sizeof(u##w)))
-    if (MATCH("menu") || MATCH("меню")) return UI_MENU;
-    if (MATCH("select") || MATCH("выбрать") || MATCH("выбор")) return UI_SELECT;
-    if (MATCH("phonebook") || MATCH("телефонная книга") || MATCH("контакты")) return UI_BOOK;
-    if (MATCH("roman") || MATCH("роман")) return UI_ROMAN;
-    if (MATCH("call") || MATCH("вызов") || MATCH("позвонить")) return UI_CALL;
-#undef MATCH
-    return 0;
+    return match;
+}
+
+/* CE 011FC4C0 allocates the VM globals, 011FDB49 indexes them in
+ * words. IV-SDK's base-game phone state is global 91. A wrong layout
+ * must not enable an input or expose unrelated script data. */
+static unsigned fold_warn_page(void) {
+    uint32_t p=rd32(GVA(0x02249B3Cu));
+    if (rd32(GVA(0x02249B38u))<=91 || !fold_trip_readable(p,92*4)) return 0;
+    uint32_t page=rd32(p+91*4);
+    return page>=1000 && page<=1029 ? page : 0;
 }
 
 /* 012D92B0 resets all 256 entries each tick. 012DAD40 consumes them
@@ -184,7 +208,8 @@ static void fold_warn_menu(struct fold_drive_call *d, uint64_t now) {
         fold_drive_fail("warn-screen");return;
     }
     uint32_t tick=rd32(GVA(0x01B761C0u)), contact=0;
-    unsigned ui=0, labels=0, phone=0, sources=0;
+    unsigned ui=0, labels=0, phone=0, sources=0, page=fold_warn_page();
+    uint32_t words[5];
     int fresh=tick==rd32(GVA(0x01B03604u)) && tick!=story.warn.tick;
     if (active && fresh) {
         story.warn.tick=tick;
@@ -194,13 +219,14 @@ static void fold_warn_menu(struct fold_drive_call *d, uint64_t now) {
         wr32(out,UINT32_MAX);
         FD(STORY_PHONE_RENDER,out);
         target=rd32(out);
+        fold_warn_words(d,words);
         for (unsigned i=0;i<count;i++) {
             uint32_t q=GVA(0x01B7E5B0u)+i*0x7c, render=rd32(q+0xc);
             if (render==rd32(hud+0x540) || !rd8(q+0x48)) continue;
             ++labels;
             if (target==UINT32_MAX || render!=target) continue;
             ++phone;
-            unsigned label=fold_warn_label(d,q,&sources);
+            unsigned label=fold_warn_label(d,q,words,&sources);
             if (!label) continue;
             if (label==UI_ROMAN && contact) {
                 fold_drive_fail("warn-ambiguous");return;
@@ -210,19 +236,21 @@ static void fold_warn_menu(struct fold_drive_call *d, uint64_t now) {
         }
     }
     if (s->error) return;
-    uint32_t screen=ui|(active<<8)|(fresh<<9)|(!!labels<<10)|(!!phone<<11)|(sources<<12);
+    uint32_t screen=ui|(active<<8)|(fresh<<9)|(!!labels<<10)|(!!phone<<11)|(sources<<12)|(page<<18);
     if (screen!=story.warn.screen) {
         if ((screen^story.warn.screen)&0xfff) s->stable=0;
         story.warn.screen=screen;
 #if defined(__ANDROID__)
         __android_log_print(ANDROID_LOG_INFO,"FoldDrive",
-            "warn2 screen=%u phase=%d entries=%u labels=%u active=%u fresh=%d phone=%u sources=%u",
-            ui,story.phase,count,labels,active,fresh,phone,sources);
+            "warn2 screen=%u phase=%d entries=%u labels=%u active=%u fresh=%d phone=%u sources=%u page=%u",
+            ui,story.phase,count,labels,active,fresh,phone,sources,page);
 #endif
     }
     unsigned expected=story.phase==PHONE_UP ? UI_MENU :
                       story.phase==PHONE_MENU ? UI_BOOK|UI_SELECT : UI_ROMAN|UI_CALL;
-    if ((ui&expected)!=expected || (story.phase!=PHONE_BOOK && (ui&(UI_CALL|UI_ROMAN))) ||
+    unsigned wanted=story.phase==PHONE_UP ? 1002 : story.phase==PHONE_MENU ? 1011 : 1012;
+    if (page!=wanted || (ui&expected)!=expected ||
+        (story.phase!=PHONE_BOOK && (ui&(UI_CALL|UI_ROMAN))) ||
         (story.phase==PHONE_UP && (ui&(UI_BOOK|UI_SELECT)))) {
         s->stable=0;return;
     }
@@ -233,7 +261,7 @@ static void fold_warn_menu(struct fold_drive_call *d, uint64_t now) {
         uint32_t q=GVA(0x01B7E5B0u)+i*0x7c;
         if (q==contact || rd32(q+0xc)!=target || !rd8(q+0x48) ||
             rd32(q+0x40)!=rd32(contact+0x40)) continue;
-        if (!fold_warn_label(d,q,&sources)) {fold_drive_fail("warn-contacts");return;}
+        if (!fold_warn_label(d,q,words,&sources)) {fold_drive_fail("warn-contacts");return;}
     }
     if (s->error || ++s->stable<2 || now-story.since<300) return;
     story.warn.render=target;

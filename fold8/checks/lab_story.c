@@ -44,7 +44,8 @@ static enum skip_trial fast;
 static unsigned tap;
 enum { ORDINARY, WARN, TRAFFIC_ONLY, EMPTY_SEATS, OTHER_UI, HUD_ONLY, NO_TONE, RING_AGAIN,
        OTHER_VOICE, NO_RETURN, UP_GAP, TWO_ROWS, STALE_MENU, CAR_JUMP, PHONE_BANK,
-       OTHER_TARGET, SHADOWED, SLOT_OVERFLOW, FOREIGN_NAME, COMPOSITE };
+       OTHER_TARGET, SHADOWED, SLOT_OVERFLOW, FOREIGN_NAME, COMPOSITE,
+       SHORT_GLOBALS, WRONG_PAGE, WRONG_LOCALE };
 static unsigned warning, presses, selected;
 enum { ORIGINAL, BACK_OK, HIDDEN, WRONG_OWNER, FAR_AWAY, EARLY_WIN, LOST_CONTROL,
        RIDER_GONE, NEW_TASK, WENT_DARK, MID_WIN, NO_WIN, FAILED, STILL_MARKED };
@@ -356,6 +357,27 @@ static void display(unsigned i, const uint16_t *value) {
     do {wr16(dst,*value);dst+=2;} while (*value++);
 }
 
+/* Synthetic main-bank words. Neither the odd font cells nor the
+ * passenger label require a real locale or game data in the test. */
+static void phone_words(void) {
+    uint32_t g=0x1afbff0,t=DICT+0x800,n=rd32(g+4);
+    if (n) memcpy(GTA4_PTR(t),GTA4_PTR(rd32(g)),8*n);
+    else wr32(g+8,DICT+0x200);
+    static const char *names[]={"CP_NAV_MENU","CP_NAV_SELECT","CP_OPT_PBOOK",
+                                "CONT_F1","CP_NAV_CALL","other"};
+    static const uint16_t values[][16]={u"\x0081\x009b\x00d4",u"Select",u"Phonebook",
+                                        u"Passenger",u"Call",u"~1~"};
+    for (unsigned i=0;i<6;i++) {
+        uint32_t key=gta4_at_string_hash(names[i],0),p=DICT+0x900+i*32,j=n++;
+        while (j && rd32(t+8*j-4)>key) {
+            memcpy(GTA4_PTR(t+8*j),GTA4_PTR(t+8*j-8),8);--j;
+        }
+        wr32(t+8*j,p-rd32(g+8));wr32(t+8*j+4,key);
+        memcpy(GTA4_PTR(p),values[i],32);
+    }
+    wr32(g,t);wr32(g+4,n);
+}
+
 static void lookout(unsigned elapsed) {
     if (elapsed<4000) return;
     if (elapsed==4000) {
@@ -392,12 +414,15 @@ static void lookout(unsigned elapsed) {
     }
     if (!presses) return;
     wr32(PHONE_THREAD+12,1);
+    wr32(0x2249b38,warning==SHORT_GLOBALS ? 91 : 92);wr32(0x2249b3c,DICT+0xa00);
+    wr32(DICT+0xa00+91*4,presses==1 ? 1002 : presses==2 ? 1011 :
+                         warning==WRONG_PAGE ? 1013 : 1012);
     wr32(0x1b1d804,DICT);wr32(DICT+0x540,1);
     wr32(0x1b761c0,frames);wr32(0x1b03604,frames+(warning==STALE_MENU));
     wr32(0x1b6b230,presses==1 ? 1 : 2);
     if (presses==1) {
-        display(0,warning>=PHONE_BANK ? u"МЕНЮ" : u"Menu");
-        if (warning>=PHONE_BANK) {
+        display(0,u"\x0081\x009b\x00d4");
+        if (warning==WARN || warning>=PHONE_BANK) {
             wr32(0x1b6b230,6);
             for (unsigned i=1;i<6;i++) {
                 uint32_t q=0x1b7e5b0+i*0x7c;
@@ -407,7 +432,8 @@ static void lookout(unsigned elapsed) {
     }
     else if (presses==2) {display(0,u"Select");display(1,u"Phonebook");}
     else if (presses==3) {
-        display(0,u"Call");display(1,warning==OTHER_UI || warning==FOREIGN_NAME ? u"Other" : u"Roman");
+        display(0,u"Call");display(1,warning==OTHER_UI || warning==FOREIGN_NAME ? u"Other" :
+                                   warning==WRONG_LOCALE ? u"Roman" : u"Passenger");
         if (warning==TWO_ROWS) {
             wr32(0x1b6b230,3);
             uint32_t row=0x1b7e5b0+0x7c;
@@ -426,6 +452,7 @@ static void lookout(unsigned elapsed) {
             wr32(VEHICLE+0xf5c,OTHER);wr8(OTHER+0x26c,4);wr32(OTHER+0xb30,VEHICLE);
         }
     }
+    if (presses<=3) phone_words();
 }
 
 static void incoming(void) {
@@ -687,8 +714,9 @@ static void attempt(enum trial_story mode, const char *result) {
         if (warning) assert(presses==(warning==TRAFFIC_ONLY || warning==EMPTY_SEATS || warning==CAR_JUMP ? 0 :
                                     warning==HUD_ONLY || warning==UP_GAP || warning==STALE_MENU ||
                                     warning==OTHER_TARGET || warning==SHADOWED || warning==SLOT_OVERFLOW ||
-                                    warning==COMPOSITE ? 1 :
-                                    warning==OTHER_UI || warning==TWO_ROWS || warning==FOREIGN_NAME ? 3 : 4));
+                                    warning==COMPOSITE || warning==SHORT_GLOBALS ? 1 :
+                                    warning==OTHER_UI || warning==TWO_ROWS || warning==FOREIGN_NAME ||
+                                    warning==WRONG_PAGE || warning==WRONG_LOCALE ? 3 : 4));
         if ((mode==RIDE && transition<=LOAD) || (mode==DROP && phone<=SWAPPED && fast<STALE_SKIP &&
             (warning<=WARN || warning==PHONE_BANK) && back<=BACK_OK)) {
             f=fopen("fold-drive.csv","r");
@@ -921,6 +949,9 @@ int main(void) {
     warning=SLOT_OVERFLOW;attempt(DROP,"FAIL warn-no-menu\n");
     warning=FOREIGN_NAME;attempt(DROP,"FAIL warn-no-roman\n");
     warning=COMPOSITE;attempt(DROP,"FAIL warn-no-menu\n");
+    warning=SHORT_GLOBALS;attempt(DROP,"FAIL warn-no-menu\n");
+    warning=WRONG_PAGE;attempt(DROP,"FAIL warn-no-roman\n");
+    warning=WRONG_LOCALE;attempt(DROP,"FAIL warn-no-roman\n");
     warning=PHONE_BANK;fast=ACKNOWLEDGE;phone=PICK;
     back=BACK_OK;attempt(DROP,"OK Roman2 passed 253=2 254=3 ");
     warning=WARN;attempt(DROP,"OK Roman2 passed 253=2 254=3 ");
