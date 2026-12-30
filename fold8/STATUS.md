@@ -34,6 +34,13 @@ Host replay of 14 High 2040×1540 frames. Following texture identity from MRT sl
 
 A direct R8 UNORM substitution can change this predicate. Storing 128/255 in R16F gives a product of 127.998046875 and a true result. At byte precision it gives 128, then zero and false. This is the only such change for the 256 byte-derived test inputs. Nearest-byte conversion of all half values in [0,1] changed 111 decisions. Four earlier road buffers had no positive examples and no discrepancy. No game regression was measured. Like the [stencil mismatch](#lab-s8-mismatch), it rules out a blanket substitution. Internal full-size attachments already reported UBWC in both of the [two recent drives](#lab-gmem-clear). The flag does not measure memory traffic.
 
+<a id="host-live-skin"></a>
+## 30 December 2026 · Compare current temperatures and retain conservative peaks
+
+[Android reports cached temperatures separately from current HAL values](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/services/core/java/com/android/server/power/ThermalManagerService.java#814). On the [two completed road controls](#lab-mini-road), the higher reading at launch was 37.9 °C in both. The current readings were 34.8 and 31.0, still 36.8 and 34.5 at the start of display measurement. Previously the offline comparison used the higher reading for both purposes, masking a 3.8 °C difference.
+
+Host fix `a7c94aa` reads current endpoints when available. It keeps both readings for peak checks. Legacy input remains readable. Native matching and GPU policy selection reject mixed sources. No phone guard changes. Checked 7,136 samples across ten earlier drives with every peak unchanged. 40 targeted, 74 quick and 767/770 extended tests passed, three private skips. Native checks passed. The [road estimate](#lab-mini-road) used within-process switches. Do not treat the two launches as a matched heat comparison.
+
 <a id="lab-ready-256"></a>
 ## 30 December 2026 · A fresh Turnip buffer reaches the draw stream off the command thread
 
