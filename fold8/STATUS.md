@@ -11,6 +11,13 @@ The [timed control](#lab-lit-cost) skipped 403,741,100 of 564,081,797 submitted 
 
 Mac ARM64 only. Compared a range test and four-register NEON masks to the original mirror. State, valid and dirty bits and counters matched in 6,000 ASan/UBSan examples including aliases. With about 71% of registers unchanged, four-register calls with scattered changes took 5.40 ns for NEON and 5.31 ns for a range test against 4.25 ns for the original. Sixteen-register calls with whole-range repeats favored NEON at 8.98 vs 14.45 ns. Synthetic inputs do not establish the distribution on the phone. Keep the existing setter until the workload justifies bypassing an entire update or specializing long ranges.
 
+<a id="lab-shadow-merge"></a>
+## 30 December 2026 · Two opt-in High clears on the Core branch
+
+Local merge `c76d963` of `b1d7a40` extends the Lab recipe only. Count R32 and Z24S8 independently. No pending pair survives an intervening operation. A possible stencil write or interop retires the known zero even if a diagnostic flag changes. The counters alone cannot prove paired execution. Leave the defaults unchanged. Disable the two markers or revert the merge to remove the path.
+
+Host only. 74 quick, 764/767 extended and native checks passed with three private skips. 15 targeted shader checks. Offline Lab build with the separately trained lift and entity-link probe, APK SHA-256 `af082538dd38ec2fd04221943ca058d4eb3bc53ff7a52a6978d587d73ff0f182`. This package was not installed. [R32 readback](#lab-clear-proof), [depth and stencil readback](#lab-z-proof) and [the long drive](#lab-sz-heat) belong to earlier isolated builds. Recheck the combined recipe and actual counts on the isolated device before promotion.
+
 <a id="lab-selected-training"></a>
 ## 30 December 2026 · Training the selected compiler groups
 
