@@ -141,26 +141,30 @@ struct Catalog {
                 }
             }
         }
-        // SYSTEMMEM can be reused. Consume the observations even on failure
-        // or with an unknown destination. Nothing persists across transfers.
+        // The native call consumes the dirty box *after* begin. A competing
+        // upload could otherwise look complete even after its data was
+        // consumed by this call. Reopen only after a matched finish.
         if (si!=textures.end()) {
             auto &a=si->second;
             ++a.writer;
-            if (a.pool==2 && !a.refused) {
-                a.begun=a.copied=a.done=a.opaque=0;
-                for (auto &v:a.values) v=0;
-            } else a.refused|=OtherWriter;
+            a.refused|=q.dst ? Updating : OtherWriter;
         }
         return q;
     }
     void finish(const Move &q,bool ok) {
         if (!q.dst) return;
         auto si=textures.find(q.src),di=textures.find(q.dst);
+        bool clean=false;
+        if (si!=textures.end() && si->second.generation==q.sourceId) {
+            auto &a=si->second;
+            clean=a.refused==Updating && a.writer==q.writer;
+            a.refused=clean ? 0u : (a.refused&~Updating)|Overlap;
+            a.begun=a.copied=a.done=a.opaque=0;
+            for (auto &v:a.values) v=0;
+        }
         if (di==textures.end() || di->second.generation!=q.targetId) return;
         auto &t=di->second;
-        if (t.refused!=Updating || t.moves!=1 || si==textures.end() ||
-            si->second.generation!=q.sourceId || si->second.writer!=q.writer)
-            t.refused|=Overlap;
+        if (!clean || t.refused!=Updating || t.moves!=1) t.refused|=Overlap;
         if (!ok) t.refused|=CopyFailed;
         t.refused&=~Updating;
         if (t.refused) return;
