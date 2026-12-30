@@ -12,8 +12,11 @@ runtime feature. Do not copy game inputs, translated code or recordings into Git
 ## Reviewing matched street clips
 
 Use the [local comparison page](view/compare.html) *after* collecting the
-first impression. It uses the browser's video player, stepping by 1/30 s
-on the paused 30 fps exports. Keys 1 and 2 keep the same clip time when
+first impression. Cues and links select the nearest frame on paused 30 fps
+exports. A cue printed as 3.03 s selects frame 91, counting from zero.
+Check the presented frame with `requestVideoFrameCallback`. A value of
+`video.currentTime` close to the cue can still show the preceding frame.
+Keys 1 and 2 keep the same clip time when
 switching sides. Align the exported clips to an event first. Derive each
 cue from the captured frame times and the trim, since the guest clock and
 the delivered video do not start together. Keep the original questionnaire
