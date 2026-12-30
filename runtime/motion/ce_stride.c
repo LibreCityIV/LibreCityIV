@@ -625,7 +625,8 @@ int gta4_stride_receive(uint32_t player, uint32_t actor, uint32_t result,
 static const uint32_t hit_cross_r = 0x027479cau;
 static const uint32_t hit_hook_l = 0xbfeb0ffbu, hit_hook_r = 0x41b7e5cdu;
 static const uint32_t hit_upper_l = 0xc9a8d740u, hit_upper_r = 0x94a590b3u;
-static const uint32_t hit_shove_front = 0x5ce748e1u, lowblow_r = 0x5f7c662eu;
+static const uint32_t cross_r = 0x9c896fefu, lowblow_l = 0xe6068078u, lowblow_r = 0x5f7c662eu;
+static const uint32_t hit_shove_front = 0x5ce748e1u;
 static const uint32_t hit_lowblow_l = 0x93ea53dbu;
 
 static int blend_hit(uint32_t task, uint32_t attacker, uint32_t expected) {
@@ -669,7 +670,7 @@ int gta4_stride_jab_target(uint32_t player, uint32_t actor, uint32_t task,
 uint32_t gta4_stride_trade(uint32_t own, uint32_t other, unsigned h, unsigned k,
                            unsigned previous_h, unsigned previous_k) {
     if (h <= 99 || k <= 99 || h >= previous_h || k > previous_k) return 0;
-    if (own == 0x9c896fefu && other == tough_cross_r)
+    if (own == cross_r && other == tough_cross_r)
         return k == previous_k ? hit_cross_r : own; /* interrupted cross or both hit */
     if (k == previous_k) {
         /* Player only. Return the expected reaction, never the NPC's swing.
@@ -701,7 +702,7 @@ int gta4_stride_trade_start(uint32_t player, uint32_t actor, uint32_t task,
         /* Pre-combat only. The new task still has to name this attacker. */
         target = 0;
         hit = trade == shove_tough ? hit_shove_front : trade == tough_jab ? 0x320c2c27u : hit_cross_r;
-    } else if (trade == 0x9c896fefu) hit = hit_cross_r;
+    } else if (trade == cross_r) hit = hit_cross_r;
     else if (trade == 0x31f6bfedu) hit = actor == player ? hit_upper_r : hit_hook_r;
     else if (actor == player && trade == lowblow_r) hit = hit_shove_front;
     else if (actor == player && (trade == hit_upper_r || trade == hit_upper_l ||
@@ -721,7 +722,10 @@ void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags) {
     /* A task has to start while observed. A held block, a pre-existing
      * reaction or a repeated tick is not a new impact. */
     const int jab = result == 0xc43ca0e8;
-    const int opening = jab || result == 0xe015df2bu; /* Block_High_Intro */
+    /* Both straights, both body punches and Block_High_Intro start
+     * at zero weight and take 125 ms to blend in. */
+    const int opening = jab || result == cross_r || result == lowblow_l ||
+                        result == lowblow_r || result == 0xe015df2bu;
     const int low_hit = result == hit_lowblow_l;
     uint64_t value = 0;
     flags &= ~GTA4_GUARD_RECEIVE;
@@ -731,8 +735,7 @@ void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags) {
         guard.skel = fresh ? 0 : start_guard(ped, result, flags);
         guard.start = ms;
         guard.offhand = 0;
-        /* Jab and high block start at zero weight. Finish a visible
-         * running stop from its last sample before the contact. */
+        /* Finish a visible running stop from its last sample. */
         if ((opening || low_hit) && (flags & GTA4_GUARD_ENTRY) && ped &&
                 walking.ped == ped && walking.skel &&
                 ms-walking.ms < 100 && range_ok(ped, 0x7b8, GTA4_PROT_READ) &&
@@ -742,8 +745,8 @@ void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags) {
             /* A step under LT can leave the forearm partway down. */
             if ((last >> 32) == (walking.skel | ARMS) &&
                     (last & (READY | 3u)) == (READY | OFFHAND)) {
-                /* Hold through the zero-weight entry. Jab and high block
-                 * blend at 8/s. Yield to the low hit on its first update. */
+                /* Hold through the zero-weight entry. Yield to an
+                 * incoming low hit on its first update. */
                 guard.skel = walking.skel;
                 guard.duration = low_hit ? 1 : 125;
                 guard.offhand = READY;
