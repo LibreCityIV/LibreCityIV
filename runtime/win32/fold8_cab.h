@@ -4,6 +4,7 @@
 enum fold_cab_native {
     FD_CAB_BLIP_TYPE = 0x0151C7C0, /* 6A9E5CE5 */
     FD_CAB_BLIP_CAR = 0x0151C720, /* 566D04C2 */
+    FD_CAB_DISPLAY = 0x0151C700, /* 1B731C3F */
     FD_CAB_MISSION = 0x01556660, /* 7A422E14 */
     FD_CAB_PASSENGER = 0x01555CF0, /* 5E756B51 */
     FD_CAB_MODEL = 0x0152EF50, /* 0A3D60CE */
@@ -41,6 +42,13 @@ static uint32_t fold_cab_blip(struct fold_drive_call *d, uint32_t type, float *g
         uint32_t b=rd32(GVA(0x01B1F6F8u)+slot*4);
         if (!fold_trip_readable(b,0x4c) || !rd8(b+8) || rd16(b)!=(h>>16) ||
             rd32(b+4)!=h || FD(CAB_BLIP_TYPE,h)!=type) continue;
+        if (story.phase>=RETURNED) {
+            /* A hidden coordinate is still returned by GET_BLIP_INFO_ID_TYPE.
+             * 01522150 reads display at +4c. Require a radar blip. */
+            if (!fold_trip_readable(b,0x50)) {fold_drive_fail("back-display");return 0;}
+            uint32_t display=FD(CAB_DISPLAY,h);
+            if (display!=2 && display!=4) continue;
+        }
         if (found) {fold_drive_fail("cab-ambiguous");return 0;}
         found=h;
         /* 0151F680 reads live coordinates at +30. The car-index
@@ -48,6 +56,13 @@ static uint32_t fold_cab_blip(struct fold_drive_call *d, uint32_t type, float *g
         if (goal) for (int j=0;j<3;j++) goal[j]=rdf32(b+0x30+j*4);
     }
     return found;
+}
+
+/* Removal from one thread's list alone does not retire the handle.
+ * Check the original generation as in 012914F0 and 015222E0. */
+static int fold_cab_retired(uint32_t h) {
+    uint32_t b=rd32(GVA(0x01B1F6F8u)+(h&65535)*4);
+    return !b || (fold_trip_readable(b,9) && (rd16(b)!=(h>>16) || !rd8(b+8)));
 }
 
 /* 00E29D20 and 00E47020 assume the index or the pointer is already
@@ -137,6 +152,7 @@ static void fold_cab_release(struct fold_drive_call *d) {
 }
 
 #include "fold8_warn.h"
+#include "fold8_return.h"
 
 /* Observe the first incoming call only after the verified exit.
  * 01338E00 -> 01382C60 writes the player ringtone, 01338E20 resets it
@@ -174,7 +190,8 @@ static void fold_cab_phone(struct fold_drive_call *d, uint64_t now, uint32_t pla
                 FD(IS_VEHICLE_ON_ALL_WHEELS,s->car)) {
                 if (++s->stable>=3) {
                     story.phase=RETURNED;
-                    s->story_result="return";
+                    if (s->story==STORY_WARN) s->story_result="return";
+                    else {s->stable=0;s->deadline=now+10000;}
                 }
             } else s->stable=0;
             return;
@@ -234,7 +251,7 @@ static void fold_cab_phone(struct fold_drive_call *d, uint64_t now, uint32_t pla
     } else if (story.phase==ENDED) {
         if (ring) fold_drive_fail("phone-overlap");
         else if (now-story.since>=500) {
-            if (s->story==STORY_WARN) {
+            if (s->story>=STORY_WARN) {
                 story.phase=LOOKOUT;
                 s->deadline=now+60000;
             } else s->story_result="call";
@@ -254,14 +271,24 @@ static void fold_cab_drop(struct fold_drive_call *d, uint64_t now, uint32_t v,
         fold_drive_fail("cab-goal-changed");return;
     }
     float range=fold_drive_distance(s->pos,story.target);
-    if (story.phase==CAB_MOVED) {
+    if (story.phase==CAB_MOVED || story.phase==BACK_MOVED) {
         if (!goal) {fold_drive_fail("cab-goal-lost");return;}
         if (!fold_cab_active(d,0xf)) {fold_drive_fail("cab-task");return;}
         if (range>8.f) {
             if (!s->stopped || fold_drive_distance(s->stop_pos,s->pos)>=23.f) {
                 s->stopped=now;
                 memcpy(s->stop_pos,s->pos,12);
-            } else if (now-s->stopped>78000) fold_drive_fail("cab-stalled");
+            } else if (now-s->stopped>(story.phase==BACK_MOVED ? 30000 : 78000))
+                fold_drive_fail("cab-stalled");
+            return;
+        }
+        if (story.phase==BACK_MOVED) {
+            /* Hand control of the stop to IV. Do not clear any task
+             * after a cut, script cleanup or return of player control. */
+            s->tasked=0;
+            story.phase=DEPOT;
+            s->stable=0;
+            s->deadline=now+45000;
             return;
         }
         story.phase=CAB_STOP;
@@ -274,12 +301,7 @@ static void fold_cab_drop(struct fold_drive_call *d, uint64_t now, uint32_t v,
         !FD(IS_VEHICLE_ON_ALL_WHEELS,s->car) || FD(IS_CAR_WAITING_FOR_WORLD_COLLISION,s->car)) {
         s->stable=0;return;
     }
-    /* No longer listed by Roman2 does not prove removal. Check the
-     * original handle directly as in 012914F0 and 015222E0. */
-    uint32_t b=rd32(GVA(0x01B1F6F8u)+(s->goal&65535)*4);
-    if (b && (!fold_trip_readable(b,9) || (rd16(b)==(s->goal>>16) && rd8(b+8)))) {
-        fold_drive_fail("cab-goal-state");return;
-    }
+    if (!fold_cab_retired(s->goal)) {fold_drive_fail("cab-goal-state");return;}
     uint32_t h=story.roman, out=d->ctx+96;
     if (fold_cab_entity(0,story.rider)!=h || !fold_trip_readable(rd32(story.rider+0x224),0x2ef) ||
         !FD(DOES_CHAR_EXIST,h) || FD(IS_CHAR_DEAD,h) ||
@@ -406,21 +428,33 @@ static int fold_cab_step(struct fold_drive_call *d, uint64_t now, int playing) {
         if (fold_drive_distance(s->previous,s->pos)>1.f+.025f*(now-s->sample)) {
             fold_drive_fail("cab-jump");return -1;
         }
-        if (story.phase>=CAB_LEFT) {
+        if (story.phase>=RETURNED) {
+            if (!control || passenger!=story.roman || fold_cab_entity(0,story.rider)!=story.roman) {
+                fold_drive_fail(control ? "back-rider" : "back-control");return -1;
+            }
+            if (FD(STORY_STAT,253)!=1 || FD(STORY_STAT,254)!=story.failed || s->error) {
+                fold_drive_fail("back-early");return -1;
+            }
+            if (story.phase==RETURNED) {fold_cab_return(d,now);return control;}
+        } else if (story.phase>=CAB_LEFT) {
             fold_cab_phone(d,now,driver,passenger,control);
             return control;
         }
-        if (story.phase>=CAB_MOVED) {
+        if (story.phase>=CAB_MOVED && story.phase!=BACK_DRIVE) {
             fold_cab_drop(d,now,v,passenger,control);
             return control;
         }
         if (!fold_cab_active(d,0xf)) {fold_drive_fail("cab-task");return -1;}
-        if (fold_cab_blip(d,4,NULL)!=s->goal) {fold_drive_fail("cab-goal-lost");return -1;}
+        float target[3];
+        if (fold_cab_blip(d,4,target)!=s->goal ||
+            (story.phase==BACK_DRIVE && !(fold_drive_distance(target,story.target)<1.f))) {
+            fold_drive_fail("cab-goal-lost");return -1;
+        }
         if (story.drive_task && s->speed>=2.f && FD(IS_VEHICLE_ON_ALL_WHEELS,car)) ++s->stable;
         else s->stable=0;
         if (s->stable>=5 && fold_drive_distance(story.anchor,s->pos)>=20.f) {
-            story.phase=CAB_MOVED;
-            if (s->story>=STORY_DROP) s->deadline=now+240000;
+            story.phase=story.phase==BACK_DRIVE ? BACK_MOVED : CAB_MOVED;
+            if (s->story>=STORY_DROP) s->deadline=now+(story.phase==BACK_MOVED ? 180000 : 240000);
             else s->story_result="ride";
         }
     }

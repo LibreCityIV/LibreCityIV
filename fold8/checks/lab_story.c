@@ -45,6 +45,13 @@ static unsigned tap;
 enum { ORDINARY, WARN, TRAFFIC_ONLY, EMPTY_SEATS, OTHER_UI, HUD_ONLY, NO_TONE, RING_AGAIN,
        OTHER_VOICE, NO_RETURN, UP_GAP, TWO_ROWS, STALE_MENU, CAR_JUMP };
 static unsigned warning, presses, selected;
+enum { ORIGINAL, BACK_OK, HIDDEN, WRONG_OWNER, FAR_AWAY, EARLY_WIN, LOST_CONTROL,
+       RIDER_GONE, NEW_TASK, WENT_DARK, MID_WIN, NO_WIN, FAILED, STILL_MARKED };
+static unsigned back, departure, reached;
+enum { PASSED_STAT=0x1c479c8, FAILED_STAT=0x1c479cc, BACK_ICON=0x30003 };
+static const float destination[]={824,-249,15};
+enum { NOT_COLD, COLD, FIRST_SLOT, STAT_CHANGE, ACTIVE_ROMAN, NO_CONTROL, DEAD };
+static unsigned cold;
 enum { WILLARD=0x505, SEDAN=VEHICLE+0x1400, FIRST=0x420000, SECOND=0x421000,
        PHONE_SCRIPT=0x422000, PHONE_THREAD=0x422100, DICT=0x423000 };
 
@@ -171,7 +178,16 @@ void dispatch(CPU *c,uint32_t va) {
         wr32(ret,rd8(0x01c2576f));break;
 #endif
     case FD_IS_INTERIOR_SCENE: wr32(ret,!nav);break;
-    case FD_IS_PLAYER_CONTROL_ON: wr32(ret,!arrived || (phone && now_ms-arrived>=4000));break;
+#ifdef PROBE_STORY
+    case FD_IS_PLAYER_PLAYING: L_01542530(c);return;
+#else
+    case FD_IS_PLAYER_PLAYING: wr32(ret,rd32(INFO+0x4e8)==2);break;
+#endif
+    case FD_IS_CHAR_DEAD: wr32(ret,cold==DEAD);break;
+    case FD_IS_PLAYER_CONTROL_ON:
+        wr32(ret,cold!=NO_CONTROL && !(departure && back==LOST_CONTROL) &&
+             (!reached || now_ms-reached>=800) && (!arrived || (phone && now_ms-arrived>=4000)));
+        break;
 #ifdef PROBE_STORY
     case FD_STORY_PHONE: L_0135BE20(c);return;
     case FD_STORY_LINE: L_0135BBE0(c);return;
@@ -214,13 +230,21 @@ void dispatch(CPU *c,uint32_t va) {
         assert(rd32(a)==HANDLE && rd32(a+4)==CAB && rd32(a+8)==14500);
         entered=now_ms;wr16(BRAIN+0x2ec,0xc);break;
     case FD_TASK_CAR_DRIVE_TO_COORD_NOT_AGAINST_TRAFFIC:
-        assert(entered && !tasks && now_ms>=entered+3900 && flag && instances && !playing);
+        assert(entered && now_ms>=entered+3900 && flag && instances && !playing);
         assert(story.roman==ROMAN && story.boarding==(path==PARTIAL ? ROMAN : 0));
         assert(rd32(a)==HANDLE && rd32(a+4)==CAB && rd32(ctx+4)==11);
-        assert(rdf32(a+8)==1271 && rdf32(a+12)==101 && rdf32(a+16)==36);
         assert(rd32(a+28)==gta4_at_string_hash("rom",0) && rd32(VEHICLE+0xf5c)==OTHER);
+        if (tasks) {
+            assert(back && !departure && presses==4 && now_ms-selected>=5400);
+            assert(!memcmp(GTA4_PTR(a+8),destination,12));
+            assert(rdf32(a+20)==18 && !rd32(a+24) && rd32(a+32)==2 && rdf32(a+36)==3 && !rd32(a+40));
+            departure=now_ms;wr16(BRAIN+0x2ec,0xf);wr32(BRAIN+0x44,0x41d000);break;
+        }
+        assert(rdf32(a+8)==1271 && rdf32(a+12)==101 && rdf32(a+16)==36);
         tasks=now_ms;wr16(BRAIN+0x2ec,0xf);wr32(BRAIN+0x44,0x41c000);break;
 #ifdef PROBE_STORY
+    case FD_STORY_STAT: L_01546380(c);return;
+    case FD_CAB_DISPLAY: L_0151C700(c);return;
     case FD_CAB_BLIP_TYPE: L_0151C7C0(c);return;
     case FD_CAB_BLIP_CAR: L_0151C720(c);return;
     case FD_CAB_MISSION: L_01556660(c);return;
@@ -231,6 +255,8 @@ void dispatch(CPU *c,uint32_t va) {
     case FD_GET_DRIVER_OF_CAR: L_01555E50(c);return;
     case FD_IS_CHAR_SITTING_IN_CAR: L_0152FDD0(c);return;
 #else
+    case FD_STORY_STAT: wr32(ret,rd32(0x1c475d4+4*rd32(a)));break;
+    case FD_CAB_DISPLAY: wr32(ret,rd32(BLIP+0x4c));break;
     case FD_CAB_BLIP_TYPE: wr32(ret,rd32(BLIP+0x48));break;
     case FD_CAB_BLIP_CAR: wr32(ret,rd32(BLIP+0x24));break;
     case FD_CAB_MISSION: wr32(ret,rd8(VEHICLE+0x10b8)==2);break;
@@ -393,7 +419,44 @@ static void incoming(void) {
     wr16(AUDIO+0x2bd0,phone==LOST_LINE && elapsed>=1000 ? 2 : elapsed/1000);
 }
 
+static void returning(void) {
+    if (now_ms-selected==5100) {
+        objective(BACK_ICON,back==WRONG_OWNER ? THREAD : MISSION_THREAD);
+        wr8(BLIP+8,1);wr32(BLIP+0x4c,back==HIDDEN ? 0 : 4);
+        memcpy(GTA4_PTR(BLIP+0x30),destination,12);
+        if (back==FAR_AWAY) wrf32(BLIP+0x30,960);
+        if (back==EARLY_WIN) wr32(PASSED_STAT,2);
+    }
+    if (!departure) return;
+    if (now_ms-departure>=3000) {
+        if (back==RIDER_GONE) wr32(VEHICLE+0xf5c,0);
+        if (back==NEW_TASK) wr32(BRAIN+0x44,0x41c000);
+        if (back==WENT_DARK) wr32(BLIP+0x4c,1);
+        if (back==MID_WIN) wr32(PASSED_STAT,2);
+    }
+    float left=fold_drive_distance(car,destination);
+    if (left>3.f) {
+        velocity=15;
+        for (int i=0;i<3;i++) car[i]+=1.5f*(destination[i]-car[i])/left;
+        return;
+    }
+    if (!reached) reached=now_ms;
+    velocity=0;
+    memcpy(at,car,12);
+    wr16(BRAIN+0x2ec,7);
+    wr32(VEHICLE+0xf5c,0);
+    if (back!=STILL_MARKED) wr8(BLIP+8,0);
+    /* Terminating the thread, flag and objective without a pass must fail. */
+    instances=0;
+    if (now_ms-reached>=300) flag=0;
+    if (now_ms-reached>=600) {
+        if (back==FAILED) wr32(FAILED_STAT,4);
+        else if (back!=NO_WIN) wr32(PASSED_STAT,2);
+    }
+}
+
 static void delivery(void) {
+    if (back && presses==4 && now_ms-selected>=5100) {returning();return;}
     const float goal[]={1271,101,36};
     if (scenario==MOVED_MARK && now_ms-tasks>=3500) wrf32(BLIP+0x30,1275);
     float left=fold_drive_distance(car,goal);
@@ -499,6 +562,8 @@ static void attempt(enum trial_story mode, const char *result) {
     nav=cleared=frames=hidden=motion=cut_start=nav_done=0;
     bypasses=arrived=0;
     answered=tap=0;
+    departure=reached=0;
+    wr32(PASSED_STAT,1);wr32(FAILED_STAT,3);
     if (warning) {
         presses=selected=0;
         wr32(AUDIO+0x3ab0,0);
@@ -518,9 +583,9 @@ static void attempt(enum trial_story mode, const char *result) {
     memcpy(at,home,sizeof(home));
     unlink("fold-drive.csv");unlink("fold-drive.result");
     FILE *f=fopen("fold-drive","w");
-    assert(f && fputs(mode==APPROACH ? "near2" : warning ? "warn2" : fast ? "fast2" : phone ? "pick2" : mode>=DROP ? "drop2" :
+    assert(f && fputs(mode==APPROACH ? "near2" : back ? "back2" : warning ? "warn2" : fast ? "fast2" : phone ? "pick2" : mode>=DROP ? "drop2" :
                       mode>=RIDE ? "ride2" : "call2",f)>=0 && !fclose(f));
-    for (now_ms=300;now_ms<240000 && !fold_trip.done;now_ms+=100) {
+    for (now_ms=300;now_ms<275000 && !fold_trip.done;now_ms+=100) {
         ++frames;
         world();
         if (warning==UP_GAP && presses) now_ms+=500;
@@ -563,7 +628,10 @@ static void attempt(enum trial_story mode, const char *result) {
     else if (mode>=RIDE) {
         assert(!!entered==(mode!=FOREIGN && mode!=OTHER_CAR && mode!=ALIEN_CAR));
         assert(!!tasks==(mode==RIDE || mode>=STOPPED));
-        assert(cleared==(tasks && mode!=REPLACED && !arrived));
+        if (back) {
+            assert(!!departure==(back==BACK_OK || back>=LOST_CONTROL));
+            assert(cleared==(back==RIDER_GONE || back==WENT_DARK || back==MID_WIN));
+        } else assert(cleared==(tasks && mode!=REPLACED && !arrived));
     } else assert(cleared==(mode==STUCK || mode==JUMP || path==NO_MORE || path==LIMITED || path==UNSAFE));
     gta4_xinput_state_t p={0};
     assert(gta4_sdl_get_xinput_state(0,&p)==(mode!=LOST_PAD && mode!=START));
@@ -576,17 +644,18 @@ static void attempt(enum trial_story mode, const char *result) {
     assert(!strncmp(result,line,strlen(result)));
     unsigned long observations=strtoul(line+strlen(result),NULL,10);
     if (mode>=RIDE) {
-        printf("%s trial %d %s",warning ? "warn2" : fast ? "fast2" : phone ? "pick2" : mode>=DROP ? "drop2" : "ride2",
-               warning ? warning : fast ? fast : phone ? phone : mode,line);
+        printf("%s trial %d %s",back ? "back2" : warning ? "warn2" : fast ? "fast2" : phone ? "pick2" : mode>=DROP ? "drop2" : "ride2",
+               back ? back : warning ? warning : fast ? fast : phone ? phone : mode,line);
         if (warning) assert(presses==(warning==TRAFFIC_ONLY || warning==EMPTY_SEATS || warning==CAR_JUMP ? 0 :
                                     warning==HUD_ONLY || warning==UP_GAP || warning==STALE_MENU ? 1 :
                                     warning==OTHER_UI || warning==TWO_ROWS ? 3 : 4));
-        if ((mode==RIDE && transition<=LOAD) || (mode==DROP && phone<=SWAPPED && fast<STALE_SKIP && warning<=WARN)) {
+        if ((mode==RIDE && transition<=LOAD) || (mode==DROP && phone<=SWAPPED && fast<STALE_SKIP && warning<=WARN && back<=BACK_OK)) {
             f=fopen("fold-drive.csv","r");
             unsigned n=0,m=0,a=0,left=0,gaps=0;
             unsigned ring=0,press=0,talk=0,end=0;
             unsigned taps=0,ack=0,ignored=0;
-            unsigned stopped=0,up=0,select=0,dial=0,reply=0,waiting=0,back=0;
+            unsigned stopped=0,up=0,select=0,dial=0,reply=0,waiting=0,rejoin=0;
+            unsigned returning=0,moved=0,depot=0;
             assert(f && fgets(line,sizeof(line),f));
             while (fgets(line,sizeof(line),f)) {
                 ++n;
@@ -610,7 +679,10 @@ static void attempt(enum trial_story mode, const char *result) {
                 if (!strncmp(line,"dial,",5)) dial=n;
                 if (!strncmp(line,"reply,",6)) reply=n;
                 if (!strncmp(line,"wait-return,",12)) waiting=n;
-                if (!strncmp(line,"return,",7)) back=n;
+                if (!strncmp(line,"return,",7)) rejoin=n;
+                if (!strncmp(line,"back,",5)) returning=n;
+                if (!strncmp(line,"driving-back,",13)) moved=n;
+                if (!strncmp(line,"depot,",6)) depot=n;
             }
             assert(!fclose(f) && m && n==observations && gaps==(transition==LOAD));
             assert(taps==!!fast && ack==(fast==ACKNOWLEDGE) && ignored==(fast==IGNORED_SKIP));
@@ -619,9 +691,13 @@ static void attempt(enum trial_story mode, const char *result) {
             if (mode==RIDE) assert(m==n && car[0]==840 && !a && !left);
             else if (phone) {
                 assert(m<a && a<left && left<ring && ring<press && press<talk && talk<end && now_ms-answered>=3600);
-                if (warning) assert(end<stopped && stopped<up && up<select && select<dial &&
-                                    dial<reply && reply<waiting && waiting<back && back==n &&
-                                    rd32(VEHICLE+0xf5c)==OTHER);
+                if (warning) {
+                    assert(end<stopped && stopped<up && up<select && select<dial &&
+                           dial<reply && reply<waiting && waiting<rejoin);
+                    if (back) assert(rejoin<returning && returning<moved && moved<depot && depot==n &&
+                                     reached && now_ms-reached>=1800);
+                    else assert(rejoin==n && rd32(VEHICLE+0xf5c)==OTHER);
+                }
                 else assert(end==n && !up);
             }
             else assert(m<a && a<left && left==n && arrived && now_ms-arrived>=3600);
@@ -640,6 +716,43 @@ static void attempt(enum trial_story mode, const char *result) {
         assert(renew==bypasses);
         assert(!fclose(f) && rows>600 && (mode==APPROACH ? !intro : intro>=11 && rows==observations));
     }
+}
+
+static void witness(unsigned test, const char *result) {
+    fold_teleport_reset();
+    cold=test;
+    gta4_input_set_pad_connected(0,0);
+    nav=entered=tasks=cleared=arrived=flag=playing=0;
+    instances=test==ACTIVE_ROMAN;
+    wr32(MISSION_THREAD+12,instances ? 1 : 2);
+    wr8(0x01b6923c,0);wr32(0x01c2475c,0);
+    wr32(PASSED_STAT,test==FIRST_SLOT ? 1 : 2);wr32(FAILED_STAT,3);
+    unlink("fold-drive.csv");unlink("fold-drive.result");
+    FILE *f=fopen("fold-drive","w");
+    assert(f && fputs("stat2",f)>=0 && !fclose(f));
+    for (now_ms=300;now_ms<3000 && !fold_trip.done;now_ms+=100) {
+        if (test==STAT_CHANGE && now_ms==1000) wr32(FAILED_STAT,4);
+        ++frames;
+        fold_teleport_poll(&cpu,now_ms);
+        assert(!gta4_sdl_is_gamepad_connected(0) && !nav && !entered && !tasks && !cleared);
+        assert(!memcmp(&cpu,&original,sizeof(cpu)) && !rd32(0x025454dc));
+    }
+    char line[256];
+    f=fopen("fold-drive.result","r");
+    assert(fold_trip.done && f && fgets(line,sizeof(line),f) && !fclose(f));
+    printf("stat2 trial %u %s",test,line);
+    assert(!strcmp(result,line));
+    if (test==COLD) {
+        f=fopen("fold-drive.csv","r");
+        assert(f && fgets(line,sizeof(line),f));
+        unsigned rows=0;
+        while (fgets(line,sizeof(line),f)) {
+            assert(!strncmp(line,"stats,",6) && strstr(line,",,,,1,0,0,0,0,0\n"));
+            ++rows;
+        }
+        assert(!fclose(f) && rows==11);
+    }
+    cold=0;
 }
 
 static void reject(void) {
@@ -664,6 +777,7 @@ int main(void) {
     wr32(SCRIPT_POOL+8,1);wr32(SCRIPT_POOL+12,16);wr32(SCRIPT,PROGRAM);wr32(SCRIPT+4,1);
     wr32(PROGRAM+4,44);wr16(PROGRAM+0x18,1);
     wr32(PED+0x224,BRAIN);wr16(BRAIN+0x2ec,0x1b);wr8(BRAIN+0x2ee,1);
+    wr32(INFO+0x4e8,2);
     wr32(SCRIPT+8,gta4_at_string_hash("roman2",0));
     wr16(0x024daf08,2);wr32(TABLE+4,MISSION_THREAD);
     wr32(MISSION_THREAD+4,333);wr32(MISSION_THREAD+8,44);
@@ -760,9 +874,30 @@ int main(void) {
     warning=TWO_ROWS;attempt(DROP,"FAIL warn-contacts\n");
     warning=STALE_MENU;attempt(DROP,"FAIL warn-no-menu\n");
     warning=CAR_JUMP;attempt(DROP,"FAIL warn-jump\n");
+    warning=WARN;fast=ACKNOWLEDGE;
+    back=BACK_OK;attempt(DROP,"OK Roman2 passed 253=2 254=3 ");
+    back=HIDDEN;attempt(DROP,"FAIL back-no-goal\n");
+    back=WRONG_OWNER;attempt(DROP,"FAIL back-no-goal\n");
+    back=FAR_AWAY;attempt(DROP,"FAIL back-destination\n");
+    back=EARLY_WIN;attempt(DROP,"FAIL back-early\n");
+    back=LOST_CONTROL;attempt(DROP,"FAIL back-control\n");
+    back=RIDER_GONE;attempt(DROP,"FAIL back-rider\n");
+    back=NEW_TASK;attempt(DROP,"FAIL cab-task\n");
+    back=WENT_DARK;attempt(DROP,"FAIL cab-goal-lost\n");
+    back=MID_WIN;attempt(DROP,"FAIL back-early\n");
+    back=NO_WIN;attempt(DROP,"FAIL back-no-pass\n");
+    back=FAILED;attempt(DROP,"FAIL stats-changed\n");
+    back=STILL_MARKED;attempt(DROP,"FAIL back-no-pass\n");
+    back=ORIGINAL;
     fast=WATCH;
     phone=NONE;
     warning=ORDINARY;
+    witness(COLD,"OK Roman2 stats 253=2 254=3 11\n");
+    witness(FIRST_SLOT,"FAIL stats-changed\n");
+    witness(STAT_CHANGE,"FAIL stats-changed\n");
+    witness(ACTIVE_ROMAN,"FAIL stats-world\n");
+    witness(NO_CONTROL,"FAIL stats-control\n");
+    witness(DEAD,"FAIL stats-player\n");
     attempt(LOST_PROGRAM,"FAIL story-program\n");
     attempt(NO_PROGRAM,"FAIL story-program\n");
 }
