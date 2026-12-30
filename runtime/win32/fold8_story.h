@@ -27,6 +27,12 @@ enum { HOME, WALK, EAST, STICK, WAIT_INTRO, CAB_CUT, CAB_FIND, CAB_BOARD,
        DIAL, REPLY, REJOIN, RETURNED, BACK_DRIVE, BACK_MOVED, DEPOT, STATS };
 enum { HOLD_STICK=1, HOLD_A, HOLD_UP };
 enum { SKIP_WAIT, SKIP_SENT, SKIP_OBSERVED, SKIP_UNCONFIRMED };
+struct fold_chase_sample {
+    uint64_t ms;
+    uint32_t frame, flag, instances;
+    int phase, playing, state, marked, passed, failed, task, gap_dm, owner_changed;
+    unsigned valid, owned, drivers, passengers, dead, no_brain;
+};
 static struct fold_story {
     int phase, held, added;
     uint32_t packet, intro, last, key, owner, roman, drive_task, boarding, rider;
@@ -46,7 +52,20 @@ static struct fold_story {
         float distance, previous[3];
         uint64_t stopped;
     } warn;
+    struct {
+        uint32_t thread, program;
+        int state, marked, owner_changed;
+        uint64_t logged;
+        struct fold_chase_sample last;
+    } chase;
 } story;
+
+static int fold_story_lab(void) {
+    const char *path=getenv("GTA4_FOLD_FILES");
+    static const char suffix[]="/com.gta4recomp.fold8.lab3/files";
+    size_t n=path ? strlen(path) : 0;
+    return n>=sizeof(suffix)-1 && !strcmp(path+n-(sizeof(suffix)-1),suffix);
+}
 
 static int fold_story_marker(int dir, const char *bytes) {
     int mode=!memcmp(bytes,"near2",5) ? STORY_NEAR : !memcmp(bytes,"call2",5) ? STORY_CALL :
@@ -54,10 +73,7 @@ static int fold_story_marker(int dir, const char *bytes) {
              !memcmp(bytes,"pick2",5) ? STORY_PICK : !memcmp(bytes,"fast2",5) ? STORY_FAST :
              !memcmp(bytes,"warn2",5) ? STORY_WARN : !memcmp(bytes,"back2",5) ? STORY_BACK :
              !memcmp(bytes,"stat2",5) ? STORY_STAT : 0;
-    const char *path=getenv("GTA4_FOLD_FILES");
-    static const char suffix[]="/com.gta4recomp.fold8.lab3/files";
-    size_t n=path ? strlen(path) : 0;
-    if (!mode || n<sizeof(suffix)-1 || strcmp(path+n-(sizeof(suffix)-1),suffix)) return 0;
+    if (!mode || !fold_story_lab()) return 0;
     struct stat st;
     const char *conflicts[]={"fold-drive.csv","fold-drive.result","fold-drive.result.tmp",
                              "fold-park","fold-play","fold-pass953","fold-teleport"};
@@ -167,6 +183,12 @@ static int fold_story_next(struct fold_drive_call *d, const float *east, int byp
 }
 
 static uint32_t fold_story_count(struct fold_drive_call *d, int phone) {
+    int watch=!phone && fd_state.story==STORY_BACK && story.phase>=RETURNED && story.owner;
+    if (watch) {
+        story.chase.thread=0;
+        story.chase.state=story.chase.marked=-1;
+        story.chase.owner_changed=0;
+    }
     uint32_t name=d->ctx+112;
     if (phone) memcpy(GTA4_PTR(name),"spcellphonemain",16);
     else memcpy(GTA4_PTR(name),"Roman2",7);
@@ -192,7 +214,7 @@ static uint32_t fold_story_count(struct fold_drive_call *d, int phone) {
                 if (n>2048 || !n || !fold_trip_readable(table,4*n)) {
                     fold_drive_fail("story-thread");return UINT32_MAX;
                 }
-                uint32_t owner=0;
+                uint32_t owner=0, matches=0;
                 for (uint32_t j=0;j<n;j++) {
                     uint32_t t=rd32(table+4*j);
                     if (!fold_trip_readable(t,16)) {
@@ -200,10 +222,23 @@ static uint32_t fold_story_count(struct fold_drive_call *d, int phone) {
                     }
                     if (fd_state.story>=STORY_RIDE && rd32(t+4) && rd32(t+12)!=2 &&
                         rd32(t+8)==rd32(program+4)) owner=rd32(t+4);
+                    /* The active thread is borrowed by FoldDrive. Follow only
+                     * the original owner, including a still visible state 2.
+                     * CE 0139A480 tests +94h before clearing the mission flag. */
+                    if (watch && rd32(t+4)==story.owner && rd32(t+8)==rd32(program+4)) {
+                        story.chase.thread=0;
+                        if (++matches==1 && fold_trip_readable(t,0x95) && rd32(t+12)<=2) {
+                            story.chase.thread=t;
+                            story.chase.program=rd32(t+8);
+                            story.chase.state=rd32(t+12);
+                            story.chase.marked=rd8(t+0x94);
+                        } else story.chase.state=story.chase.marked=-1;
+                    }
                 }
                 uint32_t instances=FD(STORY_INSTANCES,name);
                 if (!phone && fd_state.story>=STORY_RIDE && instances==1) {
                     if (!owner || (story.owner && story.owner!=owner)) {
+                        if (watch && owner) story.chase.owner_changed=1;
                         fold_drive_fail("cab-thread");return UINT32_MAX;
                     }
                     story.owner=owner;
@@ -222,6 +257,7 @@ static uint32_t fold_story_instances(struct fold_drive_call *d) {
 }
 
 #include "fold8_cab.h"
+#include "fold8_chase.h"
 
 /* CE 0154E480 assigns task 0x1b. Do not clear tasks after script takeover. */
 static void fold_story_release(struct fold_drive_call *d) {
@@ -308,6 +344,9 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
     uint32_t mission=FD0(GET_MISSION_FLAG), count=fold_story_instances(d);
     int playing=!FD0(STORY_CUT_DONE);
     uint32_t cut=playing ? FD0(STORY_CUT_MS) : 0;
+    if (s->story==STORY_BACK && story.phase>=RETURNED && story.phase<=DEPOT &&
+        (!s->error || (story.chase.owner_changed && !d->failed)))
+        fold_chase_observe(now,mission,story.chase.owner_changed ? 1 : count,playing);
     if (s->error) return;
     if (count>1 || (story.phase<STICK && (mission || count || playing))) {
         fold_drive_fail("story-unexpected");return;
