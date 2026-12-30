@@ -142,7 +142,7 @@ def check_cover(image, files):
 
 
 def check_hook_blend(image, files):
-    """Keep the incoming hook and every other attack using the original hit intact."""
+    """Keep other directions, guard, damage and the opposite hook length intact."""
     before, after = (rows(guard.generate(files, k)) for k in ("contact", "hook-blend"))
     hit = before["Hit_Hook_L_Front_Act"].copy()
     reaction = before["Hit_Hook_L_Res"].copy()
@@ -152,10 +152,22 @@ def check_hook_blend(image, files):
             model_id(reaction[0]) in {model_id(k) for k in before}):
         raise ValueError("unexpected hook reaction or name collision")
 
+    # K2: interrupted Tough_cross_R. The long receiver is exclusive to
+    # the front hit. Keep the two original names for live comparison.
+    long_hit = before["Hit_Hook_L_long_Res"].copy()
+    uses = [r for r in before.values() if r[39].lower() == long_hit[0].lower()]
+    if (len(uses) != 1 or uses[0][28] != "hook_L_long_Res" or
+            model_id(uses[0][0]) != 0xDAA91886 or model_id(long_hit[0]) != 0x6FFDB8A9 or
+            long_hit[9] != "1000"):
+        raise ValueError("unexpected long hook binding")
+    long_hit[9] = "16"
+    if rows(guard.generate(files, "long-hook")) != {**before, long_hit[0]: long_hit}:
+        raise ValueError("changed more than the long left hook blend")
+
     # CE clip player with blend enabled, zero starting weight, target one.
     # Supply the table rate directly. No animation resource or pose solver.
-    for row in (before["Hit_Hook_L_Res"], reaction):
-        rate = float(row[9])
+    for rate in {float(r[9]) for r in (before["Hit_Hook_L_Res"], reaction,
+                                      before[long_hit[0]], long_hit)}:
         for hz in (20, 30, 60):
             state = words(0x200001) + floats(0, 0, 0, 0, 0, 1, rate)
             for tick in range(1, 5):
