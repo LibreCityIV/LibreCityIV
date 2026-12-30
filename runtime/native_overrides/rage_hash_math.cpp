@@ -577,14 +577,28 @@ extern "C" void gta4_native_lut_lerp4(CPU *c) {
         const float step4 = 4.0f * step;
         int32_t idx_out = 0;
         do {
+            // Only the positions are independent. An output store may change
+            // the next lane's input, even within this group of four.
+#if defined(__aarch64__)
+            const float32x4_t p = vld1q_f32(pos);
+            const int32x4_t ip = vcvtq_s32_f32(p);
+            const float32x4_t frac = p - vcvtq_f32_s32(ip);
+            const uint16x4_t index = vmovn_u32(vreinterpretq_u32_s32(ip));
+            vst1q_f32(pos, p + step4);
+#else
+            float frac[4];
+            uint16_t index[4];
             for (int k = 0; k < 4; ++k) {
-                int32_t ipos = static_cast<int32_t>(pos[k]);
-                uint16_t idx = static_cast<uint16_t>(static_cast<int16_t>(ipos));
-                float frac   = pos[k] - static_cast<float>(ipos);
-                float v0     = lut[idx];
-                float v1     = lut[static_cast<uint32_t>(idx) + 1u];
-                out[idx_out + k] = v0 + (v1 - v0) * frac;
+                const int32_t ip = static_cast<int32_t>(pos[k]);
+                frac[k] = pos[k] - static_cast<float>(ip);
+                index[k] = static_cast<uint16_t>(ip);
                 pos[k] += step4;
+            }
+#endif
+            for (int k = 0; k < 4; ++k) {
+                const float v0 = lut[index[k]];
+                const float v1 = lut[index[k] + 1u];
+                out[idx_out + k] = v0 + (v1 - v0) * frac[k];
             }
             idx_out += 4;
         } while (idx_out < count);
