@@ -38,7 +38,7 @@ static struct fold_duel_state {
 static uint32_t duel_participants[2];
 #ifdef GTA4_MAC_CITY
 static uint32_t duel_receive_npc;
-enum { DUEL_TRADE = 16 };
+enum { DUEL_TRADE = 16, DUEL_INTERRUPTED = 32, DUEL_EDGES = DUEL_TRADE | DUEL_INTERRUPTED };
 /* The next pair of CE tasks may start in either order. The high word is
  * the one health sample authorizing both, never a persistent modifier. */
 static uint64_t duel_trade;
@@ -369,7 +369,7 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
         if (guard) {
 #ifdef GTA4_MAC_CITY
             if (!duel.street || !*guard || strlen(guard)>2 ||
-                strspn(guard,"0123456789")!=strlen(guard) || *guard=='0' || atoi(guard)>31) {
+                strspn(guard,"0123456789")!=strlen(guard) || *guard=='0' || atoi(guard)>63) {
                 fold_drive_fail("guard-motion");return;
             }
             duel.guard_motion=atoi(guard);
@@ -487,11 +487,12 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
         if (duel.guard_motion & GTA4_GUARD_RECEIVE)
             __atomic_store_n(&duel_receive_npc,live && !d->failed && !approach ?
                              duel.object : 0,__ATOMIC_RELEASE);
-        if (duel.guard_motion & DUEL_TRADE) {
+        if (duel.guard_motion & DUEL_EDGES) {
             int ready=live && !d->failed && !approach && player && duel.object;
             uint32_t pair=0;
             if (ready && duel.health_ms && ms>duel.health_ms && ms-duel.health_ms<=100 &&
-                player==duel.previous_player && duel.object==duel.previous_target)
+                player==duel.previous_player && duel.object==duel.previous_target &&
+                (duel.guard_motion & (k==duel.previous_k ? DUEL_INTERRUPTED : DUEL_TRADE)))
                 pair=gta4_stride_trade(own,other,h,k,duel.previous_h,duel.previous_k);
             duel.health_ms=ready ? ms : 0;
             duel.previous_h=h;
@@ -501,7 +502,7 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
             __atomic_store_n(&duel_trade,pair ? ((uint64_t)ms<<32)|pair : 0,__ATOMIC_RELEASE);
         }
         if (approach && live && !d->failed) gta4_stride_approach(player,ms,lock);
-        else gta4_stride_guard(player,ms,own,live && !d->failed ? duel.guard_motion & ~DUEL_TRADE : 0);
+        else gta4_stride_guard(player,ms,own,live && !d->failed ? duel.guard_motion & ~DUEL_EDGES : 0);
         PASS953_LOG("duel_guard ms=%u live=%d applied=%u approach=%d",ms,live,gta4_stride_applied(),approach);
     }
 #endif

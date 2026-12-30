@@ -483,35 +483,43 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False):
     return summary
 
 
+MUTUAL, INTERRUPTED = 16, 32
+
+
 def check_trades(events, guard_motion):
     """Reconstruct eligibility from adjacent samples, before either task changes."""
     starts = events.get("duel_trade", [])
     if not starts:
         return
-    bench.require(guard_motion & 16, "unexpected mutual hit")
+    bench.require(guard_motion & (MUTUAL | INTERRUPTED), "unexpected hit transition")
     moves = {"9c896fef,f8ca225d": ("027479ca", "027479ca"),
              "31f6bfed,ec7d2427": ("94a590b3", "41b7e5cd")}
+    interrupted = {"9c896fef,f8ca225d": "027479ca", "027479ca,e7ed0493": "bfeb0ffb",
+                   "bfeb0ffb,ec7d2427": "94a590b3", "41b7e5cd,220ddb00": "c9a8d740"}
     live = {r["ms"] for r in events["duel_guard"] if r["live"] == "1" and r.get("approach","0") == "0"}
     samples = events["duel"]
     eligible = {}
     for before, hit, after in zip(samples, samples[1:], samples[2:]):
         t = hit["ms"]
-        if (before["ms"] not in live or t not in live or not 0 < t-before["ms"] <= 100
-                or hit["moves"] not in moves):
+        if before["ms"] not in live or t not in live or not 0 < t-before["ms"] <= 100:
             continue
         h, k = map(int, hit["hp"].split(","))
         a, b = map(int, before["hp"].split(","))
-        if 99 < h < a and 99 < k < b:
+        if not (99 < h < a and 99 < k <= b):
+            continue
+        if k < b and guard_motion & MUTUAL and hit["moves"] in moves:
             eligible[t] = (after["ms"], moves[hit["moves"]])
+        elif k == b and guard_motion & INTERRUPTED and hit["moves"] in interrupted:
+            eligible[t] = (after["ms"], (interrupted[hit["moves"]], None))
     changed = set()
     for row in starts:
         t = int(row["hit"])
         bench.require(t in eligible and t <= row["ms"] <= min(t+100, eligible[t][0])
-                      and row["npc"] in ("0","1") and row["changed"] in ("0","1"), "wrong mutual hit")
+                      and row["npc"] in ("0","1") and row["changed"] in ("0","1"), "wrong hit transition")
         if row["changed"] == "1":
             key = t, int(row["npc"])
             bench.require(key not in changed and eligible[t][1][key[1]] == row["result"]
-                          and float(row["rate"]) == 16, "wrong mutual hit blend")
+                          and float(row["rate"]) == 16, "wrong hit blend")
             changed.add(key)
 
 
@@ -614,8 +622,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     bench.require(not sunset or drill in ("sign", "stride", "shelter", "dukes"), "use --sunset for a dry street")
     bench.require(not hold_lock or (street and drill != "play" and not city),
                   "hold LT only in a scripted street fight")
-    bench.require(not guard_motion or (guard_motion in range(1,32) and street and not city and
-                  (not guard_motion & 16 or (" T _gta4_stride_trade_start\n" in symbols and
+    bench.require(not guard_motion or (guard_motion in range(1,64) and street and not city and
+                  (not guard_motion & (MUTUAL | INTERRUPTED) or (" T _gta4_stride_trade_start\n" in symbols and
                                              " T ___wrap_"+RECEIVE+"\n" in symbols)) and
                   (not guard_motion & 8 or (" T _gta4_stride_receive_start\n" in symbols and
                                             " T _gta4_stride_jab_target\n" in symbols and
@@ -746,7 +754,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
             check_view(events, street, opponent, hold_lock, guard_motion)
             if guard_motion:
                 summary["guard_palettes"] = int(events["duel_guard"][-1]["applied"])
-            if guard_motion & 16:
+            if guard_motion & (MUTUAL | INTERRUPTED):
                 summary["trade_blends"] = sum(r["changed"] == "1" for r in events.get("duel_trade", []))
             first, last = (int(events["duel"][i]["host_frame"]) for i in (0,-1))
         if wave:
@@ -809,8 +817,8 @@ if __name__ == "__main__":
     p.add_argument("--left-only", action="store_true", help="keep stock physics for the right KO B")
     p.add_argument("--hold-lock", action="store_true", help="keep the scripted LT down during the fall")
     p.add_argument("--run-in", action="store_true", help="start a playable duel 5.2 metres apart")
-    p.add_argument("--guard-motion", type=int, choices=range(32), default=0,
-                   help="recoil (1), dodge (2), approach (4), jab (8), mutual hits (16) or their sum")
+    p.add_argument("--guard-motion", type=int, choices=range(64), default=0,
+                   help="recoil (1), dodge (2), approach (4), jab (8), mutual hits (16), interruptions (32) or their sum")
     p.add_argument("--adaptive", action="store_true", help="use recent intervals in the Mac reply trial")
     args = p.parse_args()
     try:

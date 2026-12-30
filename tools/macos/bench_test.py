@@ -93,6 +93,27 @@ class BenchTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 duel.check_trades(dict(take, duel=[rows[0],dict(rows[1],hp=hp),rows[2]]), 16)
 
+    def test_interrupted_moves_only_blend_the_player_when_the_other_health_is_unchanged(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        guards = [dict(ms=t, live="1") for t in (210, 243, 276)]
+        for moves, result in (("9c896fef,f8ca225d","027479ca"), ("027479ca,e7ed0493","bfeb0ffb"),
+                              ("bfeb0ffb,ec7d2427","94a590b3"), ("41b7e5cd,220ddb00","c9a8d740")):
+            hit = dict(ms=243, hp="169,192", moves=moves)
+            task = dict(ms=276, hit="243", npc="0", result=result, changed="1", rate="16")
+            def sample(h, task):
+                return dict(duel=[dict(ms=210, hp="176,192"), h, dict(ms=276)],
+                            duel_guard=guards, duel_trade=[task])
+            duel.check_trades(sample(hit,task), 32)
+            duel.check_trades(sample(hit,task), 63)
+            duel.check_trades(sample(hit,dict(task,npc="1", changed="0", rate="1000")), 32)
+            for mode, change, row in ((16,hit,task), (32,hit,dict(task,npc="1")),
+                                      (32,dict(hit,moves="00000000,f8ca225d"),task),
+                                      (32,dict(hit,hp="169,191"),task), (32,dict(hit,hp="169,193"),task),
+                                      (32,dict(hit,hp="176,192"),task), (32,hit,dict(task,result="00000000"))):
+                with self.assertRaises(ValueError):
+                    duel.check_trades(sample(change,row), mode)
+
     def test_street_activity_needs_real_start_end_and_matched_mode(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
             import duel
