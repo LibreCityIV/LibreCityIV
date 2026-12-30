@@ -147,6 +147,12 @@ void gta4_reg_reload_config_ini(void);
 
 /* ---- Case-insensitive VFS & memory-backed overlay hook ---- */
 int  gta4_win32_resolve_path(const char *win_path, char *out_host, size_t cap, int for_write);
+#if defined(GTA4_MAC_MODS) || defined(GTA4_MAC_FF512)
+int gta4_win32_start_modpack(const char *dir, int episode);
+int gta4_win32_modpack_active(void);
+int gta4_win32_modpack_fusion(void);
+int gta4_win32_modpack_path(const char *relative, char *out, size_t capacity);
+#endif
 void gta4_win32_invalidate_path_cache(void);
 void gta4_win32_get_path_cache_stats(uint64_t *out_lookups, uint64_t *out_hits, uint32_t *out_fadv_willneed);
 
