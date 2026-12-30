@@ -11,6 +11,13 @@ The [timed control](#lab-lit-cost) skipped 403,741,100 of 564,081,797 submitted 
 
 Mac ARM64 only. Compared a range test and four-register NEON masks to the original mirror. State, valid and dirty bits and counters matched in 6,000 ASan/UBSan examples including aliases. With about 71% of registers unchanged, four-register calls with scattered changes took 5.40 ns for NEON and 5.31 ns for a range test against 4.25 ns for the original. Sixteen-register calls with whole-range repeats favored NEON at 8.98 vs 14.45 ns. Synthetic inputs do not establish the distribution on the phone. Keep the existing setter until the workload justifies bypassing an entire update or specializing long ranges.
 
+<a id="lab-block-return"></a>
+## 30 December 2026 · A 64 MiB change on the same road, with no long display
+
+Host revisit of 29 completed Lab traces with allocation counters, including partial drives. In eight (`r3trace06/10/11/12/13/15/20/28`) the process GPU counter fell by 64 MiB on dxvk-submit between −805 and +397 ms from the first display boundary, then rose by 64 MiB on Render 53.39–83.57 s into the window. All eight increases were near x 1191–1195, y −568…−536, goal 1. The surrounding Present starts were 36.6–50.9 ms apart. The covering display interval and next three never exceeded 37.5 ms. This repeats [the earlier timing caveat](#lab-pool). No evidence to cap block size again.
+
+The [DXVK submission loop](https://github.com/doitsujin/dxvk/blob/19ed75f1c86109b3a4b9dddf1937d12fc32230e3/src/dxvk/dxvk_queue.cpp#L196-L199) invokes [periodic allocator cleanup](https://github.com/doitsujin/dxvk/blob/19ed75f1c86109b3a4b9dddf1937d12fc32230e3/src/dxvk/dxvk_memory.cpp#L1839-L1898), including a 20 s idle policy. Counter changes cannot identify the pool, resource or allocation latency. In [A28](#lab-high-clear) CS was already spending about 35 ms in reclaim in the four seconds before the display sample. Both high and low reclaim totals occur in the eight trials. Use the same process and sham switches to separate the clear from initial memory state.
+
 <a id="lab-link-callers"></a>
 ## 30 December 2026 · Check the actual callers of the link pool
 
