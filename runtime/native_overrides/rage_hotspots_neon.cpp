@@ -559,24 +559,16 @@ extern "C" void gta4_native_aud_fir8_delay_mix(CPU *c) {
                     const float32x4_t y4 = vld1q_f32(cb_p);
                     comb_acc = vaddq_f32(comb_acc, y4);
 
-                    float p_cb[4], p_ap[4], p_cbb[4], p_apb[4];
-                    vst1q_f32(p_cb,  vmulq_f32(y4, q_cb_w));
-                    vst1q_f32(p_ap,  vmulq_f32(y4, q_ap_w));
-                    vst1q_f32(p_cbb, vmulq_f32(y4, q_cb_wb));
-                    vst1q_f32(p_apb, vmulq_f32(y4, q_ap_wb));
-
-                    const float d0 = (p_cb[0]  + p_cb[1])  + (p_cb[2]  + p_cb[3]);
-                    const float d1 = (p_ap[0]  + p_ap[1])  + (p_ap[2]  + p_ap[3]);
-                    const float d2 = (p_cbb[0] + p_cbb[1]) + (p_cbb[2] + p_cbb[3]);
-                    const float d3 = (p_apb[0] + p_apb[1]) + (p_apb[2] + p_apb[3]);
-
-                    const float32x4_t dperm = { d1, d0, d3, d2 };
+                    // Preserve the pair sums (0+1)+(2+3) and {d1,d0,d3,d2}.
+                    const float32x4_t lo = vpaddq_f32(vmulq_f32(y4, q_ap_w), vmulq_f32(y4, q_cb_w));
+                    const float32x4_t hi = vpaddq_f32(vmulq_f32(y4, q_ap_wb), vmulq_f32(y4, q_cb_wb));
+                    const float32x4_t dperm = vpaddq_f32(lo, hi);
                     float32x4_t new_y = vfmaq_f32(vmulq_f32(vdupq_n_f32(lp_state[k]), q_dry_g), dperm, q_wet);
                     new_y = vaddq_f32(new_y, scaled_in);
                     new_y = vaddq_f32(new_y, q_dc);
                     vst1q_f32(cb_p, new_y);
 
-                    lp_state[k] = d2;
+                    lp_state[k] = vgetq_lane_f32(dperm, 3);
                     cb_pos[k] = (cb_pos[k] + 4u) % cb_lens[k];
                 }
                 comb_acc = vaddq_f32(comb_acc, q_dc);
