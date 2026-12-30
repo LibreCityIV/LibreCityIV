@@ -6,6 +6,7 @@ DIE = "L_01659FB0"
 DUEL = ("L_01664590", "L_01665A30", "L_01732050", DIE, "L_0165BE90")
 CITY = ("L_00DE93E0", "L_00F97490", "L_01449BC0")
 IMG_LIST = "L_01366080"
+IMG_MEMBER = "L_01425090"
 
 
 def visual_hooks(root, *, melee_dodge=False, duel=False, counter_fall=False, city=False, mods=False):
@@ -26,5 +27,5 @@ def visual_hooks(root, *, melee_dodge=False, duel=False, counter_fall=False, cit
     if mods:
         if not city:
             raise ValueError("the read-only mod pack needs a private city host")
-        hooks.add(IMG_LIST)
+        hooks.update((IMG_LIST, IMG_MEMBER))
     return sorted(hooks if melee_dodge else hooks - {DODGE})

@@ -20,7 +20,10 @@ TABLES = {
 # and live action count. Never send new bytes under the existing full pin.
 PRIVATE = {
     "contact": "748963b676abf3552c5d32fb0466aa89fa7c99ca7ae2c2dacab6fd60a7e1652d",
+    "early-cover": "3e692e356e6f2f84fed1df41cea68619324c6324120a35193ef03b9689de8395",
+    "hook-blend": "c55ba911c519f25b4d8e8f7f1cc4c7d72f0b33faeb4e9e4c0053253aad69d9e4",
 }
+SLIP_HOOK = ("contact", "early-cover", "hook-blend")
 # These are names of existing decisions. Borrow the opponent move, time
 # window and relative height. The defender never receives the player's inputs.
 MOVES = (("HookL", "Hook_L_Long", "1.0 : 1.4"), ("HookR", "Hook_R_Long", "1.0 : 1.4"),
@@ -31,7 +34,7 @@ def encode(rule):
     return (",".join(rule) + "\r\n").encode("ascii")
 
 
-def high_guard(fields):
+def high_guard(fields, *, early=False):
     check = fields("Test_is_opponent_ai_Act")
     # Only referenced through opponent tests. Never offer this as a player move.
     check[0], check[3], check[4] = "MotionCheckPlayer", "MotionFilter", "player"
@@ -53,6 +56,10 @@ def high_guard(fields):
         rule[2] = weight
         rule[5], rule[9] = "1", "1.0 : 500.0"  # available from idle, exclude zero health
         rule[28:31] = timing[28:31]
+        # A late decision can give the block only one tick of its
+        # four-tick blend before contact. Keep the two long hooks intact.
+        if early and suffix in ("Jab", "Cross"):
+            rule[30] = "0.0 : 0.11" if suffix == "Jab" else "0.0 : 0.20"
         rule[31], rule[34], rule[35] = kick[31], reach, timing[35]
         # Both tests go through IV's selector. Requiring a viable jab stops
         # the block from winning by default when the punch group isn't loaded.
@@ -120,7 +127,7 @@ def feint(fields, rows, check):
 def options(profile):
     if profile != "stock" and profile not in TABLES and profile not in PRIVATE:
         raise ValueError("unknown melee profile")
-    if profile in ("full-control", "contact"):
+    if profile == "full-control" or profile in SLIP_HOOK:
         profile = "full"
     return (profile in ("guard", "both", "full"), profile in ("reply", "both", "full"),
             profile in ("feint", "full"))
@@ -149,10 +156,10 @@ def insert(raw, profile="guard"):
         check = bare_opponent(fields)
         early.append(check)
         if reply:
-            early.extend(replies(fields, rows, check, simultaneous=profile in ("full", "contact")))
+            early.extend(replies(fields, rows, check, simultaneous=profile == "full" or profile in SLIP_HOOK))
         if cancel:
             early.append(feint(fields, rows, check))
-    if profile == "contact":
+    if profile in SLIP_HOOK:
         # The long and club dodges share the same command. Keep those, both
         # KO slots and the original opponent/press checks. Only the ordinary
         # left dodge gets a hook that can miss, hit a guard or enter recoil.
@@ -166,10 +173,20 @@ def insert(raw, profile="guard"):
         rows[i] = encode(dodge)
         early.append(strike)
     if guard:
-        check, actions, cover = high_guard(fields)
+        check, actions, cover = high_guard(fields, early=profile == "early-cover")
         early.append(check)
         rows[at:at] = [encode(rule) for rule in actions]
         rows.append(encode(cover))
+    if profile == "hook-blend":
+        # Seven other attacks share the receiver. Give just the front
+        # hit from the short left hook IV's existing stun blend rate.
+        hit = fields("Hit_Hook_L_Front_Act")
+        i = rows.index(encode(hit))
+        reaction = fields(hit[39])
+        hit[39] = reaction[0] = "MotionHookHit_Res"
+        reaction[9] = fields("Hit_stun_Res")[9]
+        rows[i] = encode(hit)
+        rows.append(encode(reaction))
     rows[first:first] = [encode(rule) for rule in early]
     return b"".join(rows)
 
@@ -178,7 +195,7 @@ def generate(files, profile="guard"):
     roster.check_bindings(files["default.dat"])
     if sha256(files[TABLE]).hexdigest() != BASE or sha256(files["meleeanims.dat"]).hexdigest() != GROUPS:
         raise ValueError("expected the reviewed base IV CE action table and melee groups")
-    if profile == "contact":
+    if profile in SLIP_HOOK:
         # CE requires each earlier player group to be ready too. If a mod
         # reverses these, a missing hook can let a lower priority KO win.
         if roster.stances(files) is None:

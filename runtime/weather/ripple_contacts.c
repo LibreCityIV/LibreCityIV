@@ -63,7 +63,9 @@ static void near_splash(CPU *c, uint32_t matrix, uint32_t effect) {
     uint32_t body = rd32(car+0x20), ms = rd32(GVA(0x01B035B4u));
     if (!body) return;
     float x = rdf32(matrix+0x30), y = rdf32(matrix+0x34), z = rdf32(matrix+0x38);
-    float ax = rdf32(matrix), ay = rdf32(matrix+4);
+    /* A sliding tyre rotates the emitter toward its travel direction.
+     * The car's right axis still separates the two pavements. */
+    float ax = rdf32(body), ay = rdf32(body+4);
     float side = ax*(x-rdf32(body+0x30)) + ay*(y-rdf32(body+0x34));
 
     pthread_mutex_lock(&splash_lock);

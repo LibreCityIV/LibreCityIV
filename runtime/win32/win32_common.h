@@ -153,6 +153,9 @@ int gta4_win32_modpack_active(void);
 int gta4_win32_modpack_fusion(void);
 int gta4_win32_modpack_path(const char *relative, char *out, size_t capacity);
 #endif
+#ifdef GTA4_MAC_MODS
+void gta4_win32_mod_selection_report(void);
+#endif
 void gta4_win32_invalidate_path_cache(void);
 void gta4_win32_get_path_cache_stats(uint64_t *out_lookups, uint64_t *out_hits, uint32_t *out_fadv_willneed);
 

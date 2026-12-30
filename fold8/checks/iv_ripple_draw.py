@@ -7,8 +7,10 @@ time match within the corresponding capture interval in log order.
 import argparse
 import csv
 import json
+import math
 from pathlib import Path
 import re
+import struct
 
 import frame_diff
 import iv_trial
@@ -23,16 +25,56 @@ PS = (724, 1349591969, 510208360)
 # probe skips these, so neither a clean control nor a single draw is proven.
 # A program pair alone does not identify a file or the active mod pack.
 ATI_PS = (908, 2754349738, 3477326547)
+FF512 = (4848, 870222943, 2904463661), (588, 3588255875, 2476710363)
 OTHER_WATER = {
     (VS, ATI_PS),  # CE atidx10
     ((2796, 3346524753, 2597337458), ATI_PS),  # CE low_ati
     ((5332, 3496181133, 136546581), (812, 2520579936, 497133532)),  # CE nv6/nv7
-    ((4848, 870222943, 2904463661), (588, 3588255875, 2476710363)),  # FF 5.1.2
+    FF512,
 }
 
 
 class UnexpectedWaterProgram(ValueError):
     """A known water program outside the audited capture profile."""
+
+
+def ff512_foot(events):
+    """One Mac step sample from frame_diff.read. Contact and visibility are separate checks."""
+    require(not events[-1].hr, "failed present")
+    matches = []
+    for draw in frame_diff.draws(events):
+        call, states = draw.call, draw.states
+        if call.op != "dev_draw_primitive" or call.args[1] != 5:
+            continue
+        require("state.shader" in states and not any(e.hr for e in states.values()),
+                "incomplete strip state")
+        shader = states["state.shader"]
+        depth = states["state.depth"].args
+        if depth[11:15] != (1, 3, 0, 0xF0):
+            continue
+        pair = shader.args[1:4], shader.args[5:8]
+        if pair not in OTHER_WATER and pair != (VS, PS):
+            continue
+        s0, s1 = states["state.tex"].args[:2]
+        require(pair == FF512 and not call.hr and call.args[2:4] == (0, 4)
+                and states["state.rt01"].args[0] and depth[0]
+                and states["state.vb0"].args[2] == 36 and s0 and s1 and s0 != s1
+                and depth[6:9] == (1, 0, 4) and states["state.viewport"].args[11:15] == (1, 5, 6, 1),
+                "unexpected FF foot strip")
+        # Snapshot::shaders emits this sample before state.tex on the draw thread.
+        tex = states["state.tex"]
+        samples = [e for e in events[shader.seq:tex.seq-1]
+                   if e.tid == call.tid and e.op == "inputs.ps209"]
+        require(len(samples) == 1 and not samples[0].hr and len(samples[0].args) == 4,
+                "missing or ambiguous waterFx c209")
+        clip = struct.unpack("<4f", struct.pack("<4I", *samples[0].args))
+        x, y, ratio, near = clip
+        require(all(map(math.isfinite, clip)) and near > 0 and ratio > 1
+                and math.isclose(x*near, 1, rel_tol=2e-5)
+                and math.isclose(y*math.log2(ratio), 1, rel_tol=2e-5), "invalid waterFx c209")
+        matches.append(draw)
+    require(len(matches) == 1, "missing or ambiguous FF foot strip")
+    return matches[0]
 
 
 def strips(draws):

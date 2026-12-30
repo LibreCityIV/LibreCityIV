@@ -249,6 +249,110 @@ def check(image, dll, memory, n, bind):
                         raise ValueError("lock interrupted or amplified an existing stop")
                     previous = head
     print("target before stop, during lean and release passed")
+    # In the street preview LT can precede the player's first action.
+    # Turn to face the opponent while braking across the previous heading.
+    for step in (16, 33, 50):
+        for speed, rival, delay, side, expected in (
+                (3.6, 1, 0, 1, True), (3.6, 1, 100, -1, True),
+                (3.6, 0, 0, 1, False), (1.5, 1, 0, 1, False), (3.6, 1, 500, 1, False)):
+            dll.gta4_stride_guard(0, 0, 0, 0)
+            memory[PED+0x398:PED+0x39C] = words(0)
+            for i in range(-12, 1):
+                memory[MAT:MAT+64] = matrix(side*speed*i*step*.001, 0, 0)
+                dll.gta4_stride_approach(PED, 1000+i*step, 0)
+            draw(False)
+            memory[PED+0x398:PED+0x39C] = words(C)
+            coast = (delay//step)*step
+            for t in range(step, coast+1, step):
+                memory[MAT:MAT+64] = matrix(side*speed*t*.001, 0, 0)
+                dll.gta4_stride_approach(PED, 1000+t, rival)
+                draw(False)
+            # Sample the apex, then let go and re-lock without running.
+            apex = round(140/step)*step
+            for t in range(step, 440, step):
+                target = t < 300 or t >= 370
+                memory[PED+0x398:PED+0x39C] = words(C if target else 0)
+                dll.gta4_stride_approach(PED, 1000+coast+t, rival and target)
+                if expected and t == apex:
+                    result = draw(True)
+                    head = struct.unpack_from("<12f", result, 32+4*48)
+                    if not .080 < side*head[3] < .085 or abs(head[7]) > .0001:
+                        raise ValueError(f"unexpected stance entry {head}")
+                    if side < 0:
+                        # The opening jab owns the pose, even at peak lean.
+                        dll.gta4_stride_guard(PED, 1000+coast+t+step, 0xC43CA0E8, 3)
+                        draw(False)
+                        dll.gta4_stride_guard(PED, 1000+coast+t+2*step, 0x2A8B556E, 3)
+                        draw(False)
+                        dll.gta4_stride_guard(PED, 1000+coast+t+3*step, 0x2A8B556E, 3)
+                        draw(True)
+                        break
+                elif not expected or t >= 280:
+                    draw(False)
+        print("approach", step, "ms, both sides, walk, wrong target, late stop and re-lock passed")
+        # At the first city stop, LT may land just after speed dips
+        # below running pace. A turn or prolonged jog cancels the carry.
+        ticks = round(132/step)
+        for coast, slow, turn, expected in ((1, ticks, False, True), (ticks, ticks, False, True),
+                                            (1, ticks, True, False), (ticks, 450//step, False, False),
+                                            (200//step+1, 200//step+1, False, False)):
+            dll.gta4_stride_sample(0, 0, 0)
+            x = y = 0.
+            speeds = [3.91]*13 + [2.44]*slow + [1.33]*round(140/step)
+            for i, speed in enumerate(speeds):
+                if turn and i >= 13:
+                    x += speed*step*.001
+                else:
+                    y += speed*step*.001
+                lock = i >= 13+coast
+                memory[MAT:MAT+64] = matrix(x, y, 0)
+                memory[PED+0x398:PED+0x39C] = words(C if lock else 0)
+                dll.gta4_stride_approach(PED, 1000+i*step, lock)
+            head = struct.unpack_from("<f", draw(expected), 32+4*48+28)[0]
+            if expected and not .032 < head < .060:
+                raise ValueError(f"unexpected carry through deceleration {head}")
+    # First city stop, segment speeds interpolated on the 33 ms tick.
+    # Change direction during the same interval for the negative control.
+    for turn in (False, True):
+        dll.gta4_stride_guard(0, 0, 0, 0)
+        x = y = 0.
+        for i, speed in enumerate([3.83]*9 + [3.91]*4 + [2.44]*4 + [1.33]*4):
+            lock = i > 8
+            if turn and lock:
+                x += speed*.033
+            else:
+                y += speed*.033
+            memory[MAT:MAT+64] = matrix(x, y, 0)
+            memory[PED+0x398:PED+0x39C] = words(C if lock else 0)
+            dll.gta4_stride_approach(PED, 2640+33*i, lock)
+        head = struct.unpack_from("<f", draw(not turn), 32+4*48+28)[0]
+        if not turn and not .056 < head < .060:
+            raise ValueError(f"unexpected braking into lock {head}")
+        if not turn:
+            for t in (33, 33, 66, 99, 132, 231):
+                dll.gta4_stride_guard(PED, 3300+t, 0xC43CA0E8, 7)
+                now = struct.unpack_from("<f", draw(t < 99), 32+4*48+28)[0]
+                if abs(now - head*max(0., 1-t/100)) > .001:
+                    raise ValueError(f"last step carried into jab at {t} ms: {now}")
+    # Never carry a running correction into a hit, loss of target or
+    # another skeleton. Guard flags 0 and 3 still clear the jab immediately.
+    for move, flags, target, skel in ((0x320C2C27, 7, C, SKEL), (0xC43CA0E8, 7, 0, SKEL),
+                                      (0xC43CA0E8, 7, C, SKEL+512), (0xC43CA0E8, 0, C, SKEL),
+                                      (0xC43CA0E8, 4, C, SKEL)):
+        dll.gta4_stride_sample(0, 0, 0)
+        for i in range(-10, 5):
+            memory[MAT:MAT+64] = matrix(0, min(i, 0)*.12, 0)
+            memory[PED+0x398:PED+0x39C] = words(C if i > 0 else 0)
+            dll.gta4_stride_approach(PED, 1000+i*33, i > 0)
+        draw(True)
+        memory[PED+0x398:PED+0x39C] = words(target)
+        memory[PED+0x100:PED+0x104] = words(skel)
+        dll.gta4_stride_guard(PED, 1165, move, flags)
+        draw(flags == 4)
+        memory[PED+0x100:PED+0x104] = words(SKEL)
+        dll.gta4_stride_guard(PED, 1198, 0x320C2C27, flags)
+        draw(False)
+    print("opening jab, repeated tick, interruption, target and skeleton change passed")
     memory[PED+0x398:PED+0x39C] = words(C)  # Keep the target for guard and dodge.
     for step in (16, 33, 50):
         for reaction, side in ((0x2A8B556E, 1), (0x167CD08F, -1), (0x98C68CB2, 0),

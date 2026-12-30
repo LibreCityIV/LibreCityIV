@@ -1,10 +1,14 @@
 """Private CE input probe for an attack sampled as the player lets go of guard."""
 import argparse
+import math
 from pathlib import Path
 import re
+import struct
 import sys
 
 import ce_jit
+from fragment_survey import model_id
+from motion_ce import A, BASE, E, clock, sample
 from motion_dodge import C, DATA, action, floats, reference, words
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/motion"))
@@ -106,13 +110,62 @@ def check_slip_hook(files):
     changed = {**files, "pedpersonality.dat": ",".join(groups).encode("latin1")}
     if rows(guard.generate(changed, "full")) != full:
         raise ValueError("unrelated change in full")
-    try:
-        guard.generate(changed, "contact")
-    except ValueError as exc:
-        if str(exc) != "expected player hooks before counters":
-            raise
-    else:
-        raise ValueError("accepted a possible KO fallback with unavailable hooks")
+    for profile in guard.SLIP_HOOK:
+        try:
+            guard.generate(changed, profile)
+        except ValueError as exc:
+            if str(exc) != "expected player hooks before counters":
+                raise
+        else:
+            raise ValueError("accepted a possible KO fallback with unavailable hooks")
+
+
+def check_cover(image, files):
+    """Replay the opponent time check only, with the original task and clock reader."""
+    before, after = (rows(guard.generate(files, k)) for k in ("contact", "early-cover"))
+    expected = before.copy()
+    for name, end, samples in (("MotionGuardJab", 110, (99, 231, 264)),
+                               ("MotionGuardCross", 200, (33, 66, 99, 198, 330))):
+        expected[name] = before[name].copy()
+        expected[name][30] = f"0.0 : {end/1000:.2f}"
+        for rule, limit in ((before[name], 400), (after[name], end)):
+            lo, hi = map(float, rule[30].split(":"))
+            attack = model_id(rule[28])
+            for ms in (*samples, limit-1, limit):
+                case = clock(ms/1000, .033, override=0)
+                case["mem"][E+0x1C] = words(attack)
+                case["mem"][C] = words(0, attack, int(rule[29])) + floats(lo, hi) + words(1, 0)
+                if bool(reference(case, image)["eax"] & 255) != (ms < limit):
+                    raise ValueError(f"{name} unexpected cover window at {ms} ms")
+    if after != expected or guard.options("early-cover") != guard.options("contact"):
+        raise ValueError("unexpected changes outside opponent straight timing")
+
+
+def check_hook_blend(image, files):
+    """Keep the incoming hook and every other attack using the original hit intact."""
+    before, after = (rows(guard.generate(files, k)) for k in ("contact", "hook-blend"))
+    hit = before["Hit_Hook_L_Front_Act"].copy()
+    reaction = before["Hit_Hook_L_Res"].copy()
+    hit[39] = reaction[0] = "MotionHookHit_Res"
+    reaction[9] = "16"
+    if (after != {**before, hit[0]: hit, reaction[0]: reaction} or
+            model_id(reaction[0]) in {model_id(k) for k in before}):
+        raise ValueError("unexpected hook reaction or name collision")
+
+    # CE clip player with blend enabled, zero starting weight, target one.
+    # Supply the table rate directly. No animation resource or pose solver.
+    for row in (before["Hit_Hook_L_Res"], reaction):
+        rate = float(row[9])
+        for hz in (20, 30, 60):
+            state = words(0x200001) + floats(0, 0, 0, 0, 0, 1, rate)
+            for tick in range(1, 5):
+                mem = {A: words(0x185B7CC), A+0x2C: floats(-1), A+0x44: state,
+                       BASE+0xD735BC: floats(1/hz)}
+                case = sample(0x862EE0, "hook blend", A, [], mem, [(A+0x44, len(state))])
+                state, = reference(case, image)["out"]
+                weight, = struct.unpack_from("<f", state, 20)
+                if not math.isclose(weight, min(1., tick*rate/hz), abs_tol=1e-6):
+                    raise ValueError(f"{hz} Hz, step {tick}, unexpected weight {weight}")
 
 
 def check(game):
@@ -120,6 +173,8 @@ def check(game):
     files = roster.loose(game)
     check_mac_tables(files)
     check_slip_hook(files)
+    check_cover(image, files)
+    check_hook_blend(image, files)
     stock, reply = rows(files[guard.TABLE]), rows(guard.generate(files, "reply"))
     both, full = (rows(guard.generate(files, mode)) for mode in ("both", "full"))
     for side in ("Left", "Right"):

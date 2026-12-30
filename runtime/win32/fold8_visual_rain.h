@@ -150,7 +150,10 @@ static int rain_scene(struct fold_drive_call *d,uint32_t ms) {
     }
     uint32_t t=ms-city.began;
     if (!city.task && t>=650) {
-        rain_walk(d,s->ped,8,4.6f);
+        if (!city.play) {
+            rain_walk(d,s->ped,8,4.6f);
+            ++city.commands;
+        }
         rain_walk(d,duel.npc,-11,2.1f);
         city.task=1;
     }
