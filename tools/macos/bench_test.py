@@ -86,6 +86,8 @@ class BenchTest(unittest.TestCase):
         lines = [
             "weather gusts=0 reflections=0", "ripple_start enabled=0", "getup_start enabled=0",
             "street ms=11 camera=game across=0", "city_start ms=55 name=shelter mode=0 across=0",
+            "shelter_visit prior=4 active=0", "shelter_leave active=0 restored=4",
+            "shelter_arrival ms=88 stars=6 active=0", "shelter_arrival ms=1108 stars=6 active=0",
             "shelter_floor x=127.800 y=895.470", "shelter_line east=0", "shelter_line east=1",
             "shelter_walk leg=1 x=133.800 y=895.470", "shelter_walk leg=2 x=127.800 y=895.470",
             "city_end ms=15080 t=15025 applied=0"]
@@ -96,6 +98,14 @@ class BenchTest(unittest.TestCase):
             events["shelter_instance"] = [obj, {**obj, "ms":15080, **change}]
             return duel.city_result(events, "along", "shelter", 0)["shelter_side"]
         self.assertEqual(verify(), -1)
+        events["shelter_leave"][0]["restored"]="0"
+        with self.assertRaisesRegex(ValueError, "island"):
+            verify()
+        events["shelter_leave"][0]["restored"]="4"
+        events["shelter_arrival"].append(events["shelter_arrival"][0])
+        with self.assertRaisesRegex(ValueError, "island"):
+            verify()
+        events["shelter_arrival"].pop()
         for mismatch in (dict(state="unavailable"), dict(m10="1"), dict(matrix="0"), dict(handle="7"),
                          dict(x="129"), dict(m10="nan")):
             self.assertIsNone(verify(**mismatch))

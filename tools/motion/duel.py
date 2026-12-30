@@ -241,6 +241,16 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False):
     summary = dict(elapsed_ms=duration, palettes=moves, sign_contacts=len(events.get("sign_touch", [])),
                    detached=bool(events.get("sign_release")), departed=bool(events.get("sign_departed")))
     if name == "shelter":
+        entry, = events["shelter_visit"]
+        leave, = events["shelter_leave"]
+        arrival = events.get("shelter_arrival", [])
+        bench.require(entry["active"] == leave["active"] == "0" and
+                      entry["prior"] == leave["restored"] == "4" and len(arrival) <= 17 and
+                      (not arrival or arrival[0]["ms"]-start["ms"] <= 500) and
+                      all(b["ms"]-a["ms"] >= 900 for a,b in zip(arrival,arrival[1:])) and
+                      all(e["stars"] == "6" and e["active"] == "0" and
+                          start["ms"] <= e["ms"] <= end["ms"] for e in arrival),
+                      "incomplete island visit")
         floor, = events["shelter_floor"]
         first, last = events["shelter_instance"]
         visits = events.get("shelter_walk", [])
@@ -366,7 +376,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     bench.require(drill != "play" or (street and not wave), "use --input play with --street and no --wave")
     bench.require(not run_in or drill == "play", "use --run-in only with --input play")
     city = drill in CITY_LIMITS
-    bench.require(not hands_on or (city and street and not wave and not watch),
+    bench.require(not hands_on or (city and street and not wave and not watch and drill != "shelter"),
                   "use --hands-on only on a street without --wave or --watch-member")
     bench.require(not sunset or drill in ("sign", "stride", "shelter"), "use --sunset for a dry street")
     bench.require(not hold_lock or (street and drill != "play" and not city),
@@ -528,7 +538,7 @@ if __name__ == "__main__":
                                        "play", *CITY_LIMITS), default="close", help="play gives control to the player in a visible window")
     p.add_argument("--city-mode", type=int, help="stride bits 1 stop, 2 curb, 4 turn, 8 breathing, 16 arms. "
                    "Sign 0 off, 1 fixed, 2 mounted, 3 free, 4 miss. Rain bits 1 gust, 2 spray, 4 wake, "
-                   "8 look, 16 IV wet reflections and contact ripples, 32 tyre plume")
+                   "8 look, 16 IV wet reflections and contact ripples, 32 tyre plume, 64 early look with 8")
     p.add_argument("--street", choices=("along", "across"), help="IV camera and normal targeting at 960 x 540")
     p.add_argument("--opponent", choices=OPPONENTS, default="factory")
     p.add_argument("--wave", action="store_true", help="save the game's OpenAL mix in the private take")
