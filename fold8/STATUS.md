@@ -1826,6 +1826,12 @@ substitute for missing phase metadata or a new phone trace.
 * The first dry contact could suppress a later wet one on a diagonal edge. Repeated the counterexample before/after `05730a9` with both foot orders on 65,536 shapes. After the fix 60,416 admit both, 1,280 only wet-first, zero only dry-first and 3,840 neither, with nine probes. Lifted CE contact and render checks passed with and without PASS953. Historical `water5` and `water6` differ by up to 12.8 cm at the compared points and by activated feet. Do not rank the two from the images. Keep the recorded bone height and ripple center separate.
 * Next, assess normal camera fights and wet traffic before spending more time on special cases. No phone use, production table change or Core checkout change.
 
+## 30 December 2026 UTC · One lighting change at a time on the same wet street
+
+* Mac CE `71ccb2d` host `39bf4bc8d353fe60b2903d`, [City 07](../docs/immersion-city-mods.ru.md#bodywork). Five separate Enhanced runs with VF, `--scene-clock` and only the stated FF2 setting changed. Each 458 host intervals. On `ff-exposure-s1/p1/f1/c1/s2` full p95 36/36/37/37/37 ms, maxima 90/97/93/90/95 ms, peak sampled physical footprints 1987/1960/2001/1983/1982 MiB. Keep console car reflections. The measured roof P90 on the red car was 82/78/86/59/88. Reproduced World measurements independently.
+* PC auto exposure changed the live pixel shader constant from 1/9 to 1/16. A fixed rectangle missed the bonnet in the second take by about 30 px. On the distant building the contrast in the two FF2 controls was 13 and 12 vs 12 for PC exposure and 2 for volumetric fog at the same 1500 m. No conclusion on adaptation in a doorway. Fog averaged 27.47 ms of process CPU per frame vs 26.22 and 26.24 for controls, including capture. No phone timings.
+* Aligned grille positions with native source frames 1932/1914/1938/1933/1926. Five 14 s clips, 420 distinct frames each, maximum intervals 52/55/51/59/51 ms. Confirmed five audio mixes, profile receipts and local playback. Library now opens 13 galleries. Verified six window widths, four previews and preservation of the blind comparison.
+
 ## 30 December 2026 UTC · Broker hydrant in three map configurations
 
 * Private Mac CE, street survey `123ddee`. At the start and end of all three 15 s runs `bm_ny_fire_h.wft` was resident via `amenitie.img`, id 17801, 29,710 bytes, model 57f336ca, index 1031. One physical object and one dummy within the 32 m window shared (934.64178, -562.13879). Kept the two pools separate.
