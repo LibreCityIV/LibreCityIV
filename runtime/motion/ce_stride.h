@@ -26,6 +26,10 @@ void gta4_stride_approach(uint32_t ped, uint32_t ms, int lock);
 /* Optional observation during a short hook and its recoil. Supply the
  * target CPed each tick, zero outside that move and at scene exit. */
 void gta4_stride_probe_arm(uint32_t ped, uint32_t ms);
+
+/* Independent, opt-in render repair. Supply the target before the hit,
+ * every tick through recovery. Pass (0,0) on disable or scene exit. */
+void gta4_stride_sleeve(uint32_t ped, uint32_t ms);
 #endif
 
 /* Instead of the walking sample, for one seated occupant of a forward

@@ -1079,18 +1079,132 @@ static int palette(uint32_t skel, uint32_t dst, uint64_t value, const uint32_t *
     return 1;
 }
 
-#ifdef GTA4_TRIAL_LOG
+#if defined(GTA4_MAC_CITY) && defined(GTA4_MAC_DUEL_PROBE)
 /* The origin of a bone can stay in place while the basis that moves its
  * vertices changes. Observe the actual draw at the existing palette hook.
  * The render thread never follows the CPed or retains a matrix address. */
-static uint64_t arm_probe;
+static uint64_t arm_probe, sleeve;
 
-void gta4_stride_probe_arm(uint32_t ped, uint32_t ms) {
+static uint64_t arm_target(uint32_t ped, uint32_t ms) {
     uint32_t skel = ped && range_ok(ped, 0x7b8, GTA4_PROT_READ) ? render_skeleton(ped) : 0;
-    __atomic_store_n(&arm_probe, ((uint64_t)ms << 32) | skel, __ATOMIC_RELEASE);
+    return skel ? ((uint64_t)ms << 32) | skel : 0;
 }
 
-static void arm_matrices(uint32_t skel, uint32_t dst, unsigned ms, unsigned bind) {
+void gta4_stride_probe_arm(uint32_t ped, uint32_t ms) {
+    __atomic_store_n(&arm_probe, arm_target(ped, ms), __ATOMIC_RELEASE);
+}
+
+void gta4_stride_sleeve(uint32_t ped, uint32_t ms) {
+    __atomic_store_n(&sleeve, arm_target(ped, ms), __ATOMIC_RELEASE);
+}
+
+typedef struct { uint32_t draw, skin; } ArmBone;
+
+static float dot(Vec a, Vec b) {
+    return a.x*b.x + a.y*b.y + a.z*b.z;
+}
+
+/* D has columns, S has rows. Read one row of the inverse bind D^T S
+ * directly from the submitted palette, including any outfit transform. */
+static Vec bind_axis(ArmBone b, unsigned axis) {
+    Vec v = point(b.draw+16*axis), row;
+    float m[12];
+    memcpy(m, GTA4_PTR(b.skin), sizeof(m));
+    row.x = v.x*m[0] + v.y*m[4] + v.z*m[8];
+    row.y = v.x*m[1] + v.y*m[5] + v.z*m[9];
+    row.z = v.x*m[2] + v.y*m[6] + v.z*m[10];
+    return row;
+}
+
+/* S' = D_limb Rx(roll) inverse(D_helper) S. Keep this helper's own
+ * inverse bind and the palette origin. Never modify the skeleton. */
+static int roll_skin(ArmBone limb, ArmBone helper, Vec origin, float roll, float out[12]) {
+    Vec from = sub(point(helper.draw+48), origin), to = sub(point(limb.draw+48), origin);
+    float sn = sinf(roll), cs = cosf(roll);
+    for (unsigned k = 0; k < 4; ++k) {
+        uint32_t p = helper.skin+4*k;
+        Vec v = {rdf32(p), rdf32(p+16), rdf32(p+32)};
+        if (k == 3) v = sub(v, from);
+        float x = dot(point(helper.draw), v), y = dot(point(helper.draw+16), v);
+        float z = dot(point(helper.draw+32), v);
+        v = (Vec){x, y*cs-z*sn, y*sn+z*cs};
+        if (!(dot(v,v) < 9.f)) return 0;
+        for (unsigned j = 0; j < 3; ++j) {
+            uint32_t q = limb.draw+4*j;
+            Vec row = {rdf32(q), rdf32(q+16), rdf32(q+32)};
+            out[4*j+k] = dot(row, v);
+        }
+    }
+    out[3] += to.x;
+    out[7] += to.y;
+    out[11] += to.z;
+    return 1;
+}
+
+static int restore_sleeves(uint32_t draw, uint32_t dst, unsigned count,
+                           uint32_t tags, unsigned entries, uint32_t parents) {
+    /* Standard CE arms only. Both foretwists have fallen back to their
+     * upper arms and both arm rolls have returned to their bind offsets.
+     * A sharp wrist turn alone is normal, including in an actual punch. */
+    static const uint16_t wanted[] = {0x4c0,0x4c1,0x4c2,0x4c3,0x4c7,0x4c8,0x4c9,0x4d0,
+                                      0x38a1,0x39a1,0x3df1,0x3e01};
+    unsigned index[12], found = 0;
+    for (unsigned i = 0; i < entries; ++i) {
+        unsigned tag = rd16(tags+4*i);
+        if (tag == 0x38a2 || tag == 0x39a2) return 0;
+        if (found < 12 && tag == wanted[found]) index[found++] = rd16(tags+4*i+2);
+    }
+    if (found != 12 || !parents) return 0;
+    ArmBone b[12];
+    for (unsigned j = 0; j < 12; ++j) {
+        if (!index[j] || index[j] >= count) return 0;
+        for (unsigned i = 0; i < j; ++i) if (index[j] == index[i]) return 0;
+        b[j] = (ArmBone){draw+64*index[j], dst+32+48*index[j]};
+    }
+    for (unsigned side = 0; side < 2; ++side) {
+        unsigned i = 4*side;
+        for (unsigned j = i+1; j <= i+3; ++j)
+            if (rd32(parents+4*index[j]) != index[j-1]) return 0;
+        if (rd32(parents+4*index[8+side]) != index[i+1] ||
+            rd32(parents+4*index[10+side]) != index[i]) return 0;
+        Vec twist = point(b[8+side].draw);
+        Vec gap = sub(point(b[10+side].draw+48), point(b[i+1].draw+48));
+        Vec elbow = sub(point(b[8+side].draw+48), point(b[i+2].draw+48));
+        if (!(dot(twist, point(b[i+2].draw)) < .5f && dot(twist, point(b[i+1].draw)) > .98f &&
+              dot(gap,gap) > .010f*.010f && dot(gap,gap) < .022f*.022f &&
+              dot(elbow,elbow) < .002f*.002f)) return 0;
+    }
+    if (!range_ok(dst, 32+48*count, GTA4_PROT_RW)) return 0;
+    /* A transpose is an inverse only for an orthonormal draw basis. */
+    for (unsigned i = 0; i < 12; ++i) {
+        Vec x = point(b[i].draw), y = point(b[i].draw+16), z = point(b[i].draw+32);
+        if (!(fabsf(dot(x,x)-1.f) < .002f && fabsf(dot(y,y)-1.f) < .002f &&
+              fabsf(dot(z,z)-1.f) < .002f && fabsf(dot(x,y)) < .002f &&
+              fabsf(dot(y,z)) < .002f && fabsf(dot(x,z)) < .002f)) return 0;
+    }
+    Vec origin = point(dst+16);
+    float out[4][12];
+    for (unsigned side = 0; side < 2; ++side) {
+        ArmBone *arm = b+4*side;
+        /* IV distributes half the wrist's local X excursion from bind
+         * to FORETWIST and -1/4 of upper-arm X to ARMROLL. */
+        Vec axis = point(arm[2].draw+32), bind = bind_axis(arm[2], 2);
+        float y = dot(axis, point(arm[3].draw+16)), z = dot(axis, point(arm[3].draw+32));
+        float by = dot(bind, bind_axis(arm[3], 1)), bz = dot(bind, bind_axis(arm[3], 2));
+        Vec clav = point(arm[0].draw+32);
+        float sy = dot(clav, point(arm[1].draw+16)), sz = dot(clav, point(arm[1].draw+32));
+        if (!(fabsf(by) > .99f && fabsf(by) < 1.01f && fabsf(bz) < .05f &&
+              y*y+z*z > .1f && sy*sy+sz*sz > .01f))
+            return 0;
+        if (!roll_skin(arm[2], b[8+side], origin, .5f*atan2f(y*bz-z*by, z*bz+y*by), out[side]) ||
+            !roll_skin(arm[1], b[10+side], origin, -.25f*atan2f(sy, sz), out[2+side])) return 0;
+    }
+    for (unsigned i = 0; i < 4; ++i)
+        memcpy(GTA4_PTR(b[8+i].skin), out[i], sizeof(out[i]));
+    return 1;
+}
+
+static void arm_matrices(uint32_t skel, uint32_t dst, uint64_t probe, uint64_t fix, unsigned bind) {
     Span span = {0};
     if (!readable(&span, skel, 0x24)) return;
     uint32_t data = rd32(skel+4), world = rd32(skel+0x14), slots = rd32(skel+0x18);
@@ -1104,6 +1218,14 @@ static void arm_matrices(uint32_t skel, uint32_t dst, unsigned ms, unsigned bind
             !readable(&span, tags, 4*entries)) return;
     uint32_t parents = rd32(data+4);
     if (!readable(&span, parents, 4*count)) parents = 0;
+    if (fix && bind && restore_sleeves(draw, dst, count, tags, entries, parents)) {
+#ifdef GTA4_TRIAL_LOG
+        GTA4_TRIAL_LOG("duel_sleeve ms=%u", (unsigned)(fix >> 32));
+#endif
+    }
+#ifdef GTA4_TRIAL_LOG
+    if (!probe) return;
+    unsigned ms = probe >> 32;
     /* All three matrices in the same 3x4 order. The last translation
      * is relative to the submitted origin and may include bind offsets. */
 #define ARM_ROW(p) rdf32(p),rdf32((p)+16),rdf32((p)+32),rdf32((p)+48)
@@ -1132,6 +1254,9 @@ static void arm_matrices(uint32_t skel, uint32_t dst, unsigned ms, unsigned bind
 #undef ARM_SKIN
 #undef ARM_WORLD
 #undef ARM_ROW
+#else
+    (void)probe;
+#endif
 }
 #endif
 
@@ -1140,20 +1265,23 @@ void __wrap_L_00DE93E0(CPU *c) {
     const uint32_t dst = c->ecx;
     const uint32_t sp = STACK_BASE(c)+c->esp;
     /* Skip the alternate submission at 016F92B8 together with its props. */
-    uint64_t probe = 0;
-#ifdef GTA4_TRIAL_LOG
+    uint64_t probe = 0, fix = 0;
+#if defined(GTA4_MAC_CITY) && defined(GTA4_MAC_DUEL_PROBE)
     probe = __atomic_load_n(&arm_probe, __ATOMIC_ACQUIRE);
+    fix = __atomic_load_n(&sleeve, __ATOMIC_ACQUIRE);
 #endif
-    const uint32_t skel = (value || (uint32_t)probe) && rd32(sp) != 0x016f92bd && rd8(sp+12) ? rd32(sp+4) : 0;
-#ifdef GTA4_TRIAL_LOG
-    unsigned bind = skel && skel == (uint32_t)probe ? rd8(sp+8) : 0;
+    const uint32_t skel = (value || probe || fix) && rd32(sp) != 0x016f92bd && rd8(sp+12) ? rd32(sp+4) : 0;
+#if defined(GTA4_MAC_CITY) && defined(GTA4_MAC_DUEL_PROBE)
+    if (skel != (uint32_t)probe) probe = 0;
+    if (skel != (uint32_t)fix || skel == ((value >> 32) & ~3u)) fix = 0;
+    unsigned bind = (probe || fix) ? rd8(sp+8) : 0;
 #endif
     __real_L_00DE93E0(c);
     uint32_t key = (uint32_t)(value >> 32);
     if (value && skel == (key & ~3u) && palette(skel, dst, value, NULL))
         __atomic_add_fetch(&applied, 1, __ATOMIC_RELAXED);
-#ifdef GTA4_TRIAL_LOG
-    if (skel && skel == (uint32_t)probe) arm_matrices(skel, dst, probe >> 32, bind);
+#if defined(GTA4_MAC_CITY) && defined(GTA4_MAC_DUEL_PROBE)
+    if (probe || fix) arm_matrices(skel, dst, probe, fix, bind);
 #endif
 }
 
