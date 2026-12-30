@@ -25,6 +25,7 @@
 
 namespace fs = std::filesystem;
 extern "C" void visual_open_controls(void);
+extern "C" void gta4_user32_request_close(void);
 extern "C" void gta4_fold_start(const char *);
 #ifdef GTA4_MAC_FF512
 #include "ce_hooks.h"
@@ -159,6 +160,7 @@ int main(int argc, char **argv) try {
     setenv("DXVK_STATE_CACHE_PATH", files.c_str(), 1);
     gta4_sdl_set_mouse_enabled(0);
     gta4_sdl_set_test_window_mode(1, width, height);
+    if (interactive) gta4_sdl_enable_play_window(gta4_user32_request_close);
     gta4_sdl_set_use_metal_window(0);
     gta4_mac_init_main_thread_sdl(0);
     if (SDL_Vulkan_LoadLibrary((vk / "libvulkan.dylib").c_str()))
