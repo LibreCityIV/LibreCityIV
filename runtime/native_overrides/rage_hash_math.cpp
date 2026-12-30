@@ -559,6 +559,9 @@ extern "C" void gta4_native_quat_unpack_1010102(CPU *c) {
     c->esp += 4u; /* __cdecl ret */
 }
 
+#if defined(GTA4_FOLD8_CE) && (defined(__ANDROID__) || defined(FOLD_LUT_TEST))
+#include "fold8_lut_lab.h"
+#else
 extern "C" void gta4_native_lut_lerp4(CPU *c) {
     int32_t count   = static_cast<int32_t>(rd32(c->esp + 4u));
     float step      = bits_to_f32_math(rd32(c->esp + 8u));
@@ -591,6 +594,7 @@ extern "C" void gta4_native_lut_lerp4(CPU *c) {
     }
     c->esp += 4u; /* __cdecl ret */
 }
+#endif
 
 /* ============================================================================
  * 0x00DBC6A0 / 0x00DBC480 / 0x00DB20D0 / 0x00DB25B0:
