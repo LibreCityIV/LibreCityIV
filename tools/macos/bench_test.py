@@ -396,6 +396,9 @@ class BenchTest(unittest.TestCase):
         off = observed(hydrant_source=[source[0],dict(source[2],active="0")])
         self.assertEqual(off["source"],[[1490,0],[13410,0]])
         self.assertTrue(off["clear_ray"])
+        self.assertTrue(observed(hydrant_site=[dict(ms=0,gap="0.95",heading="270")])["clear_ray"])
+        with self.assertRaises(ValueError):
+            observed(hydrant_site=[dict(ms=0,gap="0.65",heading="270")])
         for invalid in ([],source[1:],source[:-1],source[:1]+[dict(source[1],ms=1500),source[2]],
                         [source[0],dict(source[1],active="0"),source[2]]):
             with self.assertRaises(ValueError):

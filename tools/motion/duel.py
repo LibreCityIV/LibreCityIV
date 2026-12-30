@@ -418,7 +418,9 @@ def hydrant_result(events, start, end, across, manual):
     drive, = events["hydrant_drive"]
     touches = events.get("hydrant_touch", [])
     walk = events.get("hydrant_walk", [])
-    bench.require(site["gap"] == ("2.75" if across == "1" else "0.65") and
+    lanes = {"285": ("0.65","2.75"), "60": ("0.65","2.75"), "270": ("0.95","3.05")}
+    heading = site.get("heading","285")
+    bench.require(heading in lanes and across in ("0","1") and site["gap"] == lanes[heading][int(across)] and
                   site["ms"] <= start["ms"] < fixture["ms"] < drive["ms"] < end["ms"] and
                   fixture["state"] == "found" and fixture["model"] == "57f336ca" and
                   fixture["index"] == "1031" and math.dist([float(fixture[k]) for k in ("x","y","z")],
