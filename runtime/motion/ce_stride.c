@@ -300,6 +300,10 @@ static uint64_t advance(Stride *s, Vec delta, uint32_t dt, float length, uint32_
             ax = x*follow;
             ay = y*follow;
         }
+    } else {
+        /* A settled stop must release the arms even if LT stays down. */
+        s->lean_x = s->lean_y = 0;
+        s->brace = 0;
     }
     /* Share the range with the existing stop or step response. */
     if (roll || breath) {

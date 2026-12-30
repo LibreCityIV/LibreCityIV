@@ -571,7 +571,27 @@ def check(image, dll, memory, n, bind):
                         break
                 elif not expected or t >= 280:
                     draw(False)
-        print("approach", step, "ms, both sides, walk, wrong target, late stop and re-lock passed")
+        # Enter LT either on the braking step or just after it. An old
+        # stop must not keep both hands down indefinitely during the wait.
+        for at in (0, 100):
+            dll.gta4_stride_sample(0, 0, 0)
+            for t in range(-12*step, 1450, step):
+                memory[MAT:MAT+64] = matrix(0, min(t, 0)*.0036, 0)
+                lock = t > at
+                memory[PED+0x398:PED+0x39C] = words(C if lock else 0)
+                dll.gta4_stride_approach(PED, 1000+t, lock)
+                if 0 < t <= 150:
+                    draw(True)
+                if (720 if at else 280) <= t <= (970 if at else 530):
+                    draw(False)
+            ready = draw(True)
+            _, _, hand = free_arm(ready)
+            if not .14 < hand[1] < .16:
+                raise ValueError("the expired stop still owns the arm")
+            dll.gta4_stride_guard(PED, 1000+t+step, 0xC43CA0E8, 4)
+            if draw(True) != ready:
+                raise ValueError("opening jab broke the settled stance after braking")
+        print("approach", step, "ms, walk, wrong target, re-lock and preparation after braking passed")
         # At the first city stop, LT may land just after speed dips
         # below running pace. A turn or prolonged jog cancels the carry.
         ticks = round(132/step)
