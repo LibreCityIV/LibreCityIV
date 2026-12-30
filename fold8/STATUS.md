@@ -11,6 +11,24 @@ The [timed control](#lab-lit-cost) skipped 403,741,100 of 564,081,797 submitted 
 
 Mac ARM64 only. Compared a range test and four-register NEON masks to the original mirror. State, valid and dirty bits and counters matched in 6,000 ASan/UBSan examples including aliases. With about 71% of registers unchanged, four-register calls with scattered changes took 5.40 ns for NEON and 5.31 ns for a range test against 4.25 ns for the original. Sixteen-register calls with whole-range repeats favored NEON at 8.98 vs 14.45 ns. Synthetic inputs do not establish the distribution on the phone. Keep the existing setter until the workload justifies bypassing an entire update or specializing long ranges.
 
+<a id="lab-separate-use"></a>
+## 30 December 2026 · A smaller guest CPU cost in both road orders
+
+Fold8 USB Lab. A is [the trained chain](#lab-mix-heat) `f3511c3`, SHA-256 `aa1a9ee529844d93128dccfa43c97ad55a7634a92b9084ecc4422ff8881288e7`. B is the [separately trained lift](#lab-separate-train) `d93dd0f`, SHA-256 `7f263af1c0a609ad25673bb661261d3b85937d85d06767f5cfc1faf6a339f009`. Same offline main IV, High, Clip Capture off, PS12, Turnip, 60 Hz layer, reserve and absolute sleep. Fresh process and copied control slot per 190 s drive. Perfetto scheduler, clocks and SurfaceFlinger over 100 consecutive 1.7 s windows per drive, no reported loss and full CPU frequency coverage.
+
+| Run | Live SKIN launch / peak °C | Route m / moving s | Intervals / >49.9 ms / max ms | Process CPU ms / Mcycles per display | GPU Mcycles per display |
+| --- | --- | --- | --- | --- | --- |
+| r3trace21 A | 36.1 / 41.1 | 799 / 111 | 5100 / 0 / 33.334 | 54.11 / 84.72 | 8.281 |
+| r3trace22 B | 36.1 / 40.8 | 939 / 128 | 5101 / 0 / 37.500 | 53.89 / 83.17 | 8.173 |
+| r3trace23 B | 36.0 / 40.9 | 924 / 139 | 5100 / 0 / 33.334 | 53.19 / 82.20 | 8.187 |
+| r3trace24 A | 36.5 / 40.9 | 1136 / 153 | 5099 / 2 / 79.088 | 55.33 / 85.50 | 8.085 |
+
+**Diagnostic motion match only.** Both A runs failed the strict FoldDrive endpoint clock check by showing 4 and 3 ms of drift against a 2 ms limit. B passed both times. Align route observations to Present numbers instead. Within 100–600 m, same goal, 10 m, 3 m/s and 10° gates, 24 moving pairs out of 30/29 and 34/29 windows. A → B estimated process Mcycles per display 87.43 → 84.93 and 89.59 → 85.25 (−2.9% and −4.8%). Moving either frame key forward by one keeps the sign. Within 5% CPU/GPU clocks, draws, states and constants, eight and fourteen pairs remain, 90.50 → 86.71 and 87.84 → 83.03. Performance independently matched 28 and 29 pairs, −1.9% and −4.4%. Under a common 1,785.6 MHz ceiling Main saved 1.0% and 4.9%, Render used 1.9% and 1.3% more with about 2% more draws. Traffic and training differ. No separate effect for the compiler assumption, heat or energy.
+
+**A24 tail.** Queue 5209 arrived 83.23 ms after 5208. Main slept 50.05 and 11.78 ms with wakes from 2017. Render waited 50.09 ms for Main. Display gap 79.09 ms. Queue 5210 had no latch or display. Queue 5211 took 31.52 ms to become ready and the display gap was 50 ms. No command-thread direct reclaim in the first interval, maximum 0.156 ms in the second. Collect switch stacks for [the navigation hypothesis](#lab-nav-signal) before naming the lock.
+
+Peak status 1 throughout. Stable audio counters 4, 1, 1, 6. No failed or skipped guest Presents. All four exits clean, copied slot, settings, original trial, old Lab and reference 150 unchanged. `176b7bc` keeps B opt-in. Six standalone register cases at O1/O2, 74 quick checks and 758 of 761 host tests plus native checks passed, three private fixtures skipped. Check a combined build outside the training route and at sustained clock limits.
+
 <a id="lab-lit-cost"></a>
 ## 30 December 2026 · Keep the original daylight shader after a timed comparison
 
