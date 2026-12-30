@@ -4,6 +4,32 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-wvp-road"></a>
+## 30 December 2026 · The paired WVP setter reduced local elapsed time in both orders
+
+Fold8 USB Lab3 High 2040×1540 `r4gate29`. Private `d351978` with Runtime `72c6284` on [the integrated mixer](#lab-mixer-live), APK SHA-256 `2cd10d9ea99b0d8e3766bea6e57dbf0ce3d4950cecdca1ea61cce9887030cc9c`. Same PGO archive, Turnip, PS12, R32, Z24, navigation, reserve, absolute sleep and profiler. One `fold-wvp` interval. A used two [constant setters](#host-wvp-chain). B checked both banks together, preserving separate dirty and valid masks. Each call ran once. Both paths retained the two guest mirror copies on a wrapped device.
+
+13,855,968 calls in 190.130 s. All 256 preflight and 3,356 road checks matched the scalar expectation. No refusal, ownership change or concurrent entry. All sampled states were wrapped, 1,117 repeats and zero split banks on the road. The remaining 6,926,577 A and 6,925,779 B calls also used wrapped devices. The live sample leaves the raw-device, divergent-bank and refusal cases to host tests. No group discarded. Median timer cost 52 ns.
+
+| Four consecutive calls | Groups | Mean A / B ns per call | Median batch saving, ns | Lower quartile, ns |
+| --- | ---: | ---: | ---: | ---: |
+| ABBA | 2,448 | 272.39 / 165.31 | 121.16 | 117.74 |
+| BAAB | 2,480 | 271.96 / 157.20 | 114.40 | 110.88 |
+| Both orders | 4,928 | 272.17 / 161.23 | 118.13 | 113.71 |
+| A only, outside vs inside | 805 | 262.68 / 258.96 | 0.80 | −3.03 |
+| B only, outside vs inside | 885 | 145.43 / 169.52 | 1.66 | −0.11 |
+
+The reader replays the seeded schedule and uses 24 chronological batches per comparison. Mean changed-register counts on mixed orders were 7.75 and 7.80. Projecting 118.13 ns over the eligible call count gives **0.287 ms elapsed per display**. This passes the local screening target of 0.104 ms. Measure net thread and process CPU and thermal effects independently. Keep the two null controls and check tails.
+
+Added two histories before the central 100 windows and ten after them. All 113 histories overlapped by at least 12 distinct display times. The monotonic drive interval of 190,133 ms included 5,704 distinct completed displays and the same guest frame delta, unchanged under ±5 ms boundary shifts. 30.000 FPS, p99 33.333 ms and one 50 ms interval. The central 5,099 intervals contained 5,098 Present starts. GPU 7.2256 million cycles per display at 289.05 MHz. In 124 DMA reports queue depth 7–10, seven stale pulls at both ends, no other recovery. Clean F10, unchanged slots and restored profile and settings, peak 39.2 °C, status 0.
+
+<a id="lab-return-line"></a>
+## 30 December 2026 · A straight lead-in changed the position of the Roman2 stop
+
+Fold8 USB Lab3 High `r4save04`, private `92479c5` (RAGE `a174f15` on [the reverse arc](#lab-return-arc) plus a marker receipt), APK SHA-256 `b762ada42cc12fffdb579db3ec40e27c66770c63e51a5a2f73dd38c7b3b66f26`. `line2` first backed 3.5 m west. The same occupancy probe blocked the arc after 7.72 m, 31 decisions in 3.067 s and a peak 3.23 m/s. Forward vector (0.755, −0.656), direction cosine −0.109. The 37 return polls covered 7.42 m before the rejected decision. Last observed pursuer gap 26.7 m.
+
+No handoff to AI, mission verdict, new slot or cold load. Clean F10, profile, template, slots and settings restored. Peak 39.2 °C, status 0. A similar heading after a longer straight makes the taxi itself a possible hit. Check the original query against the game's object list. Continue only on a proven sole match to the same live player vehicle. Keep all other occupied or uncertain cases blocked.
+
 <a id="lab-xyz-time"></a>
 ## 30 December 2026 · Binding the compact shadow stream cost render CPU
 
