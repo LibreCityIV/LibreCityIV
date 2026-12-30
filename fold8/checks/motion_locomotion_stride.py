@@ -175,7 +175,8 @@ def check(image, dll, memory, n, bind):
         count = dll.gta4_stride_applied()
         dll.draw(OUT, SP)
         result = memory[OUT:OUT+len(raw)]
-        if (result != raw) != active or dll.gta4_stride_applied() != count + active:
+        changed = result != raw
+        if (active is not None and changed != active) or dll.gta4_stride_applied() != count + changed:
             raise ValueError("unexpected palette edit")
         for i in ((3, 4) if driver else (2, 3, 4, 7, 8, 9, 10, 11, 12)):
             slot = OUT + 32 + 48*i
@@ -227,6 +228,45 @@ def check(image, dll, memory, n, bind):
     print(n, "bones", "bind" if bind else "direct",
           "head %.1f to %.1f mm" % (1000*min(travel), 1000*max(travel)),
           "run, walk, restart, other actor and off passed")
+
+    # First two starts in city-stride-a1, speeds per 132 ms interval.
+    # The log doesn't include gait or foot spacing. Vary them independently.
+    for step in (16, 33, 50):
+        for foot, gait, delay, lock, flags in ((-.30, 3, 0, False, 16), (.30, 4, 0, False, 31),
+                                               (-.30, 3, 150, False, 16), (0., 3, 0, False, 16),
+                                               (.30, 2, 0, False, 16), (.30, 3, 0, True, 16),
+                                               (.30, 3, 0, False, 15)):
+            dll.gta4_stride_sample(0, 0, 0)
+            memory[WORLD+6*64:WORLD+7*64] = matrix(12.2, 5+foot, 3.1)
+            memory[PED+0x398:PED+0x39C] = words(C if lock else 0)
+            y = peak = previous = 0.
+            eligible = foot and gait >= 3 and not lock and flags & 16
+            for t in range(-10*step, 580, step):
+                speed = .02 if t <= 0 else (.44, 1.33, 1.93, 2.44, 2.88)[(t-1)//132]
+                y += speed*step*.001
+                memory[MAT:MAT+64] = matrix(0, y, 0)
+                memory[PED+0xB80:PED+0xB84] = words(gait if t > delay else 1)
+                dll.gta4_stride_sample(PED, 1100+t, flags)
+                result = draw(None if eligible and delay < t < 440 else False)
+                if result[:32+48*7] != mem[OUT][:32+48*7] or result[32+48*10:] != mem[OUT][32+48*10:]:
+                    raise ValueError("running start changed the trunk, feet or raised arm")
+
+                def joint(k):
+                    row = struct.unpack_from("<12f", result, 32+48*k)
+                    return [row[i+3]+(.5*row[i+2] if bind else 0) for i in (0, 4, 8)]
+
+                a, b, hand = map(joint, (7, 8, 9))
+                if (abs(math.dist(a, b)-math.hypot(.25, .10)) > 1e-5 or
+                        abs(math.dist(b, hand)-math.hypot(.29, .10)) > 1e-5 or
+                        abs(hand[1]-previous) > .00155*step):
+                    raise ValueError("arm stretched or snapped into a late running start")
+                previous = hand[1]
+                peak = max(peak, -math.copysign(1, foot)*hand[1])
+            if eligible and not (.08 if foot < 0 else .04) < peak < .18:
+                raise ValueError(f"unexpected arm lead {peak}")
+    memory[PED+0xB80:PED+0xB84] = words(0)
+    memory[WORLD:WORLD+n*64] = mem[WORLD]
+    print("first step, mirrored feet, delayed gait, walk, target, raised hand and off passed")
 
     if n != 80 or bind:
         return
