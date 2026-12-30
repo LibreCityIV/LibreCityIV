@@ -116,7 +116,116 @@ static void geometry() {
     db.clear();
     assert(get().mesh==3 && !get().retained);
 }
+static void transfers() {
+    Catalog a;
+    int x,y,z;
+    constexpr U dxt=0x31545844;
+    auto create=[&](U va,void *p,U pool,U w=4,U levels=2,U fmt=0x31545844) {
+        a.create(va,p,w,4,fmt);
+        a.describe(va,p,pool,levels);
+    };
+    auto start=[&] {
+        a.clear();
+        create(1,&x,2);create(2,&y,0);create(3,&z,0);
+    };
+    auto upload=[&](U n,bool clear=true) {
+        uint8_t bytes[8]{};
+        if (!clear) bytes[4]=3;
+        a.lock(1,n,true);
+        a.copy(1,n,bytes,8,1,8,true);
+        a.unlock(1,&x,n,true);
+    };
+    auto read=[&](int *p=nullptr) {
+        Output v;
+        a.image(v,p?p:&y,4,4,dxt,2);
+        return v;
+    };
+    auto first=[&] { return a.begin(1,2,&x,&y); };
+    auto prepare=[&] { start(); upload(0); upload(1); };
+    prepare();
+    auto q=first();
+    assert(q.dst==2 && (read().texture&Updating) && read().texel==256);
+    a.finish(q,true);
+    assert(!read().texture && read().texel==255 && read().source &&
+           read().sourceSeen==3 && read().sourceDone==3 && read().moves==1);
+    // No new dirty region. Even native success must not propagate prior data.
+    a.finish(a.begin(1,3,&x,&z),true);
+    assert(read(&z).texture&SourcePartial);
+    assert(read().texel==255);
+    prepare();a.finish(first(),true);
+    upload(0,false);upload(1);
+    a.finish(a.begin(1,3,&x,&z),true);
+    assert(read(&z).texel==0 && read().texel==255);
+    a.finish(first(),true);
+    assert(read().texture&OtherWriter);
+    prepare();q=first();a.finish(q,false);
+    assert(read().texture&CopyFailed);
+    prepare();q=first();a.invalidate(2);a.finish(q,true);
+    assert(read().texture&Overlap);
+    prepare();q=first();upload(0);a.finish(q,true);
+    assert(read().texture&Overlap);
+    prepare();q=first();create(1,&x,2);a.finish(q,true);
+    assert(read().texture&Overlap);
+    prepare();q=first();create(2,&y,0);a.finish(q,true);
+    assert(read().texture==Incomplete);
+    prepare();q=first();a.begin(1,2,&x,&y);a.finish(q,true);
+    assert(read().texture&Overlap);
+    prepare();a.invalidate(1);a.finish(first(),true);
+    assert(read().texture&SourcePartial);
+    prepare();a.retire(1);a.finish(first(),true);
+    assert(read().texture&NoSource);
+    for (U j=0;j<2;++j) {
+        start();upload(j);a.finish(first(),true);
+        assert(read().texture&SourcePartial);
+    }
+    for (U i=0;i<5;++i) {
+        prepare();
+        if (i==0) create(2,&y,0,2);
+        if (i==1) create(2,&y,0,4,1);
+        if (i==2) create(2,&y,2);
+        if (i==3) create(2,&y,0,4,2,21);
+        a.finish(a.begin(1,2,i==4?&z:&x,&y),true);
+        assert(read().texture&WrongShape);
+    }
+}
+
+static void compact() {
+    // Every confirmed prefix is a lower bound on the indexed minimum.
+    using K=fold_batch::Kind;
+    uint32_t rnd=1;
+    auto rand8=[&] {rnd=rnd*1664525u+1013904223u;return uint8_t(rnd>>24);};
+    for (U stride : {36u,52u}) {
+        for (U j=1;j<=256;++j) {
+            uint8_t v[52*256+3],i[64*6+5];
+            const U size=j*stride+j%4;
+            for (U k=0;k<size;++k) v[k]=rand8();
+            for (U k=0;k<64*3;++k) {
+                i[k*2]=rand8()%j;i[k*2+1]=0;
+            }
+            Prefix vb{K::Vertex,size,1},ib{K::Index,64*6+5,2};
+            assert(vb.summarize(v) && ib.summarize(i));
+            assert(vb.size<=size/20 && ib.size<=sizeof(i)/3);
+            for (U t=1;t<=64;++t) {
+                const auto ref=indexed(v,size,i,sizeof i,stride,24,j,t);
+                const auto res=vb.minimum(ib,stride,24,j,t);
+                assert(res<=ref && ref<=255);
+                if (res==255) assert(ref==255);
+                assert(vb.minimum(ib,stride,25,j,t)==256);
+                assert(vb.minimum(ib,stride,24,j+1,t)==256);
+            }
+            assert(vb.minimum(ib,stride,24,j,65)==256);
+            assert(vb.minimum(ib,stride,24,j,0)==256);
+            assert(vb.minimum(ib,stride,24,0,1)==256);
+            i[1]=0xff;
+            assert(ib.summarize(i));
+            assert(vb.minimum(ib,stride,24,j,64)==256);
+        }
+    }
+}
+
 int main() {
+    transfers();
+    compact();
     image();
     geometry();
     Session s;

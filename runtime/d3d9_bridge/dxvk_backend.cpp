@@ -104,6 +104,7 @@ static_assert(sizeof(D3DGAMMARAMP) == 1536, "D3DGAMMARAMP layout mismatch");
 #include "fold8_trace.h"
 #ifdef GTA4_FOLD_ALPHA
 #include "fold8_alpha_observe.h"
+static_assert(D3DPOOL_SYSTEMMEM==2 && D3DPOOL_DEFAULT==0);
 #endif
 #include "fold8_draw.h"
 #include "fold8_sky.h"
@@ -1248,9 +1249,9 @@ static bool touch_surface_parent_locked(const ObjEntry &surface) {
 
 // Mark before handing the write to DXVK: another thread may lock the level
 // as soon as the driver returns. On failure the next lock just copies more.
-static void note_2d_destination(uint32_t va) {
+static void note_2d_destination(uint32_t va, [[maybe_unused]] bool update=false) {
 #ifdef GTA4_FOLD_ALPHA
-    fold_alpha::session.update([&](auto &a) { a.invalidate(va); });
+    if (!update) fold_alpha::session.update([&](auto &a) { a.invalidate(va); });
 #endif
     std::lock_guard<std::recursive_mutex> lk(g_mtx);
     auto it = g_guest_to_obj.find(va);
@@ -3127,6 +3128,12 @@ uint32_t gta4_dxvk_dev_create_texture(uint32_t dev_va, uint32_t w, uint32_t h, u
     if (SUCCEEDED(hr) && tex) {
         *out_tex_va = wrap_new_obj(tex, GTA4_D3D9_KIND_TEXTURE, w, h, fmt, 0, 0, usage);
         if (!*out_tex_va) return hr_u32(E_OUTOFMEMORY);
+#ifdef GTA4_FOLD_ALPHA
+        if (fold_alpha::session.active()) {
+            const UINT actual = tex->GetLevelCount();
+            fold_alpha::session.update([&](auto &a) { a.describe(*out_tex_va, tex, pool, actual); });
+        }
+#endif
     } else {
         *out_tex_va = 0;
     }
@@ -3367,8 +3374,16 @@ uint32_t gta4_dxvk_dev_update_texture(uint32_t dev_va, uint32_t src_tex, uint32_
     if (!dev) return hr_u32(D3DERR_INVALIDCALL);
     IDirect3DBaseTexture9 *s = lookup_as<IDirect3DBaseTexture9>(src_tex);
     IDirect3DBaseTexture9 *d = lookup_as<IDirect3DBaseTexture9>(dst_tex);
-    note_2d_destination(dst_tex);
+#ifdef GTA4_FOLD_ALPHA
+    fold_alpha::Move transfer{};
+    fold_alpha::session.update([&](auto &a) { transfer=a.begin(src_tex,dst_tex,s,d); });
+#endif
+    note_2d_destination(dst_tex, true);
     HRESULT hr = dev->UpdateTexture(s, d);
+#ifdef GTA4_FOLD_ALPHA
+    if (transfer.dst)
+        fold_alpha::session.update([&](auto &a) { a.finish(transfer, hr == D3D_OK); });
+#endif
     if (SUCCEEDED(hr) && is_valid_guest_com_va(src_tex) && is_valid_guest_com_va(dst_tex)) {
         uint32_t tag = __atomic_load_n(reinterpret_cast<const uint32_t *>(GTA4_PTR(src_tex + 0x1Cu)),
                                        __ATOMIC_RELAXED);

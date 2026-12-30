@@ -131,7 +131,7 @@ struct Snapshot {
         const Signature v = check(dev->GetVertexShader(&vs)) ? shader(vs) : Signature{};
         const Signature p = check(dev->GetPixelShader(&ps)) ? shader(ps) : Signature{};
 #ifdef GTA4_FOLD_ALPHA
-    lighting = p;
+        lighting = p;
 #endif
         const uint32_t layout = check(dev->GetVertexDeclaration(&decl)) ? consume(decl) : 0;
         D3DINDEXBUFFER_DESC d{};

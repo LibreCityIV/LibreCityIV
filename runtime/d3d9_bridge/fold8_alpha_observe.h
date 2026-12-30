@@ -12,7 +12,7 @@ inline bool requested(const char *files) {
         !std::string_view(files).ends_with("/com.gta4recomp.fold8.lab3/files")) return false;
     struct stat s{};
     return ::lstat((std::string(files)+"/fold-alpha").c_str(), &s)==0 &&
-           S_ISREG(s.st_mode) && s.st_size==0;
+           S_ISREG(s.st_mode) && s.st_uid==::getuid() && s.st_nlink==1 && s.st_size==0;
 }
 inline bool material(U bytes, uint64_t hash) {
     return (bytes==600  && hash==0x7f3b36e1ecb1bbd5ULL) ||
@@ -37,6 +37,8 @@ inline void capture(IDirect3DDevice9 *dev, const U *args) {
             s.address,s.filters,std::bit_cast<U>(s.fade)});
         fold_trace::event("alpha.cover",0,{ordinal,y.mesh,y.vertex,y.texture,y.texel,y.seen,
             y.done,y.opaque,y.vg,y.ig,y.tg,y.retained,y.limited,y.lowest});
+        fold_trace::event("alpha.move",0,{ordinal,y.source,y.moves,y.sourceSeen,y.sourceDone,
+            y.origin.flags,y.origin.format,y.origin.w,y.origin.h,y.origin.pool,y.origin.levels});
     });
 }
 } // namespace fold_alpha
