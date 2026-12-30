@@ -22,6 +22,12 @@ void gta4_stride_sample(uint32_t ped, uint32_t ms, int flags);
  * on the player's first action, including a hit without a target. */
 void gta4_stride_approach(uint32_t ped, uint32_t ms, int lock);
 
+#if defined(GTA4_MAC_CITY) && defined(GTA4_MAC_DUEL_PROBE)
+/* Optional observation during a short hook and its recoil. Supply the
+ * target CPed each tick, zero outside that move and at scene exit. */
+void gta4_stride_probe_arm(uint32_t ped, uint32_t ms);
+#endif
+
 /* Instead of the walking sample, for one seated occupant of a forward
  * moving car. Pass the current GET_CAR_SPEED (m/s). Disable at exit,
  * crash, aiming, ragdoll or any loss of IS_CHAR_SITTING_IN_CAR. */
