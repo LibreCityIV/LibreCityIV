@@ -466,6 +466,40 @@ def check(image, dll, memory, n, bind):
                 previous = hand[1]
     print("prepared forearm, early hit, opening block, jab, release and raised hand passed")
 
+    # Release LT as the first walking step turns. Take the first three
+    # speed intervals from city-stride-a1 and vary the heading separately.
+    for step in (16, 33, 50):
+        for yaw in (1.2, -1.2, 3., -3.):
+            baseline = {}
+            for prepared in (False, True):
+                dll.gta4_stride_sample(0, 0, 0)
+                x = y = 0.
+                for t in range(-48*step, 235, step):
+                    a = yaw*max(t, 0)*.001
+                    u, v = math.sin(a), math.cos(a)
+                    speed = 0 if t <= -132 else .44 if t <= 0 else 1.33 if t < 132 else 1.93
+                    x += u*speed*step*.001
+                    y += v*speed*step*.001
+                    memory[MAT:MAT+64] = matrix(x, y, 0, basis=((v, -u, 0), (u, v, 0), (0, 0, 1)))
+                    lock = prepared and t <= 0
+                    memory[PED+0x398:PED+0x39C] = words(C if lock else 0)
+                    dll.gta4_stride_approach(PED, 3000+t, lock)
+                    if t < 0:
+                        continue
+                    raw = draw(None)
+                    head = struct.unpack_from("<12f", raw, 32+4*48)[3::4]
+                    _, _, wrist = free_arm(raw)
+                    if not prepared:
+                        baseline[t] = head, wrist
+                    elif (math.dist(head, baseline[t][0]) > .002 or
+                          (not t and wrist[1] < .14) or
+                          (t and math.dist(previous, wrist) > .0021*step) or
+                          (t >= 160 and wrist != baseline[t][1])):
+                        raise ValueError(f"interrupted turn or forearm release at {t} ms")
+                    previous = wrist
+            if abs(head[0]) < .005:
+                raise ValueError("missed the turn on exit")
+
     if n != 80 or bind:
         return
     # CDrawPedPropsDC compresses out absent slots. Compare world-space

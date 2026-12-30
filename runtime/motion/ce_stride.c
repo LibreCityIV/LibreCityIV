@@ -56,8 +56,8 @@ static uint64_t pack(uint32_t skel, int mode, float x, float y) {
 
 /* Fit both tilts in the same atomic word. 8 bits per torso component,
  * 7 per arm component, 2 for the pose limit. With arms enabled the
- * unused driver mode selects the free hand. That mode has no torso
- * tilt, so one of those bits can distinguish a prepared forearm. */
+ * unused driver mode selects the free hand. The low bit of its torso
+ * Y distinguishes a prepared forearm, leaving seven for a turn. */
 enum { OFFHAND = NECK, READY = 1u << 16 };
 static uint64_t pack_arms(uint32_t skel, int mode, float x, float y, float ax, float ay) {
     float swing = hypotf(ax,ay);
@@ -70,10 +70,10 @@ static uint64_t pack_arms(uint32_t skel, int mode, float x, float y, float ax, f
          | ((uint32_t)(64+roundf(ay*220)) << 2) | mode;
 }
 
-static uint64_t ready_arm(uint32_t skel, float fx, float fy, float amount) {
-    if (!(amount > .01f)) return 0;
-    uint64_t value = pack_arms(skel, OFFHAND, 0, 0, fx*amount, fy*amount);
-    return value ? value | READY : 0;
+static uint64_t ready_arm(uint32_t skel, float fx, float fy, float amount, float x, float y) {
+    if (!(amount > .01f)) return pack(skel, TURN, x, y);
+    uint64_t value = pack_arms(skel, OFFHAND, x, roundf(y*350.f)/350.f, fx*amount, fy*amount);
+    return (value >> 32) == (skel | ARMS) ? value | READY : value;
 }
 
 unsigned gta4_stride_applied(void) {
@@ -321,9 +321,9 @@ static uint64_t advance(Stride *s, Vec delta, uint32_t dt, float length, uint32_
         s->ready -= dt/320.f;
         if (s->ready <= .5f) s->ready = 0;
     }
-    if (s->ready > .5f && (s->fx || s->fy) && !ax && !ay && fabsf(x)+fabsf(y) < .002f) {
+    if (s->ready > .5f && (s->fx || s->fy) && !ax && !ay) {
         float u = 2*s->ready-1;
-        return ready_arm(s->skel, s->fx, s->fy, .24f*u*u*(3-2*u));
+        return ready_arm(s->skel, s->fx, s->fy, .24f*u*u*(3-2*u), x, y);
     }
     if (s->flags & GTA4_STRIDE_ARMS) {
         /* At a running start IV leans before the arms pick up the stride.
@@ -702,7 +702,7 @@ void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags) {
     if (guard.skel && age < guard.duration) {
         float t = (float)age/guard.duration;
         if (guard.offhand == READY) {
-            value = ready_arm(guard.skel, guard.x, guard.y, 1-t);
+            value = ready_arm(guard.skel, guard.x, guard.y, 1-t, 0, 0);
         } else if (guard.offhand) {
             float amount = t*(1-t);
             value = pack_arms(guard.skel, OFFHAND, 0, 0, guard.x*amount, guard.y*amount);
@@ -753,7 +753,7 @@ static int palette(uint32_t skel, uint32_t dst, uint64_t value, const uint32_t *
     const int driver = !arms && mode == NECK, launch = arms && mode == ARMS;
     const int offhand = arms && mode == OFFHAND;
     const int ready = offhand && (value & READY);
-    if (ready) x = y = 0;
+    if (ready) y = (int8_t)((value & ~READY) >> 16)/700.f;
     Span span = {0};
     if (!readable(&span, skel, 0x24)) return 0;
     const uint32_t data = rd32(skel+4), slots = rd32(skel+0x18);
@@ -818,7 +818,7 @@ static int palette(uint32_t skel, uint32_t dst, uint64_t value, const uint32_t *
     float angle = hypotf(x,y);
     float requested = fmaxf(.002f, angle), dx = x/requested, dy = y/requested;
     /* Leave the authored lean alone if IV is already well forward. */
-    float limit = mode == TURN || launch ? .28f : .50f;
+    float limit = mode == TURN || launch || ready ? .28f : .50f;
     angle = fminf(angle, limit-atan2f(dx*back.x+dy*back.y, back.z));
     if (angle < .002f) {
         if (!(launch || offhand) || props) return 0;
