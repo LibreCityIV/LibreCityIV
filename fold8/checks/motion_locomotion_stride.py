@@ -1094,6 +1094,48 @@ def check(image, dll, memory, n, bind):
             raise ValueError(f"lost support at the edge {rotation}: {dx}")
         print("stopped at edge", rotation, "rad head %.1f mm" % (dx*1000))
 
+    # Avenue R2 climbs 522 mm in 5.431 m. Retain the two CE sweeps
+    # on a tilted upper face, then feed their normals to a running rig.
+    scene[edge.BODIES[0]+16] = matrix(0, 0, -.24)
+    slope = .522/5.431
+    c = 1/math.hypot(1, slope)
+    s = c*slope
+    scene[edge.BODIES[1]+16] = matrix(0, 0, -.13/c, ((1, 0, 0), (0, c, s), (0, -s, c)))
+    ramp, _, _, _ = edge.advance(image, scene, legs.INITIAL, 0, (0, 1))
+    for step in (16, 33, 50):
+        for grade, gait, flags, normals, active in (
+                (slope, 4, 6, ramp, True), (slope, 3, 15, ramp, True),
+                (slope, 4, 2, ramp, False), (slope, 4, 4, ramp, False),
+                (slope, 2, 6, ramp, False), (0., 4, 6, ramp, False),
+                (slope, 4, 6, ramp[:32]+floats(0), False),  # no IK weight
+                (slope, 4, 6, ramp[:16]+floats(0, 0, 1), False),
+                (-slope, 4, 6, floats(0, s, c, 0)*2, False),
+                (slope, 4, 6, floats(-s, 0, c, 0)*2, False)):
+            dll.gta4_stride_sample(0, 0, 0)
+            memory[ik+256:ik+256+len(ramp)] = ramp
+            memory[ik+256:ik+256+len(normals)] = normals
+            memory[PED+0xB80:PED+0xB84] = words(gait)
+            for t in range(0, 700, step):
+                y = .00514*t
+                memory[MAT:MAT+64] = matrix(0, y, y*grade)
+                dll.gta4_stride_sample(PED, 5000+t, flags)
+            out = draw(active)
+            if active:
+                head = struct.unpack_from("<12f", out, 32+48*4)
+                forward = head[7]+(.5*head[6] if bind else 0)
+                if not .055 < forward < .075:
+                    raise ValueError(f"unexpected uphill lean at {step} ms: {forward}")
+                p = WORLD+64*4+48
+                saved = memory[p:p+12]
+                memory[p:p+12] = floats(12, 5.21, 4.65)
+                draw(False)  # IV is already leaning into the hill.
+                memory[p:p+12] = saved
+                print("uphill", step, "ms head %.1f mm" % (1000*forward))
+            for t in range(t+step, 1550, step):
+                memory[MAT:MAT+64] = matrix(0, .00514*t, y*grade)
+                dll.gta4_stride_sample(PED, 5000+t, flags)
+            draw(False)
+
     car = DATA+0x20000
     mixer, node = car+0x2000, car+0x4000
     memory[PED+0x78:PED+0x7C] = words(mixer)
