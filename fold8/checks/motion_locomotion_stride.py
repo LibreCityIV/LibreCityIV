@@ -694,7 +694,7 @@ def check(image, dll, memory, n, bind):
                 0xD89A7251, 0xB386984E)
     for step in (16, 33, 50):
         memory[MAT:MAT+64] = matrix(0, 0, 0)
-        for move in (*openings, 0x320C2C27, 0x93EA53DB, 0):
+        for move in (*openings, 0x320C2C27, 0x93EA53DB, 0x027479CA, 0):
             dll.gta4_stride_guard(0, 0, 0, 0)
             memory[PED+0x398:PED+0x39C] = words(C)
             previous = 0
@@ -720,11 +720,11 @@ def check(image, dll, memory, n, bind):
                 else:
                     memory[PED+0x398:PED+0x39C] = words(0)
                     dll.gta4_stride_approach(PED, 1000+t+step+age, 0)
-                # Builder-c2: a low hit still has weight zero at 2838 ms.
-                # Never drop the wrist for that tick just to lift it again.
-                if move == 0x93EA53DB:
+                # Builder C2 (low left), jab U6/S1/S2 (right cross).
+                # The first reaction still has zero weight for one tick.
+                if move in (0x93EA53DB, 0x027479CA):
                     if draw(not age) != (mem[OUT] if age else raw):
-                        raise ValueError("wrong release at the first low hit")
+                        raise ValueError(f"wrong release at the first hit {move:08x}")
                     continue
                 done = age >= (125 if move else 160)
                 result = draw(False if move == 0x320C2C27 or done else None)
@@ -739,7 +739,9 @@ def check(image, dll, memory, n, bind):
         for move, lock, target in ((0xE015DF2B, 1, C), (0xC43CA0E8, 1, C),
                                    (0x9C896FEF, 1, C), (0x9C896FEF, 1, C+4),
                                    (0xD89A7251, 1, C), (0xB386984E, 0, C),
-                                   (0x93EA53DB, 1, C), (0xE015DF2B, 0, C),
+                                   (0x93EA53DB, 1, C), (0x027479CA, 1, C),
+                                   (0x027479CA, 1, C+4), (0x027479CA, 0, C),
+                                   (0xE015DF2B, 0, C),
                                    (0xE015DF2B, 1, C+4)):
             dll.gta4_stride_guard(0, 0, 0, 0)
             memory[PED+0x398:PED+0x39C] = words(C)
