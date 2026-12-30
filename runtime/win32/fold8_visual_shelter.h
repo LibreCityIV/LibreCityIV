@@ -2,15 +2,11 @@
 /* Mac Visual, CE 1.2.0.59. Two read-only samples on the street thread.
  * No script handle requests, model loads, promotion of dummies or rays. */
 
-/* The on-foot branch of IS_CHAR_TOUCHING_OBJECT (015393C0, 014B4EF0).
- * -1 means unavailable, including disabled contact recording. A zero is
- * only a miss in this sample. Never walk the pointers in the contact list. */
-static int fold_shelter_touch(uint32_t object) {
-    uint32_t h=fd_state.ped;
-    if (!h || (h&0x80u)) return -1;
-    uint32_t p=pass953_object(rd32(GVA(0x02246F1Cu)),h);
-    if (!fold_trip_readable(p,0xab8) || (rd8(p+0x26c)&4)) return -1;
-    if (rd32(p+0xab4)==object) return 1;
+static struct { uint32_t object, handle; } fold_shelter_seen;
+
+/* CE 014B4EF0. -1 means unavailable, including disabled recording.
+ * A zero is only a miss in this sample. Never follow contact pointers. */
+static int fold_shelter_contact(uint32_t p, uint32_t object) {
     unsigned n=rd8(p+0x150);
     if (!(rd8(p+0x118)&16) || n>6) return -1;
     for (unsigned i=0;i<n;++i)
@@ -18,10 +14,20 @@ static int fold_shelter_touch(uint32_t object) {
     return 0;
 }
 
+/* On-foot branch of IS_CHAR_TOUCHING_OBJECT (015393C0). */
+static int fold_shelter_touch(uint32_t object) {
+    uint32_t h=fd_state.ped;
+    if (!h || (h&0x80u)) return -1;
+    uint32_t p=pass953_object(rd32(GVA(0x02246F1Cu)),h);
+    if (!fold_trip_readable(p,0xab8) || (rd8(p+0x26c)&4)) return -1;
+    return rd32(p+0xab4)==object ? 1 : fold_shelter_contact(p,object);
+}
+
 static void fold_shelter_observe(struct fold_drive_call *d, uint32_t ms) {
     /* Same type, radius and model as the CE nearest-object query, restricted
      * to live CObject slots. Reacquire on both calls. Model indices can move. */
     const uint32_t model=0xd52508a6u; /* bm_busstop7 */
+    fold_shelter_seen.object=0;
     uint32_t pool=d && !d->failed ? rd32(GVA(0x01FC2C60u)) : 0;
     if (!fold_trip_readable(pool,16)) goto unavailable;
     uint32_t base=rd32(pool), tags=rd32(pool+4), n=rd32(pool+8), step=rd32(pool+12);
@@ -65,6 +71,8 @@ static void fold_shelter_observe(struct fold_drive_call *d, uint32_t ms) {
     if (!chosen || pass953_object(pool,handle)!=chosen) goto unavailable;
     float side=matrix ? rdf32(matrix+0x10) : 0.f;
     int valid=matrix && isfinite(side) && fabsf(side)<=1.001f;
+    fold_shelter_seen.object=chosen;
+    fold_shelter_seen.handle=handle;
     PASS953_LOG("shelter_instance ms=%u state=found model=%08x index=%u handle=%u "
                 "x=%.5f y=%.5f z=%.5f matrix=%d m10=%.6f touch=%d",
                 ms,model,index,handle,x,y,z,valid,valid ? side : 0.f,fold_shelter_touch(chosen));
