@@ -16,6 +16,11 @@ TABLES = {
     "full-control": "59d21dff86a17067dadbdbb0104c8a0674788c98a8e240f8847140d573601e29",
     "full": "ccb28b9a61d6274deebd68e3c509146189e60058b7fc7bdfed18d5285899e752",
 }
+# Standalone trials. Promote to TABLES with the matching Mac resolver pin
+# and live action count. Never send new bytes under the existing full pin.
+PRIVATE = {
+    "contact": "748963b676abf3552c5d32fb0466aa89fa7c99ca7ae2c2dacab6fd60a7e1652d",
+}
 # These are names of existing decisions. Borrow the opponent move, time
 # window and relative height. The defender never receives the player's inputs.
 MOVES = (("HookL", "Hook_L_Long", "1.0 : 1.4"), ("HookR", "Hook_R_Long", "1.0 : 1.4"),
@@ -113,16 +118,16 @@ def feint(fields, rows, check):
 
 
 def options(profile):
-    if profile != "stock" and profile not in TABLES:
+    if profile != "stock" and profile not in TABLES and profile not in PRIVATE:
         raise ValueError("unknown melee profile")
-    if profile == "full-control":
+    if profile in ("full-control", "contact"):
         profile = "full"
     return (profile in ("guard", "both", "full"), profile in ("reply", "both", "full"),
             profile in ("feint", "full"))
 
 
 def insert(raw, profile="guard"):
-    if profile not in TABLES:
+    if profile not in TABLES and profile not in PRIVATE:
         raise ValueError("unknown melee profile")
     guard, reply, cancel = options(profile)
     rows = raw.splitlines(keepends=True)
@@ -144,9 +149,22 @@ def insert(raw, profile="guard"):
         check = bare_opponent(fields)
         early.append(check)
         if reply:
-            early.extend(replies(fields, rows, check, simultaneous=profile == "full"))
+            early.extend(replies(fields, rows, check, simultaneous=profile in ("full", "contact")))
         if cancel:
             early.append(feint(fields, rows, check))
+    if profile == "contact":
+        # The long and club dodges share the same command. Keep those, both
+        # KO slots and the original opponent/press checks. Only the ordinary
+        # left dodge gets a hook that can miss, hit a guard or enter recoil.
+        dodge = fields("Dodge_L_Res")
+        i = rows.index(encode(dodge))
+        if dodge[34] != "Counter_Left_Act":
+            raise ValueError("unexpected left dodge continuation")
+        strike = fields(dodge[34])
+        strike[0] = dodge[34] = "MotionSlipHook"
+        strike[39] = fields("hook_L_Act")[39]
+        rows[i] = encode(dodge)
+        early.append(strike)
     if guard:
         check, actions, cover = high_guard(fields)
         early.append(check)
@@ -160,8 +178,17 @@ def generate(files, profile="guard"):
     roster.check_bindings(files["default.dat"])
     if sha256(files[TABLE]).hexdigest() != BASE or sha256(files["meleeanims.dat"]).hexdigest() != GROUPS:
         raise ValueError("expected the reviewed base IV CE action table and melee groups")
+    if profile == "contact":
+        # CE requires each earlier player group to be ready too. If a mod
+        # reverses these, a missing hook can let a lower priority KO win.
+        if roster.stances(files) is None:
+            raise ValueError("expected the player personality for contact")
+        groups = [row[11:18] for row in roster.people(files["pedpersonality.dat"]) if row[0] == "player"]
+        if (len(groups) != 1 or "unarmed_player" not in groups[0] or "counters_player" not in groups[0]
+                or groups[0].index("unarmed_player") > groups[0].index("counters_player")):
+            raise ValueError("expected player hooks before counters")
     result = insert(files[TABLE], profile)
-    if sha256(result).hexdigest() != TABLES[profile]:
+    if sha256(result).hexdigest() != (TABLES | PRIVATE)[profile]:
         raise ValueError("unverified melee output")
     return result
 
@@ -193,13 +220,13 @@ def main():
     parser.add_argument("--update", action="append", type=Path, default=[],
                         help="also check a loose overlay for conflicting tables")
     parser.add_argument("--out", type=Path, required=True, help="new directory outside Git and game data")
-    parser.add_argument("--profile", choices=TABLES, default="guard")
+    parser.add_argument("--profile", choices=TABLES | PRIVATE, default="guard")
     args = parser.parse_args()
     try:
         path = build(args.game, args.out, args.update, args.profile)
     except (OSError, KeyError, ValueError) as error:
         parser.error(str(error))
-    print(f"Private {args.profile} overlay {path}  sha256={TABLES[args.profile]}")
+    print(f"Private {args.profile} overlay {path}  sha256={(TABLES | PRIVATE)[args.profile]}")
 
 
 if __name__ == "__main__":

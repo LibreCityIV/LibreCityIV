@@ -144,7 +144,7 @@ static void down_step(Stride *s, Vec delta, float length, float speed) {
 /* CE advances the player's breath clock in 0137E220, before requesting
  * PLAYER_BREATH and the cold-air effect. Let the same voice slots as
  * 0130F260 take priority. Neither the clock nor any audio is changed. */
-static float exhale(Stride *s, float speed, uint32_t dt) {
+static float exhale(Stride *s, int resting, uint32_t dt) {
     uint32_t ped = s->ped, voice = ped+0x570;
     float clock = rdf32(ped+0xb20), period = rdf32(ped+0xb24);
     if (!(period > .9f && period < 1.9f && clock >= 0 && clock <= period)) {
@@ -153,8 +153,8 @@ static float exhale(Stride *s, float speed, uint32_t dt) {
     }
     int quiet = !rd32(voice+0xb0) && !rd32(voice+0xb4) && !rd32(voice+0x60)
              && !rd32(voice+0x64) && !rd32(voice+0x94) && !rd32(voice+0x98);
-    s->rest = speed < .45f && quiet ? fminf(1, s->rest+dt*.003f)
-                                    : fmaxf(0, s->rest-dt*.009f);
+    s->rest = resting && quiet ? fminf(1, s->rest+dt*.003f)
+                               : fmaxf(0, s->rest-dt*.009f);
     float t = clock/period;
     float pulse = 4.f*t*(1.f-t);
     return .085f*(1.9f-period)*s->rest*pulse*pulse;
@@ -205,8 +205,17 @@ static void brake(Stride *s, Vec delta, float length, float speed, uint32_t dt) 
  * must not rotate the remaining motion into the next stride. */
 static uint64_t advance(Stride *s, Vec delta, uint32_t dt, float length, uint32_t mat) {
     const float speed = 1000.f*length/dt;
-    if (s->flags & GTA4_STRIDE_STOP) brake(s, delta, length, speed, dt);
-    if (s->flags & GTA4_STRIDE_CURB) down_step(s, delta, length, speed);
+    /* CE IS_PLAYER_TARGETTING_ANYTHING (015425D0). A lock can precede
+     * the melee task by many ticks. Let the existing lean settle, without
+     * opening the elbows again as the player comes to a fighting stance. */
+    const int locked = rd32(s->ped+0x398) != 0;
+    if (locked) {
+        s->run_ms = s->slow_ms = s->step_ms = s->level_ms = 0;
+        s->braking = 0;
+    } else {
+        if (s->flags & GTA4_STRIDE_STOP) brake(s, delta, length, speed, dt);
+        if (s->flags & GTA4_STRIDE_CURB) down_step(s, delta, length, speed);
+    }
     float roll = 0, breath = 0;
     if (s->flags & (GTA4_STRIDE_TURN|GTA4_STRIDE_BREATH)) {
         /* Use change of heading, not changes of foot position. A gait
@@ -218,12 +227,12 @@ static uint64_t advance(Stride *s, Vec delta, uint32_t dt, float length, uint32_
             if (s->flags & GTA4_STRIDE_TURN) {
                 float seconds = dt*.001f;
                 float lateral = speed*(s->fy*x-s->fx*y)/seconds;
-                if (speed < 1.f || s->fx*x+s->fy*y < .85f) lateral = 0;
+                if (locked || speed < 1.f || s->fx*x+s->fy*y < .85f) lateral = 0;
                 float magnitude = fminf(.16f, .022f*fmaxf(0, fabsf(lateral)-.8f));
                 float target = copysignf(magnitude, lateral);
                 roll = settle(&s->bank, target, seconds, expf(-16.f*seconds));
             }
-            if (s->flags & GTA4_STRIDE_BREATH) breath = exhale(s, speed, dt);
+            if (s->flags & GTA4_STRIDE_BREATH) breath = exhale(s, !locked && speed < .45f, dt);
             s->fx = x;
             s->fy = y;
         } else {
@@ -236,7 +245,7 @@ static uint64_t advance(Stride *s, Vec delta, uint32_t dt, float length, uint32_
     const uint32_t age = s->ms + dt - s->stop_ms;
     float x = 0, y = 0, ax = 0, ay = 0;
     if (age < 720 && (s->lean_x || s->lean_y)) {
-        if (speed >= 2.f) {
+        if (locked || speed >= 2.f) {
             const float fade = expf(-.018f*dt);
             s->lean_x *= fade;
             s->lean_y *= fade;
@@ -594,14 +603,28 @@ static int palette(uint32_t skel, uint32_t dst, uint64_t value, const uint32_t *
         float ax = (((value>>9)&127)-64.f)/220.f;
         float ay = (((value>>2)&127)-64.f)/220.f;
         float strength = hypotf(ax, ay);
+        /* On a wide braking step, let the elbows open for balance.
+         * Use IV's actual stance across the incoming line of travel. */
+        Vec feet = sub(point(bones+64*left+48), point(bones+64*right+48));
+        float width = fabsf(feet.x*dy-feet.y*dx);
+        float spread = strength*fminf(1, fmaxf(0, (width-.18f)*4.f));
         for (unsigned j = 0; j < 2; ++j) {
             if (group[hand[j]] != 3+j || strength < .002f) continue;
             Vec socket = sub(point(bones+64*shoulder[j]+48), root);
             Vec wrist = sub(point(bones+64*hand[j]+48), root);
             float drop = socket.z-wrist.z;
             if (!(drop > .20f && drop < .85f && hypotf(socket.x, socket.y) < 1.f)) continue;
-            float a = strength*(angle/requested)*fminf(1, (drop-.20f)*3.f);
-            swing[j] = (Tilt){ax/strength, ay/strength, sinf(a), cosf(a), socket};
+            Vec arm = sub(wrist, socket), shoulder_offset = sub(socket, waist);
+            float side = shoulder_offset.x*dy-shoulder_offset.y*dx;
+            float reach = copysignf(1, side)*(arm.x*dy-arm.y*dx);
+            float room = fminf(1, fmaxf(0, (.24f-reach)*6.f));
+            float open = spread*room*fminf(1, (drop-.20f)*8.f)*fminf(1, fmaxf(-1, side*6.f));
+            float follow = fminf(1, (drop-.20f)*3.f);
+            float sx = ax*follow-dy*open, sy = ay*follow+dx*open;
+            float a = hypotf(sx,sy);
+            if (a < .002f) continue;
+            float turn = a*(angle/requested);
+            swing[j] = (Tilt){sx/a, sy/a, sinf(turn), cosf(turn), socket};
         }
     }
     for (unsigned j = props ? 0 : 1; j < (props ? 2 : count); ++j) {
