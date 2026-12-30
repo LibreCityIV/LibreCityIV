@@ -423,7 +423,7 @@ static void tilt(float m[12], Tilt t) {
     }
 }
 
-static int palette(uint32_t skel, uint32_t dst, uint64_t value) {
+static int palette(uint32_t skel, uint32_t dst, uint64_t value, const uint32_t *props) {
     int mode = (value >> 32) & 3;
     const int arms = mode == ARMS;
     float x, y;
@@ -442,12 +442,16 @@ static int palette(uint32_t skel, uint32_t dst, uint64_t value) {
     if (!range_ok(data, 0x26, GTA4_PROT_READ) || !(rd32(data+0x1c)&2)
             || !range_ok(slots, slot*8+4, GTA4_PROT_READ)) return 0;
     const unsigned count = rd16(data+0x14), entries = rd16(data+0x24);
-    const uint32_t tags = rd32(data+0x20), parent = rd32(data+4), bones = rd32(slots+8*slot);
+    const uint32_t tags = rd32(data+0x20), parent = rd32(data+4);
+    const uint32_t bones = props ? rd32(skel+0x14) : rd32(slots+8*slot);
     if ((count != 80 && count != 90) || entries > count
             || !range_ok(tags, entries*4, GTA4_PROT_READ)
             || !range_ok(parent, count*4, GTA4_PROT_READ)
-            || !range_ok(bones, count*64, GTA4_PROT_READ)
-            || !range_ok(dst, 32+count*48, GTA4_PROT_RW) || rd32(dst) != count) return 0;
+            || !range_ok(bones, count*64, GTA4_PROT_READ)) return 0;
+    if (props) {
+        unsigned rows = (props[0] != UINT32_MAX) + (props[1] != UINT32_MAX);
+        if (!rows || !range_ok(dst, rows*64, GTA4_PROT_RW)) return 0;
+    } else if (!range_ok(dst, 32+count*48, GTA4_PROT_RW) || rd32(dst) != count) return 0;
 
     unsigned spine = 0, neck = 0, head = 0, left = 0, right = 0;
     unsigned shoulder[2] = {0}, hand[2] = {0};
@@ -482,7 +486,8 @@ static int palette(uint32_t skel, uint32_t dst, uint64_t value) {
 
     /* CE subtracts the translation after applying inverse bind. A raw
      * skeleton root may differ from the origin stored in this palette. */
-    Vec root = point(dst+16), waist = sub(point(bones+64*spine+48), root);
+    Vec root = point(props ? bones+48 : dst+16);
+    Vec waist = sub(point(bones+64*spine+48), root);
     Vec skull = sub(point(bones+64*head+48), root);
     Vec back = sub(skull, waist);
     if (!(fabsf(waist.x)+fabsf(waist.y)+fabsf(waist.z) < 2.f
@@ -517,15 +522,36 @@ static int palette(uint32_t skel, uint32_t dst, uint64_t value) {
             swing[j] = (Tilt){ax/strength, ay/strength, sinf(a), cosf(a), socket};
         }
     }
-    for (unsigned i = 1; i < count; ++i) {
-        if (!group[i]) continue;
+    for (unsigned j = props ? 0 : 1; j < (props ? 2 : count); ++j) {
+        unsigned i = props ? props[j] : j;
+        if (i == UINT32_MAX) continue;
+        uint32_t target = props ? dst : dst+32+48*i;
+        if (props) dst += 64;
+        if (i >= count || !group[i]) continue;
         float m[12];
-        uint32_t target = dst+32+48*i;
-        memcpy(m, GTA4_PTR(target), sizeof(m));
+        if (props) {
+            /* Rigid props carry four world-space vectors, each with a
+             * padding lane. Leave that lane untouched, including NaNs. */
+            for (unsigned k = 0; k < 4; ++k) {
+                Vec v = point(target+16*k);
+                if (k == 3) v = sub(v, root);
+                m[k] = v.x;
+                m[k+4] = v.y;
+                m[k+8] = v.z;
+            }
+        } else memcpy(m, GTA4_PTR(target), sizeof(m));
         if (group[i] == 2) tilt(m, gaze);
         if (group[i] >= 3 && swing[group[i]-3].sn) tilt(m, swing[group[i]-3]);
         tilt(m, chest);
-        memcpy(GTA4_PTR(target), m, sizeof(m));
+        if (props) {
+            m[3] += root.x;
+            m[7] += root.y;
+            m[11] += root.z;
+            for (unsigned k = 0; k < 4; ++k) {
+                float v[3] = {m[k],m[k+4],m[k+8]};
+                memcpy(GTA4_PTR(target+16*k), v, sizeof(v));
+            }
+        } else memcpy(GTA4_PTR(target), m, sizeof(m));
     }
     return 1;
 }
@@ -534,9 +560,29 @@ void __wrap_L_00DE93E0(CPU *c) {
     const uint64_t value = __atomic_load_n(&published, __ATOMIC_ACQUIRE);
     const uint32_t dst = c->ecx;
     const uint32_t sp = STACK_BASE(c)+c->esp;
-    const uint32_t skel = value && rd8(sp+12) ? rd32(sp+4) : 0;
+    /* Skip the alternate submission at 016F92B8 together with its props. */
+    const uint32_t skel = value && rd32(sp) != 0x016f92bd && rd8(sp+12) ? rd32(sp+4) : 0;
     __real_L_00DE93E0(c);
     uint32_t key = (uint32_t)(value >> 32);
-    if (value && skel == (key & ~3u) && palette(skel, dst, value))
+    if (value && skel == (key & ~3u) && palette(skel, dst, value, NULL))
         __atomic_add_fetch(&applied, 1, __ATOMIC_RELAXED);
 }
+
+#ifdef GTA4_STRIDE_PROPS
+void __real_L_01449BC0(CPU *c);
+
+/* CDrawPedPropsDC submits up to two attachments outside the skin palette.
+ * Only the draw-command caller, never the alternate 016F9318 path. */
+void __wrap_L_01449BC0(CPU *c) {
+    uint64_t value = __atomic_load_n(&published, __ATOMIC_ACQUIRE);
+    uint32_t sp = STACK_BASE(c)+c->esp;
+    if (!value || rd32(sp) != 0x0126b2c9 || rd32(sp+8) != ((value>>32) & ~3u)) {
+        __real_L_01449BC0(c);
+        return;
+    }
+    uint32_t dst = rd32(sp+4), skel = rd32(sp+8), indices = rd32(sp+12);
+    uint32_t props[2] = {rd32(indices),rd32(indices+4)};
+    __real_L_01449BC0(c);
+    palette(skel, dst, value, props);
+}
+#endif

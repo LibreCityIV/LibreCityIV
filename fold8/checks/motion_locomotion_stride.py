@@ -56,7 +56,7 @@ def native(work):
     lib = work / "stride.so"
     link = "-dynamiclib" if sys.platform == "darwin" else "-shared"
     subprocess.run(["clang", "-O2", "-Wall", "-Wextra", "-Werror", "-fPIC", link,
-                    "-I", ROOT / "runtime/core", ROOT / "runtime/motion/ce_stride.c",
+                    "-DGTA4_STRIDE_PROPS", "-I", ROOT / "runtime/core", ROOT / "runtime/motion/ce_stride.c",
                     "-x", "c", "-", "-o", lib], check=True, input=b"""
 #include "mem.h"
 uint8_t *g_gta4_mem_base;
@@ -67,6 +67,11 @@ void __real_L_00DE93E0(CPU *c) { c->ecx=0; c->esp+=16; }
 void __wrap_L_00DE93E0(CPU *);
 void draw(uint32_t dst, uint32_t sp) {
     CPU c={0}; c.ecx=dst; c.esp=sp; __wrap_L_00DE93E0(&c);
+}
+void __real_L_01449BC0(CPU *c) { c->esp+=4; }
+void __wrap_L_01449BC0(CPU *);
+void props(uint32_t sp) {
+    CPU c={0}; c.esp=sp; __wrap_L_01449BC0(&c);
 }
 """)
     dll = ctypes.CDLL(str(lib))
@@ -166,6 +171,42 @@ def check(image, dll, memory, n, bind):
 
     if n != 80 or bind:
         return
+    # CDrawPedPropsDC compresses out absent slots. Compare world-space
+    # transforms against the body with padding and a foot as controls.
+    props = DATA+0x20000
+    indices, dst = props+0x100, props+0x200
+    dll.gta4_stride_sample(0, 0, 0)
+    for i in range(-10, 5):
+        sample(1000+i*33, 0, min(i, 0)*.12)
+    body = draw(True)
+    memory[SP:SP+4] = words(0x16F92BD)
+    draw(False)
+    for pair in ((4, 5), (0xFFFFFFFF, 4), (5, 4)):
+        state = {**mem, indices: words(*pair), props+0x14: words(0xFFFFFFFF),
+                 props+0x54: words(0xFFFFFFFF), dst: b"\x7f"*128}
+        case = dict(va=0x1449BC0, ecx=0, mem=state, args=[dst, SKEL, indices, props],
+                    name="props", out=[(dst, 128)])
+        raw, = reference(case, image)["out"]
+        memory[indices:indices+8] = words(*pair)
+        for pc, owner in ((0x126B2C9, SKEL), (0x16F931D, SKEL), (0x126B2C9, SKEL+512)):
+            memory[dst:dst+128] = raw
+            memory[SP:SP+20] = words(pc, dst, owner, indices, props)
+            before = memory[DATA:SP+20]
+            dll.props(SP)
+            if pc == 0x126B2C9 and owner == SKEL:
+                pos = dst+(64 if pair[0] == 5 else 0)
+                head = struct.unpack_from("<12f", body, 32+4*48)
+                for k in range(4):
+                    v = struct.unpack_from("<3f", memory, pos+k*16)
+                    offset = (12, 5, 3) if k == 3 else (0, 0, 0)
+                    if math.dist(v, [head[k+4*j]+offset[j] for j in range(3)]) > 1e-5:
+                        raise ValueError("prop left behind by the head")
+                    p = pos+k*16
+                    memory[p:p+12] = raw[p-dst:p-dst+12]
+            if before != memory[DATA:SP+20]:
+                raise ValueError("changed padding, another prop or the wrong draw")
+    memory[SP:SP+16] = mem[SP]
+    print("head prop matched, empty slot, padding, foot, other caller and actor passed")
     for step in (16, 33, 50):
         for reaction, side in ((0x2A8B556E, 1), (0x167CD08F, -1), (0x98C68CB2, 0),
                                (0x08244132, 0), (0x62223371, 0)):
