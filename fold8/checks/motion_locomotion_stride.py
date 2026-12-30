@@ -168,13 +168,45 @@ def receive(image, dll, memory):
         if edited != stock[:offset]+floats(16)+stock[offset+4:]:
             raise ValueError("changed more than the pending blend rate")
 
-    for state, fade_out, fade_in in ((stock, 1000, 1000), (stock, 1000, 16), (edited, 16, 16)):
-        start = anim.resume(first, state, first["va"], task, first["args"])
+    # Reverse the exchange. Transfer the synthetic mixer to the NPC.
+    # In guard-e2 the same player recoil feeds a block as well as two hits.
+    target = dll.gta4_stride_jab_target
+    memory[A:A+len(arena)] = stock
+    memory[player+0x78:player+0x7C] = words(0)
+    memory[npc+0x78:npc+0x7C] = words(anim.MIXER)
+    memory[npc+0x1F0:npc+0x1F4] = floats(178)
+    memory[task+0x1C:task+0x20] = words(player)
+    reverse = memory[A:A+len(arena)]
+    punch, back = 0xC43CA0E8, 0x9F660A0B
+    for actor, move, at, patch in (
+            (player, punch, 0, b""), (C, punch, 0, b""), (npc, jab, 0, b""),
+            (npc, 0, 0, b""), (npc, back, result, words(0xCE16B555)),
+            (npc, punch, result, words(0x0EF75F3D)), (npc, back, task+0x1C, words(C)),
+            (npc, punch, player+0x219, b"\0"), (npc, back, npc+0x219, b"\1"),
+            (npc, back, npc+0x1F0, floats(99)), (npc, punch, player+0x1F0, floats(0)),
+            (npc, back, npc+0x26C, b"\4"), (npc, punch, player+0x26C, b"\4")):
+        memory[at:at+len(patch)] = patch
+        before = memory[A:A+len(arena)]
+        if target(player, actor, task, npc, move) or memory[A:A+len(arena)] != before:
+            raise ValueError(f"unrelated jab target edited at {at:#x}")
+        memory[A:A+len(arena)] = reverse
+    for move in (punch, back):
+        memory[A:A+len(arena)] = reverse
+        if not target(player, npc, task, npc, move) or target(player, npc, task, npc, move):
+            raise ValueError("NPC reaction must be edited exactly once")
+        hit_npc = memory[A:A+len(arena)]
+        if hit_npc != reverse[:offset]+floats(16)+reverse[offset+4:]:
+            raise ValueError("changed more than the pending NPC blend rate")
+
+    for state, actor, fade_out, fade_in in (
+            (stock, player, 1000, 1000), (stock, player, 1000, 16), (edited, player, 16, 16),
+            (reverse, npc, 1000, 1000), (hit_npc, npc, 16, 16)):
+        start = anim.resume(first, state, first["va"], task, [actor, 1])
         pair, = reference(start, image)["out"]
         new = anim.u32(pair, task+0x24)
         if new != old+0x100 or anim.u32(pair, new) != 0x185B7CC:
             raise ValueError("missing second animation player")
-        if fade_in == 16:
+        if actor == player and fade_in == 16:
             late = dll.gta4_stride_receive
             memory[A:A+len(pair)] = pair
             if (late(player, npc, hit, new, jab) or late(player, player, hit, new, 0x8F6D27BF)
@@ -200,7 +232,7 @@ def receive(image, dll, memory):
                     expected = progress if clip == new else 1-progress
                     if not math.isclose(weight, expected, abs_tol=1e-6):
                         raise ValueError(f"unexpected CE jab reaction at {hz} Hz")
-    print("jab reaction, stock, late edit, other task, KO and both CE tracks at 15/20/30/60 Hz passed")
+    print("jab reaction on both sides, stock, late edit, block, KO and both CE tracks at 15/20/30/60 Hz passed")
 
 
 def check(image, dll, memory, n, bind):

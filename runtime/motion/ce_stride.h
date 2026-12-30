@@ -44,6 +44,10 @@ int gta4_stride_receive(uint32_t player, uint32_t actor, uint32_t result,
                         uint32_t clip, uint32_t opponent_result);
 int gta4_stride_receive_start(uint32_t player, uint32_t actor, uint32_t task,
                               uint32_t opponent, uint32_t opponent_result);
+/* Optional reverse direction at the early site. Only for the live,
+ * unarmed opponent of the player. Supply the player's current result. */
+int gta4_stride_jab_target(uint32_t player, uint32_t actor, uint32_t task,
+                           uint32_t opponent, uint32_t player_result);
 
 /* Count changed render palettes, not stops or simulation ticks. */
 unsigned gta4_stride_applied(void);
