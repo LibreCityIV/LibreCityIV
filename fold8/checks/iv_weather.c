@@ -116,6 +116,18 @@ static void clearing(void) {
     assert(!extra[0] && extra[1] > 400 && !extra[2]);
 }
 
+static void rain_grids(void) {
+    /* Hold the weather option constant across the two data profiles. */
+    gta4_weather_start(0, 1);
+    for (unsigned rows = 32; rows <= 128; rows *= 4) {
+        wr32(0x02058E80, 128);
+        wr32(0x02058E84, rows);
+        wr32(0x01B035B4, rows * 100);
+        assert(!wind(4.025018f, 8.502787f, -25, 0x015B6EA6));
+        assert(rd32(0x02058E80) == 128 && rd32(0x02058E84) == rows);
+    }
+}
+
 static void measure(void) {
     /* A/B/A with the same full 16-bit phase cycle. Check the original
      * emitter copy on every sample, including overflow and pause. */
@@ -191,6 +203,7 @@ int main(void) {
     wr8(0x01B6923C, 0);
     measure();
     clearing();
+    rain_grids();
     free(g_gta4_mem_base);
     puts("IV weather: original CE calls, drying, gusts and fallback passed");
 }
