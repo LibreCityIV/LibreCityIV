@@ -629,12 +629,19 @@ int gta4_stride_jab_target(uint32_t player, uint32_t actor, uint32_t task,
         && blend_hit(task, player, 0x320c2c27u);
 }
 
-/* Two simultaneous swings often produce just one hit. Keep that reaction
- * intact. At the next task start either fighter may already have switched
- * to the new reaction, so do not depend on their update order. */
+/* At the next task start either fighter may already have changed clips.
+ * Select the exchange before that switch, independently of update order. */
 uint32_t gta4_stride_trade(uint32_t own, uint32_t other, unsigned h, unsigned k,
                            unsigned previous_h, unsigned previous_k) {
-    if (h <= 99 || k <= 99 || h >= previous_h || k >= previous_k) return 0;
+    if (h <= 99 || k <= 99 || h >= previous_h || k > previous_k) return 0;
+    if (k == previous_k) {
+        /* Player only. Return the expected reaction, never the NPC's swing.
+         * A standing hit or the first hook of a chain keeps its stock rate. */
+        if (own == 0xbfeb0ffbu && other == 0xec7d2427u) return 0x94a590b3u; /* L hook, R uppercut */
+        if (own == 0x41b7e5cdu && other == 0x220ddb00u) return 0xc9a8d740u; /* R hook, L uppercut */
+        if (own == 0x9c896fefu && other == 0xf8ca225du) return 0x027479cau; /* interrupted cross */
+        return 0;
+    }
     if (own == 0x9c896fefu && other == 0xf8ca225du) return own; /* two right crosses */
     if (own == 0x31f6bfedu && other == 0xec7d2427u) return own; /* hook vs uppercut */
     return 0;
@@ -645,6 +652,8 @@ int gta4_stride_trade_start(uint32_t player, uint32_t actor, uint32_t task,
     uint32_t hit;
     if (trade == 0x9c896fefu) hit = 0x027479cau;
     else if (trade == 0x31f6bfedu) hit = actor == player ? 0x94a590b3u : 0x41b7e5cdu;
+    else if (actor == player && (trade == 0x94a590b3u || trade == 0xc9a8d740u ||
+                                 trade == 0x027479cau)) hit = trade;
     else return 0;
     if (player == opponent || (actor != player && actor != opponent)) return 0;
     Span span = {0};
