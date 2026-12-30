@@ -1,10 +1,11 @@
 #pragma once
 /* Mac Visual, CE 1.2.0.59. Read-only samples on the street thread.
- * No script handle requests, model loads, promotion of dummies or rays. */
+ * No script handle requests, model loads or promotion of dummies.
+ * The optional glass check below is separate from the walking samples. */
 
 static struct {
     uint32_t object, handle;
-    int retried, last_list, last_ref;
+    int retried, last_list, last_ref, probed;
 } fold_shelter_seen;
 
 /* CE 014B4EF0. -1 means unavailable, including disabled recording.
@@ -106,6 +107,7 @@ static void fold_shelter_observe(struct fold_drive_call *d, uint32_t ms) {
      * never reach any object native, contact probe or throw. */
     fold_shelter_seen.object=0;
     fold_shelter_seen.retried=0;
+    fold_shelter_seen.probed=0;
     fold_shelter_seen.last_list=-2;
     if (d && !d->failed &&
         (fold_shelter_pool(ms,rd32(GVA(0x01FC2C60u)),0) ||
@@ -145,3 +147,95 @@ static inline void fold_shelter_step(struct fold_drive_call *d, uint32_t ms) {
     PASS953_LOG("shelter_contact ms=%u handle=%u list=%d ref=%d x=%.4f y=%.4f z=%.4f",
                 ms,fold_shelter_seen.handle,list,ref,p[0],p[1],p[2]);
 }
+
+#ifdef GTA4_MAC_VISUAL
+/* CE 016579F2, 01657BDF. A hit supplies a collision child index. Use
+ * the current fragment's child and skeleton to identify its IDE tag.
+ * Keep the raw part even if the binding is absent or has changed. */
+static int fold_shelter_tag(uint32_t body, unsigned part, int *group, int *bone) {
+    *group=*bone=-1;
+    if (!fold_trip_readable(body,0x70) || !(rd8(body+10)&0x40)) return -1;
+    uint32_t type=rd32(body+0x6c), shared=rd32(body+0x5c);
+    if (shared) {
+        if (!fold_trip_readable(shared,12) || (rd32(shared+8)&0x30000000)!=0x30000000)
+            return -1;
+        type=rd32(shared);
+    }
+    if (!fold_trip_readable(type,0x1f4) || part>=rd8(type+0x1f3)) return -1;
+    uint32_t parts=rd32(type+0xd4);
+    if (!fold_trip_readable(parts,4*(part+1))) return -1;
+    uint32_t child=rd32(parts+4*part);
+    if (!fold_trip_readable(child,16)) return -1;
+    *group=rd8(child+12);
+    *bone=(int16_t)rd16(child+14);
+    if (*bone<0) return -1;
+    uint32_t cache=rd32(body+0x64), skin=rd32(type+0x1dc);
+    if (cache) {
+        if (!fold_trip_readable(cache,0x164)) return -1;
+        skin=rd32(cache+0x160);
+    }
+    if (!fold_trip_readable(skin,8)) return -1;
+    uint32_t skel=rd32(skin+4);
+    if (!fold_trip_readable(skel,0x16) || *bone>=rd16(skel+0x14)) return -1;
+    uint32_t bones=rd32(skel), offset=0xe0u*(unsigned)*bone+0x16;
+    return fold_trip_readable(bones,offset+2) ? rd16(bones+offset) : -1;
+}
+
+/* Opt in after fold_shelter_step. Once per observed live instance, test
+ * the centre post and the second bay on each side. Each line ends at the
+ * middle plane, so it cannot report the far wall through an open entrance.
+ * Same CE call frame as survey_ray. Its road mask 6 rejects this body and
+ * its result omits the body and part, both required here. */
+static inline void fold_shelter_glass(struct fold_drive_call *d, uint32_t ms) {
+    uint32_t obj=fold_shelter_seen.object;
+    if (!d || d->failed || !obj || fold_shelter_seen.probed) return;
+    fold_shelter_seen.probed=1;
+    uint32_t pool=rd32(GVA(0x01FC2C60u)), handle=fold_shelter_seen.handle;
+    if (pass953_object(pool,handle)!=obj || !fold_trip_readable(obj,0x3c)) goto unavailable;
+    uint32_t body=rd32(obj+0x38);
+    if (!fold_trip_readable(body,16) || rd32(body+12)!=obj) goto unavailable;
+    uint32_t arch=rd32(body+4);
+    if (!fold_trip_readable(arch,0x18) || !(rd32(arch+16)&0x80) || !rd32(arch+20))
+        goto unavailable;
+    uint32_t world=rd32(GVA(0x01C49C78u));
+    if (!world) goto unavailable;
+    CPU *c=d->cpu;
+    uint32_t line=(d->ctx-128u)&~15u, hit=line+32;
+    for (int bay=-1;bay<=1;bay++) for (int east=0;east<=1;east++) {
+        float x=130.8008f, y=895.4729f+bay*1.85f, z=15.10f;
+        const float ends[8]={x+(east ? 1.5f : -1.5f),y,z,0,x,y,z,0};
+        c->esp=line;
+        c->ecx=hit;
+        push32(c,0x0165DB4Du);
+        L_00E57C10(c);
+        if (c->esp!=line) goto failed;
+        memcpy(GTA4_PTR(line),ends,sizeof ends);
+        c->ecx=world;
+        push32(c,0); push32(c,1); push32(c,7); push32(c,UINT32_MAX);
+        push32(c,0x80); push32(c,0); push32(c,hit); push32(c,line);
+        push32(c,0x013E458Fu);
+        L_010C8880(c);
+        if (c->esp!=line) goto failed;
+        if (!c->eax || rd32(hit)!=body) {
+            PASS953_LOG("shelter_pane ms=%u handle=%u bay=%d east=%d state=%s",
+                        ms,handle,bay,east,c->eax ? "other" : "miss");
+            continue;
+        }
+        float f=rdf32(hit+64), hx=rdf32(hit+16), hy=rdf32(hit+20), hz=rdf32(hit+24);
+        if (!(f>=0 && f<=1 && fabsf(hx-(ends[0]+f*(x-ends[0])))<.03f &&
+              fabsf(hy-y)<.03f && fabsf(hz-z)<.03f)) goto unavailable;
+        int group, bone, part=rd16(hit+0x52);
+        int tag=fold_shelter_tag(body,part,&group,&bone);
+        PASS953_LOG("shelter_pane ms=%u handle=%u bay=%d east=%d state=hit x=%.4f y=%.4f "
+                    "z=%.4f mat=%u part=%d group=%d bone=%d tag=%d",
+                    ms,handle,bay,east,hx,hy,hz,(unsigned)rd8(hit+72),part,group,bone,tag);
+    }
+    return;
+unavailable:
+    PASS953_LOG("shelter_pane ms=%u state=unavailable",ms);
+    return;
+failed:
+    d->failed=1;
+    fold_drive_fail("shelter-stack");
+}
+#endif
