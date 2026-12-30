@@ -76,6 +76,14 @@ Across four cascades, 35,820 of 39,266 submissions and 11,966,721 of 14,318,319 
 
 Summing vertex count × stride per draw gives 19.4–32.4 MB on the roads and 54.7–58.6 MB at dusk, against 5.65–9.55 and 17.81–19.09 MB at 12 bytes per position. Counting each within-frame buffer pair, declaration, stride and size tuple once gives 1.83–2.59 and 5.47–5.77 MB of XYZ before remapping. These are nominal spans. Buffer generations, actual referenced positions, declaration types, fetch traffic and time saved are still unknown. Count exact bytes beside the existing conservative [shadow observations](#lab-mask-light) in two costly views. Reject misses and unknown layouts. A permanent second mesh cache needs evidence of reuse, bounded memory and a gain after setup and invalidation.
 
+<a id="lab-lrz-mask"></a>
+## 30 December 2026 · What stops hierarchical depth updates on the road?
+
+**Archive analysis.** In [the two road traces](#lab-road-passes) every unsplit five-attachment pass reported `lrzWriteDisableReason=Depth write + blending`, 4,552/4,552 and 4,430/4,430. Median index divided by draw count 60.29% and 57.95%. Excluded 547 and 670 frames split across several passes from that statistic. This marker ends further LRZ **writes** for the pass. It does not show the number of early rejections or the time saved. The same [Turnip reason](https://gitlab.freedesktop.org/mesa/mesa/-/blob/f5b314d7e32c9c501700d54cb0204f39627680d0/src/freedreno/vulkan/tu_lrz.cc#L1502-1526) also covers a [partial channel mask](https://gitlab.freedesktop.org/mesa/mesa/-/blob/f5b314d7e32c9c501700d54cb0204f39627680d0/src/freedreno/vulkan/tu_pipeline.cc#L3285-3327).
+
+* Matched 420/420 frame counts around the transition in each of `r3dusk03/04/05`, with one extra driver draw per frame. In the six captured frames the five-attachment counts matched exactly and the reported index was the first `gta_trees` PS1 draw in each, 424/421, 426/430, 425/419. Blending was off. The first three masks were RGB, keeping the previous alpha channels.
+* Checked 16 High frames from eight captures. After the first tree, all 4,169 full-mask, non-blended depth-writing draws had a TEXKILL in the pixel program. [Turnip](https://gitlab.freedesktop.org/mesa/mesa/-/blob/f5b314d7e32c9c501700d54cb0204f39627680d0/src/freedreno/vulkan/tu_shader.cc#L3823-3826) also restricts LRZ writes if a kill survives compilation. Before the tree, 6,604 of 7,146 draws contained it. This is shader bytecode, not measured invocation counts or proof each compiled shader keeps the operation. Do not change alpha masks or override the driver. Look instead for a proof of opaque inputs before specializing a frequent material.
+
 <a id="lab-contact-chain"></a>
 ## 30 December 2026 · Keep guest registers live over a complete support search
 
