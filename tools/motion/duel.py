@@ -350,8 +350,8 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False, dis
         expected = ("17", "49", "1") if sunset else ("21" if rain else "14", "49", "4")
         bench.require((light["hour"], light["minute"], light["weather"]) == expected, "wrong city light")
     if name == "puddle":
-        bench.require(not hands_on and not sunset and street == "along" and mode in (0,1,2),
-                      "record the puddle walk along the lane")
+        bench.require(not sunset and street == "along" and mode in (0,1,2),
+                      "walk along the puddle lane")
         iv_trial.startup(events, "ripples" if mode else "stock")
         bench.require(events["ripple_start"][0].get("contrast", "0") == str(int(mode == 2)),
                       "wrong ripple contrast")
@@ -399,7 +399,12 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False, dis
         bench.require(left["site"] == "21" and left["ms"] == start["ms"] and right["ms"] == end["ms"]
                       and not events.get("rain_ready") and not events.get("rain_drive"),
                       "unexpected puddle lane or actors")
-        summary["foot"] = water(events, left, right, "ripples" if mode else "stock", True)
+        if hands_on:
+            bench.require(not events.get("ripple_pixels") and not events.get("foot_capture"),
+                          "unexpected readback on a free walk")
+            summary["crossed"] = right["crossed"] == "1"
+        summary["foot"] = water(events, left, right, "ripples" if mode else "stock", True,
+                                free_walk=hands_on)
     if name == "shelter":
         entry, = events["shelter_visit"]
         leave, = events["shelter_leave"]
@@ -734,7 +739,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     bench.require(drill != "play" or (street and not wave), "use --input play with --street and no --wave")
     bench.require(not run_in or drill == "play", "use --run-in only with --input play")
     city = drill in CITY_LIMITS
-    bench.require(not foot_frames or drill == "puddle", "foot frames require the puddle walk")
+    bench.require(not foot_frames or (drill == "puddle" and not hands_on),
+                  "foot frames require a recorded puddle walk")
     if display_glass:
         bench.require(drill == "dukes" and city_mode in (1,3,4,8,16) and layer in ("experimental","remake"),
                       "shop-window glass requires a Dukes brick and an experimental layer")
@@ -763,8 +769,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         else:
             bench.require(mode == "stock" and not (dodge or same_sample or left_only), "use stock melee")
         bench.require(all(" T ___wrap_"+h+"\n" in symbols for h in CITY), "build --duel --city")
-        bench.require(drill != "puddle" or (not hands_on and street == "along"),
-                      "puddle requires a recorded walk along the lane")
+        bench.require(drill != "puddle" or street == "along", "puddle requires a walk along the lane")
         bench.require(drill != "dukes" or not city_mode & 1 or hands_on, "use --hands-on for the loose brick")
         bench.require(drill != "dukes" or city_mode <= 3 or (city_mode in (4,8,16) and not hands_on),
                       "Dukes 4, 8 and 16 only support separate recorded tests")
@@ -789,8 +794,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
                       "use an isolated IV street copy without overlays")
     changes = (city_mode != (3 if drill == "sign" else 0)) if city else (
         mode != "stock" or dodge or same_sample or left_only or guard_motion)
-    if drill == "dukes" and city_mode in (4,8,16):
-        changes = display_glass  # otherwise only the input is staged
+    if drill == "dukes" and city_mode in (1,4,8,16):
+        changes = display_glass  # same loose brick or recorded input in the controls
     pack = city_mods.layer_inputs(layer, mod_pack, changes)
     if pack:
         bench.require(" T ___wrap_"+IMG_LIST+"\n" in symbols, "build --duel --city --mods")
@@ -962,7 +967,8 @@ if __name__ == "__main__":
                    "Shelter 0 original, 1 roof drips. Dukes bits 1 loose brick with --hands-on, 2 roof drips, "
                    "or a recorded IV collision test (4 slow, 8 fast, 16 controller replay). "
                    "Crossing 0 original, 47 rain plus gait and contact melee. Both use a free sign. "
-                   "Avenue with native traffic and no staged actors: 0 original, 39 enhanced")
+                   "Avenue with native traffic and no staged actors: 0 original, 39 enhanced. "
+                   "Puddle 0 original, 1 foot rings, 2 stronger rings, recorded or hands-on")
     p.add_argument("--street", choices=("along", "across"), help="IV camera and normal targeting at 960 x 540")
     p.add_argument("--opponent", choices=OPPONENTS, default="factory")
     p.add_argument("--wave", action="store_true", help="save the game's OpenAL mix in the private take")

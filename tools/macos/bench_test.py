@@ -149,6 +149,19 @@ class BenchTest(unittest.TestCase):
         def result():
             return duel.city_result(events, "along", "puddle", 1)["foot"]
         self.assertTrue(result()["observed"])
+        manual = dict(events, city_play=[dict(ms=55)],
+                      city_end=[dict(events["city_end"][0],ms=60080,t="60025",commands="0")],
+                      puddle_end=[dict(ms=60080,site="21",manual="1",crossed="0",host_frame="1800")])
+        def walk(**change):
+            return duel.city_result({**manual,**change}, "along", "puddle", 1, hands_on=True)
+        self.assertFalse(walk()["crossed"])
+        self.assertTrue(walk()["foot"]["observed"])
+        self.assertFalse(walk(ripple_contact=[],ripple_submit=[])["foot"]["observed"])
+        for bad in (dict(foot_capture=[{}]),dict(ripple_pixels=[{}]),
+                    dict(city_end=[dict(manual["city_end"][0],commands="1")]),
+                    dict(puddle_end=[dict(manual["puddle_end"][0],manual="0")])):
+            with self.assertRaises(ValueError):
+                walk(**bad)
         with patch.dict(events["city_start"][0], mode="2"):
             with self.assertRaisesRegex(ValueError,"contrast"):
                 duel.city_result(events, "along", "puddle", 2)
