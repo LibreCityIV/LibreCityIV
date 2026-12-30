@@ -40,6 +40,73 @@ static int fold_park_others(uint32_t car) {
     return total;
 }
 
+struct fold_view {
+    float v[7];
+    uint32_t root, weather, minute, mission;
+    int others;
+};
+
+static const char *fold_read_view(struct fold_drive_call *d, struct fold_view *view) {
+    uint32_t out=d->ctx+96, camera=rd32(GVA(0x019CE49Cu));
+    if (!fold_trip_readable(camera,0x64)) return "park-camera";
+    wr32(out,UINT32_MAX);
+    FD(PARK_GET_ROOT_CAM,out);
+    uint32_t root=rd32(out);
+    view->root=root;
+    if (!fold_park_camera(root,camera) || !FD(PARK_DOES_CAM_EXIST,root)) return "park-root";
+    float *v=view->v;
+    for (int i=0;i<7;++i) wr32(out+4*i,0x7FC00000u);
+    FD(PARK_GET_CAM_POS,root,out,out+4,out+8);
+    FD(PARK_GET_CAM_ROT,root,out+12,out+16,out+20);
+    FD(PARK_GET_CAM_FOV,root,out+24);
+    memcpy(v,GTA4_PTR(out),sizeof(view->v));
+    for (int i=0;i<7;++i) if (!isfinite(v[i])) return "park-view";
+    if (v[6]<=0 || v[6]>=180 || camera!=rd32(GVA(0x019CE49Cu))) return "park-view";
+    wr32(out,UINT32_MAX);
+    FD(PARK_GET_CURRENT_WEATHER,out);
+    view->weather=rd32(out);
+    wr32(out,UINT32_MAX); wr32(out+4,UINT32_MAX);
+    FD(PARK_GET_TIME_OF_DAY,out,out+4);
+    uint32_t h=rd32(out), m=rd32(out+4);
+    view->mission=fd_state.park ? FD0(GET_MISSION_FLAG) : 0; /* Already checked on the drive. */
+    view->others=fold_park_others(fd_state.car);
+    if (d->failed || view->weather==UINT32_MAX || h>=24 || m>=60 ||
+        view->mission || view->others<0) return "park-world";
+    view->minute=h*60+m;
+    return NULL;
+}
+
+#if defined(__ANDROID__)
+#define FOLD_SCENE_LOG(...) __android_log_print(ANDROID_LOG_INFO,"FoldScene",__VA_ARGS__)
+#endif
+
+/* lap21 only. Sample near the goal 3 light at most once per second and
+ * on each existing drive poll 45 to 23 m from goal 6. Keep the FoldDrive
+ * boundaries and CSV unchanged. A missing view leaves the drive running. */
+static void fold_lap_view(struct fold_drive_call *d, uint64_t now) {
+#ifdef FOLD_SCENE_LOG
+    struct fold_drive_state *s=&fd_state;
+    if (s->goal!=4 && s->goal!=6) return;
+    const float *pt=fold_drive_goals[s->goal==4 ? 3 : 6];
+    float distance=hypotf(s->pos[0]-pt[0],s->pos[1]-pt[1]);
+    if (distance>45.f || (s->goal==6 && distance<23.f)) return;
+    if (s->goal==4) s->lap.view_due=now+1000;
+    struct fold_view view;
+    const char *error=fold_read_view(d,&view);
+    if (error) {
+        FOLD_SCENE_LOG("frame=%u missing=%s",s->frame,error);
+        return;
+    }
+    const float *v=view.v;
+    FOLD_SCENE_LOG("frame=%u ms=%llu goal=%u weather=%u minute=%u cam=%.2f,%.2f,%.2f "
+                   "rot=%.2f,%.2f,%.2f fov=%.2f other_vehicle_slots=%d",
+                   s->frame,(unsigned long long)(now-s->start),s->goal,view.weather,view.minute,
+                   v[0],v[1],v[2],v[3],v[4],v[5],v[6],view.others);
+#else
+    (void)d; (void)now;
+#endif
+}
+
 /* MONOTONIC bounds cover the scene queries. The earlier frame counter
  * and vehicle sample identify the poll, not a confirmed display link. */
 static void fold_park_observe(struct fold_drive_call *d) {
@@ -47,37 +114,12 @@ static void fold_park_observe(struct fold_drive_call *d) {
     struct timespec ts;
     if (clock_gettime(CLOCK_MONOTONIC,&ts)) {fold_drive_fail("park-clock");return;}
     uint64_t stamp=(uint64_t)ts.tv_sec*1000000000+ts.tv_nsec;
-    uint32_t out=d->ctx+96, camera=rd32(GVA(0x019CE49Cu));
-    if (!fold_trip_readable(camera,0x64)) {fold_drive_fail("park-camera");return;}
-    wr32(out,UINT32_MAX);
-    FD(PARK_GET_ROOT_CAM,out);
-    uint32_t root=rd32(out);
-    if (!fold_park_camera(root,camera) || !FD(PARK_DOES_CAM_EXIST,root)) {
-        fold_drive_fail("park-root");return;
-    }
-    float v[7];
-    for (int i=0;i<7;++i) wr32(out+4*i,0x7FC00000u);
-    FD(PARK_GET_CAM_POS,root,out,out+4,out+8);
-    FD(PARK_GET_CAM_ROT,root,out+12,out+16,out+20);
-    FD(PARK_GET_CAM_FOV,root,out+24);
-    memcpy(v,GTA4_PTR(out),sizeof(v));
-    for (int i=0;i<7;++i) if (!isfinite(v[i])) {fold_drive_fail("park-view");return;}
-    if (v[6]<=0 || v[6]>=180 || camera!=rd32(GVA(0x019CE49Cu))) {
-        fold_drive_fail("park-view");return;
-    }
-    wr32(out,UINT32_MAX);
-    FD(PARK_GET_CURRENT_WEATHER,out);
-    uint32_t weather=rd32(out);
-    wr32(out,UINT32_MAX); wr32(out+4,UINT32_MAX);
-    FD(PARK_GET_TIME_OF_DAY,out,out+4);
-    uint32_t h=rd32(out), m=rd32(out+4);
-    uint32_t mission=FD0(GET_MISSION_FLAG);
-    int others=fold_park_others(s->car);
-    if (d->failed || weather==UINT32_MAX || h>=24 || m>=60 || mission || others<0) {
-        fold_drive_fail("park-world");return;
-    }
+    struct fold_view view;
+    const char *error=fold_read_view(d,&view);
+    if (error) {fold_drive_fail(error);return;}
+    const float *v=view.v;
     char suffix[64]="";
-    if (s->impact) fold_impact_sample(d,root,v,weather,h*60+m,suffix);
+    if (s->impact) fold_impact_sample(d,view.root,v,view.weather,view.minute,suffix);
     if (clock_gettime(CLOCK_MONOTONIC,&ts)) {fold_drive_fail("park-clock");return;}
     uint64_t end=(uint64_t)ts.tv_sec*1000000000+ts.tv_nsec;
     char line[384];
@@ -85,7 +127,7 @@ static void fold_park_observe(struct fold_drive_call *d) {
                    "%.9g,%.9g,%.9g,%.9g,%u,%u,%u,%d%s\n",
                    (unsigned long long)stamp,(unsigned long long)end,s->frame,
                    s->pos[0],s->pos[1],s->pos[2],s->speed,
-                   v[0],v[1],v[2],v[3],v[4],v[5],v[6],weather,h*60+m,mission,others,suffix);
+                   v[0],v[1],v[2],v[3],v[4],v[5],v[6],view.weather,view.minute,view.mission,view.others,suffix);
     if (n<=0 || n>=(int)sizeof(line) || write(s->csv,line,n)!=n) fold_drive_fail("csv-write");
     else ++s->observations;
 }

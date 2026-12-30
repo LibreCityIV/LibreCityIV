@@ -119,7 +119,7 @@ static struct fold_drive_state {
 #endif
     int impact;
     int dir, csv, hidden, model_requested, forced, tasked, signal, park, park_gap, rainy;
-    struct { int enabled; uint64_t since; float x,y; } lap;
+    struct { int enabled; uint64_t since, view_due; float x,y; } lap;
     enum fold_drive_stage stage;
     uint64_t next, deadline, start, assigned, stopped, last_signal, sample, streaming;
     uint32_t ped, id, car, model, thread_id, frame;
@@ -489,6 +489,7 @@ static void fold_drive_step(struct fold_drive_call *d, uint64_t now) {
         if (s->park) {s->next=now;return;}
         if (s->lap.enabled) {
             s->lap.since=now; s->lap.x=s->pos[0]; s->lap.y=s->pos[1];
+            if (fold_lab_files() && fold_park_handlers()) s->lap.view_due=now;
         }
         fold_drive_assign(d,now);
         fold_drive_note("start",now);
@@ -532,6 +533,7 @@ static void fold_drive_step(struct fold_drive_call *d, uint64_t now) {
         if (hypotf(s->pos[0]-s->lap.x,s->pos[1]-s->lap.y)>=23.f) {
             s->lap.since=now; s->lap.x=s->pos[0]; s->lap.y=s->pos[1];
         }
+        if (s->lap.view_due && now>=s->lap.view_due && !s->error) fold_lap_view(d,now);
     }
     const float *pt=fold_drive_goals[s->goal];
     if (hypotf(s->pos[0]-pt[0],s->pos[1]-pt[1])<23 && now-s->assigned>1800) {

@@ -14,7 +14,7 @@ enum run { GOOD, NO_THREAD, BLOCKED, DRIVER_LOST, MISSING, OCCUPIED, MISSION, TR
 enum { CAM_POOL=0x40a000, CAM_TAG=0x40b000, CAM_BASE=0x40c000, CAM=0x105,
        VEH_POOL=0x40d000, VEH_TAG=0x40e000 };
 static enum run trial;
-static uint32_t frames, moves, tasks, hidden, cleared, entered, now_ms;
+static uint32_t frames, moves, tasks, hidden, cleared, entered, now_ms, seeds;
 static int forced, released;
 static float at[3], car[3], velocity;
 static CPU cpu, original;
@@ -85,7 +85,7 @@ mock:
     case FD_GET_HASH_KEY:
         assert(!strcmp(GTA4_PTR(rd32(a)),"SULTAN")); wr32(ret,0x39da2754); break;
     case FD_GET_MISSION_FLAG: wr32(ret,trial==MISSION); break;
-    case FD_PARK_GET_ROOT_CAM: assert(trial>=PARK); wr32(rd32(a),CAM); break;
+    case FD_PARK_GET_ROOT_CAM: assert(trial>=PARK || fd_state.lap.view_due); wr32(rd32(a),CAM); break;
     case FD_PARK_DOES_CAM_EXIST: wr32(ret,rd32(a)==CAM); break;
     case FD_PARK_GET_CAM_POS: case FD_PARK_GET_CAM_ROT:
         assert(rd32(ctx+4)==4 && rd32(a)==CAM);
@@ -144,10 +144,10 @@ mock:
     case FD_FORCE_WEATHER_NOW: assert(rd32(a)==(trial==RAINY ? 4 : 0));forced|=2;break;
     case FD_RELEASE_TIME_OF_DAY: released|=1;break;
     case FD_RELEASE_WEATHER: released|=2;break;
+    case FD_SET_RANDOM_SEED: assert(rd32(a)==128752); ++seeds; break;
     case FD_GET_PLAYER_ID: case FD_GET_CURRENT_EPISODE: case FD_IS_PAUSE_MENU_ACTIVE:
     case FD_IS_CHAR_DEAD: case FD_IS_CHAR_IN_WATER: case FD_IS_WANTED_LEVEL_GREATER:
     case FD_IS_CHAR_WAITING_FOR_WORLD_COLLISION: case FD_REQUEST_MODEL:
-    case FD_SET_RANDOM_SEED:
     case FD_REQUEST_COLLISION_AT_POSN: case FD_LOAD_SCENE: case FD_SET_CHAR_HEADING:
     case FD_SET_CAM_BEHIND_PED: case FD_SET_CAR_HEADING: case FD_SET_CAR_ON_GROUND_PROPERLY:
     case FD_IS_CAR_DEAD: case FD_IS_CAR_IN_WATER: case FD_IS_CAR_ON_FIRE:
