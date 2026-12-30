@@ -4,6 +4,16 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-high-init"></a>
+## 30 December 2026 · First fill of each High shadow map
+
+Fold8 offline Lab3, original IV, copied parked save, High 2040×1540, Clip Capture off, PS12, Turnip Adreno 840. Diagnostic build `ff9c06d` (Graphics `fde069f` on the isolated High probe, precise, no profile use), APK SHA-256 `951b238fce0f687d79dc3c17c308a6384d4cd1a2f9307ce8e35f733e461515e5`. Native tests passed, 72 quick checks and 746/749 host cases, three fixture skips.
+
+* `r3high01` and `02` stopped before sampling. The diagnostic build expected the shader selector in its trace setting. After correcting that, the controller treated the non-recording selector as an active capture. Scope the exception to the exact APK, verified selector and active PS12. Peak SKIN 38.3 and 37.9 °C.
+* `r3high03` started at 35.4 °C. On frame 1849 all four first draws wrote the expected negative R32F constant over 2048² pixels each. The replay on a contrasting clone and an exact typed clear after resetting the clone each matched the original at all 16,777,216 pixels. Depth and stencil writes were disabled. Peak 38.0 °C, status 0. All three exits clean, copied slots unchanged, launcher restored, protected profiles and reference 150 unchanged.
+
+The readbacks test coverage at this viewpoint only. Before replacing a draw, prove coverage and state on that invocation or keep the original. Check the cost of the clear and transitions on the road. No claim about frame time, later casters or heating.
+
 <a id="lab-pixel-cost"></a>
 ## 30 December 2026 · Cost of guest resolution on the ordinary road
 
