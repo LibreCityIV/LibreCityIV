@@ -22,14 +22,15 @@ PED, SKEL, WORLD, BANK, MAT, OUT = A, B, D, E, G, H
 SP = DATA + 0x30000
 
 
-def pose(image, n, bind):
+def pose(image, n, bind, width=.4, reach=0.):
     # No game assets. One free arm, one raised, in world space.
     tags = {0x4B2: 2, 0x4B4: 3, 0x4B5: 4, 0x1A4: 5, 0x1A9: 6,
             0x4C8: 7, 0x4C9: 8, 0x4D0: 9, 0x4C1: 10, 0x4C2: 11, 0x4C3: 12}
     parents = [0, 0, 1, 2, 3, 1, 1, 2, 7, 8, 2, 10, 11] + [1]*(n-13)
     points = [(0, 0, 0), (0, 0, .9), (0, 0, 1), (0, 0, 1.48),
-              (0, 0, 1.65), (-.2, 0, .1), (.2, .3, .1), (.3, 0, 1.4),
-              (.3, -.10, 1.15), (.3, 0, .86), (-.3, 0, 1.4), (-.3, .15, 1.18), (-.3, .38, 1.38)]
+              (0, 0, 1.65), (-width/2, 0, .1), (width/2, .3, .1), (.3, 0, 1.4),
+              (.3+reach/2, -.10, 1.15), (.3+reach, 0, .86), (-.3, 0, 1.4),
+              (-.3, .15, 1.18), (-.3, .38, 1.38)]
     world = b"".join(matrix(x+12, y+5, z+3) for x, y, z in points)
     mem = {PED+0x100: words(SKEL), PED+0x20: words(MAT), PED+0x219: b"\1", PED+0x1F0: floats(200),
            SKEL+4: words(C), SKEL+16: words(n, WORLD, BANK), BANK: words(WORLD),
@@ -221,6 +222,34 @@ def check(image, dll, memory, n, bind):
                 raise ValueError("changed padding, another prop or the wrong draw")
     memory[SP:SP+16] = mem[SP]
     print("head prop matched, empty slot, padding, foot, other caller and actor passed")
+    # Match CE's actual targeting native. It can report a target before
+    # either fighter has started a melee action.
+    ctx, info = DATA+0x44000, DATA+0x47000
+    for target in (0, C):
+        state = {ctx: words(ctx+16, 1, ctx+32), ctx+32: words(0), ctx+16: words(0xFFFFFFFF),
+                 0x1B38808: words(info), info+0x598: words(PED), PED+0x398: words(target)}
+        case = dict(name="target", va=0x15425D0, args=[ctx], ecx=0, mem=state, out=[(ctx+16, 4)])
+        if reference(case, image)["out"] != [words(int(bool(target)))]:
+            raise ValueError("unexpected CE target state")
+    for step in (16, 33, 50):
+        for at in (0, 120):
+            dll.gta4_stride_sample(0, 0, 0)
+            previous = 0.
+            for i in range(-12, 1):
+                memory[MAT:MAT+64] = matrix(0, 3.6*i*step*.001, 0)
+                dll.gta4_stride_sample(PED, 1000+i*step, 31)
+            for t in range(step, 420, step):
+                memory[PED+0x398:PED+0x39C] = words(C if at <= t < 340 else 0)
+                dll.gta4_stride_sample(PED, 1000+t, 31)
+                if not at or t >= 340:
+                    draw(False)
+                elif t < at+step:
+                    head = struct.unpack_from("<f", draw(True), 32+4*48+28)[0]
+                    if t >= at and not 0 < head < previous:
+                        raise ValueError("lock interrupted or amplified an existing stop")
+                    previous = head
+    print("target before stop, during lean and release passed")
+    memory[PED+0x398:PED+0x39C] = words(C)  # Keep the target for guard and dodge.
     for step in (16, 33, 50):
         for reaction, side in ((0x2A8B556E, 1), (0x167CD08F, -1), (0x98C68CB2, 0),
                                (0x08244132, 0), (0x62223371, 0)):
@@ -262,6 +291,7 @@ def check(image, dll, memory, n, bind):
         draw(bool(enabled))
         dll.gta4_stride_guard(PED, 1231, 0xC43CA0E8, enabled)
         draw(False)  # Early interruption by another move.
+    memory[PED+0x398:PED+0x39C] = words(0)
 
     for step in (16, 33, 50):
         motion = {}
@@ -281,14 +311,32 @@ def check(image, dll, memory, n, bind):
 
                 if abs(math.dist(joint(7), joint(9))-.54) > .00001:
                     raise ValueError("arm stretched during release")
-                series.append((joint(7)[1], joint(9)[1], joint(12)[1]))
+                series.append((joint(7)[1], joint(9)[1], joint(12)[1], joint(8)[0], joint(12)[0]))
             motion[flags] = list(zip(*series))
-        shoulder, wrist, raised = motion[17]
+        shoulder, wrist, raised, elbow, raised_x = motion[17]
         lag = step*(wrist.index(max(wrist))-shoulder.index(max(shoulder)))
         if not (min(motion[1][1]) < -.02 and .098 < max(wrist) < .11 and 0 < lag < 100
                 and max(abs(a-b) for a, b in zip(raised, motion[1][2])) < .0005):
             raise ValueError(f"unexpected wrist follow-through at {step} ms")
-        print("wrist", step, "ms forward %.1f mm, lag %d ms" % (max(wrist)*1000, lag))
+        opening = max(elbow)-max(motion[1][3])
+        if not .045 < opening < .061 or max(abs(x+.3) for x in raised_x) > .0001:
+            raise ValueError(f"unexpected elbow opening at {step} ms")
+        print("wrist", step, "ms forward %.1f mm, lag %d ms, elbow %.1f mm out" %
+              (max(wrist)*1000, lag, opening*1000))
+
+    original = mem
+    for width, reach in ((.15, 0.), (.5, .28)):
+        mem = pose(image, n, bind, width, reach)
+        memory[WORLD:WORLD+n*64] = mem[WORLD]
+        dll.gta4_stride_sample(0, 0, 0)
+        for i in range(-10, 6):
+            memory[MAT:MAT+64] = matrix(0, min(i, 0)*.12, 0)
+            dll.gta4_stride_sample(PED, 1000+i*33, 17)
+        result = draw(True)
+        if abs(struct.unpack_from("<f", result, 32+48*8+12)[0]-(.3+reach/2)) > .0001:
+            raise ValueError("elbow opened on a narrow step or an already extended arm")
+    mem = original
+    memory[WORLD:WORLD+n*64] = mem[WORLD]
 
     for step in (16, 33, 50):
         peaks = []
@@ -500,6 +548,31 @@ def check(image, dll, memory, n, bind):
             seated(2000+(j+1)*step, 10)
             draw(False)
             print("driver" if driver else "passenger", step, "ms brake %.1f mm" % (travel*1000))
+
+            memory[PED+0x26C] = 4
+            for lateral, flags, side in ((False, 1, 1), (False, 2, 1), (True, 3, -1)):
+                def slope(t, angle):
+                    c, s = math.cos(angle), side*math.sin(angle)
+                    axes = (((c, 0, s), (0, 1, 0), (-s, 0, c)) if lateral else
+                            ((1, 0, 0), (0, c, s), (0, -s, c)))
+                    memory[MAT:MAT+64] = matrix(0, 0, 0, axes)
+                    dll.gta4_stride_seated(PED, t, ctypes.c_float(8), flags)
+
+                slope(0, -.10)
+                slope(step, -.10)
+                draw(False)  # Enable while already on a constant grade.
+                for i in range(1, round(100/step)+1):
+                    slope((i+1)*step, -.10+i*.001*step)
+                result = draw(flags != 1, driver)
+                offset = 32+48*4+(12 if lateral else 28)
+                displacement = side*struct.unpack_from("<f", result, offset)[0]
+                limits = (.008, .015) if driver else (.025, .045)
+                if flags != 1 and not limits[0] < displacement < limits[1]:
+                    raise ValueError(f"unexpected seat correction {displacement}")
+                for j in range(1, round(600/step)+1):
+                    slope((i+1+j)*step, -.10+i*.001*step)
+                draw(False)
+            print("driver" if driver else "passenger", step, "ms bank %.1f mm" % (displacement*1000))
 
     memory[PED+0x26C] = 4
     memory[car+0xF50:car+0xF54] = words(PED+1024)

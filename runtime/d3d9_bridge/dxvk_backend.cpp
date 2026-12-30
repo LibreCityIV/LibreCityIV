@@ -106,6 +106,10 @@ static_assert(sizeof(D3DGAMMARAMP) == 1536, "D3DGAMMARAMP layout mismatch");
 #endif
 #include "fold8_batch_dxvk.h"
 #include "fold8_submit.h"
+#ifdef GTA4_MAC_FF512
+#include "post.h"
+#include "factory.h"
+#endif
 #ifdef __ANDROID__
 #include "fold8_post_check.h"
 #endif
@@ -2078,6 +2082,9 @@ static uint32_t common_present_impl(IDirect3DDevice9 *dev, IDirect3DSwapChain9 *
                                     uint32_t override_hwnd, uint32_t dirty_va,
                                     uint32_t flags, uint32_t frame_num) {
     g_dxvk_frame_seq.fetch_add(1u, std::memory_order_relaxed);
+#ifdef GTA4_MAC_FF512
+    if (ff::post.device == dev) ff::post.valid = false;
+#endif
     gta4_dxvk_flush_dynamic_buffers();
 #ifdef GTA4_FOLD8_CE
     if (fold_batch::gpu.phaseActive.load(std::memory_order_acquire))
@@ -2256,6 +2263,9 @@ void gta4_dxvk_get_dyn_staging_stats(uint64_t *out_deferred, uint64_t *out_flush
 }
 
 void gta4_dxvk_shutdown(void) {
+#ifdef GTA4_MAC_FF512
+    ff::post.reset();
+#endif
 #ifdef GTA4_FOLD8_CE
     fold_trace::writer.close();
     fold_batch::recorder.close();
@@ -2983,6 +2993,9 @@ uint32_t gta4_dxvk_dev_reset(uint32_t dev_va, uint32_t pp_va) {
     D3DPRESENT_PARAMETERS pp{};
     uint32_t guest_dev_hwnd = 0;
     read_guest_pp(pp_va, e.guest_focus_hwnd, &pp, &guest_dev_hwnd);
+#ifdef GTA4_MAC_FF512
+    if (dev == g_active_device.load(std::memory_order_acquire)) ff::post.reset();
+#endif
     HRESULT hr = dev->Reset(&pp);
     if (FAILED(hr) && !pp.Windowed) {
         pp.Windowed = TRUE;
@@ -3843,6 +3856,10 @@ uint32_t gta4_dxvk_dev_get_indices(uint32_t dev_va, uint32_t *out_ib_va) {
     return hr_u32(hr);
 }
 
+#ifdef GTA4_MAC_FF512
+#include "mac_ff512.h"
+#endif
+
 uint32_t gta4_dxvk_dev_draw_primitive(uint32_t dev_va, uint32_t prim_type, uint32_t start_vertex, uint32_t prim_count) {
     if (HRESULT hr = flush_pending_dynamic_buffers(); FAILED(hr)) return hr_u32(hr);
     IDirect3DDevice9 *dev = lookup_as<IDirect3DDevice9>(dev_va);
@@ -3860,6 +3877,10 @@ uint32_t gta4_dxvk_dev_draw_primitive(uint32_t dev_va, uint32_t prim_type, uint3
 #endif
 #endif
     const auto type = static_cast<D3DPRIMITIVETYPE>(prim_type);
+#ifdef GTA4_MAC_FF512
+    if (ff_ce.shaders && type == D3DPT_TRIANGLELIST && !start_vertex && prim_count == 2 &&
+        ff_intercept_quad(dev)) return hr_u32(D3D_OK);
+#endif
     const HRESULT hr = dev->DrawPrimitive(type, start_vertex, prim_count);
 #if defined(GTA4_FOLD8_CE) && defined(__ANDROID__)
     if (fold8_post_control && prim_count == 2 && SUCCEEDED(hr)) {
