@@ -11,6 +11,13 @@ The [timed control](#lab-lit-cost) skipped 403,741,100 of 564,081,797 submitted 
 
 Mac ARM64 only. Compared a range test and four-register NEON masks to the original mirror. State, valid and dirty bits and counters matched in 6,000 ASan/UBSan examples including aliases. With about 71% of registers unchanged, four-register calls with scattered changes took 5.40 ns for NEON and 5.31 ns for a range test against 4.25 ns for the original. Sixteen-register calls with whole-range repeats favored NEON at 8.98 vs 14.45 ns. Synthetic inputs do not establish the distribution on the phone. Keep the existing setter until the workload justifies bypassing an entire update or specializing long ranges.
 
+<a id="lab-z-proof"></a>
+## 30 December 2026 · Compare paired clears through the fourth cascade
+
+Fold8 USB Lab `r3zread01`, `e6ea57f`, APK SHA-256 `2d5a9d367e863383b4b4beafb71ad3945cd38fcaeda54cf720f6e7ef3c97aab5`, [same setup](#lab-z-known). Only the private comparison read of a known 2048² single-level INTZ surface can consume the initial full dirty box. Read-only, full image, no other mapping. Leave guest maps and unknown accesses on the original path. The earlier failed replay remains part of the evidence. Host checks 72 quick, 755/758 extended with three private skips and native checks.
+
+On parked frames **1,817 and 1,818**, four confirmed pairs on the same color and depth targets per frame. Each processed 242, 301, 532 and 666 geometry draws. Original and optimized R32F, depth and stencil matched bit for bit after geometry on all eight passes, as did the four atlas stripes at the end of both frames. Nine read-only initializations witnessed including the eight temporary controls. Live SKIN 34.6 → 37.7 °C, status 0. Exit, settings, copied slot, trial, old Lab and reference 150 unchanged. These two stationary frames establish no performance or motion result. For cost, alternate the paired stencil clear alone with R32 on throughout and all comparison readers removed.
+
 <a id="lab-nav-witness"></a>
 ## 30 December 2026 · Identify the navigation lock at the time Main waits
 
