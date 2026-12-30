@@ -22,13 +22,14 @@ PED, SKEL, WORLD, BANK, MAT, OUT = A, B, D, E, G, H
 SP = DATA + 0x30000
 
 
-def pose(image, n, bind, width=.4, reach=0.):
+def pose(image, n, bind, width=.4, reach=0., lean=0.):
     # No game assets. One free arm, one raised, in world space.
     tags = {0x4B2: 2, 0x4B4: 3, 0x4B5: 4, 0x1A4: 5, 0x1A9: 6,
             0x4C8: 7, 0x4C9: 8, 0x4D0: 9, 0x4C1: 10, 0x4C2: 11, 0x4C3: 12}
     parents = [0, 0, 1, 2, 3, 1, 1, 2, 7, 8, 2, 10, 11] + [1]*(n-13)
     points = [(0, 0, 0), (0, 0, .9), (0, 0, 1), (0, 0, 1.48),
-              (0, 0, 1.65), (-width/2, 0, .1), (width/2, .3, .1), (.3, 0, 1.4),
+              (0, .65*math.sin(lean), 1+.65*math.cos(lean)),
+              (-width/2, 0, .1), (width/2, .3, .1), (.3, 0, 1.4),
               (.3+reach/2, -.10, 1.15), (.3+reach, 0, .86), (-.3, 0, 1.4),
               (-.3, .15, 1.18), (-.3, .38, 1.38)]
     world = b"".join(matrix(x+12, y+5, z+3) for x, y, z in points)
@@ -787,6 +788,29 @@ def check(image, dll, memory, n, bind):
               (max(wrist)*1000, lag, opening*1000))
 
     original = mem
+    # Second slowdown in city-stride-b2, before the pole. Replay interval
+    # speeds on a straight line. The authored lean and stance are unknown.
+    for flags, width, reach, active in ((21, .45, 0., True), (5, .45, 0., False),
+                                        (21, .15, 0., False), (21, .45, .28, False)):
+        mem = pose(image, n, bind, width, reach, lean=.32)
+        memory[WORLD:WORLD+n*64] = mem[WORLD]
+        dll.gta4_stride_sample(0, 0, 0)
+        y = peak = 0.
+        for i in range(32):
+            y += .033*(5.16, 5.17, 5.14, 4.65, 3.18, 1.35, 1.69, 2.19)[i//4]
+            memory[MAT:MAT+64] = matrix(0, y, 0)
+            dll.gta4_stride_sample(PED, 6501+i*33, flags)
+            if i < 20:
+                continue
+            result = draw(active)
+            if result[:32+48*7] != mem[OUT][:32+48*7] or result[32+48*10:] != mem[OUT][32+48*10:]:
+                raise ValueError("elbow balance moved the upper body or raised hand")
+            _, elbow, hand = free_arm(result)
+            peak = max(peak, elbow[0]-.3)
+            if active and abs(hand[1]) > .0001:
+                raise ValueError("arm compensated for a suppressed lean")
+        if active and not .032 < peak < .040:
+            raise ValueError(f"lost balance at the lean limit {peak}")
     for width, reach in ((.15, 0.), (.5, .28)):
         mem = pose(image, n, bind, width, reach)
         memory[WORLD:WORLD+n*64] = mem[WORLD]

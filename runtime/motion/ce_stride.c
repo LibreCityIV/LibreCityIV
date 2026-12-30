@@ -825,7 +825,7 @@ static int palette(uint32_t skel, uint32_t dst, uint64_t value, const uint32_t *
     float limit = mode == TURN || launch || ready ? .28f : .50f;
     angle = fminf(angle, limit-atan2f(dx*back.x+dy*back.y, back.z));
     if (angle < .002f) {
-        if (!(launch || offhand) || props) return 0;
+        if (!arms || props) return 0;
         angle = 0;
     }
     if (driver) {
@@ -899,12 +899,13 @@ static int palette(uint32_t skel, uint32_t dst, uint64_t value, const uint32_t *
             float reach = copysignf(1, side)*(arm.x*dy-arm.y*dx);
             float room = fminf(1, fmaxf(0, (.24f-reach)*6.f));
             float open = spread*room*fminf(1, (drop-.20f)*8.f)*fminf(1, fmaxf(-1, side*6.f));
-            float follow = fminf(1, (drop-.20f)*3.f);
+            /* Only undo the tilt actually applied to the chest. A wide
+             * braking step can still open the elbows at the lean limit. */
+            float follow = fminf(1, (drop-.20f)*3.f)*(angle/requested);
             float sx = ax*follow-dy*open, sy = ay*follow+dx*open;
             float a = hypotf(sx,sy);
             if (a < .002f) continue;
-            float turn = a*(angle/requested);
-            swing[j] = (Tilt){sx/a, sy/a, sinf(turn), cosf(turn), socket};
+            swing[j] = (Tilt){sx/a, sy/a, sinf(a), cosf(a), socket};
         }
     }
     if (!angle && !swing[0].sn && !swing[1].sn && !bend[1].sn) return 0;
