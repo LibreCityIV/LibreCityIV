@@ -167,6 +167,34 @@ def check(image, dll, memory, n, bind):
     if n != 80 or bind:
         return
     for step in (16, 33, 50):
+        for reaction, side in ((0x2A8B556E, 1), (0x167CD08F, -1), (0x98C68CB2, 0),
+                               (0x08244132, 0), (0x62223371, 0)):
+            dll.gta4_stride_guard(0, 0, 0, 0)
+            memory[MAT:MAT+64] = matrix(0, 0, 0)
+            dll.gta4_stride_guard(PED, 500-step, 0, 1)
+            peak = 0
+            for age in range(0, 500, step):
+                dll.gta4_stride_guard(PED, 500+age, reaction, 1)
+                result = draw(bool(side and 0 < age < 220))
+                head = struct.unpack_from("<12f", result, 32+48*4)
+                if side*head[3] > peak:
+                    peak, back = side*head[3], -head[7]
+            if side and not (.056 < peak < .063 and .07 < back < .078):
+                raise ValueError(f"unexpected guard deflection {peak}")
+            if side == 1:
+                print("block", step, "ms head %.1f mm across, %.1f mm back" % (peak*1000, back*1000))
+    for enabled in (0, 1):
+        dll.gta4_stride_guard(PED, 1000, 0x2A8B556E, enabled)
+        dll.gta4_stride_guard(PED, 1066, 0x2A8B556E, enabled)
+        draw(False)  # Already active on entry.
+        dll.gta4_stride_guard(PED, 1099, 0, enabled)
+        dll.gta4_stride_guard(PED, 1132, 0x2A8B556E, enabled)
+        dll.gta4_stride_guard(PED, 1198, 0x2A8B556E, enabled)
+        draw(bool(enabled))
+        dll.gta4_stride_guard(PED, 1231, 0xC43CA0E8, enabled)
+        draw(False)  # Early interruption by another move.
+
+    for step in (16, 33, 50):
         motion = {}
         for flags in (1, 17):
             dll.gta4_stride_sample(0, 0, 0)
