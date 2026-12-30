@@ -56,6 +56,14 @@ int gta4_stride_jab_target(uint32_t player, uint32_t actor, uint32_t task,
  * Clear it on exit, a gap or a change of target. */
 uint32_t gta4_stride_trade(uint32_t own, uint32_t other, unsigned h, unsigned k,
                            unsigned previous_h, unsigned previous_k);
+/* Optional opponent-only interruption. Same live pair and timing as
+ * trade. Pass the nonzero token to trade_start on the next tick. */
+uint32_t gta4_stride_body_hit(uint32_t own, uint32_t other, unsigned h, unsigned k,
+                              unsigned previous_h, unsigned previous_k);
+/* Independent, same protocol. A standing MotionCover opponent blocks a
+ * straight. Leave the player's block and IV's stock cover untouched. */
+uint32_t gta4_stride_cover_hit(uint32_t own, uint32_t other, unsigned h, unsigned k,
+                               unsigned previous_h, unsigned previous_k);
 /* Separate opt-in for hits before combat and the interrupted low right.
  * Sample while the same nearby unarmed opponent is fighting. Pass the
  * player's melee and target flags. Use trade_start only on the next tick. */

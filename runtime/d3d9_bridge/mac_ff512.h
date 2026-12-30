@@ -63,7 +63,7 @@ static bool ff_intercept_quad(IDirect3DDevice9 *dev) {
                     "tone=%.6g softness=%.6g unclamp=%.6g filter=%.6g tree=%.6g night=%.6g "
                     "volume=%.6g density=%.6g sunlight=%.6g sky=%u rays=%u aa=%u ao=%u deferred=%u "
                     "no_shift=%.6g bias=%.6g chss=%.6g shadows=%u clock=%d "
-                    "scene_h=%u scene_m=%u base_h=%u base_m=%u\n",
+                    "scene_h=%u scene_m=%u base_h=%u base_m=%u exposure=%.8g\n",
                     ff::post.draws, ff::post.copies, ff::post.failed, ps[0][3], ps[0][2], ps[8][2],
                     ps[9][0], ps[11][2], ps[12][0], ps[14][0], ps[14][3],
                     ps[1][1], ps[2][0], frame[0][0], ff::post.skies, ff::post.rays, ff::post.aa,
@@ -71,7 +71,7 @@ static bool ff_intercept_quad(IDirect3DDevice9 *dev) {
                     rd32(GVA(FF_BIND_PS218)), gta4_ff_scene_clock(),
                     rd32(GVA(FF_GAME_HOUR)), rd32(GVA(FF_GAME_MINUTE)),
                     rd32(GVA(FF_GAME_HOUR - FF_GAME_CLOCK_DELTA)),
-                    rd32(GVA(FF_GAME_MINUTE - FF_GAME_CLOCK_DELTA)));
+                    rd32(GVA(FF_GAME_MINUTE - FF_GAME_CLOCK_DELTA)), ps[13][0]);
         }
     }
     return handled;

@@ -93,6 +93,43 @@ class BenchTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 duel.check_trades(dict(take, duel=[rows[0],dict(rows[1],hp=hp),rows[2]]), 16)
 
+    def test_street_placement_uses_both_pools_at_both_ends(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        name = "BM_NY_FIRE_H.wft"
+        scans = [dict(ms=t,model="57f336ca",objects="1",dummies="1") for t in (220,15250)]
+        prop = dict(ms=220,model="57f336ca",dummy="1",handle="230",x="10",y="11",z="12")
+        events = dict(city_start=[dict(ms=220)],city_end=[dict(ms=15250)],street_scan=scans)
+        self.assertEqual(duel.street_props(events,name), [])
+        repeat = [prop,dict(prop,dummy="0"),dict(prop,ms=15250)]
+        self.assertEqual(duel.street_props(dict(events, street_prop=repeat),name), repeat)
+        for bad in (dict(street_scan=scans[:1]), dict(street_scan=[scans[0],dict(scans[1],objects="0")]),
+                    dict(street_prop=[prop]*2), dict(street_prop=[dict(prop,ms=302)]),
+                    dict(street_prop=[dict(prop,x="nan")]), dict(street_prop=[dict(prop,model="c1981076")])):
+            with self.assertRaises(ValueError):
+                duel.street_props({**events, **bad}, name)
+
+    def test_recorded_exchange_stops_at_low_health_only_after_breaking_combat(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        rows = [dict(ms=15, fight="10", hp="193,100"), dict(ms=48, fight="11", hp="193,99"),
+                dict(ms=81, fight="10", hp="193,99"), dict(ms=5581, fight="00", hp="193,89")]
+        data = dict(duel=rows, duel_key=[dict(ms=48)], duel_watch=[dict(ms=81, held="0")])
+        self.assertEqual(duel.exchange_watch(data), dict(start=81, elapsed=5500))
+        held = dict(data, duel_watch=[dict(ms=81, held="1")])
+        self.assertEqual(duel.exchange_watch(held, True), dict(start=81, elapsed=5500))
+        for bad in (held, dict(data, duel_watch=[]), dict(data, duel_watch=data["duel_watch"]*2),
+                    dict(data, duel_watch=[dict(ms=48, held="0")]),
+                    dict(data, duel=rows[:-1]+[dict(rows[-1], ms=5580)]),
+                    dict(data, duel_key=[dict(ms=81)]), dict(data, duel_key=[dict(ms=379)])):
+            with self.assertRaises(ValueError):
+                duel.exchange_watch(bad)
+        self.assertIsNone(duel.exchange_watch(dict(duel=rows[:2])))
+        self.assertIsNone(duel.exchange_watch(dict(duel=[dict(rows[2], hp="193,0")])))
+        self.assertIsNone(duel.exchange_watch(dict(duel=rows, duel_fall=[dict(ms=81)])))
+        short = dict(data, duel=rows[:3]+[dict(rows[-1], hp="55,99", ms=114)])
+        self.assertEqual(duel.exchange_watch(short)["elapsed"], 33)
+
     def test_first_hit_respects_lock_stance_and_the_incoming_player_task(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
             import duel
@@ -281,6 +318,15 @@ class BenchTest(unittest.TestCase):
             sample = dict(dukes, shelter_parts=parts)
             return duel.city_result({**sample, **kw}, "along", "dukes", 1, hands_on=True, sunset=True)
         self.assertTrue(replay()["brick_contact"])
+        # A late physical instance is valid. An observation at exit
+        # alone does not put the loose brick within reach.
+        promoted = [dict(obj,ms=55,state="dummy"), dict(obj,ms=1557), dict(obj,ms=60080)]
+        late = dict(shelter_instance=promoted, dukes_brick=[dict(dukes["dukes_brick"][0],ms=1558)])
+        self.assertTrue(replay(**late, shelter_parts=[dict(ms=2500,event="ready")])["brick_ready"])
+        with self.assertRaisesRegex(ValueError, "missing loose brick"):
+            replay(shelter_instance=promoted[::2], dukes_brick=[], shelter_parts=[])
+        with self.assertRaisesRegex(ValueError, "unexpected brick placement"):
+            replay(shelter_instance=promoted)
         drop = replay(shelter_parts=parts[:3]+[dict(ms=2500,event="unconfirmed")])
         self.assertTrue(drop["brick_released"])
         self.assertFalse(drop["brick_contact"])
@@ -301,6 +347,34 @@ class BenchTest(unittest.TestCase):
             duel.city_result(events, "along", "sign", 2, hands_on=True)
         with self.assertRaisesRegex(ValueError, "unexpected player session"):
             duel.city_result(events, "along", "sign", 2, sunset=True)
+
+    def test_hydrant_contact_detachment_and_ray_are_independent(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        times = [(1500,"before"),(4410,"contact"),(6100,"after"),(13420,"late")]
+        probes = [dict(ms=t,event=k,ray=ray) for (t,k),ray in zip(times,"1100")]
+        parts = [dict(ms=t,event=k,handle="18",n="4",live=mask) for (t,k),mask in zip(times,"ff11")]
+        events = dict(hydrant_site=[dict(ms=0,gap="0.65")], hydrant_drive=[dict(ms=3200)],
+                      shelter_instance=[dict(ms=1500,state="found",model="57f336ca",index="1031",
+                                             x="934.642",y="-562.139",z="12.979",handle="18")],
+                      hydrant_car=[dict(ms=3290,x="924",y="-565",z="13",speed="7",heading="285",
+                                       fall="0",rise="0")],
+                      hydrant_touch=[dict(ms=4410,handle="18")],hydrant_probe=probes,shelter_parts=parts)
+
+        def observed(**change):
+            return duel.hydrant_result({**events,**change},dict(ms=10),dict(ms=15010,commands="0"),"0",True)
+
+        self.assertEqual(observed(),dict(listed_contact=True,lost_slots=3,clear_ray=True,walk=False,ragdoll=False))
+        self.assertFalse(observed(hydrant_probe=probes[:-1]+[dict(probes[-1],ray="-2")])["clear_ray"])
+        self.assertIsNone(observed(shelter_parts=parts[:-1]+[dict(ms=13420,event="late",state="unknown")])["lost_slots"])
+        no_hit = observed(hydrant_touch=[],hydrant_probe=[probes[0],*probes[2:]],
+                          shelter_parts=[parts[0],*parts[2:]])
+        self.assertFalse(no_hit["listed_contact"])
+        for bad in (dict(hydrant_touch=[dict(ms=4410,handle="19")]),dict(hydrant_walk=[dict(ms=7650)]),
+                    dict(shelter_parts=parts[:-1]+[dict(parts[-1],live="10")]),
+                    dict(shelter_instance=[dict(events["shelter_instance"][0],state="dummy")])):
+            with self.assertRaises(ValueError):
+                observed(**bad)
 
     def test_dukes_probe_needs_native_contact_and_an_opening_with_intact_neighbours(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):

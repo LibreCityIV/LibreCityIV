@@ -225,6 +225,35 @@ def receive(image, dll, memory):
     entry.restype = ctypes.c_uint32
     push, front, low = 0x34D37BBD, 0x5CE748E1, 0x5F7C662E
     tough_low_l, hit_low_l = 0x14134882, 0x93EA53DB
+    low_l, hit_low_r = 0xE6068078, 0x861CC089
+    body = dll.gta4_stride_body_hit
+    body.restype = ctypes.c_uint32
+    # K3 at 3642 and L1 at 3587 interrupt a reaction, not a punch.
+    for own in (low, low_l):
+        if (body(own, hit_low_r, 200, 181, 200, 192) or body(own, hook_l, 196, 179, 196, 189)
+                or body(own, tough_low_l, 192, 192, 200, 200)
+                or body(own, tough_low_l, 200, 99, 200, 200)
+                or body(own, tough_low_l, 99, 192, 99, 200)
+                or body(own, tough_low_l, 200, 192, 200, 192)
+                or trade(own, tough_low_l, 200, 192, 200, 200)):
+            raise ValueError("unrelated body shot or wrong option")
+    if body(cross, tough_low_l, 200, 192, 200, 200):
+        raise ValueError("straight punch selected as body shot")
+    cover = dll.gta4_stride_cover_hit
+    cover.restype = ctypes.c_uint32
+    motion_cover, front_block, left_block = 0x985D384A, 0xCE16B555, 0x2A8B556E
+    for own in (punch, cross):
+        if (cover(own, motion_cover, 182, 116, 182, 118)  # C2 leaves combat
+                or cover(own, motion_cover, 200, 124, 200, 127)
+                or cover(own, motion_cover, 200, 180, 200, 180)
+                or cover(own, motion_cover, 190, 180, 200, 183)
+                or cover(own, motion_cover, 99, 180, 99, 183)
+                or cover(own, 0xE015DF2B, 200, 180, 200, 183)
+                or body(own, motion_cover, 200, 180, 200, 183)
+                or trade(own, motion_cover, 200, 180, 200, 183)):
+            raise ValueError("unrelated guard, simultaneous hit or combat exit")
+    if cover(low, motion_cover, 200, 180, 200, 183):
+        raise ValueError("body shot selected as guarded straight")
     for swing in (push, jab, right):
         if (entry(0, swing, 1, 1) or entry(0, swing, 0, 1) or entry(0, swing, 1, 0)
                 or entry(low, swing, 0, 0) or entry(low, swing, 1, 0)
@@ -245,37 +274,52 @@ def receive(image, dll, memory):
             (hurt, tough_hook_l, (178, 189), (185, 189), (hook_l, None)),  # Builder C2
             (hook_l, upper, (181, 200), (189, 200), (0x94A590B3, None)),
             (hook_r, left, (169, 200), (179, 200), (0xC9A8D740, None)),
+            (low, tough_low_l, (200, 192), (200, 200), (None, hit_low_r)),  # K3
+            (low_l, tough_low_l, (190, 189), (190, 200), (None, hit_low_l)),  # Factory B1
+            (punch, motion_cover, (169, 155), (169, 158), (None, front_block)),  # E2
+            (cross, motion_cover, (149, 146), (149, 149), (None, left_block)),  # D1
             (0, jab, (193, 200), None, (hit, None)),
             (0, right, (162, 200), None, (hurt, None)),
             (0, push, (200, 200), None, (front, None)),
             (0, tough_low_l, (192, 200), None, (hit_low_l, None)),  # Builder C2
             (low, push, (192, 189), None, (front, None))):
         locked = bool(own) or other == tough_low_l
-        token = trade(own, other, *hp, *previous) if previous else entry(own, other, bool(own), locked)
-        if not token or trade(own, other, *hp, *hp):
+        select = trade
+        if reactions[0] is None:
+            select = cover if other == motion_cover else body
+        token = select(own, other, *hp, *previous) if previous else entry(own, other, bool(own), locked)
+        if not token or select(own, other, *hp, *hp):
             raise ValueError("missed or repeated exchange")
         for actor, state, reaction in zip((player, npc), (stock, reverse), reactions):
             memory[A:A+len(arena)] = state
             memory[player+0x398:player+0x39C] = words(npc if locked else 0)
             memory[player+0x1F0:player+0x1F4] = floats(hp[0])
             memory[npc+0x1F0:npc+0x1F4] = floats(hp[1])
-            memory[result:result+4] = words(reaction or reactions[0])
+            expected = reaction or reactions[0] or reactions[1]
+            memory[result:result+4] = words(expected)
             # CE copies Playback Rate to +44, independently of BlendInFactor.
-            playback = {0x41B7E5CD: 1.2, front: 1.25}.get(reaction or reactions[0], 1.)
+            playback = {0x41B7E5CD: 1.2, front: 1.25}.get(expected, 1.)
             memory[task+0x44:task+0x48] = floats(playback)
             before = memory[A:A+len(arena)]
             if reaction is None:
                 if enter(player, actor, task, npc, token) or memory[A:A+len(arena)] != before:
-                    raise ValueError("player-only hit changed the opponent")
+                    raise ValueError("one-sided hit changed the attacker")
                 continue
+            if other == motion_cover:
+                memory[npc+0x1F0:npc+0x1F4] = floats(124.9)
+                if enter(player, actor, task, npc, token) or memory[task+0x4C:task+0x50] != floats(1000):
+                    raise ValueError("edited cover after the opponent dropped below 125")
+                memory[A:A+len(arena)] = before
             for who, kind, at, patch in (
                     (C, token, 0, b""), (actor, 0, 0, b""), (actor, token, task+0x1C, words(C)),
                     (actor, token, task+0x44, floats(1. if playback != 1. else 1.2)),
                     (actor, token, player+0x398, words(0 if locked else npc)),
                     (actor, token, player+0x398, words(C)), (actor, token, actor+0x1F0, floats(99)),
-                    (actor, token, actor+0x26C, b"\4"), (actor, token, result, words(0x2A8B556E)),
+                    (actor, token, actor+0x26C, b"\4"),
+                    (actor, token, result, words(front_block if reaction == left_block else left_block)),
                     (actor, token, result, words(0xA99E277F)),  # hook-blend profile
                     (actor, token, result, words(hurt if reaction == hit else hit)),
+                    (actor, token, result, words(hit_low_l if reaction == hit_low_r else hit_low_r)),
                     (actor, token, result, words(0x0EF75F3D))):
                 memory[at:at+len(patch)] = patch
                 initial = memory[A:A+len(arena)]
@@ -325,7 +369,8 @@ def receive(image, dll, memory):
                     expected = progress if clip == new else 1-progress
                     if not math.isclose(weight, expected, abs_tol=1e-6):
                         raise ValueError(f"unexpected CE hit reaction at {hz} Hz")
-    print("jab, mutual hits, interrupted cross, uppercuts, shove, stock, late edit, block, KO and both CE tracks at 15/20/30/60 Hz passed")
+    print("jab, mutual hits, interrupted cross, uppercuts, shove, body shots, cover, stock, late edit, block, KO"
+          " and both CE tracks at 15/20/30/60 Hz passed")
 
 
 def check(image, dll, memory, n, bind):
@@ -434,9 +479,12 @@ def check(image, dll, memory, n, bind):
             if eligible and not (.08 if foot < 0 else .04) < peak < .18:
                 raise ValueError(f"unexpected arm lead {peak}")
         # A lock at peak swing cancels the running start. A tap must
-        # finish releasing it too, without starting the swing again.
-        for foot, rival, release in ((-.3, True, 500), (.3, True, 500),
-                                     (-.3, True, 275), (-.3, False, 500)):
+        # finish releasing it too, as must a jab or block one tick later.
+        for foot, rival, release, move, target in (
+                (-.3, True, 500, 0, C), (.3, True, 500, 0, C),
+                (-.3, True, 275, 0, C), (-.3, False, 500, 0, C),
+                (-.3, True, 500, 0xC43CA0E8, C), (.3, True, 500, 0xE015DF2B, C),
+                (-.3, True, 500, 0xC43CA0E8, C+4), (-.3, True, 500, 0x93EA53DB, C)):
             dll.gta4_stride_sample(0, 0, 0)
             memory[WORLD+6*64:WORLD+7*64] = matrix(12.2, 5+foot, 3.1)
             y = 0.
@@ -444,15 +492,20 @@ def check(image, dll, memory, n, bind):
                 y += step*.001*(.02 if t <= 0 else (.44, 1.33, 1.93, 2.44)[(t-1)//132])
                 lock = 220 < t <= release
                 memory[MAT:MAT+64] = matrix(0, y, 0)
-                memory[PED+0x398:PED+0x39C] = words(C if lock else 0)
+                action = move != 0 and t > 220+step
+                memory[PED+0x398:PED+0x39C] = words((target if action else C) if lock else 0)
                 memory[PED+0xB80:PED+0xB84] = words(3)
-                dll.gta4_stride_approach(PED, 1100+t, rival and lock)
-                raw = draw(False if t >= 370 or (not rival and lock) else None)
+                if action:
+                    dll.gta4_stride_guard(PED, 1100+t, move, 4)
+                else:
+                    dll.gta4_stride_approach(PED, 1100+t, rival and lock)
+                cancel = action and (target != C or move == 0x93EA53DB)
+                raw = draw(False if cancel or t >= 370 or (not rival and lock) else None)
                 _, _, hand = free_arm(raw)
                 if 220-step < t <= 220 and abs(hand[1]) < .04:
                     raise ValueError("missed the swing before target lock")
-                if t > 220 and rival and (math.dist(previous, hand) > .0016*step or
-                                           abs(hand[1]) > abs(previous[1])+.0001):
+                if t > 220 and rival and not cancel and (
+                        math.dist(previous, hand) > .0016*step or abs(hand[1]) > abs(previous[1])+.0001):
                     raise ValueError("target lock interrupted or repeated the first swing")
                 previous = hand
     memory[PED+0xB80:PED+0xB84] = words(0)
@@ -728,19 +781,23 @@ def check(image, dll, memory, n, bind):
                         break
                 elif not expected or t >= 280:
                     draw(False)
-        # Enter LT either on the braking step or just after it. An old
-        # stop must not keep both hands down indefinitely during the wait.
-        for at in (0, 100):
+        # A one-tick delay in LT used to hold the arm down for an extra
+        # 440 ms, even though the free stop had already faded from view.
+        for at in (0, step, 100):
             dll.gta4_stride_sample(0, 0, 0)
-            for t in range(-12*step, 1450, step):
+            for t in range(-12*step, 1100, step):
                 memory[MAT:MAT+64] = matrix(0, min(t, 0)*.0036, 0)
                 lock = t > at
                 memory[PED+0x398:PED+0x39C] = words(C if lock else 0)
                 dll.gta4_stride_approach(PED, 1000+t, lock)
                 if 0 < t <= 150:
                     draw(True)
-                if (720 if at else 280) <= t <= (970 if at else 530):
+                if 400 <= t <= 530:
                     draw(False)
+                if 800 <= t < 800+step:
+                    _, _, hand = free_arm(draw(None))
+                    if hand[1] < .02:
+                        raise ValueError(f"late LT still blocked the arm at {t} ms, delay {at}")
             ready = draw(True)
             _, _, hand = free_arm(ready)
             if not .14 < hand[1] < .16:

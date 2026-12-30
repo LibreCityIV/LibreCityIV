@@ -26,7 +26,7 @@ static void city_usage(uint32_t ms) {
 #endif
 
 enum { CITY_STRIDE=1, CITY_SIGN=2, CITY_RAIN=3, CITY_SHELTER=4, CITY_DUKES=5, CITY_CROSSING=6,
-       CITY_AVENUE=7, CITY_PUDDLE=8 };
+       CITY_AVENUE=7, CITY_PUDDLE=8, CITY_HYDRANT=9 };
 static struct fold_city {
     int scene, mode, run, task, play;
     unsigned commands, island_cap, island_event, pad_stage;
@@ -36,6 +36,7 @@ static struct fold_city {
 } city;
 
 #include "fold8_visual_rain.h"
+#include "fold8_visual_hydrant.h"
 
 /* This one crossing is on a locked island in the offline test slot.
  * Use the mission native for the visit. Keep the driver's wanted,
@@ -181,7 +182,8 @@ static void city_release(struct fold_drive_call *d) {
     if (!city.play && (city.scene==CITY_STRIDE || city.scene==CITY_AVENUE || city.scene==CITY_PUDDLE))
         city_input(0,0,0);
     if (city.scene==CITY_AVENUE) gta4_street_fx_probe(0);
-    if (city.scene==CITY_RAIN || city.scene==CITY_CROSSING) rain_release(d);
+    if (city.scene==CITY_RAIN || city.scene==CITY_CROSSING || city.scene==CITY_HYDRANT) rain_release(d);
+    if (city.scene==CITY_HYDRANT) hydrant=(struct hydrant_take){0};
     gta4_stride_sample(0,0,0);
     if (city.task && !city.play && FD(DOES_CHAR_EXIST,fd_state.ped) && !FD0(GET_MISSION_FLAG))
         FD(CLEAR_CHAR_TASKS,fd_state.ped);
@@ -293,6 +295,7 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
         else if (!strcmp(name,"crossing") && (!city.mode || city.mode==47)) city.scene=CITY_CROSSING;
         else if (!strcmp(name,"avenue") && (!city.mode || city.mode==39)) city.scene=CITY_AVENUE;
         else if (!strcmp(name,"puddle") && !duel.across && city.mode<=2) city.scene=CITY_PUDDLE;
+        else if (!strcmp(name,"hydrant") && !city.mode) city.scene=CITY_HYDRANT;
         else {fold_drive_fail("city-name");return;}
         const char *input=getenv("GTA4_MAC_DUEL_INPUT");
         city.play=input && !strcmp(input,"play");
@@ -347,6 +350,7 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
     }
     if ((city.scene==CITY_SIGN || city.scene==CITY_CROSSING) && city_board(d,ms)<=0) return;
     if ((city.scene==CITY_RAIN || city.scene==CITY_CROSSING) && !rain_scene(d,ms)) return;
+    if (city.scene==CITY_HYDRANT && !hydrant_scene(d,ms)) return;
     if (!city.began) {
         city.began=ms;
         PASS953_LOG("city_start ms=%u name=%s mode=%d across=%d",ms,name,city.mode,duel.across);
@@ -362,6 +366,7 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
         if (city.play) PASS953_LOG("city_play ms=%u",ms);
 #ifdef GTA4_MAC_MODS
         gta4_win32_mod_selection_report();
+        if (city.scene==CITY_STRIDE) fold_street_watch(ms);
 #endif
     }
     const uint32_t t=ms-city.began;
@@ -428,6 +433,7 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
         }
 #ifdef GTA4_MAC_MODS
         gta4_win32_mod_selection_report();
+        if (city.scene==CITY_STRIDE) fold_street_watch(ms);
 #endif
         PASS953_LOG("city_end ms=%u t=%u applied=%u commands=%u",ms,t,gta4_stride_applied(),city.commands);
         s->complete=1;

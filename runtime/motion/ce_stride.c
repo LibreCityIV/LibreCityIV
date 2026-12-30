@@ -390,7 +390,13 @@ static uint64_t advance(Stride *s, Vec delta, uint32_t dt, float length, uint32_
             }
         }
     }
-    if (ax || ay) return pack_arms(s->skel, mode, x, y, ax, ay);
+    if (ax || ay) {
+        uint64_t value = pack_arms(s->skel, mode, x, y, ax, ay);
+        /* Taking a target just after a free stop fades it early. Use
+         * the same 280 ms as a stop under LT, keeping any visible tail. */
+        if (!value && s->standing && age >= 280) s->lean_x = s->lean_y = 0;
+        return value;
+    }
     return pack(s->skel, mode, x, y);
 }
 
@@ -404,8 +410,8 @@ static Stride walking;
 static Seat seated;
 static struct {
     uint32_t ped, ms, result, start, skel, duration;
-    int flags, offhand;
-    float x, y;
+    int flags, arm_mode;
+    float x, y, torso_x, torso_y;
 } guard;
 
 /* CPed render submission at 01372E30 uses 00E4C9C0. Only a ped without a
@@ -598,6 +604,7 @@ static uint32_t start_guard(uint32_t ped, uint32_t result, int flags) {
 }
 
 static const uint32_t tough_jab = 0xfb079a68u, tough_cross_r = 0xf8ca225du;
+static const uint32_t tough_lowblow_l = 0x14134882u;
 static const uint32_t shove_tough = 0x34d37bbdu;
 
 static int receiving_jab(uint32_t player, uint32_t actor, uint32_t opponent_result) {
@@ -627,7 +634,7 @@ static const uint32_t hit_hook_l = 0xbfeb0ffbu, hit_hook_r = 0x41b7e5cdu;
 static const uint32_t hit_upper_l = 0xc9a8d740u, hit_upper_r = 0x94a590b3u;
 static const uint32_t cross_r = 0x9c896fefu, lowblow_l = 0xe6068078u, lowblow_r = 0x5f7c662eu;
 static const uint32_t hit_shove_front = 0x5ce748e1u;
-static const uint32_t hit_lowblow_l = 0x93ea53dbu;
+static const uint32_t hit_lowblow_l = 0x93ea53dbu, hit_lowblow_r = 0x861cc089u;
 
 static int blend_hit(uint32_t task, uint32_t attacker, uint32_t expected) {
     /* Preserve IV's authored speed, including the faster shove and hook. */
@@ -684,6 +691,25 @@ uint32_t gta4_stride_trade(uint32_t own, uint32_t other, unsigned h, unsigned k,
     return 0;
 }
 
+/* The same reaction can also play on the player before combat. Keep
+ * these opponent-only tokens distinct from all result hashes. */
+enum { BODY_LEFT = 1, BODY_RIGHT, COVER_FRONT, COVER_LEFT };
+uint32_t gta4_stride_body_hit(uint32_t own, uint32_t other, unsigned h, unsigned k,
+                              unsigned previous_h, unsigned previous_k) {
+    if (other != tough_lowblow_l || h <= 99 || h != previous_h || k <= 99 || k >= previous_k)
+        return 0;
+    return own == lowblow_l ? BODY_LEFT : own == lowblow_r ? BODY_RIGHT : 0;
+}
+
+uint32_t gta4_stride_cover_hit(uint32_t own, uint32_t other, unsigned h, unsigned k,
+                               unsigned previous_h, unsigned previous_k) {
+    /* A stale MotionCover result can survive the opponent leaving combat
+     * below 125. Only take an ordinary hit on an active high guard. */
+    if (other != 0x985d384au || h <= 99 || h != previous_h || k < 125 || k >= previous_k)
+        return 0;
+    return own == 0xc43ca0e8u ? COVER_FRONT : own == cross_r ? COVER_LEFT : 0;
+}
+
 uint32_t gta4_stride_entry_hit(uint32_t own, uint32_t other, int fighting, int lock) {
     /* Outside combat the hands can go from rest to a full reaction
      * in one tick. Keep the raised guard, even when own is zero. */
@@ -691,7 +717,7 @@ uint32_t gta4_stride_entry_hit(uint32_t own, uint32_t other, int fighting, int l
             (other == shove_tough || other == tough_jab || other == tough_cross_r)) return other;
     /* Builder C2: LT is down but the player has not entered melee yet.
      * A gap between reactions in a live fight must keep its stock rate. */
-    if (!own && !fighting && lock && other == 0x14134882u) return hit_lowblow_l;
+    if (!own && !fighting && lock && other == tough_lowblow_l) return hit_lowblow_l;
     return own == lowblow_r && other == shove_tough && fighting && lock ? lowblow_r : 0;
 }
 
@@ -704,6 +730,10 @@ int gta4_stride_trade_start(uint32_t player, uint32_t actor, uint32_t task,
         hit = trade == shove_tough ? hit_shove_front : trade == tough_jab ? 0x320c2c27u : hit_cross_r;
     } else if (trade == cross_r) hit = hit_cross_r;
     else if (trade == 0x31f6bfedu) hit = actor == player ? hit_upper_r : hit_hook_r;
+    else if (actor == opponent && trade == BODY_LEFT) hit = hit_lowblow_l;
+    else if (actor == opponent && trade == BODY_RIGHT) hit = hit_lowblow_r;
+    else if (actor == opponent && trade == COVER_FRONT) hit = 0xce16b555u;
+    else if (actor == opponent && trade == COVER_LEFT) hit = 0x2a8b556eu;
     else if (actor == player && trade == lowblow_r) hit = hit_shove_front;
     else if (actor == player && (trade == hit_upper_r || trade == hit_upper_l ||
                                  trade == hit_cross_r || trade == hit_hook_l ||
@@ -715,6 +745,7 @@ int gta4_stride_trade_start(uint32_t player, uint32_t actor, uint32_t task,
         && rd32(player+0x398) == target && !(rd8(player+0x26c)&4) && rdf32(player+0x1f0) > 99.f
         && readable(&span, opponent, 0x270) && !rd8(opponent+0x219)
         && !(rd8(opponent+0x26c)&4) && rdf32(opponent+0x1f0) > 99.f
+        && ((trade != COVER_FRONT && trade != COVER_LEFT) || rdf32(opponent+0x1f0) >= 125.f)
         && blend_hit(task, actor == player ? opponent : player, hit);
 }
 
@@ -736,7 +767,7 @@ void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags) {
     if (fresh || result != guard.result) {
         guard.skel = fresh ? 0 : start_guard(ped, result, flags);
         guard.start = ms;
-        guard.offhand = 0;
+        guard.arm_mode = 0;
         /* Finish a visible running stop from its last sample. */
         if ((opening || low_hit) && (flags & GTA4_GUARD_ENTRY) && ped &&
                 walking.ped == ped && walking.skel &&
@@ -744,14 +775,23 @@ void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags) {
                 walking.target && rd32(ped+0x398) == walking.target &&
                 render_skeleton(ped) == walking.skel) {
             uint64_t last = __atomic_load_n(&published, __ATOMIC_RELAXED);
-            /* A step under LT can leave the forearm partway down. */
+            int launch = opening && (last & 3u) == ARMS;
+            /* Keep only a running start or a prepared forearm, never
+             * the wide elbows of an unlocked stop. */
             if ((last >> 32) == (walking.skel | ARMS) &&
-                    (last & (READY | 3u)) == (READY | OFFHAND)) {
-                /* Hold through the zero-weight entry. Yield to an
-                 * incoming low hit on its first update. */
+                    (launch || (last & (READY | 3u)) == (READY | OFFHAND))) {
+                /* Yield the prepared forearm to an incoming low hit
+                 * on its first update after the zero-weight entry. */
                 guard.skel = walking.skel;
                 guard.duration = low_hit ? 1 : 125;
-                guard.offhand = READY;
+                guard.arm_mode = launch ? ARMS : READY;
+                if (launch) {
+                    /* LT already started releasing the first swing.
+                     * Continue from that sample, including any bank. */
+                    guard.start = walking.ms;
+                    guard.torso_x = (int8_t)(last >> 24)/700.f;
+                    guard.torso_y = (int8_t)(last >> 16)/700.f;
+                }
                 guard.x = (((last>>9)&127)-64.f)/220.f;
                 guard.y = (((last>>2)&127)-64.f)/220.f;
             } else if (opening && (last >> 32) == (walking.skel | TURN) &&
@@ -767,7 +807,7 @@ void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags) {
                 /* An actual first jab from rest. The approach is consumed
                  * below, so neither another jab nor a held input re-arms it. */
                 guard.skel = walking.skel;
-                guard.offhand = 1;
+                guard.arm_mode = OFFHAND;
                 guard.duration = 165;
                 guard.x = walking.fx;
                 guard.y = walking.fy;
@@ -779,9 +819,12 @@ void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags) {
     uint32_t age = ms-guard.start;
     if (guard.skel && age < guard.duration) {
         float t = (float)age/guard.duration;
-        if (guard.offhand == READY) {
+        if (guard.arm_mode == ARMS) {
+            value = pack_arms(guard.skel, ARMS, guard.torso_x*(1-t), guard.torso_y*(1-t),
+                              guard.x*(1-t), guard.y*(1-t));
+        } else if (guard.arm_mode == READY) {
             value = ready_arm(guard.skel, guard.x, guard.y, 1-t, 0, 0);
-        } else if (guard.offhand) {
+        } else if (guard.arm_mode == OFFHAND) {
             float amount = t*(1-t);
             value = pack_arms(guard.skel, OFFHAND, 0, 0, guard.x*amount, guard.y*amount);
         } else if (opening) value = pack(guard.skel, TURN, guard.x*(1-t), guard.y*(1-t));
