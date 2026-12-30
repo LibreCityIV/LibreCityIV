@@ -11,6 +11,14 @@ static int inside, outside;
 static float height;
 static uint32_t handle;
 struct fold_drive_call { uint32_t ctx; int failed; };
+enum { OBJECT=0x20000, MATRIX=0x23000 };
+static struct { uint32_t object,handle; } fold_shelter_seen;
+static uint32_t pass953_object(uint32_t pool, uint32_t key) {
+    return pool==3 && key==19715 ? OBJECT : 0;
+}
+static int fold_trip_readable(uint32_t p, uint32_t bytes) {
+    return (p==OBJECT && bytes<=0x3c) || (p==MATRIX && bytes<=0x40);
+}
 struct fold_shelter_hit { float z; };
 static int fold_shelter_ray(struct fold_drive_call *d, float x, float y, float z,
                             float ex, float ey, float ez, struct fold_shelter_hit *p) {
@@ -61,6 +69,37 @@ static void owner(CPU *c) {
 void L_013996D0(CPU *c) { owner(c); ++registered; c->esp+=24; }
 void L_0139B1E0(CPU *c) { owner(c); --registered; c->esp+=20; }
 
+static void walk(struct fold_drive_call *d) {
+    wr32(0x01FC2C60,3);
+    wr32(OBJECT+0x20,MATRIX);
+    wrf32(MATRIX+0x30,10); wrf32(MATRIX+0x34,20); wrf32(MATRIX+0x38,3);
+    enum { EXIT, LOST, MISSION, DRY, REPLACED, STALE, ROTATED };
+    for (int end=EXIT;end<=ROTATED;++end) {
+        starts=stops=rays=0;
+        handle=1;
+        wr8(0x01B6923C,0);
+        wrf32(0x01C6DE98,1);
+        wrf32(MATRIX+0x10,end==ROTATED ? .5f : side);
+        fold_shelter_seen.object=0;
+        fold_shelter_seen.handle=162833;
+        for (int i=0;i<86;++i) gta4_shelter_drips_step(d,side>0);
+        assert(!starts && !rays);
+        fold_shelter_seen.object=OBJECT;
+        fold_shelter_seen.handle=end==STALE ? 19716 : 19715;
+        for (int i=0;i<369;++i) gta4_shelter_drips_step(d,side>0);
+        int active=end<STALE;
+        assert(starts==active && registered==active && rays==2*active);
+        if (end==LOST) fold_shelter_seen.object=0;
+        if (end==MISSION) wr8(0x01B6923C,1);
+        if (end==DRY) wrf32(0x01C6DE98,.2f);
+        if (end==REPLACED) ++fold_shelter_seen.handle;
+        gta4_shelter_drips_step(d,side>0);
+        assert(registered==(end==EXIT));
+        gta4_shelter_drips_release(d);
+        assert(!registered && stops==active);
+    }
+}
+
 int main(void) {
     g_gta4_mem_base=calloc(1,0x2000000);
     assert(g_gta4_mem_base);
@@ -98,6 +137,7 @@ int main(void) {
             assert(!registered);
         }
         assert(starts==2 && stops==1 && rays==4);
+        walk(&d);
         starts=stops=rays=0;
     }
     free(g_gta4_mem_base);
