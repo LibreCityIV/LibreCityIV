@@ -537,6 +537,8 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False, dis
                       "unexpected Dukes placement")
         summary["physical_shelter"] = bool(physical)
         summary["brick_ready"] = any(p["event"] == "ready" for p in parts)
+        if hands_on and mode & 1:
+            bench.require(summary["brick_ready"], "missing loose brick at the Dukes shelter")
         summary["brick_held"] = any(p["event"] == "held" for p in parts)
         summary["brick_released"] = "released" in sequence
         summary["brick_contact"] = any(p["event"] == "contact" for p in parts)

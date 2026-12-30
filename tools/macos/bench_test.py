@@ -302,6 +302,15 @@ class BenchTest(unittest.TestCase):
             sample = dict(dukes, shelter_parts=parts)
             return duel.city_result({**sample, **kw}, "along", "dukes", 1, hands_on=True, sunset=True)
         self.assertTrue(replay()["brick_contact"])
+        # A late physical instance is valid. An observation at exit
+        # alone does not put the loose brick within reach.
+        promoted = [dict(obj,ms=55,state="dummy"), dict(obj,ms=1557), dict(obj,ms=60080)]
+        late = dict(shelter_instance=promoted, dukes_brick=[dict(dukes["dukes_brick"][0],ms=1558)])
+        self.assertTrue(replay(**late, shelter_parts=[dict(ms=2500,event="ready")])["brick_ready"])
+        with self.assertRaisesRegex(ValueError, "missing loose brick"):
+            replay(shelter_instance=promoted[::2], dukes_brick=[], shelter_parts=[])
+        with self.assertRaisesRegex(ValueError, "unexpected brick placement"):
+            replay(shelter_instance=promoted)
         drop = replay(shelter_parts=parts[:3]+[dict(ms=2500,event="unconfirmed")])
         self.assertTrue(drop["brick_released"])
         self.assertFalse(drop["brick_contact"])
