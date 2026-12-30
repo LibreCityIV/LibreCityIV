@@ -1124,6 +1124,11 @@ static void grc_set_texture_and_samplers_impl(CPU *c, uint32_t stage, uint32_t t
                 g_sampler_stage_epoch[stage] = cur_epoch;
             }
         }
+#if defined(GTA4_FOLD8_CE) && defined(__aarch64__)
+        // All texture callbacks have run. Only a complete hit has no further
+        // calls. A miss can change any later word, so re-read in order below.
+        if (std::memcmp(cache, ss_vals, 12 * sizeof(uint32_t)) == 0) return;
+#endif
     }
     const uint32_t *enums = static_cast<const uint32_t *>(GTA4_PTR(0x019FB3ECu));
     for (int i = 0; i < 12; ++i) {
@@ -1245,6 +1250,12 @@ static inline void grc_effect_bind_common(CPU *c, int is_ps) {
                         if (reg < limit) {
                             uint32_t copy_cnt = (reg + cnt <= limit) ? cnt : (limit - reg);
                             uint32_t shadow_va = (is_ps ? 0x02182DE8u : 0x02183DE8u) + (reg << 4);
+#if defined(GTA4_FOLD8_CE) && defined(__aarch64__)
+                            if (copy_cnt == 1u) {
+                                std::memcpy(GTA4_PTR(shadow_va), src_f, 16u);
+                                continue;
+                            }
+#endif
                             std::memcpy(GTA4_PTR(shadow_va), src_f, static_cast<size_t>(copy_cnt) << 4);
                         }
                     }
