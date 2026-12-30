@@ -15,6 +15,15 @@ See the [current milestone](../RECOMP-PLAN.md#first) for Android ARM64 prioritie
 | Which changes saved work? | [CPU waits](#lab-road-sleep) · [PS12](#lab-blocks) · [Samsung classification](#lab-booster) |
 | What ran on Mac? | [M0 packaging](#host-m0) · [Joystick samples](#lab-pad) · [Audio playback](#lab-dma) · [Tests](checks/README.md) |
 
+<a id="lab-mix-cpu"></a>
+## 29 December 2026 · Where the profiled ARM64 build still spends CPU time
+
+[Integrated build and settings](#lab-mix-heat) on Fold8, `r3trace09`, separate 190 s drive from the copied slot. Short route, 1,133 m. Started at live SKIN 33.7 °C, peak 40.1 °C, status 1. On the contiguous 170 s sample all 5,100 display intervals were at most 33.334 ms. No missed or skipped Presents. Audio stayed at six. Clean exit, trial settings, copied slot and protected installations unchanged.
+
+Perfetto with 251 Hz process CPU sampling, scheduler, clock limits and FrameTracer. Reported loss zero, clock spread 52 ns. Process ticks 51.44 ms per display, scheduler 52.69 ms, estimated 86.19 Mcycles. Device GPU active 76.46%, 8.01 Mcycles per display. Of 135 direct reclaims on dxvk-cs the longest took 1.26 ms, total 23.91 ms. This route did not exercise the long [first descent](#lab-mix-heat).
+
+In 66,832 CPU samples, 62,597 had no reported unwind error. Inclusive counts overlap. `01225A00` 2,662 (3.98%), `0123F600` 2,034 (3.04%) and `0123DB80` 844 (1.26%) all came from worker 2009. Geometry `01153270` 1,111 (1.66%), sector traversal `01477990` 961 (1.44%), grid `0146BA40` 323 (0.48%), ADPCM `01227440` 62 (0.09%). Defer the grid and ADPCM on this evidence. Look across the sound update and command submission paths. Test code placement separately on the same trained archive. No isolated PGO effect or thermal pass from this run.
+
 <a id="lab-resume-dma"></a>
 ## 29 December 2026 · Resume in fullscreen while the audio output starts
 
