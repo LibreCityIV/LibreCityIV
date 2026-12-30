@@ -4,6 +4,28 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-shadow-timing"></a>
+## 30 December 2026 · Shorter cascades, longer work after them
+
+Fold8 Lab3 High 2040×1540. Same signed `44070b2`, training, Turnip and controls as [the two replicas](#lab-shadow-box), without readback or either special clear. The profiler, four cascade clocks and RT0 to Present phases stayed active. `r4gate52` (`boxaa36`) sent all original draws. `r4gate53` (`box36`) used A original, P prepare and test, B also suppress commands after state preparation. Bounds persist across arms. After 108 warm-up Presents, 15 pairs of 216, alternating ABBPPA and APPBBA with 18 Presents per letter. All 3,240 timed rows matched independently by frame, 1,080 per arm. Unknown buffers kept their original draws.
+
+| Mean per Present, ms | Same path B−A | Real A | P | B | B−A | B−P | P−A |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cascades | −0.068 | 8.768 | 8.758 | 8.536 | −0.232 | −0.222 | −0.010 |
+| RT0 to Present | −0.050 | 24.667 | 24.722 | 24.688 | +0.021 | −0.034 | +0.055 |
+| Previous Present to RT0 | +0.054 | 8.673 | 8.613 | 8.637 | −0.036 | +0.023 | −0.059 |
+| Consecutive GPU Present markers | +0.004 | 33.339 | 33.335 | 33.325 | −0.015 | −0.010 | −0.004 |
+| Cascade CPU | +0.006 | 3.737 | 3.903 | 3.908 | +0.170 | +0.005 | +0.166 |
+| Render CPU | +0.091 | 11.407 | 11.535 | 11.525 | +0.118 | −0.010 | +0.128 |
+
+B removed 355,753 of 1,643,041 indexed commands, all confirmed on the command stream, and 185,297,810 of 770,698,529 triangles (24.04%). Every B frame had a removal. On 524 B Presents at goal 2, 18.35% of commands and 22.45% of triangles. P found 352,873 eligible commands and sent all originals. Cold scans charged 23,223,276 bytes in P and 13,085,922 in B. No cap or missing pass.
+
+**Local change only.** Cascades B−A improved in 13/15 pairs. Outside the cascades RT0 to Present grew by 0.253 ms. Whole RT0 to Present changed by −0.106 and +0.148 ms by order. Excluding three Presents after each switch gave +0.050 ms overall and excluding three on both sides gave +0.108 ms. Cascade CPU increased in 13/15 pairs. These GPU times include waits. All 63 interior meter windows mix paths. The estimate for replacing 25 percentage points of A with B moved from −0.051 to −0.012 GPU Mcycles per display when accounting for the previous window. The same change on identical paths moved +0.008 to −0.079. No clean GPU, heat or player benefit established.
+
+**Outcome and recovery.** Both drove 100 windows. Timed sections covered 73.36–746.87 and 74.42–712.62 m. 5,099/5,098 display intervals, 2/0 gaps over 49.9 ms, maxima 108.15/33.34 ms. Launch to peak 34.9→40.1 and 34.6→40.2 °C, status ≤1. DMA queue 8–10 with underruns and stale pulls both fixed at two in all 123 reports each. Clean F10 and unchanged slots on both. The first restored and released normally. The second stopped at the idle check after clean exit, before returning the original settings directory. The first validation failed. A fresh idle lease checked the protected baselines and all four settings against the previous copy. It restored the original directory with its identity intact, confirmed the profile and slots, then recovered all three verified tables. Prior installs and reference 150 unchanged. Diagnostic use only. The next preflight stopped before installation.
+
+**Next test.** Private `95fd62e`, same DXVK and archive, only the game library changed inside the payload. Pin windows 12, 14, …, 90 after the same request and 108 warm-up. Ten AB pairs then ten BA, 102 Presents per letter. Require counter intervals to lie inside one mode with at least six Presents on each side. Check twelve separately. Include CPU, active time and clocks. Virtual labels on 14 historical drives with seven offsets gave apparent changes up to 0.198 Mcycles per display. These 98 placements overlap. Preserve both orders and invert the labels across repetitions. Drop the probe and keep the original paths if the result cannot be distinguished. Restore the unpatched bridge and DXVK outside diagnostics.
+
 <a id="lab-shadow-box"></a>
 ## 30 December 2026 · Native bounds removed complete shadow draws on both views
 
@@ -23,6 +45,8 @@ No scan cap hit. R32F, depth, stencil and reduced atlas matched in all eight cas
 
 Revisited the same [six 251 Hz High profiles](#r4-role-cost). Demangled ARM64 C++ symbols with the LLVM tool's `--no-strip-underscore` option on Mac, matching the Android libraries by build ID. Reconciled all 56,188 native game-library leaves with a visible guest frame by profile, role and nearest guest. This includes the D3D9 bridge. Of these leaves 2,553 landed in `grc_effect_bind_common`, 1,881 in `gta4_native_grc_effect_apply_pass` and 1,778 in `grc_set_texture_and_samplers_impl`. Together they represent about 0.809 CPU ms per display over 30,597 display intervals. The separate float setter and dirty-bank flush had 4,062 and 1,800. These are disjoint sampled locations on earlier builds. RAGE is testing whether entire binding operations can be avoided while preserving texture calls, state and publication.
 
+**Host result.** On Mac Visual wheel and transition, at least one tracked input differed on 89.18% and 76.26% of adjacent pass repeats. After texture calls and epoch handling all twelve sampler words matched on 90.70% and 96.66%. Single-register writes accounted for 98.89% and 99.80% of float updates. RAGE `feb0e7a` retained guest writes and the ordered loop on a miss. Median saving inside apply-pass was 7.59 µs per Mac interval with a −2.67 µs same-path contrast, favorable in 47/70. Core reproduced the aggregate. Keep the original calls. No dedicated Fold8 run for that scale.
+
 <a id="lab-high-combined"></a>
 ## 30 December 2026 · The combined CPU package reached 44 °C at 17:17
 
@@ -37,6 +61,8 @@ Fold8 Lab3 `r4gate49`, IV CE High 2040×1540. Same [C as the short roads](#lab-i
 | From +841.4 s to stop | 197.20 | 5,916 | 30.00 | 0 | 8.630 | 13.883 |
 
 Both long intervals were on goal 2, 50.000 and 66.621 ms. Both request and reported readiness followed the nominal slot. No replacement. The 101 complete process blocks through window 606 covered 30,906 intervals, 159,064 ticks and 51.467 ms per display. No process estimate for the remaining 101 intervals. Windows 595–600 on the fourth approach to goal 4 averaged 4,673 draws per Present, 11.06 GPU Mcycles, 16.53 Render and 68.59 process CPU ms per display. Both CPU ceilings were low on the last 99 windows. Peak RSS 2,088 MiB, swap ≤14.64 MiB. All 547 DMA reports had queue depth 7–10, underruns stayed at seven, no out-of-order, deadlock or AL error. The longest drive poll gap was 269 ms.
+
+**Where the work accumulates.** Of 43.365 billion GPU cycles in windows 510–608, 26.107 billion (60.2%) were on goal 2 and 8.904 billion (20.5%) on goal 4. In full blocks of visits 3 and 4 to goal 2, both 2,754 displays, 7.460→8.232 Mcycles per display at 292→323 active MHz with 25.554→25.525 active ms. Reducing the excess in 589–600 to the level of 583–588 and 601–606 would equal 0.234 Mcycles and 0.964 process CPU ms per display spread across 511–606. This scale estimate assumes identical cost elsewhere. Scene and clocks differ. Check the long section and heavy entry separately.
 
 **Failed sustained test.** Live SKIN first reached 44.0 °C at +1,037.15 s, status 2. The stricter host guard ended the trial. F10 closed the guest cleanly, slots unchanged, isolated settings restored and lease released. After cooling to 34.9 °C the separate preflight confirmed the APK, four settings, profile and slots, previous installations, system configuration and reference 150. No completed route or temperature plateau. No matched A/C thermal claim. Keep corrected RET as control. Change the workload before another long C attempt.
 
