@@ -594,14 +594,28 @@ static int palette(uint32_t skel, uint32_t dst, uint64_t value, const uint32_t *
         float ax = (((value>>9)&127)-64.f)/220.f;
         float ay = (((value>>2)&127)-64.f)/220.f;
         float strength = hypotf(ax, ay);
+        /* On a wide braking step, let the elbows open for balance.
+         * Use IV's actual stance across the incoming line of travel. */
+        Vec feet = sub(point(bones+64*left+48), point(bones+64*right+48));
+        float width = fabsf(feet.x*dy-feet.y*dx);
+        float spread = strength*fminf(1, fmaxf(0, (width-.18f)*4.f));
         for (unsigned j = 0; j < 2; ++j) {
             if (group[hand[j]] != 3+j || strength < .002f) continue;
             Vec socket = sub(point(bones+64*shoulder[j]+48), root);
             Vec wrist = sub(point(bones+64*hand[j]+48), root);
             float drop = socket.z-wrist.z;
             if (!(drop > .20f && drop < .85f && hypotf(socket.x, socket.y) < 1.f)) continue;
-            float a = strength*(angle/requested)*fminf(1, (drop-.20f)*3.f);
-            swing[j] = (Tilt){ax/strength, ay/strength, sinf(a), cosf(a), socket};
+            Vec arm = sub(wrist, socket), shoulder_offset = sub(socket, waist);
+            float side = shoulder_offset.x*dy-shoulder_offset.y*dx;
+            float reach = copysignf(1, side)*(arm.x*dy-arm.y*dx);
+            float room = fminf(1, fmaxf(0, (.24f-reach)*6.f));
+            float open = spread*room*fminf(1, (drop-.20f)*8.f)*fminf(1, fmaxf(-1, side*6.f));
+            float follow = fminf(1, (drop-.20f)*3.f);
+            float sx = ax*follow-dy*open, sy = ay*follow+dx*open;
+            float a = hypotf(sx,sy);
+            if (a < .002f) continue;
+            float turn = a*(angle/requested);
+            swing[j] = (Tilt){sx/a, sy/a, sinf(turn), cosf(turn), socket};
         }
     }
     for (unsigned j = props ? 0 : 1; j < (props ? 2 : count); ++j) {
