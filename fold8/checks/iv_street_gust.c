@@ -60,6 +60,11 @@ static float prop(uint32_t hash, uint32_t ms) {
     pushf(.5f);
     push32(&cpu, 0x1870F64);
     push32(&cpu, 0x016B410C);
+#ifdef GTA4_MAC_CITY
+    wrf32(cpu.esp+0x4c, 32.f);
+    wrf32(cpu.esp+0x50, 5.f);
+    wrf32(cpu.esp+0x54, -1.f);
+#endif
     __wrap_L_00F97490(&cpu);
     assert(cpu.esp == 0x10000);
     return rdf32(FX+0x1a4);
@@ -90,6 +95,12 @@ int main(void) {
     wr32(0x23100, 0x24000);
     gta4_street_fx_report(2820); /* mist=2 debris=2 steam=1 litter=1 wake=0 vent=1 */
     gta4_street_fx_probe(1);
+    /* No site for an unbound wind setter. The next valid gust, not
+     * the stale .75 at 2700, should locate the vent at 2560. */
+    gta4_street_wake_start(1);
+    missing_wind = 1;
+    assert(prop(0x3FBF47D4, 2700) == .75f);
+    missing_wind = 0;
 #endif
     assert(prop(0x3FBF47D4, 2560) < .75f && prop(0x12345678, 2700) == .5f);
     assert(camera(0, 2820, 0) == 0 && camera(0, 2820, 1) == 1);
@@ -106,6 +117,7 @@ int main(void) {
     gta4_street_fx_report(3000); /* Only one manhole after reset. */
     gta4_street_fx_probe(0);
     gta4_street_fx_report(3100); /* Off. */
+    gta4_street_wake_start(0);
 #endif
     free(g_gta4_mem_base);
     puts("IV street gust: mist, steam and debris peak at 2560, 2700 and 2820 ms");
