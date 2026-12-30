@@ -1414,7 +1414,7 @@ if __name__ == "__main__":
     p.add_argument("--after-block", action="store_true", help="enable player replies in the action table")
     p.add_argument("--profile", choices=["stock", *guard.TABLES, *guard.SLIP_HOOK],
                    help="one table, replaces --guard/--after-block")
-    p.add_argument("--input", choices=("early", "close", "counter", "read", "read-jab", "read-left",
+    p.add_argument("--input", choices=("early", "close", "counter", "read", "read-jab", "read-chain", "read-left",
                                        "read-right", "reply", "release", "release-y", "feint", "exchange",
                                        "play", *CITY_LIMITS), default="close", help="play gives control to the player in a visible window")
     p.add_argument("--city-mode", type=int, help="stride bits 1 stop, 2 curb, 4 turn, 8 breathing, 16 arms. "

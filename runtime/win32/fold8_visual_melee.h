@@ -28,7 +28,7 @@ static struct fold_duel_state {
     uint32_t health_ms, previous_player, previous_target;
     unsigned previous_h, previous_k;
     unsigned presses;
-    int pad, button, counter, early, delayed, jab, opening_left, right, reply, feint, transfer;
+    int pad, button, counter, early, delayed, jab, opening_left, right, reply, feint, transfer, chain;
     int street, across, exchange, play, hold_lock, guard_motion, run_in, entered, arm_frames, sleeve;
 } duel;
 
@@ -326,14 +326,17 @@ static void duel_counter(uint32_t ms, uint32_t player, uint32_t npc, int ready) 
     }
     if (duel.transfer && (duel.presses || blocked)) return;
     int answer=duel.reply ? blocked : dodge;
-    if (!ready || !answer) duel.answer=0;
+    /* Recording only. Try IV's own second press during a hook recoil.
+     * The next dodge still alternates B/Y as in read-jab. */
+    unsigned follow=duel.chain ? (player==0x695F51E9u ? 3u : player==0x13A035F9u ? 1u : 0u) : 0u;
+    if (!ready || !(answer || follow)) duel.answer=0;
     if (!ready || duel.release) return;
-    if (answer) {
+    if (answer || follow) {
         /* In the block drill, tap once while the arms are still recoiling.
          * Never force the response, or repeat it after recovery. */
-        if (!duel.answer) duel.answer=ms+(duel.reply ? 125u : 550u);
+        if (!duel.answer) duel.answer=ms+((duel.reply || follow) ? 125u : 550u);
         if (ms>=duel.answer) {
-            duel_press(ms,(duel.presses++ & 1) ? 3 : 1);
+            duel_press(ms,follow ? follow : (duel.presses++ & 1) ? 3 : 1);
             duel.answer=UINT32_MAX;
         }
     } else if (!player) {
@@ -413,7 +416,8 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
 #endif
         }
         duel.opening_left=input && !strcmp(input,"read-left");
-        duel.jab=duel.opening_left || (input && !strcmp(input,"read-jab"));
+        duel.chain=input && !strcmp(input,"read-chain");
+        duel.jab=duel.chain || duel.opening_left || (input && !strcmp(input,"read-jab"));
         duel.right=input && !strcmp(input,"read-right");
         duel.delayed=duel.jab || duel.right || (input && !strcmp(input,"read"));
         duel.transfer=input && !strcmp(input,"release") ? 1 :
