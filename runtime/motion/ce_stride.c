@@ -390,7 +390,13 @@ static uint64_t advance(Stride *s, Vec delta, uint32_t dt, float length, uint32_
             }
         }
     }
-    if (ax || ay) return pack_arms(s->skel, mode, x, y, ax, ay);
+    if (ax || ay) {
+        uint64_t value = pack_arms(s->skel, mode, x, y, ax, ay);
+        /* Taking a target just after a free stop fades it early. Use
+         * the same 280 ms as a stop under LT, keeping any visible tail. */
+        if (!value && s->standing && age >= 280) s->lean_x = s->lean_y = 0;
+        return value;
+    }
     return pack(s->skel, mode, x, y);
 }
 
