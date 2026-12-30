@@ -43,10 +43,11 @@ def checked(out, key):
     return folder
 
 
-def stage(inputs, chunks, out):
+def stage(inputs, chunks, out, *, emissive=False):
     with tempfile.TemporaryDirectory(dir=out) as base:
         work = Path(base)/"fusion"
-        subprocess.run([sys.executable, "-B", __file__, *inputs, chunks, work], check=True)
+        extra = ["--ff-emissive"] if emissive else []
+        subprocess.run([sys.executable, "-B", __file__, *inputs, chunks, work, *extra], check=True)
         key = fingerprint(work)
         dest = out/("ff-"+key)
         if not dest.exists():
@@ -54,7 +55,7 @@ def stage(inputs, chunks, out):
         return checked(out, key), key
 
 
-def prepare(sdk, source, game, chunks, output):
+def prepare(sdk, source, game, chunks, output, *, emissive=False):
     if any(output.is_relative_to(p) for p in (sdk, source, game, chunks, Path(__file__).resolve().parents[2])):
         raise ValueError("use a new private output outside the checkout and all inputs")
     checks, bridge = sdk/"fold8/checks", sdk/"runtime/fusionfix"
@@ -101,7 +102,12 @@ def prepare(sdk, source, game, chunks, output):
         shadow_writes=len(sdk_bind.writes)), indent=2, sort_keys=True))
     if sha256((output/"bindings.json").read_bytes()).hexdigest() != BINDINGS:
         raise ValueError("different FF owners, sites or callbacks in precise Mac lift")
+    if emissive:
+        from ff_emissive import prepare_emissive
+        prepare_emissive(source, game, chunks, output)
 
 
 if __name__ == "__main__":
-    prepare(*(Path(p).resolve() for p in sys.argv[1:]))
+    args = sys.argv[1:]
+    extra = args[-1:] == ["--ff-emissive"]
+    prepare(*(Path(p).resolve() for p in (args[:-1] if extra else args)), emissive=extra)

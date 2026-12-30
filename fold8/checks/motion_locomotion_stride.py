@@ -12,7 +12,7 @@ from unicorn.x86_const import UC_X86_REG_ECX, UC_X86_REG_EIP, UC_X86_REG_ESP
 
 import ce_jit
 from ce_cases import RETURN
-from motion_ce import A, B, C, D, DATA, E, F, G, H, I, J, floats, reference, words
+from motion_ce import A, B, C, D, DATA, E, F, G, H, I, J, floats, reference, shoves, words
 import motion_edge as edge
 import motion_support as legs
 from motion_support import matrix
@@ -46,6 +46,10 @@ def pose(image, n, bind, width=.4, reach=0., lean=0., both_low=False):
         mem[SKEL+0x24] = words(BANK+16)
         mem[BANK+20] = words(BANK+32)
         mem[BANK+32] = floats(0, 0, .5, 0)*n
+    return submit(image, mem, n)
+
+
+def submit(image, mem, n):
     # The bind-pose path needs room for CE's temporary matrix array.
     def stack(cpu, pc, size, data):
         if pc == 0xDE93E0:
@@ -61,7 +65,8 @@ def native(work):
     lib = work / "stride.so"
     link = "-dynamiclib" if sys.platform == "darwin" else "-shared"
     subprocess.run(["clang", "-O2", "-Wall", "-Wextra", "-Werror", "-fPIC", link,
-                    "-DGTA4_STRIDE_PROPS", "-I", ROOT / "runtime/core", ROOT / "runtime/motion/ce_stride.c",
+                    "-DGTA4_STRIDE_PROPS", "-DGTA4_MAC_CITY", "-DGTA4_MAC_DUEL_PROBE",
+                    "-I", ROOT / "runtime/core", ROOT / "runtime/motion/ce_stride.c",
                     "-x", "c", "-", "-o", lib], check=True, input=b"""
 #include "mem.h"
 uint8_t *g_gta4_mem_base;
@@ -83,6 +88,84 @@ void props(uint32_t sp) {
     memory = ctypes.create_string_buffer(DATA+0x100000)
     ctypes.c_void_p.in_dll(dll, "g_gta4_mem_base").value = ctypes.addressof(memory)
     return dll, memory
+
+
+def sleeves(image, dll, memory, n):
+    # Compare against a second CE submission with intact auxiliary bones.
+    # Use different bind transforms on wrist, foretwist and upper arm roll.
+    def rx(deg, elbow=False):
+        c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+        if elbow:  # forearm bent 90 degrees about Z
+            return (0, 1, 0), (-c, 0, s), (s, 0, c)
+        return (1, 0, 0), (0, c, s), (0, -s, c)
+
+    def rig(broken):
+        m = pose(image, n, True)
+        tags = dict(struct.iter_unpack("<HH", m[F]))
+        tags.update({0x4C0: 13, 0x4C7: 14, 0x38A1: 15, 0x39A1: 16, 0x3DF1: 17, 0x3E01: 18})
+        m[F] = b"".join(struct.pack("<HH", *item) for item in sorted(tags.items()))
+        m[C+0x1C] = words(14, F, len(tags))
+        world, bind, parents = map(bytearray, (m[WORLD], m[J], m[I]))
+        offsets = bytearray(n*16)
+        gap = .016 if n == 80 else .008
+        for side, arm in enumerate((10, 7)):
+            clav, twist, roll = 13+side, 15+side, 17+side
+            for child, parent in ((arm, clav), (twist, arm), (roll, clav)):
+                struct.pack_into("<I", parents, 4*child, parent)
+            sign = (-1, 1)[side]
+            reset = side in broken
+            bent = n == 80 or side == 0
+            for index, value in (
+                    (clav, matrix(12, 5, 4)),
+                    (arm, matrix(12, 5, 4, rx(20*sign))),
+                    (arm+1, matrix(12.3, 5, 4, rx(0, bent))),
+                    (arm+2, matrix(12.3 if bent else 12.56, 5.26 if bent else 5, 4, rx(60*sign, bent))),
+                    (twist, matrix(12.3, 5, 4, rx(0) if reset else rx(-15*sign, bent))),
+                    (roll, matrix(12, 5+gap if reset else 5, 4, rx(0 if reset else 15*sign)))):
+                world[64*index:64*(index+1)] = value
+            for index, deg in ((arm+2, -90*sign), (twist, 20*sign)):
+                bind[64*index:64*(index+1)] = matrix(0, 0, 0, rx(deg))
+            # At reset the actual CE palette must coincide with both parents.
+            struct.pack_into("<f", offsets, 16*twist, .3)
+            struct.pack_into("<f", offsets, 16*roll+4, gap)
+        m[BANK+32] = bytes(offsets)
+        m[WORLD], m[J], m[I] = map(bytes, (world, bind, parents))
+        return submit(image, m, n)
+
+    def draw(m, change=False):
+        for p, data in m.items():
+            memory[p:p+len(data)] = data
+        before = memory[DATA:DATA+0x100000]
+        dll.draw(OUT, SP)
+        after = memory[DATA:DATA+0x100000]
+        lo, hi = OUT-DATA+32+48*15, OUT-DATA+32+48*19
+        if not change:
+            assert before == after
+            return
+        assert before[:lo] == after[:lo] and before[hi:] == after[hi:]
+        for i in range(15, 19):
+            p = 32+48*i
+            expected = struct.unpack_from("<12f", intact[OUT], p)
+            seen = struct.unpack_from("<12f", after, OUT-DATA+p)
+            assert math.dist(expected, seen) < .00001, (i, expected, seen)
+            assert seen != struct.unpack_from("<12f", m[OUT], p)
+
+    intact, bad = rig(()), rig((0, 1))
+    dll.gta4_stride_sleeve(0, 0)
+    draw(bad)
+    dll.gta4_stride_sleeve(PED, 1234)
+    draw(bad, True)
+    draw(intact)
+    for side in (0, 1):
+        draw(rig((side,)))
+    for p, value in ((SP, 0x016F92BD), (SP+4, SKEL+256), (SP+8, 0), (SP+12, 0),
+                     (I+4*16, 0), (C+4, 0), (C+0x14, 81), (C+0x24, n+1),
+                     (OUT+32+48*16+12, 0x3D000000),
+                     (WORLD+64*16, 0x40000000), (OUT+32+48*18, 0x7FC00000)):
+        draw({**bad, p: words(value)})
+    dll.gta4_stride_sleeve(0, 0)
+    draw(bad)
+    print(n, "sleeve reset matches intact CE, isolated arms and unrelated submissions unchanged")
 
 
 def breaths(image, gait, step):
@@ -255,7 +338,8 @@ def receive(image, dll, memory):
     if cover(low, motion_cover, 200, 180, 200, 183):
         raise ValueError("body shot selected as guarded straight")
     for swing in (push, jab, right):
-        if (entry(0, swing, 1, 1) or entry(0, swing, 0, 1) or entry(0, swing, 1, 0)
+        if (entry(0, swing, 1, 1) or entry(0, swing, 0, 1) != (hurt if swing == right else 0)
+                or entry(0, swing, 1, 0)
                 or entry(low, swing, 0, 0) or entry(low, swing, 1, 0)
                 or entry(cross, swing, 1, 1) or entry(hurt, swing, 0, 0)):
             raise ValueError("wrong pre-hit stance")
@@ -267,6 +351,8 @@ def receive(image, dll, memory):
             or entry(hook_r, tough_low_l, 0, 1)):
         raise ValueError("low left outside the pre-combat lock")
     trades = []
+    # A previous HP pair denotes live combat. On entry, None is a
+    # free player and () a player locked on before joining the fight.
     for own, other, hp, previous, reactions in (
             (cross, right, (169, 183), (176, 192), (hurt, hurt)),
             (hook, upper, (176, 192), (186, 200), (0x94A590B3, hook_r)),
@@ -281,9 +367,10 @@ def receive(image, dll, memory):
             (0, jab, (193, 200), None, (hit, None)),
             (0, right, (162, 200), None, (hurt, None)),
             (0, push, (200, 200), None, (front, None)),
-            (0, tough_low_l, (192, 200), None, (hit_low_l, None)),  # Builder C2
-            (low, push, (192, 189), None, (front, None))):
-        locked = bool(own) or other == tough_low_l
+            (0, tough_low_l, (192, 200), (), (hit_low_l, None)),  # Builder C2
+            (0, right, (193, 200), (), (hurt, None)),  # U6, S1, S2
+            (low, push, (192, 189), (), (front, None))):
+        locked = previous is not None
         select = trade
         if reactions[0] is None:
             select = cover if other == motion_cover else body
@@ -398,6 +485,63 @@ def check(image, dll, memory, n, bind):
     def sample(ms, x, y):
         memory[MAT:MAT+64] = matrix(x, y, 0)
         dll.gta4_stride_sample(PED, ms, 1)
+
+    if n == 80 and not bind:
+        # Stop just before the jump task requests its clip. Then let CE
+        # end the same task. Neither phase needs an actual player model.
+        def before_clip(cpu, pc, size, data):
+            if pc == 0x16D2200:
+                cpu.reg_write(UC_X86_REG_EIP, RETURN)
+
+        for task, mask in ((0x16D1680, 0x2000), (0x16D1740, 0x4000)):
+            flags = words(0)
+            for phase in (0, 2):
+                case = dict(name="jump", va=task, ecx=I, args=[PED], out=[(PED+0x26C, 4)],
+                            mem={I+0x14: words(phase, 0xFFFFFFFF, 0x57), I+0x70: words(4),
+                                 PED+0x26C: flags})
+                flags, = reference(case, image, instruction_hook=before_clip)["out"]
+                assert bool(int.from_bytes(flags, "little") & mask) == (phase == 0)
+                dll.gta4_stride_sample(0, 0, 0)
+                for i in range(-12, 7):
+                    memory[PED+0x26C:PED+0x270] = flags if 0 <= i < 6 else words(1)
+                    sample(1000+i*33, 0, min(i, 0)*.1188)
+                    if i in (4, 6):
+                        draw(phase == 2)  # a blocked stop must not resume on release
+        memory[PED+0x26C:PED+0x270] = words(0)
+        print("jump and landing exclude the stop, ground controls passed")
+
+    if n == 80 and bind:
+        # CE's shoulder check distinguishes an occupied phone hand even
+        # when the weapon slot is empty. Follow its three model controls.
+        held = DATA+0x44000
+        pending = {f"shove/2/{model}/1" for model in (0, 22, 24)}
+        for case, ref in shoves(image):
+            name = case["name"]
+            if name not in pending:
+                continue
+            pending.remove(name)
+            original = case["mem"]
+            prop = int.from_bytes(original[PED+0x2C4], "little")
+            memory[PED+0xEAC:PED+0xEB0] = original[PED+0xEAC]
+            memory[held+0x2E:held+0x30] = original.get(prop+0x2E, bytes(2))
+            blocked = ref["eax"] == 0xFFFFFFFF
+            for approach in (False, True):
+                dll.gta4_stride_sample(0, 0, 0)
+                for i in range(-12, 6):
+                    memory[MAT:MAT+64] = matrix(0, min(i, 0)*.1188, 0)
+                    memory[PED+0x2C4:PED+0x2C8] = words(held if prop and 0 <= i < 5 else 0)
+                    if approach:
+                        dll.gta4_stride_approach(PED, 1000+i*33, 0)
+                    else:
+                        dll.gta4_stride_sample(PED, 1000+i*33, 15)
+                    if i >= 4:
+                        draw(not blocked)  # no stale lean after putting the phone away
+            if not pending:
+                break
+        else:
+            raise ValueError("missing phone controls")
+        memory[PED+0xEAC:PED+0xEB0] = words(0)
+        print("phone, empty hand, unrelated model and release passed on foot and on approach")
 
     travel = []
     for step in (16, 33, 50):
@@ -554,7 +698,7 @@ def check(image, dll, memory, n, bind):
                 0xD89A7251, 0xB386984E)
     for step in (16, 33, 50):
         memory[MAT:MAT+64] = matrix(0, 0, 0)
-        for move in (*openings, 0x320C2C27, 0x93EA53DB, 0):
+        for move in (*openings, 0x320C2C27, 0x93EA53DB, 0x027479CA, 0):
             dll.gta4_stride_guard(0, 0, 0, 0)
             memory[PED+0x398:PED+0x39C] = words(C)
             previous = 0
@@ -580,11 +724,11 @@ def check(image, dll, memory, n, bind):
                 else:
                     memory[PED+0x398:PED+0x39C] = words(0)
                     dll.gta4_stride_approach(PED, 1000+t+step+age, 0)
-                # Builder-c2: a low hit still has weight zero at 2838 ms.
-                # Never drop the wrist for that tick just to lift it again.
-                if move == 0x93EA53DB:
+                # Builder C2 (low left), jab U6/S1/S2 (right cross).
+                # The first reaction still has zero weight for one tick.
+                if move in (0x93EA53DB, 0x027479CA):
                     if draw(not age) != (mem[OUT] if age else raw):
-                        raise ValueError("wrong release at the first low hit")
+                        raise ValueError(f"wrong release at the first hit {move:08x}")
                     continue
                 done = age >= (125 if move else 160)
                 result = draw(False if move == 0x320C2C27 or done else None)
@@ -599,7 +743,9 @@ def check(image, dll, memory, n, bind):
         for move, lock, target in ((0xE015DF2B, 1, C), (0xC43CA0E8, 1, C),
                                    (0x9C896FEF, 1, C), (0x9C896FEF, 1, C+4),
                                    (0xD89A7251, 1, C), (0xB386984E, 0, C),
-                                   (0x93EA53DB, 1, C), (0xE015DF2B, 0, C),
+                                   (0x93EA53DB, 1, C), (0x027479CA, 1, C),
+                                   (0x027479CA, 1, C+4), (0x027479CA, 0, C),
+                                   (0xE015DF2B, 0, C),
                                    (0xE015DF2B, 1, C+4)):
             dll.gta4_stride_guard(0, 0, 0, 0)
             memory[PED+0x398:PED+0x39C] = words(C)
@@ -783,15 +929,22 @@ def check(image, dll, memory, n, bind):
                     draw(False)
         # A one-tick delay in LT used to hold the arm down for an extra
         # 440 ms, even though the free stop had already faded from view.
-        for at in (0, step, 100):
+        # Also enter from city gait 15, with no known opponent before LT.
+        for at, city in ((0, False), (step, False), (100, False),
+                         (0, True), (step, True), (100, True)):
             dll.gta4_stride_sample(0, 0, 0)
             for t in range(-12*step, 1100, step):
                 memory[MAT:MAT+64] = matrix(0, min(t, 0)*.0036, 0)
                 lock = t > at
                 memory[PED+0x398:PED+0x39C] = words(C if lock else 0)
-                dll.gta4_stride_approach(PED, 1000+t, lock)
+                if city and not lock:
+                    dll.gta4_stride_sample(PED, 1000+t, 15)
+                else:
+                    dll.gta4_stride_approach(PED, 1000+t, lock)
                 if 0 < t <= 150:
-                    draw(True)
+                    result = draw(True)
+                    if city and not at and t == round(140/step)*step:
+                        assert .08 < struct.unpack_from("<f", result, 32+4*48+28)[0] < .085
                 if 400 <= t <= 530:
                     draw(False)
                 if 800 <= t < 800+step:
@@ -1319,5 +1472,6 @@ if __name__ == "__main__":
         dll, memory = native(Path(work))
         receive(image, dll, memory)
         for n in (80, 90):
+            sleeves(image, dll, memory, n)
             for bind in (False, True):
                 check(image, dll, memory, n, bind)

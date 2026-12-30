@@ -29,6 +29,7 @@ LAYERS = ("vanilla", "enhanced", "experimental", "remake")
 SETTINGS = "plugins/GTAIV.EFLC.FusionFix.cfg"
 INI = "plugins/GTAIV.EFLC.FusionFix.ini"
 VISUAL = "update/common/data/visualsettings.dat"
+EMITTER = "update/pc/data/effects/gtarainemitter.xml"
 # Isolate one FF rain parameter. Keep its GPU update and draw shaders paired.
 # The final pack index pins the modified data bytes as well as their length.
 RAIN = {
@@ -48,6 +49,8 @@ EFFECTS = {
     "pc-exposure": ("ConsoleAutoExposure", "0", "cf3c9a67bd2e9ed52d0c3f6ba4218b1fc878925615350ce85bffad57579a1117"),
     "sharp": ("ShadowFilter", "0", "c3d77288475120eaa3ec8ecd40df6f765d725186cada1ce1a2982afe8afb7d9d"),
     "chss": ("ShadowFilter", "2", "e98629f7a6e93c33c0c0feb57b4c2b72a8273b6948a6917ae5d08d2d617e2629"),
+    # FF 5.1.2 mode 1 keeps the lamppost and vehicle flags, unlike mode 2.
+    "night-lamps": ("ExtraNightShadows", "1", "bfba1f445af53667749fa9304e78534800962e24ac718ea44a2ccd4ddd2fc4e8"),
 }
 
 
@@ -77,6 +80,8 @@ INI_EFFECTS = {
 }
 VARIANTS = {name: data[2] for name, data in (EFFECTS | RAIN | INI_EFFECTS).items()}
 VARIANTS["xenon"] = XENON_INDEX
+VARIANTS["rain-impact"] = "cc88d2c17c00399e992f236452693798fc8486fab61a444363393a3fa8dd7350"
+RAIN_EFFECTS = set(RAIN) | {"rain-impact"}
 
 
 def ini_setting(raw, effect):
@@ -101,7 +106,18 @@ def edits(effect):
         files[INI] = (ini_setting, effect)
     if effect in RAIN:
         files[VISUAL] = (rain_setting, effect)
+    if effect == "rain-impact":
+        files[EMITTER] = (rain_impact, effect)
     return files
+
+
+def rain_impact(raw, effect):
+    """Keep FF's four rain impact frames within the existing 120 ms atlas."""
+    source = b'<collisionLifeModifier x="0.100000" y="0.050000"/>'
+    replacement = b'<collisionLifeModifier x="0.030000" y="0.100000"/>'
+    require(effect == "rain-impact" and raw.count(b"<collisionLifeModifier") == 1 and
+            source in raw, "expected the pinned FF rain impact settings")
+    return raw.replace(source, replacement)
 
 
 def xenon_shader(shader):
@@ -149,7 +165,7 @@ def single_effect(raw, effect):
         section = b"[MISC]\r\n"
         require(raw.count(section) == 1 and key.encode() not in raw, "expected implicit FF2 exposure")
         return raw.replace(section, section + f"{key}={value}\r\n".encode("ascii"))
-    original = b"1" if key in ("ToneMapping", "ShadowFilter") else b"0"
+    original = {"ToneMapping": b"1", "ShadowFilter": b"1", "ExtraNightShadows": b"3"}.get(key, b"0")
     pattern = rb"(?m)^(%s=[ ]*)%s(?=\r?$)" % (key.encode("ascii"), original)
     changed, count = re.subn(pattern, lambda m: m[1]+value.encode("ascii"), raw)
     require(count == 1, "expected exactly one original FF2 setting")
@@ -290,12 +306,17 @@ def layer_inputs(layer, pack, changes):
     return verify(pack) if pack is not None else None
 
 
-def check_renderer(log, opened, effect=None, *, scene_hour=None, high_shadows=False):
+def check_renderer(log, opened, effect=None, *, scene_hour=None, high_shadows=False, size=None):
     root = "update/common/shaders/win32_30/"
     require({root+"gpuptfx_update.fxc", root+"gta_rmptfx_gpurender.fxc",
              root+"deferred_lighting.fxc"} <= set(opened), "FF lighting or rain FXC was not opened")
     require("[FF512] episode=0 shaders=1 " in log and "[FF512] pre-alpha R32F " in log
             and "[FF512] CE post " in log, "FusionFix did not reach the post pass")
+    if size is not None:
+        expected = f"{size[0]}x{size[1]}"
+        for marker in ("[FF512] pre-alpha R32F ", "[FF512] CE post "):
+            found = {line.partition(marker)[2].partition(" ")[0] for line in log.splitlines() if marker in line}
+            require(found == {expected}, f"expected {marker}{expected}")
     def post_rows(text):
         return [dict(pair.split("=", 1) for pair in line.split("[FF512] ", 1)[1].split() if "=" in pair)
                 for line in text.splitlines() if "[FF512] post=" in line]
@@ -316,14 +337,19 @@ def check_renderer(log, opened, effect=None, *, scene_hour=None, high_shadows=Fa
         require(root+"rage_postfx.fxc" in opened and
                 all(abs(float(row.get("exposure", "nan"))-1/divisor) < 1e-6 for row in samples),
                 "FF exposure constant does not match the selected variant")
-    if effect in RAIN:
+    if effect in RAIN_EFFECTS:
         require(city and VISUAL in opened, "missing FF rain scene or data")
         rain = [dict(p.split("=", 1) for p in line.split() if "=" in p)
                 for line in active.splitlines() if "IvTrial: rain " in line]
-        rows = {"rain-bright":32, "rain-8192":64, "rain-16384":128}[effect]
+        rows = {"rain-bright":32, "rain-impact":32, "rain-8192":64, "rain-16384":128}[effect]
         require(len(rain) >= 2 and all(r.get("grid_w") == "128" and r.get("grid_h") == str(rows)
                                       and r.get("mission") == "0" for r in rain),
                 "FF rain grid differs from the selected visual settings")
+        if effect == "rain-impact":
+            require(EMITTER in opened and
+                    all(abs(float(r.get("life_x","nan"))-.03) < 1e-6 and
+                        abs(float(r.get("life_y","nan"))-.10) < 1e-6 for r in rain),
+                    "the live CE rain impact settings differ from the selected emitter")
     last = samples[-1]
     for row in samples if city else [last]:
         if scene_hour is not None or "clock" in row:
@@ -365,6 +391,11 @@ def check_renderer(log, opened, effect=None, *, scene_hour=None, high_shadows=Fa
                     "fog": int(profile_effect(effect) == "fog"), "shafts": int(effect == "sun")}
         if "dirt" in values or effect in INI_EFFECTS:
             expected["dirt"] = int(effect != "pc-cars")
+        # This is the setup line. The post shader also reports a time-dependent
+        # 'night' constant which does not identify the shadow mode.
+        if effect == "night-lamps" or any(k in values for k in ("night", "headlights", "vehicles")):
+            lamps = effect == "night-lamps"
+            expected.update(night=1 if lamps else 3, headlights=int(not lamps), vehicles=1)
         require(all(values.get(k) == str(v) for k, v in expected.items()), "FF setup differs from pack")
         require(int(last["post"]) > 1 and int(last["depth"]) > 1 and
                 float(last.get("volume", "nan")) == expected["fog"], "wrong FF fog switch on device")
@@ -409,7 +440,7 @@ def selection(log, name):
     return result
 
 
-def receipt(log, pack, *, scene_hour=None, high_shadows=False):
+def receipt(log, pack, *, scene_hour=None, high_shadows=False, size=None):
     require(not (scene_hour is not None or high_shadows) or (pack and pack["tier"] == "shaders"),
             "FF controls require a shader pack")
     lines = [line.partition("[FoldPack] ")[2] for line in log.splitlines() if "[FoldPack] " in line]
@@ -423,7 +454,7 @@ def receipt(log, pack, *, scene_hour=None, high_shadows=False):
     missing = set(registered) - set(opened)
     require(not missing, f"IMG files not opened: {sorted(missing)}")
     if pack["tier"] == "shaders":
-        check_renderer(log, opened, pack.get("effect"), scene_hour=scene_hour, high_shadows=high_shadows)
+        check_renderer(log, opened, pack.get("effect"), scene_hour=scene_hour, high_shadows=high_shadows, size=size)
     else:
         require("[FF512]" not in log and not any(p.lower().endswith(".fxc") for p in opened),
                 "unexpected FF renderer in data-only take")

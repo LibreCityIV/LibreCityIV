@@ -16,8 +16,11 @@ static uint32_t next_sample[SAMPLE_COUNT];
 /* IV allocates the rain simulation at 00FBAB2B/00FBAB5A. Opening a mod's
  * visualsettings.dat alone does not establish which grid the city uses. */
 #if defined(GTA4_MAC_CITY) && defined(GTA4_MAC_VISUAL)
-#define RAIN_GRID_FORMAT " grid_w=%u grid_h=%u"
-#define RAIN_GRID_ARGS(base) , rd32((base) - 0x10), rd32((base) - 0x0c)
+/* The composed live emitter supplies collisionLifeModifier to the
+ * particle update at 00FB9A69. A storm can change the second value. */
+#define RAIN_GRID_FORMAT " grid_w=%u grid_h=%u life_x=%.7g life_y=%.7g"
+#define RAIN_GRID_ARGS(base) , rd32((base) - 0x10), rd32((base) - 0x0c), \
+                               rdf32((base) + 0x80), rdf32((base) + 0x84)
 #else
 #define RAIN_GRID_FORMAT ""
 #define RAIN_GRID_ARGS(base)

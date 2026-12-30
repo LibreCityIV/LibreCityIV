@@ -1,6 +1,7 @@
 """Synthetic content only. Exercise the same marker and receipts as the Mac host."""
 from hashlib import sha256
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -9,6 +10,48 @@ import city_mods as mods
 
 
 class Content(unittest.TestCase):
+    def test_visit_menu_keeps_layer_quality_and_fight_choices_independent(self):
+        # Capture the real Bash argument vector in a private directory. Neither
+        # the lock check nor the game runs in this test.
+        stub = self.root/"python3"
+        stub.write_text('#!/bin/sh\n[ "$2" = tools/motion/duel.py ] || exit 0\n'
+                        'printf "%s\\n" "$@" > "$CITY_RUNS/args"\n')
+        stub.chmod(0o700)
+        env = dict(PATH=f"{self.root}:/usr/bin:/bin", CITY_RUNS=str(self.root),
+                   CITY_PACKS="my packs", CITY_BINS="my builds", MACPROFILE="test profile")
+        def menu(*choices, reject=False):
+            output = self.root/"args"
+            output.unlink(missing_ok=True)
+            run = subprocess.run(["/bin/bash", "tools/motion/play_city.sh"], cwd=mods.ROOT,
+                                 env=env, input="\n".join(choices)+"\n", text=True, capture_output=True)
+            self.assertEqual(run.returncode == 0, not reject, run.stderr)
+            self.assertEqual(output.exists(), not reject)
+            if not reject:
+                args = output.read_text().splitlines()
+                self.assertNotIn("--wave", args)
+                return args
+        def value(args, name):
+            return args[args.index("--"+name)+1] if "--"+name in args else None
+        for i, layer in enumerate(("vanilla","enhanced","experimental","remake"), 1):
+            args = menu(str(i),"13","1")
+            self.assertEqual((value(args,"layer"),value(args,"street-detail")),(layer,"textures"))
+            for flag in ("--ff-meter","--ff-emissive","--mod-pack"):
+                self.assertEqual(flag in args, i in (2,4))
+        default = menu("","","","")
+        self.assertEqual((value(default,"input"),value(default,"roam-minutes")),("avenue","5"))
+        self.assertNotIn("--street-detail",menu("1-","13"))
+        self.assertEqual(value(menu("2+","13","18"),"street-height"),"720")
+        self.assertEqual(value(menu("3*","13"),"street-detail"),"both")
+        self.assertNotIn("--ff-meter",menu("2","13","18"))
+        self.assertNotIn("--ff-emissive",menu("4","1","17"))
+        self.assertEqual(value(menu("4","13","19"),"mod-pack"),"my packs/ce-night-lamps-both")
+        for actor, rule in (("3","contact-both"),("3+","contact-y"),("3-","contact")):
+            args = menu("4-","4",actor,"1")
+            self.assertEqual((value(args,"opponent"),value(args,"profile")),("builder",rule))
+            self.assertNotIn("--street-detail",args)
+        for bad in (("4+-","13","1"), ("2","4","3+","1"), ("4","7","19")):
+            menu(*bad, reject=True)
+
     def test_xenon_requires_the_exact_standalone_shader(self):
         shader = self.root/"gamma.ps"
         shader.write_bytes(bytes(516))
@@ -84,6 +127,17 @@ class Content(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "changed mod"):
             mods.verify(self.root)
 
+    def test_impact_reuses_the_existing_emitter_without_changing_other_fields(self):
+        baseline = (b'<LifeRangeOffset x="0.000000" y="0.600000"/>\r\n'
+                    b'<collisionLifeModifier x="0.100000" y="0.050000"/>\r\n')
+        change, option = mods.edits("rain-impact")[mods.EMITTER]
+        self.assertEqual(change(baseline, option), baseline.splitlines(keepends=True)[0] +
+                         b'<collisionLifeModifier x="0.030000" y="0.100000"/>\r\n')
+        for bad in (baseline*2, baseline.replace(b"0.050000", b"0.030000"),
+                    baseline+b'<collisionLifeModifier x="0" y="1"/>'):
+            with self.assertRaises(ValueError):
+                change(bad, option)
+
     def test_rain_edits_one_generic_value_in_the_private_pack(self):
         baseline = (b"rain.NumberParticles.ps3\t4096\t\t\r\n"
                     b"rain.NumberParticles\t4096\t\t\r\n"
@@ -120,7 +174,7 @@ class Content(unittest.TestCase):
     def test_isolated_profile_changes_only_one_setting(self):
         baseline = (b"[FOG]\r\nVolumetricFog=0\r\n[MISC]\r\nSunShafts=0\r\n"
                     b"AmbientOcclusion= 0\r\nAntialiasing=0\r\nToneMapping=1\r\n"
-                    b"[SHADOWS]\r\nShadowFilter=1\r\n")
+                    b"[SHADOWS]\r\nShadowFilter=1\r\nExtraNightShadows= 3\r\n")
         generated = set()
         for name in mods.EFFECTS:
             alternate = mods.single_effect(baseline, name)
@@ -174,6 +228,12 @@ class Content(unittest.TestCase):
                "[FF512] post=121 depth=121 failed=0 clip=0.05 ratio=30000 tone=1 "
                "softness=3 unclamp=1 filter=1 tree=1 night=1\n")
         mods.check_renderer(log, opened)
+        mods.check_renderer(log, opened, size=(960,540))
+        mods.check_renderer(log.replace("960x540","1280x720"), opened, size=(1280,720))
+        for other in (log, log.replace("960x540","1280x720",1), log.replace("post 960","post 1280"),
+                      log+"[FF512] CE post 1280x720 depth=1\n"):
+            with self.assertRaises(ValueError):
+                mods.check_renderer(other, opened, size=(1280,720))
         with self.assertRaises(ValueError):
             mods.check_renderer(log, opened[:2])
         for bad in ("", log.split("[FF512] post=")[0], log.replace("tone=1", "tone=0"),
@@ -185,6 +245,15 @@ class Content(unittest.TestCase):
         mods.check_renderer(actual, opened)
         base = actual.rstrip()+" no_shift=1 bias=8 chss=0\n"
         mods.check_renderer(base, opened)
+        normal = base.replace("dirt=1", "dirt=1 night=3 headlights=1 vehicles=1")
+        lamps = base.replace("dirt=1", "dirt=1 night=1 headlights=0 vehicles=1")
+        mods.check_renderer(normal, opened)
+        mods.check_renderer(lamps, opened, "night-lamps")
+        for sample, effect in ((normal, "night-lamps"), (lamps, None), (base, "night-lamps"),
+                               (lamps.replace("vehicles=1", "vehicles=0"), "night-lamps"),
+                               (lamps.replace("headlights=0", "headlights=1"), "night-lamps")):
+            with self.assertRaisesRegex(ValueError, "setup differs"):
+                mods.check_renderer(sample, opened, effect)
         cars = base.replace("dirt=1", "dirt=0")
         short = base.replace("fog=0", "fog=1").replace("volume=0", "volume=1")
         mods.check_renderer(cars, opened, "pc-cars")
@@ -229,6 +298,16 @@ class Content(unittest.TestCase):
                     mods.check_renderer(bad, files, variant)
             with self.assertRaises(ValueError):
                 mods.check_renderer(take, opened, variant)
+        impact = "IvTrial: rain ms=210 mission=0 grid_w=128 grid_h=32 life_x=0.03 life_y=0.1\n"
+        files = [*opened,mods.VISUAL,mods.EMITTER]
+        take = city+base+impact+impact.replace("210","560")+end
+        mods.check_renderer(take, files, "rain-impact")
+        for bad in (take.replace("0.03","0.1",1),take.replace("life_y=","missing=",1),
+                    take.replace("grid_h=32","grid_h=64"),take.replace("0.03","nan",1)):
+            with self.assertRaises(ValueError):
+                mods.check_renderer(bad, files, "rain-impact")
+        with self.assertRaises(ValueError):
+            mods.check_renderer(take, files[:-1], "rain-impact")
         for bad in (city+end+timed, city+timed, city+restored+timed+end,
                     city+timed+end+restored.replace("failed=0","failed=1")):
             with self.assertRaises(ValueError):

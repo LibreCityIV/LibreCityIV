@@ -27,9 +27,10 @@ if(GTA4_MAC_FF_DIR)
     target_sources(visual_runtime PRIVATE
         "${ff}/ce_hooks.c" "${ff}/commands.c" "${ff}/settings.c" "${ff}/lighting.c"
         "${ff}/night.cpp" "${ff}/weather.c" "${ff}/shader_params.c")
-    set_property(SOURCE runtime/d3d9_bridge/dxvk_backend.cpp host_pc/visual/main.cpp "${ff}/ce_hooks.c"
-                 APPEND PROPERTY COMPILE_DEFINITIONS GTA4_MAC_FF512=1)
     set_property(SOURCE runtime/d3d9_bridge/dxvk_backend.cpp host_pc/visual/main.cpp
+                 runtime/win32/user32_gdi32_shim.c "${ff}/ce_hooks.c"
+                 APPEND PROPERTY COMPILE_DEFINITIONS GTA4_MAC_FF512=1)
+    set_property(SOURCE runtime/d3d9_bridge/dxvk_backend.cpp host_pc/visual/main.cpp runtime/win32/user32_gdi32_shim.c
                  APPEND PROPERTY INCLUDE_DIRECTORIES "${ff}")
     set_property(SOURCE "${ff}/night.cpp" "${ff}/weather.c" "${ff}/shader_params.c"
                  APPEND PROPERTY COMPILE_OPTIONS "-ffp-contract=off")

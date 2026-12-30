@@ -9,11 +9,63 @@ Isolated experiments on original stand-ins and optional read-only checks of
 private files. See [the opt-in Android comparison](#dodge) for the separate
 runtime feature. Do not copy game inputs, translated code or recordings into Git.
 
+## Playing the four profiles on a prepared Mac
+
+[play_city.sh](play_city.sh) is the same local menu used for the street reviews.
+Run it from the root of a clean checkout or from a matching private copy of
+the tools. It calls [duel.py](duel.py) with an empty writable directory for
+each visit. It never writes to the original game, saves or mod packs.
+
+* `MACPROFILE` points to the local Mac visual configuration for the isolated
+  CE installation and a copied apartment slot.
+* `CITY_BINS` contains `iv/mac_visual`, `ff/mac_visual`, `iv-fight/mac_visual`
+  and `ff-fight/mac_visual` from the same revision. All use `--duel --city --mods`.
+  Both `ff` variants add `--ff512`. Both `-fight` variants add
+  `--melee-dodge --counter-fall`. Verify each executable before use.
+* `CITY_PACKS` contains the prepared `ce-shaders-both` overlay and, for the
+  optional comparisons, the corresponding single-effect `ce-…-both` overlays.
+  [city_mods.py](city_mods.py) checks their inputs. Leave the game directory
+  free of `update` and `plugins`.
+* `CITY_RUNS` is an existing private directory for sessions. Keep all four
+  paths outside the checkout. Use `bash tools/motion/play_city.sh`.
+
+Use 1 or 2 to compare the original rules, 3 or 4 for the local changes.
+Menu 06 uses IV High textures on all four layers at 960 × 540. Append
+`-` to the layer number for the original Mac default, `*` for High with
+maximum filtering, or `+` for High at 1280 × 720 with the SDL high DPI
+hint disabled for this process. These are native IV options. Hold them
+constant when comparing the four layers.
+
+On the wet avenue and at the parked car, the FF layers start with both
+the signal fix and two metered frames. Graphics 17 omits only the signal
+fix, 18 omits only the two metered frames, and 19 uses FF night mode 1
+instead of 3. Other scenes do not use the metering change.
+
+At 4 or 10, the optional rules in Experimental and Remake use `contact-both`
+for an ordinary dodge on either side. The **opponent** number can also
+carry a suffix. Compare `3-` (`contact`) to `3+` (`contact-y`) on the builder.
+Only the latter changes the low-health Y slot following an ordinary left
+dodge. A paired B response remains possible. All three profiles retain
+the original long dodge. Vanilla and Enhanced use stock rules.
+
+Location 12 uses the existing avenue with normal traffic. One, five and
+fifteen minutes are available. No vehicle or pedestrian is assigned to the
+player, and no driving task is issued. A car belongs to the game even if
+the player gets in. A mission, death, changed player or entering water
+ends the visit. The host allows three minutes of extra wall time. Close
+the window to end sooner. At 13 an empty Sultan is parked ahead on the
+left. Walk up to its right door and enter with Y. Try X for headlights
+once seated, RT for gas, LT for brake and Y again after a full stop.
+Other locations are short visits on foot.
+
 ## Reviewing matched street clips
 
 Use the [local comparison page](view/compare.html) *after* collecting the
-first impression. It uses the browser's video player, stepping by 1/30 s
-on the paused 30 fps exports. Keys 1 and 2 keep the same clip time when
+first impression. Cues and links select the nearest frame on paused 30 fps
+exports. A cue printed as 3.03 s selects frame 91, counting from zero.
+Check the presented frame with `requestVideoFrameCallback`. A value of
+`video.currentTime` close to the cue can still show the preceding frame.
+Keys 1 and 2 keep the same clip time when
 switching sides. Align the exported clips to an event first. Derive each
 cue from the captured frame times and the trim, since the guest clock and
 the delivered video do not start together. Keep the original questionnaire

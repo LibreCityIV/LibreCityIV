@@ -200,28 +200,45 @@ static std::atomic<Fold8Match> fold8Match{nullptr};
 # The bridge supplies a matcher only for IV. Read the Lab marker at game start.
 GAME_HEADER = COMMON_HEADER + r"""
 #define FOLD8_POST_GAME
+#include <cerrno>
 #include <cstdio>
 #include <limits.h>
 #include <string_view>
 #include <sys/stat.h>
 #include <unistd.h>
 static constexpr bool fold8ForceOriginal = false;
+static std::atomic<Fold8Match> fold8R32{nullptr};
+static std::atomic<bool> fold8Z24{false};
 extern "C" __attribute__((visibility("default"))) void fold8_post_init_v1(Fold8Match match) {
   const char* root = std::getenv("GTA4_FOLD_FILES");
   const char* turnip = std::getenv("GTA4_FOLD8_TURNIP");
   constexpr std::string_view lab = "/com.gta4recomp.fold8.lab/files";
   const std::string_view dir = root ? root : "";
-  bool use = false;
+  bool use = false, fill = false, paired = false;
   if (match && turnip && !std::strcmp(turnip, "1") && dir.size() >= lab.size()
       && dir.substr(dir.size() - lab.size()) == lab) {
     char path[PATH_MAX];
     struct stat st{};
-    const int n = std::snprintf(path, sizeof(path), "%s/fold-ps12", root);
-    use = n > 0 && size_t(n) < sizeof(path) && !::lstat(path, &st)
-       && S_ISREG(st.st_mode) && st.st_uid == ::getuid() && st.st_nlink == 1 && st.st_size == 0;
+    auto marker = [&](const char* name) {
+      const int n = std::snprintf(path, sizeof(path), "%s%s", root, name);
+      return n > 0 && size_t(n) < sizeof(path) && !::lstat(path, &st)
+          && S_ISREG(st.st_mode) && st.st_uid == ::getuid() && st.st_nlink == 1 && st.st_size == 0;
+    };
+    use = marker("/fold-ps12");
+    fill = marker("/fold-r32");
+    if (fill) {
+      for (auto name : {"fold-watch", "fold-batch", "fold-gpu"}) {
+        int n = std::snprintf(path, sizeof(path), "%s/%s", root, name);
+        if (n <= 0 || size_t(n) >= sizeof(path) || !::lstat(path, &st) || errno != ENOENT)
+          fill = false;
+      }
+    }
+    paired = fill && use && marker("/fold-z24");
     __android_log_print(ANDROID_LOG_INFO, "Fold8Post", "PS12 requested=%d", int(use));
   }
   fold8Match.store(use ? match : nullptr);
+  fold8R32.store(fill ? match : nullptr);
+  fold8Z24.store(paired);
 }
 """
 
@@ -322,6 +339,209 @@ DRAW = r"""
 """
 
 
+# Exact SM3 POSITION0 passthrough (w=1) and constant negative red. Only
+# remember the match on these immutable shader objects, never on a pointer.
+def fill_create(stage):
+    vertex = stage == 'Vertex'
+    digest = ('231a55e35a421788f7102dd86443584e0f52469204496fef06f2e95c14fa1944' if vertex else
+              '585b63726d6889c94f3d64367aebb481a52c30f52f9cdf63e27d8ac52db16d69')
+    return f"""
+    if (bytecodeLength == {204 if vertex else 136}) {{
+      static constexpr uint8_t expected[] = {{{','.join(map(str, bytes.fromhex(digest)))}}};
+      if (auto match = fold8R32.load())
+        if (match(pFunction, bytecodeLength, expected))
+          static_cast<D3D9{stage}Shader*>(*ppShader)->fold8Fill = {'1u' if vertex else 'pFunction[26]'};
+    }}
+"""
+
+
+QUAD = r"""
+  // DXVK 19ed75f adds 0.5 to both viewport origins. Accept exact clip
+  // corners or the D3D9 half-pixel correction, consistent on all six vertices.
+  static bool fold8Quad(const uint8_t* src) {
+    uint32_t mask[2] = {};
+    for (unsigned i = 0; i < 6; i++) {
+      uint32_t xyz[3];
+      std::memcpy(xyz, src + 36 * i, sizeof(xyz));
+      if (xyz[2] > 0x3f800000u && xyz[2] != 0x80000000u)
+        return false;
+      const unsigned x = xyz[0] >> 31, y = xyz[1] >> 31;
+      const uint32_t ux = (x ? 0xbf800000u : 0x3f800000u);
+      const uint32_t uy = (y ? 0xbf800000u : 0x3f800000u);
+      const bool exact = xyz[0] == ux && xyz[1] == uy;
+      const bool adjusted = xyz[0] == (x ? 0xbf801000u : 0x3f7fe000u)
+                         && xyz[1] == (y ? 0xbf7fe000u : 0x3f801000u);
+      if (!exact && !adjusted)
+        return false;
+      if (i == 0) mask[0] = adjusted ? 16u : 0u;
+      if (adjusted != bool(mask[0] & 16u)) return false;
+      mask[i / 3] |= 1u << (x + 2 * y);
+    }
+    // Both triangles must share a diagonal, not an outer edge.
+    unsigned common = mask[0] & mask[1];
+    return ((mask[0] | mask[1]) & 15u) == 15u && (common == 6u || common == 9u);
+  }
+"""
+
+
+FILL = r"""
+    if (unlikely(PrimitiveType == D3DPT_TRIANGLELIST && !StartVertex && PrimitiveCount == 2
+          && m_state.pixelShader && m_state.pixelShader->fold8Fill && fold8R32.load())) {
+      auto replace = [&] () -> const char* {
+        const auto& rs = m_state.renderStates;
+        const auto& vp = m_state.viewport;
+        if (m_fold8Queries || ShouldRecord() || IsDeviceLost() || m_atocEnabled || m_nvdbEnabled ||
+            m_textureSlotTracking.unresolvableHazardRT || m_textureSlotTracking.unresolvableHazardDS ||
+            !UseProgrammableVS() || !m_state.vertexShader->fold8Fill ||
+            vp.X || vp.Y || vp.Width != 2048 || vp.Height != 2048 || vp.MinZ != 0 || vp.MaxZ != 1 ||
+            rs[D3DRS_ZENABLE] || rs[D3DRS_ZWRITEENABLE] || rs[D3DRS_STENCILENABLE] ||
+            rs[D3DRS_ALPHABLENDENABLE] || rs[D3DRS_ALPHATESTENABLE] || rs[D3DRS_SCISSORTESTENABLE] ||
+            rs[D3DRS_CLIPPLANEENABLE] || rs[D3DRS_SRGBWRITEENABLE] || !rs[D3DRS_CLIPPING] ||
+            rs[D3DRS_MULTISAMPLEMASK] != ~0u || rs[D3DRS_COLORWRITEENABLE] != 15 ||
+            rs[D3DRS_FILLMODE] != D3DFILL_SOLID || rs[D3DRS_CULLMODE] != D3DCULL_NONE)
+          return "state";
+        const auto& rt = m_state.renderTargets[0];
+        const auto& ds = m_state.depthStencil;
+        D3DSURFACE_DESC a{}, b{};
+        if (!rt || !ds || FAILED(rt->GetDesc(&a)) || FAILED(ds->GetDesc(&b)) ||
+            a.Format != D3DFMT_R32F || DWORD(b.Format) != MAKEFOURCC('I','N','T','Z') ||
+            a.Width != 2048 || a.Height != 2048 || b.Width != 2048 || b.Height != 2048 ||
+            a.MultiSampleType || b.MultiSampleType || rt->GetCommonTexture()->IsAutomaticMip())
+          return "surface";
+        for (size_t i = 1; i < m_state.renderTargets.size(); i++)
+          if (m_state.renderTargets[i]) return "mrt";
+        const auto& stream = m_state.vertexBuffers[0];
+        auto* vb = GetCommonBuffer(stream.vertexBuffer);
+        if (dynamicSysmemVBOs || !vb || stream.stride != 36 || m_state.streamFreq[0] != 1 ||
+            m_state.vertexDecl->GetStreamMask() != 1 || vb->Desc()->Pool != D3DPOOL_DEFAULT ||
+            !(vb->Desc()->Usage & D3DUSAGE_DYNAMIC) || vb->NeedsReadback() || vb->GetLockCount() ||
+            stream.offset > stream.length || stream.length - stream.offset < 216u)
+          return "stream";
+        bool position = false;
+        for (const auto& e : m_state.vertexDecl->GetElements()) {
+          if (e.Usage != D3DDECLUSAGE_POSITION || e.UsageIndex) continue;
+          if (position || e.Stream || e.Offset || e.Method != D3DDECLMETHOD_DEFAULT ||
+              (e.Type != D3DDECLTYPE_FLOAT3 && e.Type != D3DDECLTYPE_FLOAT4)) return "layout";
+          position = true;
+        }
+        // Same live CPU allocation as LockBuffer. No map, wait or readback.
+        auto slice = vb->GetMappedSlice();
+        if (!position || !slice || !slice->mapPtr() ||
+            !fold8Quad(static_cast<const uint8_t*>(slice->mapPtr()) + stream.offset))
+          return "coverage";
+        auto view = rt->GetRenderTargetView(false);
+        uint32_t red = m_state.pixelShader->fold8Fill;
+        if (!view || view->info().format != VK_FORMAT_R32_SFLOAT ||
+            red < 0x80800000u || red >= 0xff800000u) return "format";
+        VkClearValue value = {};
+        std::memcpy(value.color.float32, &red, sizeof(red));
+        EmitCs([view, value] (DxvkContext* ctx) {
+          DxvkAttachment target = {};
+          target.view = view;
+          ctx->clearRenderTarget(target, VK_IMAGE_ASPECT_COLOR_BIT, value, 0u);
+        });
+        return nullptr;
+      };
+      auto reason = replace();
+      static std::atomic<uint32_t> count[2]{};
+      uint32_t n = count[!reason].fetch_add(1, std::memory_order_relaxed) + 1;
+      if (n == 1 || n == 4 || !(n & 4095))
+        __android_log_print(ANDROID_LOG_INFO, "FoldR32", "%s n=%u", reason ? reason : "clear", n);
+      if (!reason) return D3D_OK;
+    }
+"""
+
+
+# Lab timing. A texture starts unknown and may acquire the device-local
+# initializer's zero exactly once, before the resource escapes CreateTexture.
+# Unmodelled access retires the fact for the lifetime of that texture.
+ZERO = r"""
+    // A one-way fact for an initialized, private INTZ plane. Clearing
+    // depth never changes this fact. Possible stencil writes retire it
+    // even if the optimization has been turned off in the meantime.
+    class Fold8Zero {
+    public:
+      void initialized() { zero.store(true); }
+      bool known() const { return zero.load(); }
+      void unknown() const {
+        if (zero.load(std::memory_order_relaxed)) zero.store(false);
+      }
+    private:
+      mutable std::atomic<bool> zero{false};
+    } fold8Zero;
+
+    const Rc<DxvkImage>& Fold8ReadOnlyImage() const { return m_image; }
+"""
+
+ZERO_INIT = r"""
+      if (fold8Z24.load() && !pSharedHandle && !importedPointer &&
+          desc.Format == D3D9Format::INTZ && desc.Usage == D3DUSAGE_DEPTHSTENCIL &&
+          desc.Width == 2048 && desc.Height == 2048 && desc.MipLevels == 1 &&
+          desc.Pool == D3DPOOL_DEFAULT && desc.MultiSample == D3DMULTISAMPLE_NONE) {
+        auto tex = texture->GetCommonTexture();
+        const auto& img = tex->GetImage();
+        if (img && tex->GetMapMode() == D3D9_COMMON_TEXTURE_MAP_MODE_BACKED &&
+            img->info().sharing.mode == DxvkSharedHandleMode::None &&
+            img->info().format == VK_FORMAT_D24_UNORM_S8_UINT) {
+          tex->fold8Zero.initialized();
+          __android_log_print(ANDROID_LOG_INFO, "FoldZ24", "initialized");
+        }
+      }
+"""
+
+ZERO_CLEAR = r"""
+      auto& z = m_state.depthStencil->GetCommonTexture()->fold8Zero;
+      if (Flags & D3DCLEAR_STENCIL)
+        z.unknown();
+      else if (fold8Z24.load() && Flags == D3DCLEAR_ZBUFFER &&
+               !Count && !pRects && !offset.x && !offset.y &&
+               extent.width == 2048 && extent.height == 2048 &&
+               Z == 1.f && !m_fold8Queries && !ShouldRecord() && !IsDeviceLost() &&
+               !m_textureSlotTracking.hazardDS && !m_textureSlotTracking.unresolvableHazardDS &&
+               m_state.renderTargets[0] &&
+               m_state.renderTargets[0]->GetCommonTexture()->Desc()->Format == D3D9Format::R32F &&
+               z.known()) {
+        clearValueDepth.depthStencil.stencil = 0;
+        depthAspectMask |= VK_IMAGE_ASPECT_STENCIL_BIT;
+        static std::atomic<uint32_t> n{};
+        uint32_t i = ++n;
+        if (i == 1 || i == 4 || !(i & 4095))
+          __android_log_print(ANDROID_LOG_INFO, "FoldZ24", "clear n=%u", i);
+      }
+"""
+
+
+def zero_clear(src, device):
+    def once(text, key, replacement):
+        if text.count(key) != 1:
+            raise ValueError(f'expected unique DXVK 19ed75f site {key!r}')
+        return text.replace(key, replacement)
+
+    # No cached image pointer. Raw access includes copies, writable locks,
+    # ResolveZ and external interop. Whitelist metadata and creating
+    # the attachment view only. Even a read lock retires the fact.
+    key = '    const Rc<DxvkImage>& GetImage() const {'
+    h = src['d3d9_common_texture.h']
+    src['d3d9_common_texture.h'] = '#include <atomic>\n' + once(h, key,
+        ZERO + key + '\n      fold8Zero.unknown();')
+    src['d3d9_common_texture.cpp'] = once(src['d3d9_common_texture.cpp'],
+        'return GetImage()->createView(viewInfo);',
+        'return (UsageFlags == VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT\n'
+        '      ? Fold8ReadOnlyImage() : GetImage())->createView(viewInfo);')
+    device = once(device, 'dsInfo = ds->GetImage()->info();',
+                  'dsInfo = ds->Fold8ReadOnlyImage()->info();')
+    key = '      m_initializer->InitTexture(texture->GetCommonTexture(), importedPointer);'
+    device = once(device, key, key + ZERO_INIT)
+    key = '      depthAspectMask &= lookupFormatInfo('
+    device = once(device, key, ZERO_CLEAR + key)
+    pos = device.index('{', device.index('void D3D9DeviceEx::PrepareDraw(')) + 1
+    device = device[:pos] + """
+    if (m_state.depthStencil && m_state.renderStates[D3DRS_STENCILENABLE])
+      m_state.depthStencil->GetCommonTexture()->fold8Zero.unknown();
+""" + device[pos:]
+    return device
+
+
 def install(root, *, game=False):
     create = creation(*PS12)
     root = root.resolve()
@@ -329,7 +549,12 @@ def install(root, *, game=False):
     if root.is_relative_to(HERE.parents[1]) or not folder.is_relative_to(root):
         raise ValueError('expected a private DXVK source tree outside the clone')
     src = {}
-    for name, digest in VERSION.items():
+    version = VERSION.copy()
+    if game:
+        version['d3d9_common_texture.h'] = 'f74b130fef1b587c81387310796360383e8b68c46b55265382f4ea9085aad2b1'
+        version['d3d9_common_texture.cpp'] = 'c592cb58dba98212990e0e41cdd2874fd8ecb97e306808d054492811adb6bb2c'
+        version['d3d9_device.h'] = 'c567ba9d5fe927903f60231e5b5fb7d63e8dc042e1532ad8b15284bd9b9a8b22'
+    for name, digest in version.items():
         path = folder / name
         if path.is_symlink() or path.stat().st_nlink != 1 or sha256(path.read_bytes()).hexdigest() != digest:
             raise ValueError(f'expected unmodified DXVK 19ed75f {name}')
@@ -345,7 +570,26 @@ def install(root, *, game=False):
     pos = device.index('    return D3D_OK;', device.index('*ppShader = ref(new D3D9PixelShader'))
     device = device[:pos] + create + device[pos:]
     pos = device.index('{', device.index('void D3D9DeviceEx::PrepareDraw(')) + 1
-    src['d3d9_device.cpp'] = device[:pos] + DRAW + device[pos:]
+    device = device[:pos] + DRAW + device[pos:]
+    if game:
+        src['d3d9_shader.h'] = src['d3d9_shader.h'].replace(
+            '    D3D9Shader(\n', '    uint32_t fold8Fill = 0;\n\n    D3D9Shader(\n', 1)
+        src['d3d9_device.h'] = src['d3d9_device.h'].replace(
+            '  private:\n', '  private:\n    uint32_t m_fold8Queries = 0;\n', 1)
+        for stage in ('Vertex', 'Pixel'):
+            pos = device.index('    return D3D_OK;', device.index('*ppShader = ref(new D3D9'+stage+'Shader'))
+            device = device[:pos] + fill_create(stage) + device[pos:]
+        # Count actual Begin/End under LockDevice, including synthesized query pairs.
+        for op, delta in [('Begin', '1u'), ('End', '-1u')]:
+            pos = device.index('    EmitCs(', device.index('void D3D9DeviceEx::'+op+'(D3D9Query*'))
+            device = (device[:pos] + '    if (D3D9Query::QueryBeginnable(pQuery->GetType()) && m_fold8Queries != ~0u)\n'
+                      + '      m_fold8Queries += ' + delta + ';\n' + device[pos:])
+        pos = device.index('  HRESULT STDMETHODCALLTYPE D3D9DeviceEx::DrawPrimitive(')
+        device = device[:pos] + QUAD + device[pos:]
+        pos = device.index('    // Tests on Windows show that D3D9 does not do non-indexed', pos)
+        device = device[:pos] + FILL + device[pos:]
+        device = zero_clear(src, device)
+    src['d3d9_device.cpp'] = device
     for name, data in src.items():
         (folder / name).write_text(data)
 

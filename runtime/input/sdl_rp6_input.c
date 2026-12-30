@@ -686,6 +686,22 @@ int gta4_sdl_is_test_window_mode(void) {
     return is_test_window_active();
 }
 
+#ifdef GTA4_MAC_VISUAL
+/* One session per Mac Visual process. Keep the requested game dimensions,
+ * the unlocked mouse and the fixed client rect, even on Retina displays. */
+static void (*play_window_close)(void);
+void gta4_sdl_enable_play_window(void (*request_close)(void)) {
+    play_window_close = request_close;
+}
+#endif
+
+static int background_test_window(void) {
+#ifdef GTA4_MAC_VISUAL
+    if (play_window_close) return 0;
+#endif
+    return is_test_window_active();
+}
+
 #ifdef __APPLE__
 typedef struct mac_dispatch_item {
     gta4_mac_dispatch_fn_t    fn;
@@ -1195,7 +1211,7 @@ static void ensure_sdl_video_thread0_cb(void *ctx) {
         SDL_SetHint(SDL_HINT_MAC_CTRL_CLICK_EMULATE_RIGHT_CLICK, "1");
 #endif
         SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "0");
-        if (is_test_window_active()) {
+        if (background_test_window()) {
 #ifdef SDL_HINT_MAC_BACKGROUND_APP
             SDL_SetHint(SDL_HINT_MAC_BACKGROUND_APP, "1");
 #endif
@@ -1226,7 +1242,7 @@ void gta4_mac_init_main_thread_sdl(int headless) {
     SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_SCALING, "0");
     SDL_SetHint(SDL_HINT_MAC_CTRL_CLICK_EMULATE_RIGHT_CLICK, "1");
     SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "0");
-    if (is_test_window_active()) {
+    if (background_test_window()) {
 #ifdef SDL_HINT_MAC_BACKGROUND_APP
         SDL_SetHint(SDL_HINT_MAC_BACKGROUND_APP, "1");
 #endif
@@ -1316,6 +1332,9 @@ static void create_window_thread0_cb(void *ctx) {
     if (!watch || *watch != '1') {
         wflags = (wflags & ~SDL_WINDOW_SHOWN) | SDL_WINDOW_HIDDEN;
         fprintf(stderr, "MacVisual hidden SDL window %dx%d\n", w, h);
+    } else if (play_window_close) {
+        pos_x = pos_y = SDL_WINDOWPOS_CENTERED;
+        wflags &= ~SDL_WINDOW_BORDERLESS;
     }
 #endif
     SDL_Window *win = SDL_CreateWindow(wt, pos_x, pos_y, w, h, wflags);
@@ -1684,6 +1703,16 @@ static void handle_focus_lost_thread0(uint32_t target_hwnd) {
 
 static void handle_sdl_event_thread0(const SDL_Event *ev) {
     if (!ev) return;
+
+#ifdef GTA4_MAC_VISUAL
+    /* CE needs the close message addressed to its top-level window. The
+     * generic WM_QUIT path has no recipient. Call outside the SDL lock. */
+    if (play_window_close && (ev->type == SDL_QUIT ||
+        (ev->type == SDL_WINDOWEVENT && ev->window.event == SDL_WINDOWEVENT_CLOSE))) {
+        play_window_close();
+        return;
+    }
+#endif
 
 #ifdef __APPLE__
     Uint32 wake_et = __atomic_load_n(&g_mac_wake_event_type, __ATOMIC_ACQUIRE);

@@ -29,6 +29,16 @@ class BenchTest(unittest.TestCase):
                  "duel_spawn ms=20 model=2fb107c1 street=1 across=0"]
         events = scenes.iv_trial.parse("IvTrial: "+s for s in lines)
         duel.check_view(events, "along", "factory")
+        with self.assertRaises(ValueError):
+            duel.check_view(events, "along", "factory", sleeve=True)
+        repair = dict(events, duel_spawn=[dict(events["duel_spawn"][0], sleeve="1")])
+        duel.check_view(repair, "along", "factory", sleeve=True)
+        repair["duel_sleeve"] = [dict(ms="2330")]
+        duel.check_view(repair, "along", "factory", sleeve=True)
+        with self.assertRaises(ValueError):
+            duel.check_view(repair, "along", "factory")
+        with self.assertRaises(ValueError):
+            duel.check_view(dict(events, duel_sleeve=repair["duel_sleeve"]), "along", "factory")
         for view, actor in (("across", "factory"), ("along", "builder"), (None, "factory")):
             with self.assertRaises(ValueError):
                 duel.check_view(events, view, actor)
@@ -137,6 +147,7 @@ class BenchTest(unittest.TestCase):
         for own,other,fight,lock,result in (("00000000","34d37bbd","01","0","5ce748e1"),
                                              ("00000000","fb079a68","01","0","320c2c27"),
                                              ("00000000","f8ca225d","01","0","027479ca"),
+                                             ("00000000","f8ca225d","01","1","027479ca"),
                                              ("00000000","14134882","01","1","93ea53db"),
                                              ("5f7c662e","34d37bbd","11","1","5ce748e1")):
             hit = dict(ms=210,hp="192,200",d=".565",fight=fight,lock=lock,moves=own+","+other)
@@ -145,7 +156,10 @@ class BenchTest(unittest.TestCase):
                 return dict(duel=[h,dict(ms=243)],duel_guard=guards,duel_trade=[row])
             duel.check_trades(sample(hit,task), 64)
             duel.check_trades(sample(hit,task), 127)
-            for mode,h,row in ((63,hit,task), (64,dict(hit,lock=str(1-int(lock))),task),
+            if other != "f8ca225d":
+                with self.assertRaises(ValueError):
+                    duel.check_trades(sample(dict(hit,lock=str(1-int(lock))),task), 64)
+            for mode,h,row in ((63,hit,task), (64,dict(hit,fight="11",moves="00000000,f8ca225d"),task),
                                (64,dict(hit,fight="10"),task), (64,dict(hit,hp="99,200"),task),
                                (64,dict(hit,d="3.1"),task), (64,hit,dict(task,npc="1")),
                                (64,hit,dict(task,ms=244)), (64,hit,dict(task,result="00000000"))):
@@ -191,6 +205,25 @@ class BenchTest(unittest.TestCase):
                 duel.city_result({**events, **change}, "along", "sign", 2)
         with self.assertRaises(ValueError):
             duel.city_result(events, "along", "sign", 3)
+
+    def test_ff_emissive_must_have_changed_a_command_during_the_street(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        lines = [
+            "weather gusts=0 reflections=0", "ripple_start enabled=0", "getup_start enabled=0",
+            "street ms=11 camera=game across=0", "city_start ms=55 name=stride mode=0 across=0",
+            "ff_emissive ms=55 changed=0", "ff_emissive ms=15080 changed=75",
+            "city_end ms=15080 t=15025 applied=0 commands=100"]
+        events = scenes.iv_trial.parse("IvTrial: "+s for s in lines)
+        first,last = events["ff_emissive"]
+        report = duel.city_result(events, "along", "stride", 0, ff_emissive=True)
+        self.assertEqual(report["emissive_commands"], 75)
+        with self.assertRaises(ValueError):
+            duel.city_result(events, "along", "stride", 0)
+        for rows in ([], [first], [first,dict(last,changed="0")], [dict(first,ms=0),last],
+                     [first,dict(last,ms=15081)], [dict(first,changed="3"),last]):
+            with self.assertRaises(ValueError):
+                duel.city_result(dict(events,ff_emissive=rows), "along", "stride", 0, ff_emissive=True)
 
     def test_puddle_keeps_the_road_stock_and_checks_the_same_player_step(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
@@ -348,6 +381,27 @@ class BenchTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unexpected player session"):
             duel.city_result(events, "along", "sign", 2, sunset=True)
 
+    def test_surface_uses_the_recipient_and_the_same_tick(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        duel_rows = [dict(ms=10,hp="200,200"),dict(ms=43,hp="200,189"),dict(ms=76,hp="195,189")]
+        a = dict(ms=43,npc="0",part="12",known="0",paired="0",mat="112",same_body="1",tag="1205",
+                 point="12.1,14.2,0.3",normal="0.6,0.8,0.0")
+
+        def report(*hits):
+            return duel.contact_surfaces(dict(duel=duel_rows,duel_contact=list(hits)))
+
+        self.assertIsNone(report(dict(part="12",ms=43)))
+        fresh, early, later = report(a, dict(a,known="1"), dict(a,mat="115",tag="1218"),
+                                     dict(a,npc="1"), dict(a,ms=76,npc="1",same_body="0",tag="-1"))
+        self.assertEqual([r["material"] for r in fresh["surfaces"]],[112,115])
+        self.assertEqual((fresh["target"],fresh["loss"]),("npc",11))
+        self.assertEqual((early["target"],early["loss"],later["loss"]),("player",0,5))
+        for bad in (dict(a,mat="-1"),dict(a,same_body="0"),dict(a,point="1,2"),
+                    dict(a,normal="NaN,1,1"),dict(ms=76,part="12")):
+            with self.assertRaises(ValueError):
+                report(a,bad)
+
     def test_hydrant_contact_detachment_and_ray_are_independent(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
             import duel
@@ -365,11 +419,41 @@ class BenchTest(unittest.TestCase):
             return duel.hydrant_result({**events,**change},dict(ms=10),dict(ms=15010,commands="0"),"0",True)
 
         self.assertEqual(observed(),dict(listed_contact=True,lost_slots=3,clear_ray=True,walk=False,ragdoll=False))
+        car = dict(events["hydrant_car"][0], checked="18", unknown="2", single="3", body_hits="1")
+        self.assertEqual(observed(hydrant_car=[car])["ped_vehicle"],
+                         dict(checked=18, unknown=2, single=3, body_hits=1))
+        old = {k:v for k,v in car.items() if k != "single"}
+        self.assertNotIn("single", observed(hydrant_car=[old])["ped_vehicle"])
+        for bad in (dict(car, checked="17"), dict(car, unknown="3"), dict(car, single="4"),
+                    dict(car, body_hits="2"), old):
+            with self.assertRaises(ValueError):
+                observed(hydrant_car=[car,dict(bad,ms=3800)])
         self.assertFalse(observed(hydrant_probe=probes[:-1]+[dict(probes[-1],ray="-2")])["clear_ray"])
         self.assertIsNone(observed(shelter_parts=parts[:-1]+[dict(ms=13420,event="late",state="unknown")])["lost_slots"])
         no_hit = observed(hydrant_touch=[],hydrant_probe=[probes[0],*probes[2:]],
                           shelter_parts=[parts[0],*parts[2:]])
         self.assertFalse(no_hit["listed_contact"])
+        source = [dict(ms=t,active=v) for t,v in [(1500,"0"),(4500,"1"),(13420,"1")]]
+        self.assertEqual(observed(hydrant_source=source)["source"],[[1490,0],[4490,1],[13410,1]])
+        off = observed(hydrant_source=[source[0],dict(source[2],active="0")])
+        self.assertEqual(off["source"],[[1490,0],[13410,0]])
+        self.assertTrue(off["clear_ray"])
+        self.assertTrue(observed(hydrant_site=[dict(ms=0,gap="0.95",heading="270")])["clear_ray"])
+        with self.assertRaises(ValueError):
+            observed(hydrant_site=[dict(ms=0,gap="0.65",heading="270")])
+        def approach(x, speed):
+            final = dict(events["hydrant_car"][0],ms=7287,x=x,y="-563.210",speed=speed)
+            return duel.hydrant_result({**events,"hydrant_car":[*events["hydrant_car"],final],
+                                        "hydrant_walk":[dict(ms=7287,parked="1")]},
+                                       dict(ms=10),dict(ms=15010,commands="1"),"0",False)
+        self.assertTrue(approach("937.621","0.000")["parked"])
+        for at, speed in (("935","0"),("937.621","0.2"),("942","0")):
+            with self.assertRaises(ValueError):
+                approach(at,speed)
+        for invalid in ([],source[1:],source[:-1],source[:1]+[dict(source[1],ms=1500),source[2]],
+                        [source[0],dict(source[1],active="0"),source[2]]):
+            with self.assertRaises(ValueError):
+                observed(hydrant_source=invalid)
         for bad in (dict(hydrant_touch=[dict(ms=4410,handle="19")]),dict(hydrant_walk=[dict(ms=7650)]),
                     dict(shelter_parts=parts[:-1]+[dict(parts[-1],live="10")]),
                     dict(shelter_instance=[dict(events["shelter_instance"][0],state="dummy")])):
@@ -492,11 +576,161 @@ class BenchTest(unittest.TestCase):
         report = duel.city_result(events, "along", "avenue", 39)
         self.assertEqual(report["loaded_cars"], 9)
         self.assertEqual(report["street_effects"]["plume"], 3)
+        reset = dict(ms=50, left="0")
+        first = dict(frame="111", adapt="1", draw="0", restore="0")
+        second = dict(first, frame="112", adapt="1.0000001")
+        def metered(enabled=True, **changes):
+            trial = dict(events, street_meter=[reset], meter_view=[first,second])
+            return duel.city_result({**trial, **changes}, "along", "avenue", 39, ff_meter=enabled)
+        self.assertEqual(metered()["metered_frames"], 2)
+        with self.assertRaises(ValueError):
+            metered(False)
+        for bad in (dict(street_meter=[]), dict(street_meter=[dict(reset, ms=10)]),
+                    dict(street_meter=[dict(reset, ms=56)]), dict(street_meter=[dict(reset, left="1")]),
+                    dict(meter_view=[]), dict(meter_view=[first]), dict(meter_view=[first, first]),
+                    dict(meter_view=[first, dict(second, restore="1")]),
+                    dict(meter_view=[first, dict(second, draw="1")]),
+                    dict(meter_view=[first, dict(second, adapt="nan")])):
+            with self.assertRaises(ValueError):
+                metered(**bad)
+        narrow = dict(events, city_start=[dict(events["city_start"][0],mode="7")],
+                      city_fx=[dict(v,plume="0") for v in events["city_fx"]])
+        self.assertEqual(duel.city_result(narrow,"along","avenue",7)["street_effects"]["plume"],0)
+        with self.assertRaises(ValueError):
+            duel.city_result(dict(narrow,city_fx=events["city_fx"]),"along","avenue",7)
+        play = dict(events, city_play=[dict(ms=55,roam_ms="300000")],
+                    city_light=[dict(hour="21",minute="49",weather="4")],
+                    city_pos=[dict(ms=55,foot="1"),dict(ms=240050,foot="0")],
+                    city_end=[dict(ms=300065,t="300010",commands="0",applied="16")])
+        for key in ("avenue", "city_fx"):
+            first,last=events[key]
+            play[key]=[first,dict(last,ms=300065)]
+
+        def roam(**change):
+            return duel.city_result({**play, **change}, "along", "avenue", 39,
+                                    hands_on=True, roam_minutes=5)
+
+        self.assertEqual((roam()["on_foot"],roam()["off_foot"]),(1,1))
+        end = play["city_end"][0]
+        for bad in (dict(city_play=[dict(ms=55)]), dict(city_pos=[dict(ms=55)]),
+                    dict(city_end=[dict(end, commands="1")]), dict(city_pos=[]),
+                    dict(city_end=[dict(end, ms=60055, t="60000")])):
+            with self.assertRaises(ValueError):
+                roam(**bad)
+        with self.assertRaises(ValueError):
+            duel.city_result(play, "along", "avenue", 39, hands_on=True)
+        with self.assertRaises(ValueError):
+            duel.city_result(events, "along", "avenue", 39, roam_minutes=1)
         a, b = events["avenue"]
         for bad in (dict(avenue=[a,dict(b,traffic="0")]), dict(rain_drive=[{}]),
                     dict(city_fx=events["city_fx"][:-1]), dict(avenue=[dict(a,cars="-1"),b])):
             with self.assertRaises(ValueError):
                 duel.city_result({**events, **bad}, "along", "avenue", 39)
+
+    def test_street_dimensions_keep_the_original_control_and_aspect(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        self.assertEqual(duel.view_size(None,None), (640,360))
+        self.assertEqual(duel.view_size("across",None), (960,540))
+        for width,height in ((960,540),(1280,720),(1600,900),(1920,1080)):
+            self.assertEqual(duel.view_size("along",height), (width,height))
+        for street,height in ((None,720),("across",0),("along",768)):
+            with self.assertRaises(ValueError):
+                duel.view_size(street,height)
+
+    def test_quality_must_reach_the_active_street(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        self.assertIsNone(duel.street_preferences({},None))
+        for texture,aniso,choice in ((0,1,None),(2,1,"textures"),(0,4,"filter"),(2,4,"both")):
+            prefs = dict(ms=12, texture=str(texture), aniso=str(aniso))
+            log = dict(street=[dict(ms=12)], street_detail=[prefs])
+            self.assertEqual(duel.street_preferences(log,choice), dict(texture=texture,aniso=aniso))
+            for rows in ([], [prefs,prefs], [dict(prefs,ms=11)], [dict(prefs,aniso="5")],
+                         [dict(prefs,texture="0")], [dict(prefs,aniso="1")]):
+                with self.assertRaises(ValueError):
+                    duel.street_preferences(dict(log,street_detail=rows),"both")
+
+    def test_parked_car_needs_a_real_seat_drive_stop_and_exit(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        start, end = dict(ms=100), dict(ms=6200)
+        ready = dict(ms=100,mode="0",car="39da2754",speed="0.05")
+        trace = []
+        for event,ms in zip(("enter","seated","gas","brake","leave","out"),
+                            (500,1800,2500,4000,4750,5900)):
+            seated = int(event not in ("enter","out"))
+            trace.append(dict(ms=ms,event=event,driver=str(seated),seated=str(seated),gap="2.8",
+                              foot=str(1-seated),wheels="1",speed="6" if event=="brake" else "0"))
+        cars = []
+        y = 53.5
+        for ms in range(100,6201,100):
+            driver = str(int(1800 <= ms < 5000))
+            speed = max(0,min(6,(ms-2500)*.006,(4700-ms)*.01))
+            y += speed*.1
+            cars.append(dict(ms=ms,x="1269.25",y=str(y),z="36",speed=str(speed),
+                             driver=driver,seated=driver,wheels="1"))
+
+        def result(play=False, **kwargs):
+            data = dict(parked_ready=[ready],parked_car=cars,parked_trip=[] if play else trace)
+            return duel.parked_result({**data,**kwargs},start,end,play)
+
+        self.assertEqual(result()["entry_ms"],1300)
+        self.assertEqual(result()["exit_ms"],1150)
+        self.assertEqual(result(True)["peak_speed"],6)
+        quiet = [dict(r,driver="0",seated="0",speed="0",y="53.5") for r in cars]
+        self.assertEqual(result(True,parked_car=quiet)["seated_samples"],0)
+        with self.assertRaises(ValueError):
+            result(True,parked_trip=trace)
+        for bad in (dict(parked_ready=[dict(ready,speed=".9")]), dict(parked_car=quiet),
+                    dict(parked_trip=trace[:-1]), dict(parked_car=cars[:28]+cars[32:]),
+                    dict(parked_car=cars[:30]+[dict(cars[30],y="66")]+cars[31:]),
+                    dict(parked_trip=trace[:1]+[dict(trace[1],driver="0")]+trace[2:]),
+                    dict(parked_trip=trace[:4]+[dict(trace[4],speed="2")]+trace[5:])):
+            with self.assertRaises(ValueError):
+                result(**bad)
+
+        # Reuse the same entry and the first acceleration. Check a hold
+        # followed by a second stretch of ordinary, sampled driving.
+        stop = trace[4]
+        legs = [dict(stop,event=label,ms=at,speed=v) for label,at,v in (
+            ("wait",4750,"0"), ("first",5250,"0"), ("second",7100,"0"),
+            ("resume",19300,"0"), ("slow",24500,"12"), ("leave",26000,"0"))]
+        trip = trace[:4] + legs + [dict(trace[-1],ms=28600)]
+        for ms in range(6300,33101,100):
+            v = max(0,min(12,(ms-19300)*.004,(26000-ms)*.008))
+            y += v*.1
+            cars.append(dict(cars[-1], ms=ms, y=str(y), speed=str(v)))
+        for r in cars[49:]:
+            r["driver"] = r["seated"] = str(int(r["ms"] <= 26000))
+        def block(play=False, option="lights", **changes):
+            events = dict(parked_ready=[ready], parked_car=cars, parked_trip=trip,
+                          parked_block=[dict(ms=90,option=option)])
+            return duel.parked_result({**events, **changes},start,dict(ms=33100),play,option)
+        self.assertEqual(block()["stopped_ms"],14550)
+        pov = [dict(ms=3000,left="1"),dict(ms=4650,left="0")]
+        radio = [dict(ms=t,seated=str(int(1800 <= t <= 26000)),station="5" if t>=3000 else "16",track="00000000")
+                 for t in range(600,28601,100)]
+        cabin = dict(option="cabin", parked_pov=pov, parked_radio=radio)
+        self.assertEqual(block(**cabin)["stations"],[5,16])
+        key = [dict(ms=r["ms"], x=r["left"]) for r in pov]
+        self.assertEqual(block(option="cabin",parked_radio=radio,parked_key=key)["radio_input"],"x")
+        for sample in (dict(parked_key=key),dict(**cabin,parked_key=key),
+                       dict(option="cabin",parked_key=key[:1],parked_radio=radio)):
+            with self.assertRaises(ValueError):
+                block(**sample)
+        for bad in (dict(parked_pov=pov[:1]),dict(parked_radio=radio[1:-1]),dict(option="lights"),
+                    dict(parked_radio=radio[:50]+radio[51:]),dict(play=True)):
+            with self.assertRaises(ValueError):
+                block(**{**cabin, **bad})
+        with self.assertRaises(ValueError):
+            block(True)
+        for bad in (dict(parked_block=[]), dict(parked_block=[dict(ms=90,option="wait")]),
+                    dict(parked_trip=trip[:7]+trip[8:]),
+                    dict(parked_car=cars[:99]+[dict(cars[99],speed="1.0")]+cars[100:]),
+                    dict(parked_trip=trip[:8]+[dict(legs[4],speed="0")]+trip[9:])):
+            with self.assertRaises(ValueError):
+                block(**bad)
 
     def test_crossing_separates_pass_impact_release_and_motion(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
@@ -516,6 +750,8 @@ class BenchTest(unittest.TestCase):
             return duel.city_result({**events, **change}, "along", "crossing", 47)
 
         self.assertEqual(result()["sign_offset_m"], 5.)
+        narrow = dict(events, city_start=[dict(events["city_start"][0],mode="15")])
+        self.assertEqual(duel.city_result(narrow,"along","crossing",15)["sign_offset_m"],5.)
         self.assertEqual(result()["vehicle_contacts"], 1)
         self.assertFalse(result()["detached"])
         self.assertEqual(result(sign_car=[])["vehicle_contacts"], 0)
@@ -544,6 +780,15 @@ class BenchTest(unittest.TestCase):
         self.assertFalse(result()["splash"])
         self.assertTrue(result(rain_splash=[look])["look_request"])
         self.assertFalse(result(rain_splash=[busy])["look_request"])
+        def spray(mode, counts):
+            entries = [dict(ms=200+100*i,plume=str(k)) for i,k in enumerate(counts)]
+            change = dict(city_start=[dict(events["city_start"][0],mode=str(mode))], city_fx=entries)
+            return duel.city_result({**events,**change},"along","rain",mode)
+        self.assertEqual(spray(191,[0,3,7])["trail_updates"],7)
+        self.assertEqual(spray(191,[0,0])["trail_updates"],0)
+        for mode, counts in ((159,[0,3]),(191,[]),(191,[2,3]),(191,[0,3,2])):
+            with self.assertRaises(ValueError):
+                spray(mode,counts)
         early = dict(look, ms=5280, x="1266", y="50", z="36")
         with self.assertRaises(ValueError):
             result(rain_glance=[early])
@@ -627,10 +872,16 @@ class BenchTest(unittest.TestCase):
         events["duel"].extend(dict(ms=i+80,moves=m+",00000000",hp="99,99",block="0")
                               for i,m in enumerate(("c43ca0e8","e015df2b","9c896fef","00000000","e015df2b")))
         for mode, count in (("full",1195), ("full-control",1195), ("guard",1191),
-                            ("contact",1196), ("early-cover",1196), ("hook-blend",1196), ("long-hook",1196)):
+                            ("contact",1196), ("early-cover",1196), ("hook-blend",1196), ("long-hook",1196),
+                            ("contact-both",1197), ("contact-y",1197), ("contact-both-y",1198)):
             events["duel_spawn"][0]["rules"]=str(count)
-            report=duel.summarize(events,*duel.guard.options(mode),contact=mode in duel.guard.SLIP_HOOK)
+            report=duel.summarize(events,*duel.guard.options(mode),contact=duel.slip_commands(mode))
             self.assertEqual(report["straight_to_guard_ms"], [81])
+        for mode, count in (("contact",1197), ("contact-both",1196), ("contact-y",1196),
+                            ("contact-both-y",1197)):
+            events["duel_spawn"][0]["rules"]=str(count)
+            with self.assertRaisesRegex(ValueError, "action count"):
+                duel.summarize(events,*duel.guard.options(mode),contact=duel.slip_commands(mode))
         with self.assertRaisesRegex(ValueError, "action count"):
             duel.summarize(events, *duel.guard.options("full"))
 

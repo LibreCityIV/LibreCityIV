@@ -148,6 +148,10 @@ void        gta4_sdl_set_mouse_coop_exclusive(uint32_t guest_hwnd, int exclusive
 void        gta4_sdl_set_guest_cursor_visible(int visible);
 void        gta4_sdl_set_test_window_mode(int enabled, int width, int height);
 int         gta4_sdl_is_test_window_mode(void);
+#ifdef GTA4_MAC_VISUAL
+/* Call on the main thread before SDL initialization for a player-controlled visit. */
+void        gta4_sdl_enable_play_window(void (*request_close)(void));
+#endif
 void        gta4_sdl_set_use_metal_window(int enable);
 int         gta4_sdl_get_use_metal_window(void);
 void       *gta4_sdl_get_metal_layer(uint32_t guest_hwnd);
