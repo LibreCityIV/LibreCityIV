@@ -80,6 +80,10 @@ void __wrap_L_01732050(CPU *c) {
 
 /* IV passes multiple candidate contacts for a single strike. A call alone
  * is not a hit. Keep the two history flags, then measure health separately. */
+#if defined(GTA4_MAC_CITY) && defined(GTA4_MAC_VISUAL)
+static int fold_shelter_tag(uint32_t body, unsigned part, int *group, int *bone,
+                            uint32_t *fragment);
+#endif
 void __real_L_01665A30(CPU *c);
 void __wrap_L_01665A30(CPU *c) {
     uint32_t npc=__atomic_load_n(&duel_participants[1],__ATOMIC_ACQUIRE);
@@ -88,9 +92,25 @@ void __wrap_L_01665A30(CPU *c) {
         const uint32_t sp=STACK_BASE(c)+c->esp, actor=rd32(sp+4), target=rd32(sp+8), hit=rd32(sp+12);
         if (((actor==player && target==npc) || (actor==npc && target==player)) &&
             fold_trip_readable(hit,0x54)) {
-            PASS953_LOG("duel_contact ms=%u npc=%d part=%u known=%u paired=%u",
-                rd32(GVA(0x01B035B4u)),actor==npc,(unsigned)rd16(hit+0x52),
-                (unsigned)rd8(sp+16),(unsigned)rd8(sp+20));
+            /* The same child number can denote different surfaces. Keep the
+             * material, witness point and normal used by this IV contact.
+             * Only resolve a bone on the target's own live fragment. */
+            unsigned part=rd16(hit+0x52);
+            int same=0, tag=-1;
+#if defined(GTA4_MAC_CITY) && defined(GTA4_MAC_VISUAL)
+            uint32_t body=fold_trip_readable(target,0x7b8) ? rd32(target+0x7b4) : 0;
+            if (body && body==rd32(hit) && fold_trip_readable(body,0x70) && rd32(body+12)==target) {
+                int group,bone;
+                uint32_t fragment;
+                same=1;
+                if (rd32(body+0x64)) tag=fold_shelter_tag(body,part,&group,&bone,&fragment);
+            }
+#endif
+            PASS953_LOG("duel_contact ms=%u npc=%d part=%u known=%u paired=%u mat=%u same_body=%d tag=%d "
+                        "point=%.4f,%.4f,%.4f normal=%.4f,%.4f,%.4f",
+                rd32(GVA(0x01B035B4u)),actor==npc,part,(unsigned)rd8(sp+16),(unsigned)rd8(sp+20),
+                (unsigned)rd8(hit+0x48),same,tag,rdf32(hit+16),rdf32(hit+20),rdf32(hit+24),
+                rdf32(hit+32),rdf32(hit+36),rdf32(hit+40));
         }
     }
     __real_L_01665A30(c);
