@@ -30,12 +30,33 @@ each visit. It never writes to the original game, saves or mod packs.
   paths outside the checkout. Use `bash tools/motion/play_city.sh`.
 
 Use 1 or 2 to compare the original rules, 3 or 4 for the local changes.
+Menu 06 uses IV High textures on all four layers at 960 × 540. Append
+`-` to the layer number for the original Mac default, `*` for High with
+maximum filtering, or `+` for High at 1280 × 720 with the SDL high DPI
+hint disabled for this process. These are native IV options. Hold them
+constant when comparing the four layers.
+
+On the wet avenue and at the parked car, the FF layers start with both
+the signal fix and two metered frames. Graphics 17 omits only the signal
+fix, 18 omits only the two metered frames, and 19 uses FF night mode 1
+instead of 3. Other scenes do not use the metering change.
+
+At 4 or 10, the optional rules in Experimental and Remake use `contact-both`
+for an ordinary dodge on either side. The **opponent** number can also
+carry a suffix. Compare `3-` (`contact`) to `3+` (`contact-y`) on the builder.
+Only the latter changes the low-health Y slot following an ordinary left
+dodge. A paired B response remains possible. All three profiles retain
+the original long dodge. Vanilla and Enhanced use stock rules.
+
 Location 12 uses the existing avenue with normal traffic. One, five and
 fifteen minutes are available. No vehicle or pedestrian is assigned to the
 player, and no driving task is issued. A car belongs to the game even if
 the player gets in. A mission, death, changed player or entering water
 ends the visit. The host allows three minutes of extra wall time. Close
-the window to end sooner. Other locations are short visits on foot.
+the window to end sooner. At 13 an empty Sultan is parked ahead on the
+left. Walk up to its right door and enter with Y. Try X for headlights
+once seated, RT for gas, LT for brake and Y again after a full stop.
+Other locations are short visits on foot.
 
 ## Reviewing matched street clips
 

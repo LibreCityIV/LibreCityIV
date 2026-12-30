@@ -109,6 +109,14 @@ def check_slip_hook(files):
                 or trial[f"Hit_Hook_{arm}_Front_Act"][28].lower() != hook[0].lower()):
             raise ValueError("expected contact recoil without the paired damage response")
         previous = trial
+    for original, option in (("contact", "contact-y"), ("contact-both", "contact-both-y")):
+        control, trial = (rows(guard.generate(files, k)) for k in (original, option))
+        dodge = control["Dodge_L_Res"].copy()
+        strike = control["Counter_Left_KO_B_Act"].copy()
+        dodge[38] = strike[0] = "MotionSlipHookY"
+        strike[39] = "hook_L_Res"
+        if strike[0] in control or trial != {**control, dodge[0]: dodge, strike[0]: strike}:
+            raise ValueError("changed more than Y after an ordinary left dodge")
     people = roster.people(files["pedpersonality.dat"])
     player, = (r for r in people if r[0] == "player")
     groups = list(player)

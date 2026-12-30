@@ -112,6 +112,8 @@ int main(int argc, char **argv) try {
         {"full",  472780, 0x1f5b791d24ee1556ull},
         {"contact", 473080, 0xb9ad48ffa047016dull},
         {"contact-both", 473381, 0x495ce7122bbae8bfull},
+        {"contact-y", 473369, 0xd9921e8d6200959full},
+        {"contact-both-y", 473670, 0x2e72b80bbfc20c97ull},
         {"early-cover", 473082, 0x25f3d608f176ff4dull},
         {"hook-blend", 473317, 0x41157e00a0d0a509ull},
         {"long-hook", 473078, 0x59a04254cf18c7bfull},
@@ -234,6 +236,7 @@ int main(int argc, char **argv) try {
             auto has = [&](const char *name) { return fs::is_regular_file(files / name); };
             unsigned rain = 0;
             int foot_wave = 0;
+            bool fading = false;
 #ifdef GTA4_MAC_CITY
             const char *place = getenv("GTA4_MAC_CITY");
             if (place && !strcmp(place,"puddle")) {
@@ -256,8 +259,15 @@ int main(int argc, char **argv) try {
             gta4_wheel_spray_start(!!(rain & 2));
             gta4_wheel_plume_start((rain & 128) ? GTA4_WHEEL_TRAIL : int(!!(rain & 32)));
             gta4_street_wake_start(!!(rain & 4));
+            if (const char *sky = getenv("GTA4_MAC_CLEARING")) {
+                if (!trial || !place || strcmp(place,"avenue") || (rain & 16) ||
+                    has("iv-wet-reflections") || has("iv-contact-ripples") ||
+                    (strcmp(sky,"stock") && strcmp(sky,"fade"))) return -1;
+                fading = !strcmp(sky,"fade");
+            }
 #endif
-            const bool wet = has("iv-wet-reflections") || (rain & 16);
+            const int wet = fading ? GTA4_WET_FADE :
+                (has("iv-wet-reflections") || (rain & 16)) ? GTA4_WET_EXTEND : GTA4_WET_STOCK;
             const bool gust = has("iv-rain-gusts") || (rain & 1);
             const bool wave = foot_wave || has("iv-contact-ripples") || (rain & 16);
             if (has("iv-obstacle-getup")) return -1;
@@ -265,10 +275,14 @@ int main(int argc, char **argv) try {
             if (trial && !visual_asset("common/data/action_table.csv", selected->length, selected->hash))
                 return -1;
 #endif
+            // Only the existing wet pass may fade with FusionFix. Its clock,
+            // viewport and lighting uploads are established by ff_start.
             const bool lighting =
 #ifdef GTA4_MAC_FF512
                 foot_wave ? gta4_weather_ff_ripple_trial_asset(ff512, ff_ce.enabled && ff_ce.shaders,
                                                                wet, wave, visual_asset) :
+                fading ? gta4_weather_lighting_asset(ff512, ff_ce.enabled && ff_ce.shaders,
+                                                     wet, wave, visual_asset) :
 #endif
                 gta4_weather_lighting_asset(ff512, false, wet, wave, visual_asset);
             if (!lighting ||

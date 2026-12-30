@@ -708,11 +708,17 @@ class BenchTest(unittest.TestCase):
                           parked_block=[dict(ms=90,option=option)])
             return duel.parked_result({**events, **changes},start,dict(ms=33100),play,option)
         self.assertEqual(block()["stopped_ms"],14550)
-        pov = [dict(ms=2500,left="1"),dict(ms=4150,left="0")]
-        radio = [dict(ms=t,seated=str(int(1800 <= t <= 26000)),station="5",track="00000000")
+        pov = [dict(ms=3000,left="1"),dict(ms=4650,left="0")]
+        radio = [dict(ms=t,seated=str(int(1800 <= t <= 26000)),station="5" if t>=3000 else "16",track="00000000")
                  for t in range(600,28601,100)]
         cabin = dict(option="cabin", parked_pov=pov, parked_radio=radio)
-        self.assertEqual(block(**cabin)["stations"],[5])
+        self.assertEqual(block(**cabin)["stations"],[5,16])
+        key = [dict(ms=r["ms"], x=r["left"]) for r in pov]
+        self.assertEqual(block(option="cabin",parked_radio=radio,parked_key=key)["radio_input"],"x")
+        for sample in (dict(parked_key=key),dict(**cabin,parked_key=key),
+                       dict(option="cabin",parked_key=key[:1],parked_radio=radio)):
+            with self.assertRaises(ValueError):
+                block(**sample)
         for bad in (dict(parked_pov=pov[:1]),dict(parked_radio=radio[1:-1]),dict(option="lights"),
                     dict(parked_radio=radio[:50]+radio[51:]),dict(play=True)):
             with self.assertRaises(ValueError):
@@ -807,6 +813,22 @@ class BenchTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 result(**change)
 
+    def test_graphics_failure_across_reads_does_not_move_output(self):
+        with (self.root/"main.log").open("x+b", buffering=0) as log:
+            log.write(b"!" * 70003 + b"VK_ERROR_DEVICE_")
+            position = bench.check_graphics(log, 0)
+            self.assertGreater(position, 65536)
+            self.assertEqual(bench.check_graphics(log, position), position)
+            self.assertEqual(log.tell(), log.seek(0, 2))
+            log.write(b"LOST\n")
+            with self.assertRaisesRegex(ValueError, "VK_ERROR_DEVICE_LOST"):
+                bench.check_graphics(log, position)
+            log.seek(0)
+            log.write(b"_" * 65530 + b"VK_ERROR_DEVICE_LOST")
+            log.truncate()
+            with self.assertRaisesRegex(ValueError, "VK_ERROR_DEVICE_LOST"):
+                bench.check_graphics(log, 0)
+
     def test_play_preview_has_no_fight_script_or_capture(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
             import duel
@@ -867,11 +889,12 @@ class BenchTest(unittest.TestCase):
                               for i,m in enumerate(("c43ca0e8","e015df2b","9c896fef","00000000","e015df2b")))
         for mode, count in (("full",1195), ("full-control",1195), ("guard",1191),
                             ("contact",1196), ("early-cover",1196), ("hook-blend",1196), ("long-hook",1196),
-                            ("contact-both",1197)):
+                            ("contact-both",1197), ("contact-y",1197), ("contact-both-y",1198)):
             events["duel_spawn"][0]["rules"]=str(count)
             report=duel.summarize(events,*duel.guard.options(mode),contact=duel.slip_commands(mode))
             self.assertEqual(report["straight_to_guard_ms"], [81])
-        for mode, count in (("contact",1197), ("contact-both",1196)):
+        for mode, count in (("contact",1197), ("contact-both",1196), ("contact-y",1196),
+                            ("contact-both-y",1197)):
             events["duel_spawn"][0]["rules"]=str(count)
             with self.assertRaisesRegex(ValueError, "action count"):
                 duel.summarize(events,*duel.guard.options(mode),contact=duel.slip_commands(mode))
