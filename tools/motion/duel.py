@@ -510,10 +510,12 @@ def parked_result(events, start, end, hands_on, block_drive=None):
     cars = events.get("parked_car", [])
     trace = events.get("parked_trip", [])
     block = events.get("parked_block", [])
+    pov, radio = events.get("parked_pov", []), events.get("parked_radio", [])
+    bench.require(block_drive == "cabin" or not (pov or radio), "unexpected radio control")
     bench.require(bool(block) == bool(block_drive), "missing or unexpected second block")
     if block_drive:
         option, = block
-        bench.require(not hands_on and block_drive in ("wait","lights") and option["option"] == block_drive
+        bench.require(not hands_on and block_drive in ("wait","lights","cabin") and option["option"] == block_drive
                       and option["ms"] <= start["ms"] and end["ms"]-start["ms"] >= 33000,
                       "wrong second block or player control")
     bench.require(ready["ms"] == start["ms"] and ready["car"] == "39da2754" and
@@ -558,6 +560,16 @@ def parked_result(events, start, end, hands_on, block_drive=None):
                       5 < float(slow["speed"]) < 20 and metres >= 32,
                       "missing stop or second acceleration")
         result.update(block_drive=block_drive, stopped_ms=resume["ms"]-wait["ms"])
+        if block_drive == "cabin":
+            bench.require([r["left"] for r in pov] == ["1","0"] and pov[0]["ms"] == seat["ms"] and
+                          1250 <= pov[1]["ms"]-seat["ms"] < 1400 and
+                          radio and enter["ms"] < radio[0]["ms"] <= seat["ms"] and
+                          radio[-1]["ms"] == out["ms"] and
+                          all(0 < b["ms"]-a["ms"] <= 150 for a,b in zip(radio,radio[1:])) and
+                          all(r["seated"] == "1" for r in radio if seat["ms"] <= r["ms"] <= leave["ms"]),
+                          "missing D-pad hold or radio samples")
+            result.update(stations=sorted({int(r["station"]) for r in radio}),
+                          track_ids=sorted({r["track"] for r in radio}))
     result.update(entry_ms=seat["ms"]-enter["ms"], forward_m=round(metres,2),
                   exit_ms=out["ms"]-leave["ms"])
     return result
@@ -796,7 +808,8 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False, dis
                       "plume size changed during a native-radius pass")
     if name != "parked":
         bench.require(not block_drive and not any(events.get(k) for k in
-                      ("parked_ready","parked_car","parked_trip","parked_stage","parked_block")),
+                      ("parked_ready","parked_car","parked_trip","parked_stage","parked_block",
+                       "parked_radio","parked_pov")),
                       "unexpected staged car")
     else:
         bench.require(street=="along" and not sunset and mode in (0,7), "wrong parking scene")
@@ -1050,7 +1063,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     bench.require(not arm_frames or (street and not city and drill != "play" and
                   " T _gta4_stride_probe_arm\n" in symbols), "arm frames require a recorded street fight on a city host")
     bench.require(block_drive is None or (drill == "parked" and not hands_on and
-                  block_drive in ("wait","lights")), "record the second block only in a parked take")
+                  block_drive in ("wait","lights","cabin")), "record the second block only in a parked take")
     bench.require(not foot_frames or (drill == "puddle" and not hands_on),
                   "foot frames require a recorded puddle walk")
     if display_glass:
@@ -1320,8 +1333,8 @@ if __name__ == "__main__":
     p.add_argument("--scene-clock", action="store_true", help="use CE forced time for FF weather too")
     p.add_argument("--ff-emissive", action="store_true", help="use FF's emissive depth rule during the street")
     p.add_argument("--ff-meter", action="store_true", help="measure the new view twice during the initial FF fade")
-    p.add_argument("--block-drive", choices=("wait","lights"),
-                   help="record a second acceleration after holding at the junction, optionally hold X twice")
+    p.add_argument("--block-drive", choices=("wait","lights","cabin"),
+                   help="wait for a second acceleration. Lights holds X twice, cabin also holds left after seating")
     p.add_argument("--foot-frames", action="store_true", help="capture the first valid puddle step, may stall")
     p.add_argument("--arm-frames", action="store_true", help="trace NPC arms during contact and low-health exits, may stall")
     p.add_argument("--sleeve", action="store_true", help="repair a bilateral arm draw reset on the street opponent")

@@ -679,11 +679,20 @@ class BenchTest(unittest.TestCase):
             cars.append(dict(cars[-1], ms=ms, y=str(y), speed=str(v)))
         for r in cars[49:]:
             r["driver"] = r["seated"] = str(int(r["ms"] <= 26000))
-        def block(play=False, **changes):
+        def block(play=False, option="lights", **changes):
             events = dict(parked_ready=[ready], parked_car=cars, parked_trip=trip,
-                          parked_block=[dict(ms=90,option="lights")])
-            return duel.parked_result({**events, **changes},start,dict(ms=33100),play,"lights")
+                          parked_block=[dict(ms=90,option=option)])
+            return duel.parked_result({**events, **changes},start,dict(ms=33100),play,option)
         self.assertEqual(block()["stopped_ms"],14550)
+        pov = [dict(ms=1800,left="1"),dict(ms=3050,left="0")]
+        radio = [dict(ms=t,seated=str(int(1800 <= t <= 26000)),station="5",track="00000000")
+                 for t in range(600,28601,100)]
+        cabin = dict(option="cabin", parked_pov=pov, parked_radio=radio)
+        self.assertEqual(block(**cabin)["stations"],[5])
+        for bad in (dict(parked_pov=pov[:1]),dict(parked_radio=radio[1:-1]),dict(option="lights"),
+                    dict(parked_radio=radio[:50]+radio[51:]),dict(play=True)):
+            with self.assertRaises(ValueError):
+                block(**{**cabin, **bad})
         with self.assertRaises(ValueError):
             block(True)
         for bad in (dict(parked_block=[]), dict(parked_block=[dict(ms=90,option="wait")]),

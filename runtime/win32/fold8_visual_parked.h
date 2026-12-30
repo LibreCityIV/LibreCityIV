@@ -3,7 +3,7 @@
  * start, gear, steering, braking, animations and camera throughout. */
 static struct parked_route {
     float car[3];
-    uint32_t since, sample, release;
+    uint32_t since, sample, release, pov_release;
     int step, button, block;
 } parked;
 
@@ -11,6 +11,7 @@ static void parked_release_pad(void) {
     if (!city.play && city.began) {
         city_input(0,0,0);
         if (parked.release) gta4_input_inject_pad_button(0,parked.button,0);
+        if (parked.pov_release) gta4_input_inject_pad_pov(0,-1);
         if (parked.block) gta4_input_inject_pad_button(0,5,0);
         gta4_input_inject_pad_axis(0,5,0);
         gta4_input_inject_pad_axis(0,4,0);
@@ -40,6 +41,20 @@ static int parked_visit(struct fold_drive_call *d,uint32_t ms,uint32_t t,int foo
     }
     if (city.play) return 1;
 
+    /* Cabin take only. Observe the actual radio selection and track text,
+     * never write the station, game options or shared mixer. */
+    if (parked.block==3 && parked.step>=1 && parked.step<=10) {
+        if (parked.pov_release && (int32_t)(ms-parked.pov_release)>=0) {
+            gta4_input_inject_pad_pov(0,-1);
+            parked.pov_release=0;
+            PASS953_LOG("parked_pov ms=%u left=0",ms);
+        }
+        uint32_t station=fold_drive_native(d,0x0135BC30,NULL,0); /* 4E493AAF */
+        uint32_t track=fold_drive_native(d,0x0135BBC0,NULL,0);   /* 18246AC8 */
+        if (d->failed) return 0;
+        PASS953_LOG("parked_radio ms=%u station=%u track=%08x seated=%d",ms,station,track,seated);
+    }
+
     /* A recording uses the ordinary pad, never a warp, velocity setter,
      * AI drive task or an override of a human-controlled visit. */
     if (parked.release && (int32_t)(ms-parked.release)>=0) {
@@ -64,6 +79,12 @@ static int parked_visit(struct fold_drive_call *d,uint32_t ms,uint32_t t,int foo
     case 1:
         if (elapsed>10000) return 0;
         if (!seated || foot || !wheels || s->speed>.4f) break;
+        if (parked.block==3) {
+            gta4_input_inject_pad_pov(0,27000);
+            parked.pov_release=ms+1250;
+            ++city.commands;
+            PASS953_LOG("parked_pov ms=%u left=1",ms);
+        }
         event="seated"; break;
     case 2:
         if (elapsed<650 || !wheels || !FD(IS_PLAYER_CONTROL_ON,s->id)) break;
@@ -88,7 +109,7 @@ static int parked_visit(struct fold_drive_call *d,uint32_t ms,uint32_t t,int foo
         if (!wheels || s->speed>.6f) return 0;
         if (elapsed<(leg==5 ? 500u : 1850u)) break;
         /* Standard X hold, once each way. Never write vehicle lights. */
-        if (parked.block==2) parked_press(ms,2,900);
+        if (parked.block>=2) parked_press(ms,2,900);
         event=leg==5 ? "first" : "second"; break;
     case 7:
         if (!wheels || s->speed>.6f) return 0;

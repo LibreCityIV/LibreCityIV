@@ -373,10 +373,10 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
         const char *block=getenv("GTA4_MAC_BLOCK_DRIVE");
         if (block) {
             if (city.play || city.scene!=CITY_PARKED ||
-                (strcmp(block,"wait") && strcmp(block,"lights"))) {
+                (strcmp(block,"wait") && strcmp(block,"lights") && strcmp(block,"cabin"))) {
                 fold_drive_fail("parked-input");return;
             }
-            parked.block=!strcmp(block,"lights") ? 2 : 1;
+            parked.block=!strcmp(block,"cabin") ? 3 : !strcmp(block,"lights") ? 2 : 1;
             PASS953_LOG("parked_block ms=%u option=%s",ms,block);
         }
         s->deadline=now+(city.roam_ms ? city.roam_ms+180000 : city.play ? 90000 :
