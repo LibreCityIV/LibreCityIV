@@ -693,12 +693,21 @@ uint32_t gta4_stride_trade(uint32_t own, uint32_t other, unsigned h, unsigned k,
 
 /* The same reaction can also play on the player before combat. Keep
  * these opponent-only tokens distinct from all result hashes. */
-enum { BODY_LEFT = 1, BODY_RIGHT = 2 };
+enum { BODY_LEFT = 1, BODY_RIGHT, COVER_FRONT, COVER_LEFT };
 uint32_t gta4_stride_body_hit(uint32_t own, uint32_t other, unsigned h, unsigned k,
                               unsigned previous_h, unsigned previous_k) {
     if (other != tough_lowblow_l || h <= 99 || h != previous_h || k <= 99 || k >= previous_k)
         return 0;
     return own == lowblow_l ? BODY_LEFT : own == lowblow_r ? BODY_RIGHT : 0;
+}
+
+uint32_t gta4_stride_cover_hit(uint32_t own, uint32_t other, unsigned h, unsigned k,
+                               unsigned previous_h, unsigned previous_k) {
+    /* A stale MotionCover result can survive the opponent leaving combat
+     * below 125. Only take an ordinary hit on an active high guard. */
+    if (other != 0x985d384au || h <= 99 || h != previous_h || k < 125 || k >= previous_k)
+        return 0;
+    return own == 0xc43ca0e8u ? COVER_FRONT : own == cross_r ? COVER_LEFT : 0;
 }
 
 uint32_t gta4_stride_entry_hit(uint32_t own, uint32_t other, int fighting, int lock) {
@@ -723,6 +732,8 @@ int gta4_stride_trade_start(uint32_t player, uint32_t actor, uint32_t task,
     else if (trade == 0x31f6bfedu) hit = actor == player ? hit_upper_r : hit_hook_r;
     else if (actor == opponent && trade == BODY_LEFT) hit = hit_lowblow_l;
     else if (actor == opponent && trade == BODY_RIGHT) hit = hit_lowblow_r;
+    else if (actor == opponent && trade == COVER_FRONT) hit = 0xce16b555u;
+    else if (actor == opponent && trade == COVER_LEFT) hit = 0x2a8b556eu;
     else if (actor == player && trade == lowblow_r) hit = hit_shove_front;
     else if (actor == player && (trade == hit_upper_r || trade == hit_upper_l ||
                                  trade == hit_cross_r || trade == hit_hook_l ||
@@ -734,6 +745,7 @@ int gta4_stride_trade_start(uint32_t player, uint32_t actor, uint32_t task,
         && rd32(player+0x398) == target && !(rd8(player+0x26c)&4) && rdf32(player+0x1f0) > 99.f
         && readable(&span, opponent, 0x270) && !rd8(opponent+0x219)
         && !(rd8(opponent+0x26c)&4) && rdf32(opponent+0x1f0) > 99.f
+        && ((trade != COVER_FRONT && trade != COVER_LEFT) || rdf32(opponent+0x1f0) >= 125.f)
         && blend_hit(task, actor == player ? opponent : player, hit);
 }
 
