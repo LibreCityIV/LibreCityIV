@@ -131,7 +131,7 @@ class Content(unittest.TestCase):
     def test_isolated_profile_changes_only_one_setting(self):
         baseline = (b"[FOG]\r\nVolumetricFog=0\r\n[MISC]\r\nSunShafts=0\r\n"
                     b"AmbientOcclusion= 0\r\nAntialiasing=0\r\nToneMapping=1\r\n"
-                    b"[SHADOWS]\r\nShadowFilter=1\r\n")
+                    b"[SHADOWS]\r\nShadowFilter=1\r\nExtraNightShadows= 3\r\n")
         generated = set()
         for name in mods.EFFECTS:
             alternate = mods.single_effect(baseline, name)
@@ -202,6 +202,15 @@ class Content(unittest.TestCase):
         mods.check_renderer(actual, opened)
         base = actual.rstrip()+" no_shift=1 bias=8 chss=0\n"
         mods.check_renderer(base, opened)
+        normal = base.replace("dirt=1", "dirt=1 night=3 headlights=1 vehicles=1")
+        lamps = base.replace("dirt=1", "dirt=1 night=1 headlights=0 vehicles=1")
+        mods.check_renderer(normal, opened)
+        mods.check_renderer(lamps, opened, "night-lamps")
+        for sample, effect in ((normal, "night-lamps"), (lamps, None), (base, "night-lamps"),
+                               (lamps.replace("vehicles=1", "vehicles=0"), "night-lamps"),
+                               (lamps.replace("headlights=0", "headlights=1"), "night-lamps")):
+            with self.assertRaisesRegex(ValueError, "setup differs"):
+                mods.check_renderer(sample, opened, effect)
         cars = base.replace("dirt=1", "dirt=0")
         short = base.replace("fog=0", "fog=1").replace("volume=0", "volume=1")
         mods.check_renderer(cars, opened, "pc-cars")

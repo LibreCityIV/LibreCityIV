@@ -49,6 +49,8 @@ EFFECTS = {
     "pc-exposure": ("ConsoleAutoExposure", "0", "cf3c9a67bd2e9ed52d0c3f6ba4218b1fc878925615350ce85bffad57579a1117"),
     "sharp": ("ShadowFilter", "0", "c3d77288475120eaa3ec8ecd40df6f765d725186cada1ce1a2982afe8afb7d9d"),
     "chss": ("ShadowFilter", "2", "e98629f7a6e93c33c0c0feb57b4c2b72a8273b6948a6917ae5d08d2d617e2629"),
+    # FF 5.1.2 mode 1 keeps the lamppost and vehicle flags, unlike mode 2.
+    "night-lamps": ("ExtraNightShadows", "1", "bfba1f445af53667749fa9304e78534800962e24ac718ea44a2ccd4ddd2fc4e8"),
 }
 
 
@@ -163,7 +165,7 @@ def single_effect(raw, effect):
         section = b"[MISC]\r\n"
         require(raw.count(section) == 1 and key.encode() not in raw, "expected implicit FF2 exposure")
         return raw.replace(section, section + f"{key}={value}\r\n".encode("ascii"))
-    original = b"1" if key in ("ToneMapping", "ShadowFilter") else b"0"
+    original = {"ToneMapping": b"1", "ShadowFilter": b"1", "ExtraNightShadows": b"3"}.get(key, b"0")
     pattern = rb"(?m)^(%s=[ ]*)%s(?=\r?$)" % (key.encode("ascii"), original)
     changed, count = re.subn(pattern, lambda m: m[1]+value.encode("ascii"), raw)
     require(count == 1, "expected exactly one original FF2 setting")
@@ -389,6 +391,11 @@ def check_renderer(log, opened, effect=None, *, scene_hour=None, high_shadows=Fa
                     "fog": int(profile_effect(effect) == "fog"), "shafts": int(effect == "sun")}
         if "dirt" in values or effect in INI_EFFECTS:
             expected["dirt"] = int(effect != "pc-cars")
+        # This is the setup line. The post shader also reports a time-dependent
+        # 'night' constant which does not identify the shadow mode.
+        if effect == "night-lamps" or any(k in values for k in ("night", "headlights", "vehicles")):
+            lamps = effect == "night-lamps"
+            expected.update(night=1 if lamps else 3, headlights=int(not lamps), vehicles=1)
         require(all(values.get(k) == str(v) for k, v in expected.items()), "FF setup differs from pack")
         require(int(last["post"]) > 1 and int(last["depth"]) > 1 and
                 float(last.get("volume", "nan")) == expected["fog"], "wrong FF fog switch on device")
