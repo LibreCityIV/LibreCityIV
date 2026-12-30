@@ -34,6 +34,17 @@ static void check_lighting(void) {
         assert(gta4_weather_lighting_asset(ff, true, GTA4_WET_FADE, true, lighting) == !ff);
         assert(opens == (ff ? 2 : 6));
         opens = 0;
+#if defined(GTA4_MAC_FF512) && defined(GTA4_MAC_VISUAL)
+        assert(!gta4_weather_ff_ripple_trial_asset(false, true, GTA4_WET_STOCK, true, lighting));
+        assert(!gta4_weather_ff_ripple_trial_asset(true, false, GTA4_WET_STOCK, true, lighting));
+        assert(!gta4_weather_ff_ripple_trial_asset(true, true, GTA4_WET_STOCK, false, lighting));
+        assert(!gta4_weather_ff_ripple_trial_asset(true, true, GTA4_WET_EXTEND, true, lighting));
+        assert(!gta4_weather_ff_ripple_trial_asset(true, true, GTA4_WET_FADE, true, lighting));
+        assert(!opens);
+        assert(gta4_weather_ff_ripple_trial_asset(true, true, GTA4_WET_STOCK, true, lighting) == pack);
+        assert(opens == 1);
+        opens = 0;
+#endif
     }
 }
 /* No effect directory in this fixture. A missing shader must be a no-op. */
