@@ -27,6 +27,17 @@ In [A38](#lab-selected-cost), three 58.31 ms intervals followed two displaced di
 
 Only A38 had the 16.67 → 50 ms pair within ten requests (±0.1 ms) in 183,595 intervals of 36 short histories. None in 163,294 intervals across sz02, sz05, scene01, joint03 and lap01. These include unsuccessful drives for event detection only. Performance replayed the [clock](../tools/android/fold8_clock.h) on the host. A third off-phase report before reset prevented the three shifts in the reconstruction. A real −4.167 ms phase change and 7.5 ms preparation gave a counterexample, changing a 29.167 ms step to 16.667 → 45.833. Keep the existing behavior. Revisit only if the pattern recurs with internal decision timestamps. The inferred submissions preceded Queue by 125–270 µs.
 
+<a id="lab-observe-lite"></a>
+## 30 December 2026 · Fewer helper processes under the same device guard
+
+Fold8 USB Lab `r3corelive02`, [unchanged APK and High configuration](#lab-corelive-road). Integrated Core plus 251 Hz process sampling, scheduler, FrameTracer and memory counters. Performance found 654 CPU ms/s outside the game even during the [no-Present pause](#lab-sz-checks). The first playing interval failed total tick accounting. Keep the effect of the observer separate from game heat.
+
+For this run the host reused two shell channels for the same health and atomic heartbeat checks. Each sample still required an explicit host request. The reservation, stop markers, checks for owner activity, focus, network, process and temperature, plus the independent app timeout stayed enabled. Host checks covered 30 health replies, nine rejection cases, 24 heartbeat updates and refusal to overwrite a staged file. Three successful on-device checks while idle.
+
+* Compare scheduler Running time for shell, dumpsys, grep, ps, awk, date, cat, mv, pidof, cmd and adbd, excluding the profiler, platform servers and game. In [sz01](#lab-sz-road) vs this drive over about 170 s, the two runs had 172 checks each. Shell processes 1,219 → 880, cat 737 → 395, mv 171 → 172. Listed processes 320 → 270 CPU ms/s, including unrelated uses of the same tools. Control `r3trace42` with lighter tracing had 297. Mean poll intervals including startup were 0.991 and 0.989 s. Keep the lighter observer for long sessions. It still has a cost. No game CPU, lifetime or energy claim.
+* 823.53 m. 5,101 displays matched, no loss, no replacements, 30.00 FPS. p99 37.50 ms, max 41.67 ms. 50.64 CPU ms and estimated 7.63 GPU Mcycles per display. No new audio underruns. 118 direct reclaim spans on dxvk-cs summed to 13.03 ms, longest 0.67 ms. One navigation conflict, 0.043 ms. Both clear counters reached 20,480. Of 65,608 process samples 4,444 had an unwind-info error. Worker `01477990` retained 869 inclusive samples.
+* Live start 33.6 °C, guard peak 40.2, status 1. F10 exit and slot, profile, protected installations and reference 150 verified.
+
 <a id="lab-s8-mismatch"></a>
 ## 30 December 2026 · A counterexample to replacing the lighting mask by stencil
 
