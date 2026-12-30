@@ -4,6 +4,15 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-campaign-control"></a>
+## 30 December 2026 · Use game state to drive campaign checks
+
+Fold8 USB Lab, same [integrated build](#lab-mix-heat) `f3511c3`, APK `aa1a9ee529844d93128dccfa43c97ad55a7634a92b9084ecc4422ff8881288e7`, High, Turnip, 60 Hz, PS12, absolute sleep, reserve, Clip Capture off. Main IV, isolated signed app-only gamepad, no physical pad, copied manual slot only.
+
+* `r3m20` stopped before play when the host stopped advancing during console input. No command reached the game. Last retained live SKIN 32.0 °C, status 0. First recovery attempt rejected for recent activity. Verified the four profile entries and settings and cleared only trial signals and output when idle. Gave the controller sole ownership of the terminal and verified its child sees EOF.
+* `r3m21` reached the load confirmation, apartment and $25. Walked out into traffic and climbed a wall. The test stopped before mission entry. 54 movement sequences, 159.790 s of requested input. Median gap from the scheduled end of a sequence to the next dispatch 4.474 s (53 gaps, range 3.750–8.944). This measures host interaction, not gamepad latency. Live SKIN at startup 30.5 °C, peak 40.7 °C, status 1. Clean game exit, same slots, settings and protected installs. Removed only the test instrumentation after checking its identity, verified absence and rechecked the original trial, old Lab and reference 150.
+* Keep remote manual input for a short response check. Use stock tasks and the real mission script in Lab, starting with a confirmed mission transition and a negative control. Verify genuine progress through a fresh process and an isolated copy. No mission pass, save creation, physical-controller or performance credit here.
+
 <a id="lab-mix-impact"></a>
 ## 30 December 2026 · One collision repeats against a stationary control
 
