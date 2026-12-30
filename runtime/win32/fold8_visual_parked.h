@@ -3,15 +3,19 @@
  * start, gear, steering, braking, animations and camera throughout. */
 static struct parked_route {
     float car[3];
-    uint32_t since, sample, release, pov_release, station;
+    uint32_t since, sample, release, key_release, station;
     int step, button, block;
 } parked;
+
+/* Keyboard X in IV for Windows is a separate command from the
+ * controller's X (headlights). Same DIK as SDL_SCANCODE_X. */
+enum { PARKED_RADIO_KEY=0x2d };
 
 static void parked_release_pad(void) {
     if (!city.play && city.began) {
         city_input(0,0,0);
         if (parked.release) gta4_input_inject_pad_button(0,parked.button,0);
-        if (parked.pov_release) gta4_input_inject_pad_pov(0,-1);
+        if (parked.key_release) gta4_input_inject_key(PARKED_RADIO_KEY,0);
         if (parked.block) gta4_input_inject_pad_button(0,5,0);
         gta4_input_inject_pad_axis(0,5,0);
         gta4_input_inject_pad_axis(0,4,0);
@@ -44,23 +48,23 @@ static int parked_visit(struct fold_drive_call *d,uint32_t ms,uint32_t t,int foo
     /* Cabin take only. Observe the actual radio selection and track text,
      * never write the station, game options or shared mixer. */
     if (parked.block==3 && parked.step>=1 && parked.step<=10) {
-        if (parked.pov_release && (int32_t)(ms-parked.pov_release)>=0) {
-            gta4_input_inject_pad_pov(0,-1);
-            parked.pov_release=0;
-            PASS953_LOG("parked_pov ms=%u left=0",ms);
+        if (parked.key_release && (int32_t)(ms-parked.key_release)>=0) {
+            gta4_input_inject_key(PARKED_RADIO_KEY,0);
+            parked.key_release=0;
+            PASS953_LOG("parked_key ms=%u x=0",ms);
         }
         uint32_t station=fold_drive_native(d,0x0135BC30,NULL,0); /* 4E493AAF */
         uint32_t track=fold_drive_native(d,0x0135BBC0,NULL,0);   /* 18246AC8 */
         if (d->failed) return 0;
-        /* Starting a hold before the station comes on is ignored by IV.
-         * Use one real edge at the first selection after ignition. */
+        /* Try the PC radio-off key on the same station edge as the pad
+         * experiment. The resulting station is an observation, not a given. */
         if (parked.step==1 && !seated) parked.station=station;
         if (parked.step==3 && seated && station!=parked.station && parked.station!=UINT32_MAX) {
-            gta4_input_inject_pad_pov(0,27000);
+            gta4_input_inject_key(PARKED_RADIO_KEY,1);
             parked.station=UINT32_MAX;
-            parked.pov_release=ms+1650;
+            parked.key_release=ms+1650;
             ++city.commands;
-            PASS953_LOG("parked_pov ms=%u left=1",ms);
+            PASS953_LOG("parked_key ms=%u x=1",ms);
         }
         PASS953_LOG("parked_radio ms=%u station=%u track=%08x seated=%d",ms,station,track,seated);
     }

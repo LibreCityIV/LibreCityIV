@@ -511,7 +511,8 @@ def parked_result(events, start, end, hands_on, block_drive=None):
     trace = events.get("parked_trip", [])
     block = events.get("parked_block", [])
     pov, radio = events.get("parked_pov", []), events.get("parked_radio", [])
-    bench.require(block_drive == "cabin" or not (pov or radio), "unexpected radio control")
+    key = events.get("parked_key", [])
+    bench.require(block_drive == "cabin" or not (pov or key or radio), "unexpected radio control")
     bench.require(bool(block) == bool(block_drive), "missing or unexpected second block")
     if block_drive:
         option, = block
@@ -563,14 +564,16 @@ def parked_result(events, start, end, hands_on, block_drive=None):
         if block_drive == "cabin":
             tuned = next((r["ms"] for r in radio if r["ms"] > gas["ms"] and
                           r["station"] != radio[0]["station"]), None)
-            bench.require([r["left"] for r in pov] == ["1","0"] and pov[0]["ms"] == tuned and
-                          1650 <= pov[1]["ms"]-tuned < 1800 and
+            hold, field = (key,"x") if key else (pov,"left")
+            bench.require(not (key and pov) and tuned is not None and
+                          [r[field] for r in hold] == ["1","0"] and hold[0]["ms"] == tuned and
+                          1650 <= hold[1]["ms"]-tuned < 1800 and
                           radio and enter["ms"] < radio[0]["ms"] <= seat["ms"] and
                           radio[-1]["ms"] == out["ms"] and
                           all(0 < b["ms"]-a["ms"] <= 150 for a,b in zip(radio,radio[1:])) and
                           all(r["seated"] == "1" for r in radio if seat["ms"] <= r["ms"] <= leave["ms"]),
-                          "missing D-pad hold or radio samples")
-            result.update(stations=sorted({int(r["station"]) for r in radio}),
+                          "missing radio control or samples")
+            result.update(radio_input=field, stations=sorted({int(r["station"]) for r in radio}),
                           track_ids=sorted({r["track"] for r in radio}))
     result.update(entry_ms=seat["ms"]-enter["ms"], forward_m=round(metres,2),
                   exit_ms=out["ms"]-leave["ms"])
@@ -811,7 +814,7 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False, dis
     if name != "parked":
         bench.require(not block_drive and not any(events.get(k) for k in
                       ("parked_ready","parked_car","parked_trip","parked_stage","parked_block",
-                       "parked_radio","parked_pov")),
+                       "parked_radio","parked_pov","parked_key")),
                       "unexpected staged car")
     else:
         bench.require(street=="along" and not sunset and mode in (0,7), "wrong parking scene")
@@ -1374,7 +1377,7 @@ if __name__ == "__main__":
     p.add_argument("--ff-emissive", action="store_true", help="use FF's emissive depth rule during the street")
     p.add_argument("--ff-meter", action="store_true", help="measure the new view twice during the initial FF fade")
     p.add_argument("--block-drive", choices=("wait","lights","cabin"),
-                   help="wait for a second acceleration. Lights holds X twice, cabin also holds left after seating")
+                   help="wait for a second acceleration. Lights holds pad X twice, cabin also tries keyboard X at ignition")
     p.add_argument("--foot-frames", action="store_true", help="capture the first valid puddle step, may stall")
     p.add_argument("--arm-frames", action="store_true", help="trace NPC arms during contact and low-health exits, may stall")
     p.add_argument("--sleeve", action="store_true", help="repair a bilateral arm draw reset on the street opponent")

@@ -713,6 +713,12 @@ class BenchTest(unittest.TestCase):
                  for t in range(600,28601,100)]
         cabin = dict(option="cabin", parked_pov=pov, parked_radio=radio)
         self.assertEqual(block(**cabin)["stations"],[5,16])
+        key = [dict(ms=r["ms"], x=r["left"]) for r in pov]
+        self.assertEqual(block(option="cabin",parked_radio=radio,parked_key=key)["radio_input"],"x")
+        for sample in (dict(parked_key=key),dict(**cabin,parked_key=key),
+                       dict(option="cabin",parked_key=key[:1],parked_radio=radio)):
+            with self.assertRaises(ValueError):
+                block(**sample)
         for bad in (dict(parked_pov=pov[:1]),dict(parked_radio=radio[1:-1]),dict(option="lights"),
                     dict(parked_radio=radio[:50]+radio[51:]),dict(play=True)):
             with self.assertRaises(ValueError):
