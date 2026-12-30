@@ -14,11 +14,29 @@ static Vec sub(Vec a, Vec b) {
     return (Vec){a.x-b.x, a.y-b.y, a.z-b.z};
 }
 
-static int range_ok(uint32_t p, uint32_t n, int access) {
-    uint32_t base, size;
+/* Keep a single readable span for one traversal only. A CE query scans
+ * up to 64 MiB in each direction while holding the guest map lock. */
+typedef struct { uint32_t base, size; } Span;
+static int contains(Span span, uint32_t p, uint32_t n) {
+    return p >= span.base && p-span.base < span.size && n <= span.size-(p-span.base);
+}
+
+static Span region(uint32_t p, int access) {
     int prot;
-    return p && gta4_mem_query(p, &base, &size, &prot) == 1 && (prot & access) == access
-        && p >= base && p-base < size && n <= size-(p-base);
+    Span span;
+    if (p && gta4_mem_query(p, &span.base, &span.size, &prot) == 1
+            && (prot & access) == access) return span;
+    return (Span){0};
+}
+
+static int range_ok(uint32_t p, uint32_t n, int access) {
+    return contains(region(p, access), p, n);
+}
+
+static int readable(Span *span, uint32_t p, uint32_t n) {
+    if (p && contains(*span, p, n)) return 1;
+    *span = region(p, GTA4_PROT_READ);
+    return contains(*span, p, n);
 }
 
 /* Only the game thread owns history. A render job sees the skeleton
@@ -311,12 +329,13 @@ void gta4_stride_sample(uint32_t ped, uint32_t ms, int flags) {
 /* Follow the active players like 014E5E40 without touching its iterator.
  * The 52 CE vehicle registrations share the same clip numbers. */
 static float seat_room(uint32_t ped) {
+    Span span = {0};
     uint32_t mixer = rd32(ped+0x78);
-    if (!range_ok(mixer, 0x1a2c, GTA4_PROT_READ)) return 0;
+    if (!readable(&span, mixer, 0x1a2c)) return 0;
     uint32_t node = rd32(mixer+0x1a28);
     float room = 1;
     for (unsigned i = 0; node && room > 0; ++i) {
-        if (i >= 16 || !range_ok(node, 0x90, GTA4_PROT_READ)) return 0;
+        if (i >= 16 || !readable(&span, node, 0x90)) return 0;
         if (rd16(node+0x48) == 1 && rd32(node+0x44)) {
             uint32_t group = rd32(node+0x14), clip = rd32(node+0x10);
             if (group >= 81 && group <= 132 &&
@@ -497,18 +516,19 @@ static int palette(uint32_t skel, uint32_t dst, uint64_t value, const uint32_t *
         y = (int16_t)value*1e-5f;
     }
     const int driver = mode == NECK;
-    if (!range_ok(skel, 0x24, GTA4_PROT_READ)) return 0;
+    Span span = {0};
+    if (!readable(&span, skel, 0x24)) return 0;
     const uint32_t data = rd32(skel+4), slots = rd32(skel+0x18);
     const unsigned slot = rd16(skel+0x22);
-    if (!range_ok(data, 0x26, GTA4_PROT_READ) || !(rd32(data+0x1c)&2)
-            || !range_ok(slots, slot*8+4, GTA4_PROT_READ)) return 0;
+    if (!readable(&span, data, 0x26) || !(rd32(data+0x1c)&2)
+            || !readable(&span, slots, slot*8+4)) return 0;
     const unsigned count = rd16(data+0x14), entries = rd16(data+0x24);
     const uint32_t tags = rd32(data+0x20), parent = rd32(data+4);
     const uint32_t bones = props ? rd32(skel+0x14) : rd32(slots+8*slot);
     if ((count != 80 && count != 90) || entries > count
-            || !range_ok(tags, entries*4, GTA4_PROT_READ)
-            || !range_ok(parent, count*4, GTA4_PROT_READ)
-            || !range_ok(bones, count*64, GTA4_PROT_READ)) return 0;
+            || !readable(&span, tags, entries*4)
+            || !readable(&span, parent, count*4)
+            || !readable(&span, bones, count*64)) return 0;
     if (props) {
         unsigned rows = (props[0] != UINT32_MAX) + (props[1] != UINT32_MAX);
         if (!rows || !range_ok(dst, rows*64, GTA4_PROT_RW)) return 0;
@@ -562,8 +582,9 @@ static int palette(uint32_t skel, uint32_t dst, uint64_t value, const uint32_t *
     if (angle < .002f) return 0;
     if (driver) {
         waist = sub(point(bones+64*neck+48), root);
-        Vec span = sub(skull, waist);
-        if (!(span.z > .02f && span.z < .3f && hypotf(span.x, span.y) < .25f)) return 0;
+        Vec neck_to_head = sub(skull, waist);
+        if (!(neck_to_head.z > .02f && neck_to_head.z < .3f &&
+              hypotf(neck_to_head.x, neck_to_head.y) < .25f)) return 0;
     }
     float counter = (driver ? -.2f : -.65f)*angle;
     Tilt chest = {dx,dy,sinf(angle),cosf(angle),waist};
