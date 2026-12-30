@@ -27,6 +27,15 @@ In [A38](#lab-selected-cost), three 58.31 ms intervals followed two displaced di
 
 Only A38 had the 16.67 → 50 ms pair within ten requests (±0.1 ms) in 183,595 intervals of 36 short histories. None in 163,294 intervals across sz02, sz05, scene01, joint03 and lap01. These include unsuccessful drives for event detection only. Performance replayed the [clock](../tools/android/fold8_clock.h) on the host. A third off-phase report before reset prevented the three shifts in the reconstruction. A real −4.167 ms phase change and 7.5 ms preparation gave a counterexample, changing a 29.167 ms step to 16.667 → 45.833. Keep the existing behavior. Revisit only if the pattern recurs with internal decision timestamps. The inferred submissions preceded Queue by 125–270 µs.
 
+<a id="lab-front-order"></a>
+## 30 December 2026 · A scripted sprite used the fresh copy on the following frame
+
+Fold8 USB Lab `r3front01/02`, private `a045d06`, SHA-256 `ac7e6cd98e93170f63b354d056aad9b9098dd3a2dc9e34b349a2ad0820f008f5`. Main IV, High, Clip Capture off, PS12, regular Turnip, 60 Hz layer, sleep, reserve, separate training, full PS11. No experimental R32/Z24 switches. Built Runtime `5a376c7` with Benchmarks `cf6c032`. Only the recompiled library payload changed from [integrated High](#lab-corelive-road). Verified ten dispatch entries and their direct callers in the packaged ARM64 binary. 74 quick, 764/767 extended tests with three private skips and native passed.
+
+* Same apartment after a fresh load. Plain withheld one request at frame 1309. 301 observed writes, no matched reader. In the other launch, IV queued one front-buffer sprite at frame 1303. Frame 1304 entered queue 832 at +25.737 ms, wrote the same generation at +29.070, bound it at +29.215 and returned successfully after submitting the four-vertex quad at +29.219. Same bank and slot. The trace establishes demand through the draw call. It does not sample the output pixels.
+* Two [Android gamepad START inputs](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/services/core/java/com/android/server/input/InputShellCommand.java) reached the app on frames 1419/1424 and 1591/1596. Median draws before, between and after were 593, 605, 593 outside transitions. 678 scene writes, no other sprite or camera use observed. No physical gamepad or visual menu confirmation. Starts 33.6/32.3 °C, both peak guard 37.9, status 0. Both F10 exits clean, copied slots, settings, older Lab and reference 150 checked.
+* **Host counterexamples.** In both synthetic banks an earlier sprite can read an old copy if scene drawing is absent. The loading path through `0146DC00` also enters sprite code below the usual function entry. Actual stale use on loading remains unconfirmed. Deferring the draw until the next queue would lose the original depth. All 13 recent captures cleared the same INTZ before Present, and changing its value changed a synthetic PS11 output. Keep the [measured opportunity](#lab-mini-road) conditional on a proof at production time.
+
 <a id="lab-mini-road"></a>
 ## 30 December 2026 · About four percent of road GPU cycles in the small composite
 
