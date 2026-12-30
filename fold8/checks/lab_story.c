@@ -1,0 +1,519 @@
+/* CE synthetic world. Exercise the normal marker, XInput and exit paths.
+ * With --chunks simulate the world and tasks, run real script, blip and seat queries. */
+#define GTA4_TEST_STORY
+#include <stdio.h>
+#include "../../runtime/core/dispatch.h"
+#include "../../runtime/core/mem.h"
+#include "../../runtime/core/tls_seh.h"
+#include "../../runtime/win32/fold8_teleport.h"
+#define main drive_tests
+#define dispatch drive_dispatch
+#include "fold_drive.c"
+#undef dispatch
+#undef main
+#include "../../runtime/native_overrides/native_overrides.h"
+
+enum { SCRIPT_POOL=0x40f000, SCRIPT=0x40f100, SLOT=0x40f200, MISSION_THREAD=0x40f300,
+       PROGRAM=0x40f400, BRAIN=0x40f500 };
+enum trial_story { APPROACH, START, NO_FLAG, WRONG_SCRIPT, FROZEN_CUT, NO_START,
+                   STUCK, GAP, LOST_PAD, INTERRUPT, PREEXISTING, JUMP, NO_PROGRAM,
+                   LOST_PROGRAM, LOST_THREAD, RIDE, FOREIGN, OTHER_CAR, ALIEN_CAR, EMPTY,
+                   OTHER_PED, ALIEN_PED, STOPPED, LOST_GOAL, LOST_RIDER, PAD_DRIVE, REPLACED,
+                   DROP, NO_EXIT, SEAT_ONLY, WRONG_EXIT, KEEP_MARK, MOVED_MARK, STUCK_LATE, BAD_MARK };
+enum { OTHER=0x405000, ROMAN=0x208, CAB=0x401, BLIP=0x411000, CAR_MODEL=0x412000,
+       PED_MODEL=0x413000, LIST=0x414000, VEHICLE=0x418000, OTHER_BRAIN=0x41b000,
+       RIDER_MATRIX=0x41e000, TAXI_ICON=0x10003, DEST_ICON=0x20003 };
+static enum trial_story scenario;
+static uint32_t walk, cut_start, nav_done, arrived;
+static int motion, nav, flag, instances, playing;
+static float cut, yaw;
+enum walk_path { FULL, PARTIAL, NO_MORE, TAKEN, LIMITED, UNSAFE, PREVIOUS };
+static enum walk_path path;
+static uint32_t assigned, first;
+static float nav_point[3];
+static unsigned bypasses;
+enum cut_trial { NORMAL, LOAD, ACTIVE, NO_FRAMES, OVERLONG, RESUMED, NEW_OWNER, INPUT, FROZEN };
+static enum cut_trial transition;
+
+#ifdef PROBE_STORY
+#include "../../runtime/core/lifted_registers.h"
+#include "../../runtime/core/lifted_flags.h"
+#include "../../runtime/core/lifted_sse.h"
+void gta4_dispatch_ic_slow(CPU *c,uint32_t va,gta4_ic_slot_t *slot) {abort();}
+/* Real TASK_FOLLOW_NAV_MESH_TO_COORD and its expansion to 11 arguments. */
+void L_0154E480(CPU *c) {
+    assert(GTA4_ARG(c,0)==HANDLE);
+    for (int i=0;i<3;i++) assert(GTA4_ARG(c,i+1)==fold_drive_float(nav_point[i]));
+    assert(GTA4_ARG(c,4)==3 && GTA4_ARG(c,5)==140000-(now_ms-first));
+    assert(GTA4_ARG(c,6)==fold_drive_float(.8f));
+    for (unsigned i=7;i<11;i++) assert(!GTA4_ARG(c,i));
+    GTA4_RET_CDECL_VOID(c);
+}
+/* Keep the real CE pavement handler up to its spatial search. */
+void L_013E2500(CPU *c) {abort();}
+void L_014CED00(CPU *c) {
+    assert(GTA4_ARG(c,2)==fold_drive_float(25.f) && GTA4_ARG(c,3)==3);
+    memcpy(GTA4_PTR(GTA4_ARG(c,1)),GTA4_PTR(GTA4_ARG(c,0)),12);
+    c->eax=path!=UNSAFE;
+    GTA4_RET_CDECL_VOID(c);
+}
+#include "story_generated.h"
+#endif
+
+void dispatch(CPU *c,uint32_t va) {
+    if (!walk) {drive_dispatch(c,va);return;}
+    uint32_t ctx=GTA4_ARG(c,0), a=rd32(ctx+8), ret=rd32(ctx);
+    assert(rd32(0x025454dc)==THREAD);
+    switch (va) {
+    case FD_STORY_NAV:
+        assert(!flag && !instances && !playing && rd32(ctx+4)==7);
+        if (!nav++) first=now_ms;
+        else {
+            assert((now_ms-assigned>=200 && fold_drive_distance(at,nav_point)<2.f) ||
+                   (path && now_ms-assigned>=6000));
+            if (fold_drive_distance(at,nav_point)>=2.f) {
+                assert(fold_drive_distance(nav_point,story.target)>=8.f);
+                ++bypasses;
+            }
+        }
+        assigned=now_ms;
+        wr16(BRAIN+0x2ec,0x1b);wr8(BRAIN+0x2ee,1);
+        memcpy(nav_point,GTA4_PTR(a+4),12);
+        assert(rd32(a)==HANDLE && fold_drive_distance(at,nav_point)<=75.f);
+        if (nav==1) assert(nav_point[0]==898 && nav_point[1]==-493);
+        /* Deliberately keep the previous destination under status 1. */
+        wr32(BRAIN+0x74,0x40f900);wr32(0x40f900,0x01871f94);
+        if (path!=PREVIOUS || nav==1) {
+            memcpy(GTA4_PTR(0x40f920),nav_point,12);
+            memcpy(GTA4_PTR(0x40f930),nav_point,12);
+        }
+#ifdef PROBE_STORY
+        L_015498C0(c);return;
+#else
+        break;
+#endif
+    case FD_STORY_PAVEMENT:
+        assert(!flag && !instances && !playing && rd32(ctx+4)==7 && rd32(a+12)==1);
+#ifdef PROBE_STORY
+        L_0152AB10(c);return;
+#else
+        for (int i=0;i<3;i++) wr32(rd32(a+16+4*i),rd32(a+4*i));
+        wr32(ret,path!=UNSAFE);break;
+#endif
+    case FD_STORY_TASK: {
+        assert(rd32(a)==HANDLE || (rd32(a)==ROMAN && rd32(a+4)==0xb));
+#ifdef PROBE_STORY
+        L_01548C60(c);return;
+#else
+        uint32_t brain=rd32(a)==ROMAN ? OTHER_BRAIN : BRAIN;
+        wr32(rd32(a+8),rd32(a+4)==UINT32_MAX || rd32(a+4)==rd16(brain+0x2ec) ?
+             rd8(brain+0x2ee) : 7);break;
+#endif
+    }
+    case FD_STORY_INSTANCES:
+        assert(!strcmp(GTA4_PTR(rd32(a)),"Roman2"));
+#ifdef PROBE_STORY
+        L_01545FD0(c);assert(rd32(ret)==instances);return;
+#else
+        wr32(ret,instances);break;
+#endif
+    case FD_GET_HASH_KEY:
+        assert(!strcmp(GTA4_PTR(rd32(a)),"Roman2"));
+#ifdef PROBE_STORY
+        L_01524520(c);assert(rd32(ret)==rd32(SCRIPT+8));return;
+#else
+        wr32(ret,gta4_at_string_hash("Roman2",0));break;
+#endif
+    case FD_GET_MISSION_FLAG:
+#ifdef PROBE_STORY
+        L_015245F0(c);assert(rd32(ret)==flag);return;
+#else
+        wr32(ret,flag);break;
+#endif
+    case FD_STORY_CUT_DONE:
+#ifdef PROBE_STORY
+        L_0151AB30(c);assert(rd32(ret)==!playing);return;
+#else
+        wr32(ret,!playing);break;
+#endif
+    case FD_STORY_CUT_MS:
+#ifdef PROBE_STORY
+        L_0151AB20(c);assert(rd32(ret)==(uint32_t)cut);return;
+#else
+        wr32(ret,cut);break;
+#endif
+    case FD_IS_INTERIOR_SCENE: wr32(ret,!nav);break;
+    case FD_IS_PLAYER_CONTROL_ON: wr32(ret,!arrived);break;
+    case FD_IS_CHAR_ON_FOOT:
+    case FD_GET_CHAR_COORDINATES:
+        if (rd32(a)!=ROMAN) {drive_dispatch(c,va);return;}
+        assert(arrived && scenario>=DROP);
+#ifdef PROBE_STORY
+        if (va==FD_IS_CHAR_ON_FOOT) L_0152FC80(c); else L_0152ED70(c);
+        return;
+#else
+        if (va==FD_IS_CHAR_ON_FOOT) wr32(ret,!(rd8(OTHER+0x26c)&4));
+        else for (int i=0;i<3;i++) wr32(rd32(a+4+4*i),rd32(RIDER_MATRIX+0x30+4*i));
+        break;
+#endif
+    case FD_PARK_GET_CAM_ROT:
+        wrf32(rd32(a+4),0);wrf32(rd32(a+8),0);wrf32(rd32(a+12),yaw);break;
+    case FD_CLEAR_CHAR_TASKS:
+        assert(!playing && (scenario<RIDE ? !flag && !instances :
+               tasks && rd16(BRAIN+0x2ec)==0xf && rd32(a)==HANDLE));
+        ++cleared;break;
+    case FD_TASK_ENTER_CAR_AS_DRIVER:
+        assert(scenario>=RIDE && !entered && flag && instances && !playing);
+        if (transition) assert(transition==LOAD && now_ms-cut_start>=2800);
+        assert(rd32(a)==HANDLE && rd32(a+4)==CAB && rd32(a+8)==14500);
+        entered=now_ms;wr16(BRAIN+0x2ec,0xc);break;
+    case FD_TASK_CAR_DRIVE_TO_COORD_NOT_AGAINST_TRAFFIC:
+        assert(entered && !tasks && now_ms>=entered+3900 && flag && instances && !playing);
+        assert(story.roman==ROMAN && story.boarding==(path==PARTIAL ? ROMAN : 0));
+        assert(rd32(a)==HANDLE && rd32(a+4)==CAB && rd32(ctx+4)==11);
+        assert(rdf32(a+8)==1271 && rdf32(a+12)==101 && rdf32(a+16)==36);
+        assert(rd32(a+28)==gta4_at_string_hash("rom",0) && rd32(VEHICLE+0xf5c)==OTHER);
+        tasks=now_ms;wr16(BRAIN+0x2ec,0xf);wr32(BRAIN+0x44,0x41c000);break;
+#ifdef PROBE_STORY
+    case FD_CAB_BLIP_TYPE: L_0151C7C0(c);return;
+    case FD_CAB_BLIP_CAR: L_0151C720(c);return;
+    case FD_CAB_MISSION: L_01556660(c);return;
+    case FD_IMPACT_MODEL: L_01555BA0(c);return;
+    case FD_IMPACT_PASSENGERS: L_01556000(c);return;
+    case FD_CAB_PASSENGER: assert(rd32(VEHICLE+0xf5c));L_01555CF0(c);return;
+    case FD_CAB_MODEL: L_0152EF50(c);return;
+    case FD_GET_DRIVER_OF_CAR: L_01555E50(c);return;
+    case FD_IS_CHAR_SITTING_IN_CAR: L_0152FDD0(c);return;
+#else
+    case FD_CAB_BLIP_TYPE: wr32(ret,rd32(BLIP+0x48));break;
+    case FD_CAB_BLIP_CAR: wr32(ret,rd32(BLIP+0x24));break;
+    case FD_CAB_MISSION: wr32(ret,rd8(VEHICLE+0x10b8)==2);break;
+    case FD_IMPACT_MODEL: wr32(rd32(a+4),rd32(CAR_MODEL+0x3c));break;
+    case FD_IMPACT_PASSENGERS: wr32(rd32(a+4),!!rd32(VEHICLE+0xf5c));break;
+    case FD_CAB_PASSENGER:
+        assert(rd32(a+4)==2 && rd32(VEHICLE+0xf5c));wr32(rd32(a+8),ROMAN);break;
+    case FD_CAB_MODEL: wr32(rd32(a+4),rd32(PED_MODEL+0x3c));break;
+    case FD_GET_DRIVER_OF_CAR: wr32(rd32(a+4),HANDLE);break;
+    case FD_IS_CHAR_SITTING_IN_CAR: wr32(ret,rd32(a)==HANDLE || rd32(a)==ROMAN);break;
+#endif
+    case FD_SET_CHAR_COORDINATES_NO_OFFSET: case FD_CREATE_CAR: case FD_SET_RANDOM_SEED:
+    case FD_FORCE_WEATHER_NOW: case FD_FORCE_TIME_OF_DAY: case FD_MARK_CAR_AS_NO_LONGER_NEEDED: abort();
+    default: drive_dispatch(c,va);return;
+    }
+    GTA4_RET_CDECL_VOID(c);
+}
+
+static void register_item(uint32_t kind, uint32_t handle, uint32_t owner) {
+#ifdef PROBE_STORY
+    CPU tmp=cpu;
+    tmp.ecx=LIST;
+    push32(&tmp,0);push32(&tmp,0);push32(&tmp,owner);push32(&tmp,kind);
+    push32(&tmp,handle);push32(&tmp,0x0efffffe);
+    L_013996D0(&tmp);
+    assert(tmp.esp==cpu.esp);
+#else
+    uint32_t e=LIST+4+kind*44;
+    wr8(e,kind);wr32(e+4,handle);wr32(e+8,rd32(owner+4));
+#endif
+}
+
+static void objective(uint32_t icon, uint32_t owner) {
+    memset(GTA4_PTR(LIST),0,4+256*44);
+    wr16(BLIP,icon>>16);wr32(BLIP+4,icon);wr32(BLIP+0x48,icon==TAXI_ICON ? 1 : 4);
+    register_item(0x12,icon,owner);
+    register_item(1,CAB,scenario==ALIEN_CAR ? THREAD : MISSION_THREAD);
+    register_item(2,ROMAN,scenario==ALIEN_PED ? THREAD : MISSION_THREAD);
+}
+
+static void depot(void) {
+    entered=tasks=0;velocity=0;
+    memcpy(car,(float[]){820,-252,15},sizeof(car));
+    wr32(0x01c4d0c4,LIST);wr32(0x01b1f6f8+3*4,BLIP);wr8(BLIP+8,1);
+    wr32(BLIP+0x24,CAB);wrf32(BLIP+0x30,1271);wrf32(BLIP+0x34,101);wrf32(BLIP+0x38,36);
+    objective(TAXI_ICON,scenario==FOREIGN ? THREAD : MISSION_THREAD);
+    wr32(VEH_POOL,VEHICLE-4*0x1400);wr32(VEH_POOL+12,0x1400);wr8(VEH_TAG+4,1);
+    wr32(VEHICLE+0x20,MATRIX);wr8(VEHICLE+0x10b8,2);wr8(VEHICLE+0x1070,3);
+    wr32(VEHICLE+0xf50,0);wr32(VEHICLE+0xf5c,0);
+    wr32(POOL+8,3);wr8(TAGS+2,8);wr32(OTHER+0x20,RIDER_MATRIX);wr32(OTHER+0x224,OTHER_BRAIN);
+    wr16(VEHICLE+0x2e,1);wr16(OTHER+0x2e,2);
+    wr32(0x01c25cd8+4,CAR_MODEL);wr32(0x01c25cd8+8,PED_MODEL);
+    wr32(CAR_MODEL+0x3c,gta4_at_string_hash(scenario==OTHER_CAR ? "taxi" : "rom",0));
+    wr32(PED_MODEL+0x3c,gta4_at_string_hash(scenario==OTHER_PED ? "ig_vlad" : "ig_roman",0));
+    wr16(BRAIN+0x2ec,7);
+    wr16(OTHER_BRAIN+0x2ec,0xb);wr8(OTHER_BRAIN+0x2ee,path==PARTIAL ? 1 : 7);
+}
+
+static void delivery(void) {
+    const float goal[]={1271,101,36};
+    if (scenario==MOVED_MARK && now_ms-tasks>=3500) wrf32(BLIP+0x30,1275);
+    float left=fold_drive_distance(car,goal);
+    if (left>3.f) {
+        if (scenario==STUCK_LATE && now_ms-tasks>=5000) return;
+        velocity=10;
+        for (int i=0;i<3;i++) car[i]+=(goal[i]-car[i])/left;
+        return;
+    }
+    if (!arrived) arrived=now_ms;
+    velocity=0;
+    wr16(BRAIN+0x2ec,7);
+    if (scenario==BAD_MARK) wr32(0x01b1f6f8+3*4,1);
+    else if (scenario!=KEEP_MARK) wr8(BLIP+8,0);
+    if (now_ms-arrived<3000 || scenario==NO_EXIT) return;
+    wr32(VEHICLE+0xf5c,0);
+    if (scenario==SEAT_ONLY || now_ms-arrived<3300) return;
+    wr8(OTHER+0x26c,0);wr32(OTHER+0xb30,0);
+    if (scenario==WRONG_EXIT) wr8(TAGS+2,9);
+    memcpy(GTA4_PTR(RIDER_MATRIX+0x30),car,12);
+    wrf32(RIDER_MATRIX+0x30,car[0]+2.f);
+}
+
+static void world(void) {
+    /* The navigation endpoint and the ordinary simulation own movement.
+     * Decode the final approach only from real Android XInput samples. */
+    if (nav && !nav_done && scenario!=STUCK) {
+        if (scenario==LOST_PROGRAM) wr32(SCRIPT,0);
+        if (scenario==LOST_THREAD) wr32(TABLE+4,0);
+        float *goal=nav_point;
+        float k=fminf(1,.4f/fmaxf(.01f,fold_drive_distance(at,goal)));
+        if ((nav==2 && path==PREVIOUS) ||
+            (nav==2 && (path==PARTIAL || path==NO_MORE || path==TAKEN) && now_ms-assigned>5000) ||
+            (path==LIMITED && nav>=2 && now_ms-assigned>5000) || (path==NO_MORE && nav>2)) {
+            if (path==TAKEN) wr16(BRAIN+0x2ec,0xc);
+        } else for (int i=0;i<3;i++) at[i]+=k*(goal[i]-at[i]);
+        if (scenario==JUMP) memcpy(at,goal,sizeof(at));
+        if (fold_drive_distance(at,goal)<.01f && goal[0]==825.6f && goal[1]==-255.2f) nav_done=now_ms;
+    }
+    gta4_xinput_state_t p={0};
+    if (gta4_sdl_get_xinput_state(0,&p) && (p.thumb_lx || p.thumb_ly)) {
+        assert(nav_done && scenario!=APPROACH && !cut_start);
+        assert(!p.buttons && !p.thumb_rx && !p.thumb_ry && !p.left_trigger && !p.right_trigger);
+        ++motion;
+        float a=yaw*.01745329252f, x=p.thumb_lx/32767.f, y=p.thumb_ly/32767.f;
+        float dx=(x*cosf(a)-y*sinf(a))*.3f, dy=(x*sinf(a)+y*cosf(a))*.3f;
+        assert(dx<0 && dy>0);
+        at[0]+=dx;at[1]+=dy;
+        if (scenario!=GAP) yaw=remainderf(yaw+22.f,360);
+        if (scenario==LOST_PAD) gta4_input_set_pad_connected(0,0);
+        if (scenario==GAP) wr32(0x025454dc,THREAD);
+        if (scenario==INTERRUPT) gta4_input_clear_injected();
+        if (hypotf(at[0]-816.2f,at[1]+253.3f)<1.9f && scenario!=NO_START) cut_start=now_ms;
+    }
+    flag=(cut_start && scenario!=NO_FLAG);
+    instances=(cut_start && scenario!=WRONG_SCRIPT) || scenario==PREEXISTING;
+    playing=cut_start && (scenario<RIDE || now_ms-cut_start<2000);
+    if (scenario>=RIDE && entered) {
+        if (now_ms==entered+1000) {
+            wr32(VEHICLE+0xf50,PED);wr8(PED+0x26c,4);wr32(PED+0xb30,VEHICLE);
+            wr16(BRAIN+0x2ec,7);
+            objective(DEST_ICON,MISSION_THREAD);
+        }
+        if (now_ms==entered+3000 && scenario!=EMPTY) {
+            wr32(VEHICLE+0xf5c,OTHER);wr8(OTHER+0x26c,4);wr32(OTHER+0xb30,VEHICLE);
+        }
+        if (tasks && scenario>=DROP) delivery();
+        else if (tasks && scenario!=STOPPED) {
+            velocity=10;
+            car[0]+=1.f;
+            if (scenario==LOST_GOAL && car[0]>=839) wr16(BLIP,3);
+            if (scenario==LOST_RIDER) wr32(VEHICLE+0xf5c,0);
+            if (scenario==PAD_DRIVE) gta4_input_clear_injected();
+            if (scenario==REPLACED && car[0]>=839) wr32(BRAIN+0x44,0x41d000);
+        }
+    }
+    cut=playing ? (scenario==FROZEN_CUT ? 100 : now_ms-cut_start+30) : 0;
+    wr8(0x01b6923c,flag);wr32(0x01c2475c,playing);wrf32(0x01c25740,cut);
+    wr32(MISSION_THREAD+12,instances ? 1 : 2);
+}
+
+static void attempt(enum trial_story mode, const char *result) {
+    scenario=mode;
+    trial=PARK;
+    fold_teleport_reset();
+    wr32(0x025454dc,0);
+    wr32(MISSION_THREAD+4,333);
+    gta4_input_set_pad_connected(0,0);
+    if (mode!=START) gta4_input_set_pad_connected(0,1);
+    nav=cleared=frames=hidden=motion=cut_start=nav_done=0;
+    bypasses=arrived=0;
+    yaw=90;
+    walk=1;
+    if (mode>=RIDE) depot();
+    memcpy(at,home,sizeof(home));
+    unlink("fold-drive.csv");unlink("fold-drive.result");
+    FILE *f=fopen("fold-drive","w");
+    assert(f && fputs(mode==APPROACH ? "near2" : mode>=DROP ? "drop2" :
+                      mode>=RIDE ? "ride2" : "call2",f)>=0 && !fclose(f));
+    for (now_ms=300;now_ms<240000 && !fold_trip.done;now_ms+=100) {
+        ++frames;
+        world();
+        if (transition && cut_start) {
+            unsigned elapsed=now_ms-cut_start;
+            if (elapsed==1700 && transition!=ACTIVE) {
+                cut=1630;
+                wrf32(0x01c25740,cut);
+            }
+            /* Miss a poll interval that straddles the return of
+             * player control. The first fresh poll must be read-only. */
+            unsigned resume=transition==OVERLONG ? 6800 : 2700;
+            if (elapsed>=1800 && elapsed<resume) continue;
+            if (transition==FROZEN && elapsed>=resume) {
+                playing=1;cut=1630;wr32(0x01c2475c,1);wrf32(0x01c25740,cut);
+            }
+            if (elapsed==resume) {
+                if (transition!=NO_FRAMES) frames+=2*((resume-1700)/100);
+                if (transition==NEW_OWNER) wr32(MISSION_THREAD+4,444);
+                if (transition==INPUT) gta4_input_clear_injected();
+                if (transition==RESUMED) {
+                    playing=1;cut=2530;wr32(0x01c2475c,1);wrf32(0x01c25740,cut);
+                }
+            }
+        }
+        fold_teleport_poll(&cpu,now_ms);
+        assert(!memcmp(&cpu,&original,sizeof(cpu)) && FS_RD32(&cpu,GTA4_TIB_OFF_LAST_ERROR)==88);
+        if (mode!=GAP) assert(!rd32(0x025454dc));
+    }
+    assert(fold_trip.done && fd_state.dir<0 && access("fold-drive",F_OK));
+    assert(bypasses==(path==LIMITED ? 4 : path==NO_MORE || path==PARTIAL ? 1 : 0));
+    if (path==NO_MORE || path==TAKEN) assert(now_ms-first<21000);
+    if (nav_done) assert(nav>=5 && nav<=14);
+    else assert(nav==(path==LIMITED ? 6 : path==NO_MORE ? 3 :
+                      path==TAKEN || path==UNSAFE || path==PREVIOUS ? 2 :
+                      (mode!=PREEXISTING && mode!=NO_PROGRAM)));
+    if (transition>LOAD) assert(!entered && !tasks && !cleared);
+    else if (mode>=RIDE) {
+        assert(!!entered==(mode!=FOREIGN && mode!=OTHER_CAR && mode!=ALIEN_CAR));
+        assert(!!tasks==(mode==RIDE || mode>=STOPPED));
+        assert(cleared==(tasks && mode!=REPLACED && !arrived));
+    } else assert(cleared==(mode==STUCK || mode==JUMP || path==NO_MORE || path==LIMITED || path==UNSAFE));
+    gta4_xinput_state_t p={0};
+    assert(gta4_sdl_get_xinput_state(0,&p)==(mode!=LOST_PAD && mode!=START));
+    assert(!p.thumb_lx && !p.thumb_ly && !p.buttons);
+    char line[256];
+    f=fopen("fold-drive.result","r");
+    assert(f && fgets(line,sizeof(line),f) && !fclose(f));
+    if (strncmp(result,line,strlen(result))) fprintf(stderr,"trial %d expected %s got %s",mode,result,line);
+    assert(!strncmp(result,line,strlen(result)));
+    if (mode>=RIDE) {
+        printf("%s trial %d %s",mode>=DROP ? "drop2" : "ride2",mode,line);
+        if ((mode==RIDE && transition<=LOAD) || mode==DROP) {
+            f=fopen("fold-drive.csv","r");
+            unsigned n=0,m=0,a=0,left=0,gaps=0;
+            assert(f && fgets(line,sizeof(line),f));
+            while (fgets(line,sizeof(line),f)) {
+                ++n;
+                if (!strncmp(line,"load-gap,",9)) {
+                    assert(strstr(line,",,,,-1,1,1,0,0,0\n"));
+                    ++gaps;
+                }
+                if (!strncmp(line,"moved,",6)) m=n;
+                if (!strncmp(line,"arrive,",7)) a=n;
+                if (!strncmp(line,"onfoot,",7)) left=n;
+            }
+            assert(!fclose(f) && m && gaps==(transition==LOAD));
+            if (mode==RIDE) assert(m==n && car[0]==840 && !a && !left);
+            else assert(m<a && a<left && left==n && arrived && now_ms-arrived>=3600);
+        }
+    }
+    if ((mode==APPROACH || mode==START) && (path==FULL || path==PARTIAL)) {
+        assert((mode==APPROACH && !motion) || (motion>=20 && cut>=1000));
+        printf("%s %s",mode==APPROACH ? "near2" : "call2",line);
+        f=fopen("fold-drive.csv","r");
+        int rows=0, intro=0, renew=0;
+        assert(f && fgets(line,sizeof(line),f));
+        while(fgets(line,sizeof(line),f)) {
+            ++rows;intro+=!strncmp(line,"intro,",6);renew+=!strncmp(line,"renew,",6);
+        }
+        assert(renew==bypasses);
+        assert(!fclose(f) && rows>600 && (mode==APPROACH ? !intro : intro>=11));
+    }
+}
+
+static void reject(void) {
+    FILE *f=fopen("fold-drive","w");
+    assert(f && fputs("call2",f)>=0 && !fclose(f));
+    int dir=open(".",O_RDONLY|O_DIRECTORY);
+    assert(dir>=0 && !fold_drive_open(dir,0) && !access("fold-drive",F_OK) && !close(dir));
+    assert(!unlink("fold-drive"));
+}
+
+int main(void) {
+    drive_tests();
+    unlink("fold-drive.csv");unlink("fold-drive.result");
+    reject();
+    assert(!mkdir("com.gta4recomp.fold8.lab",0700) && !chdir("com.gta4recomp.fold8.lab"));
+    assert(!mkdir("files",0700) && !chdir("files"));
+    char cwd[4096];
+    assert(getcwd(cwd,sizeof(cwd)) && !setenv("GTA4_FOLD_FILES",cwd,1));
+    FILE *f=fopen("fold-drive.result","w");assert(f && !fclose(f));
+    reject();
+    wr32(0x0200f594,SCRIPT_POOL);wr32(SCRIPT_POOL,SCRIPT);wr32(SCRIPT_POOL+4,SLOT);
+    wr32(SCRIPT_POOL+8,1);wr32(SCRIPT_POOL+12,16);wr32(SCRIPT,PROGRAM);wr32(SCRIPT+4,1);
+    wr32(PROGRAM+4,44);wr16(PROGRAM+0x18,1);
+    wr32(PED+0x224,BRAIN);wr16(BRAIN+0x2ec,0x1b);wr8(BRAIN+0x2ee,1);
+    wr32(SCRIPT+8,gta4_at_string_hash("roman2",0));
+    wr16(0x024daf08,2);wr32(TABLE+4,MISSION_THREAD);
+    wr32(MISSION_THREAD+4,333);wr32(MISSION_THREAD+8,44);
+    attempt(APPROACH,"FAIL story-withheld\n");
+    attempt(START,"OK Roman2 intro ");
+    path=PARTIAL;
+    attempt(APPROACH,"FAIL story-withheld\n");
+    attempt(START,"OK Roman2 intro ");
+    path=NO_MORE;
+    attempt(APPROACH,"FAIL story-stuck\n");
+    path=TAKEN;
+    attempt(APPROACH,"FAIL story-stuck\n");
+    path=LIMITED;
+    attempt(APPROACH,"FAIL story-stuck\n");
+    path=UNSAFE;
+    attempt(APPROACH,"FAIL story-pavement\n");
+    path=PREVIOUS;
+    attempt(APPROACH,"FAIL story-target\n");
+    path=FULL;
+    attempt(WRONG_SCRIPT,"FAIL story-timeout\n");
+    attempt(NO_FLAG,"FAIL story-timeout\n");
+    attempt(FROZEN_CUT,"FAIL story-timeout\n");
+    attempt(NO_START,"FAIL story-timeout\n");
+    attempt(STUCK,"FAIL story-stuck\n");
+    attempt(JUMP,"FAIL story-jump\n");
+    attempt(GAP,"FAIL story-gap\n");
+    attempt(LOST_PAD,"FAIL story-pad-change\n");
+    attempt(INTERRUPT,"FAIL story-pad-change\n");
+    attempt(PREEXISTING,"FAIL story-unexpected\n");
+    attempt(LOST_THREAD,"FAIL story-thread\n");
+    wr32(TABLE+4,MISSION_THREAD);
+    assert(!gta4_mem_commit(0x410000,0x10000,GTA4_PROT_RW));
+    path=PARTIAL;
+    attempt(RIDE,"OK Roman2 intro ");
+    path=FULL;
+    attempt(RIDE,"OK Roman2 intro ");
+    attempt(FOREIGN,"FAIL cab-unmarked\n");
+    attempt(OTHER_CAR,"FAIL cab-car\n");
+    attempt(ALIEN_CAR,"FAIL cab-car-owner\n");
+    attempt(EMPTY,"FAIL cab-not-seated\n");
+    attempt(OTHER_PED,"FAIL cab-passenger\n");
+    attempt(ALIEN_PED,"FAIL cab-rider-owner\n");
+    attempt(STOPPED,"FAIL cab-stalled\n");
+    attempt(LOST_GOAL,"FAIL cab-goal-lost\n");
+    attempt(LOST_RIDER,"FAIL cab-lost\n");
+    attempt(PAD_DRIVE,"FAIL story-pad-change\n");
+    attempt(REPLACED,"FAIL cab-task\n");
+    attempt(DROP,"OK Roman2 intro ");
+    attempt(NO_EXIT,"FAIL cab-no-exit\n");
+    attempt(SEAT_ONLY,"FAIL cab-no-exit\n");
+    attempt(WRONG_EXIT,"FAIL cab-rider\n");
+    attempt(KEEP_MARK,"FAIL cab-no-exit\n");
+    attempt(MOVED_MARK,"FAIL cab-goal-changed\n");
+    attempt(STUCK_LATE,"FAIL cab-stalled\n");
+    attempt(BAD_MARK,"FAIL cab-goal-state\n");
+    transition=LOAD;attempt(RIDE,"OK Roman2 intro ");
+    transition=ACTIVE;attempt(RIDE,"FAIL story-gap\n");
+    transition=NO_FRAMES;attempt(RIDE,"FAIL story-gap\n");
+    transition=OVERLONG;attempt(RIDE,"FAIL story-gap\n");
+    transition=RESUMED;attempt(RIDE,"FAIL story-gap\n");
+    transition=NEW_OWNER;attempt(RIDE,"FAIL cab-thread\n");
+    transition=INPUT;attempt(RIDE,"FAIL story-pad-change\n");
+    transition=FROZEN;attempt(RIDE,"FAIL story-gap\n");
+    transition=NORMAL;
+    attempt(LOST_PROGRAM,"FAIL story-program\n");
+    attempt(NO_PROGRAM,"FAIL story-program\n");
+}
