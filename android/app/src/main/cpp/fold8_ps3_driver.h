@@ -141,7 +141,7 @@ inline int common(const VkSpecializationInfo *spec) {
 }
 
 struct Result {
-    int nir=-1,ir3=-1,discardTag=-1;
+    int nir=-1,ir3=-1,discardTag=-1,reports=-1;
     U nirBytes=0,ir3Bytes=0;
 };
 inline int countOps(View text,bool assembly) {
@@ -162,6 +162,8 @@ inline int countOps(View text,bool assembly) {
 struct Driver {
     PFN_vkCreateGraphicsPipelines create{};
     PFN_vkDestroyPipeline destroy{};
+    PFN_vkCreatePipelineCache newCache{};
+    PFN_vkDestroyPipelineCache freeCache{};
     PFN_vkGetPipelineExecutablePropertiesKHR props{};
     PFN_vkGetPipelineExecutableInternalRepresentationsKHR representations{};
     PFN_vkCmdBindPipeline bind{};
@@ -170,7 +172,7 @@ struct Driver {
     PFN_vkBeginCommandBuffer begin{};
     PFN_vkGetShaderModuleCreateInfoIdentifierEXT identifier{};
     PFN_vkDestroyDevice close{};
-    bool enabled=false;
+    bool enabled=false,stats=false;
 };
 inline Driver driver;
 
@@ -204,6 +206,7 @@ inline Result inspect(VkDevice dev,VkPipeline pipeline) {
     U actual=size;
     if (driver.representations(dev,&sub,&actual,data)!=VK_SUCCESS || actual!=size) return {};
     Result result;
+    result.reports=int(actual);
     for (U i=0;i<size;i++) if (text[i]) {
         const size_t n=strnlen(text[i].get(),lengths[i]);
         if (n<16 || n==lengths[i]) return {};
@@ -299,17 +302,30 @@ inline void probe(VkDevice dev,const VkGraphicsPipelineCreateInfo &game,U index,
     for (U mask=0;mask<4;mask++) {
         std::memcpy(code.get(),module.pCode,module.codeSize);
         for (U i=0;i<2;i++) if (mask&(1u<<i)) code[m.pos[i]]=0x00010000u; // OpNop
-        VkPipeline test=VK_NULL_HANDLE;
-        VkResult hr=driver.create(dev,VK_NULL_HANDLE,1,&clone,nullptr,&test);
+        // Turnip may skip lookup on capture but return an older object on
+        // insertion into the device cache. Isolate each probe, including
+        // byte-identical mask 0. Never seed, merge or export this cache.
+        VkPipelineCacheCreateInfo empty{};
+        empty.sType=VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO;
+        VkPipelineCache cache=VK_NULL_HANDLE;
+        VkResult hr=driver.newCache(dev,&empty,nullptr,&cache);
+        const bool isolated=hr==VK_SUCCESS && cache;
         Result r;
-        if (hr==VK_SUCCESS && test) r=inspect(dev,test);
-        if (test) driver.destroy(dev,test,nullptr);
-        if (r.ir3<0 || r.nir<0 || ((r.ir3>0)!=(r.nir>0)) ||
+        if (isolated) {
+            VkPipeline test=VK_NULL_HANDLE;
+            hr=driver.create(dev,cache,1,&clone,nullptr,&test);
+            if (hr==VK_SUCCESS && test) r=inspect(dev,test);
+            if (test) driver.destroy(dev,test,nullptr);
+            driver.freeCache(dev,cache,nullptr);
+        }
+        if (r.ir3<0 || r.nir<0 || ((r.ir3>0)!=(r.nir>0)) || r.discardTag!=int(r.ir3>0) ||
             (!(mask&1) && !r.ir3) || (mask==3 && r.ir3)) complete=false;
         __android_log_print(ANDROID_LOG_INFO,"Fold8PS3",
-            "compile id=%u ps=%u lib=%u alpha=%d mask=%u result=%d nir=%d bytes=%u ir3=%d size=%u discardTag=%d",
-            label.serial,sizes[m.ps],U(label.library),label.alpha,mask,int(hr),r.nir,r.nirBytes,r.ir3,r.ir3Bytes,r.discardTag);
-        if (hr==VK_ERROR_DEVICE_LOST) break;
+            "compile id=%u ps=%u lib=%u alpha=%d mask=%u result=%d nir=%d bytes=%u ir3=%d size=%u discardTag=%d"
+            " isolated=%u reports=%d stats=%u",
+            label.serial,sizes[m.ps],U(label.library),label.alpha,mask,int(hr),r.nir,r.nirBytes,r.ir3,r.ir3Bytes,r.discardTag,
+            U(isolated),r.reports,U(driver.stats));
+        if (!isolated || hr==VK_ERROR_DEVICE_LOST) break;
     }
     if (complete) paired[m.ps][label.library].store(label.serial);
 }
@@ -479,11 +495,17 @@ inline VkResult VKAPI_CALL device(VkPhysicalDevice gpu,const VkDeviceCreateInfo 
     PS3_LOAD(begin,vkBeginCommandBuffer);
     PS3_LOAD(close,vkDestroyDevice);
     if (enabled) {
+        PS3_LOAD(newCache,vkCreatePipelineCache);
+        PS3_LOAD(freeCache,vkDestroyPipelineCache);
         PS3_LOAD(props,vkGetPipelineExecutablePropertiesKHR);
         PS3_LOAD(representations,vkGetPipelineExecutableInternalRepresentationsKHR);
     }
 #undef PS3_LOAD
-    driver.enabled=enabled && driver.props && driver.representations;
+    driver.enabled=enabled && driver.newCache && driver.freeCache && driver.props && driver.representations;
+    // Report the optional feature requested by DXVK. No change or query here.
+    const auto *v2=find<VkPhysicalDeviceFeatures2>(src->pNext,VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2);
+    driver.stats=v2 ? v2->features.pipelineStatisticsQuery :
+        src->pEnabledFeatures && src->pEnabledFeatures->pipelineStatisticsQuery;
     if (driver.create && driver.destroy && driver.bind && driver.draw && driver.begin && driver.close)
         watched.store(d);
     __android_log_print(ANDROID_LOG_INFO,"Fold8PS3","device tracking=%u capture=%u",
