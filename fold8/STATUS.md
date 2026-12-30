@@ -76,6 +76,22 @@ Across four cascades, 35,820 of 39,266 submissions and 11,966,721 of 14,318,319 
 
 Summing vertex count × stride per draw gives 19.4–32.4 MB on the roads and 54.7–58.6 MB at dusk, against 5.65–9.55 and 17.81–19.09 MB at 12 bytes per position. Counting each within-frame buffer pair, declaration, stride and size tuple once gives 1.83–2.59 and 5.47–5.77 MB of XYZ before remapping. These are nominal spans. Buffer generations, actual referenced positions, declaration types, fetch traffic and time saved are still unknown. Count exact bytes beside the existing conservative [shadow observations](#lab-mask-light) in two costly views. Reject misses and unknown layouts. A permanent second mesh cache needs evidence of reuse, bounded memory and a gain after setup and invalidation.
 
+<a id="lab-shadow-range"></a>
+## 30 December 2026 · Can an exact depth range answer all twelve shadow comparisons?
+
+Fold8 USB Lab3, diagnostic `a9d2094` from Graphics `fbc67ff`, APK SHA-256 `027fb631cca3446e8fd00838b7d0173b0913cddec7474e1f064318c910be7e83`. IV High 2040×1540, Clip Capture off, navigation, absolute sleep, reserve, separate training, Turnip Adreno 840 Legacy, PS12, no R32/Z24, watch or batch. Read back the live R16F atlas and a temporary output of the original comparison sequence at two points. No timing inference with readback.
+
+| Frame | All twelve agree | Answered from bounds | Full 8×8 groups | Full 16×8 rectangles |
+| --- | ---: | ---: | ---: | ---: |
+| 2585 | 81.92% | 69.93% | 29,731/48,960 | 14,199/24,384 |
+| 5537 | 93.89% | 78.19% | 33,938/48,960 | 16,276/24,384 |
+
+Both used 8×2 cells. Neighbouring extrema, bias margin and fallback at the atlas edge settled 4,653,307 of 6,283,200 pixels with zero wrong answers and zero invalid records. These rectangles model coherence, not hardware subgroup assignments. At 12 point samples per pixel the full 16×8 cases alone cover 21.81/25.00 million taps. A two-stage model reads 4096×1024 half-depth once, writes 512² pairs of halves, reads four pairs and writes one per cell, then reads one pair per output pixel. Net 15.61/21.70 MiB fewer logical bytes at that coverage. Actual bandwidth, divergence, dependencies and new render passes could erase it. Four pairs **per pixel** would already cost more logical bytes than those avoided. Keep the current pass until an exact, bounded prototype beats it at full frame with both clears active.
+
+`r3range01` opened the apartment after both menu selections. The detector missed the short loading transition and rejected the run before driving. Live SKIN 27.3→30.0 °C. Verified orderly close and exact High/off settings in a subsequent protected check. The unmodified repeat `r3range02` passed the loading sequence and completed the 190 s drive, 28.3→37.7 °C. Both status 0, natural cooling, copied slots unchanged, clean close, profile restored, reference 150 and protected packages rechecked. Host 74 quick, 764/767 with three private skips and native checks. The production shader is unchanged.
+
+**Separate stop.** Graphics confirmed the second PS34 depth restore has the same source and destination as the first across 22 captures. High has 179–241 intervening depth-write-enabled commands. Water can change stencil 7 to 23, the radar tests depth immediately and its local clear misses later consumers. The entire group including HUD took 0.442–0.537 ms in four earlier views. Keep the restore.
+
 <a id="lab-turn-replay"></a>
 ## 30 December 2026 · Compare the turn separately and retain the original lighting path
 
