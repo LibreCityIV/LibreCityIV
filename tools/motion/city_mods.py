@@ -304,12 +304,17 @@ def layer_inputs(layer, pack, changes):
     return verify(pack) if pack is not None else None
 
 
-def check_renderer(log, opened, effect=None, *, scene_hour=None, high_shadows=False):
+def check_renderer(log, opened, effect=None, *, scene_hour=None, high_shadows=False, size=None):
     root = "update/common/shaders/win32_30/"
     require({root+"gpuptfx_update.fxc", root+"gta_rmptfx_gpurender.fxc",
              root+"deferred_lighting.fxc"} <= set(opened), "FF lighting or rain FXC was not opened")
     require("[FF512] episode=0 shaders=1 " in log and "[FF512] pre-alpha R32F " in log
             and "[FF512] CE post " in log, "FusionFix did not reach the post pass")
+    if size is not None:
+        expected = f"{size[0]}x{size[1]}"
+        for marker in ("[FF512] pre-alpha R32F ", "[FF512] CE post "):
+            found = {line.partition(marker)[2].partition(" ")[0] for line in log.splitlines() if marker in line}
+            require(found == {expected}, f"expected {marker}{expected}")
     def post_rows(text):
         return [dict(pair.split("=", 1) for pair in line.split("[FF512] ", 1)[1].split() if "=" in pair)
                 for line in text.splitlines() if "[FF512] post=" in line]
@@ -428,7 +433,7 @@ def selection(log, name):
     return result
 
 
-def receipt(log, pack, *, scene_hour=None, high_shadows=False):
+def receipt(log, pack, *, scene_hour=None, high_shadows=False, size=None):
     require(not (scene_hour is not None or high_shadows) or (pack and pack["tier"] == "shaders"),
             "FF controls require a shader pack")
     lines = [line.partition("[FoldPack] ")[2] for line in log.splitlines() if "[FoldPack] " in line]
@@ -442,7 +447,7 @@ def receipt(log, pack, *, scene_hour=None, high_shadows=False):
     missing = set(registered) - set(opened)
     require(not missing, f"IMG files not opened: {sorted(missing)}")
     if pack["tier"] == "shaders":
-        check_renderer(log, opened, pack.get("effect"), scene_hour=scene_hour, high_shadows=high_shadows)
+        check_renderer(log, opened, pack.get("effect"), scene_hour=scene_hour, high_shadows=high_shadows, size=size)
     else:
         require("[FF512]" not in log and not any(p.lower().endswith(".fxc") for p in opened),
                 "unexpected FF renderer in data-only take")

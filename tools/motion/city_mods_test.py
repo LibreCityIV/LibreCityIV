@@ -185,6 +185,12 @@ class Content(unittest.TestCase):
                "[FF512] post=121 depth=121 failed=0 clip=0.05 ratio=30000 tone=1 "
                "softness=3 unclamp=1 filter=1 tree=1 night=1\n")
         mods.check_renderer(log, opened)
+        mods.check_renderer(log, opened, size=(960,540))
+        mods.check_renderer(log.replace("960x540","1280x720"), opened, size=(1280,720))
+        for other in (log, log.replace("960x540","1280x720",1), log.replace("post 960","post 1280"),
+                      log+"[FF512] CE post 1280x720 depth=1\n"):
+            with self.assertRaises(ValueError):
+                mods.check_renderer(other, opened, size=(1280,720))
         with self.assertRaises(ValueError):
             mods.check_renderer(log, opened[:2])
         for bad in ("", log.split("[FF512] post=")[0], log.replace("tone=1", "tone=0"),

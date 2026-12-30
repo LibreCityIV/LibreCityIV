@@ -687,7 +687,7 @@ static void fold_pass953_step(struct fold_drive_call *d, uint64_t now, const flo
     int hour=14, weather=4;
 #ifdef GTA4_MAC_CITY
     const char *route=getenv("GTA4_MAC_CITY");
-    int avenue=pass953.actors && route && !strcmp(route,"avenue") &&
+    int avenue=pass953.actors && route && (!strcmp(route,"avenue") || !strcmp(route,"parked")) &&
                getenv("GTA4_MAC_DUEL") && getenv("GTA4_MAC_STREET");
     int rain=pass953.actors && route && (!strcmp(route,"rain") || !strcmp(route,"crossing") || avenue) &&
              getenv("GTA4_MAC_DUEL") && getenv("GTA4_MAC_STREET");
@@ -742,6 +742,12 @@ static void fold_pass953_step(struct fold_drive_call *d, uint64_t now, const flo
         s->next=now;
         if (s->hidden) {
             if (!FD0(IS_SCREEN_FADED_IN) || !FD(IS_PLAYER_CONTROL_ON,s->id)) return;
+#if defined(GTA4_MAC_FF512) && defined(GTA4_MAC_CITY)
+            if (getenv("GTA4_MAC_FF_METER")) {
+                unsigned left=gta4_ff_meter_view(0);
+                PASS953_LOG("street_meter ms=%u left=%u",rd32(GVA(0x01B035B4u)),left);
+            }
+#endif
             s->hidden=0;
         }
         if (pass953.activated || pass953.cam) {fold_drive_fail("street-camera");return;}
@@ -779,8 +785,8 @@ static void fold_pass953_step(struct fold_drive_call *d, uint64_t now, const flo
         pass953.random_density=rd32(GVA(0x019CFFACu));
         pass953.parked_density=rd32(GVA(0x019CFFB0u));
 #ifdef GTA4_MAC_CITY
-        /* Only the on-foot avenue uses the world's traffic. It never
-         * plays a vehicle recording or clears a lane for a staged car. */
+        /* Both visits to the avenue retain live traffic. Neither plays
+         * a vehicle recording or clears a lane to make room. */
         if (!avenue)
 #endif
         {
@@ -813,6 +819,15 @@ static void fold_pass953_step(struct fold_drive_call *d, uint64_t now, const flo
         if (!fold_drive_vacant(d,stand[0],stand[1],stand[2]-.9f,.6f,.6f)) return;
 #ifdef GTA4_MAC_CITY
         if (shelter && !shelter_visit(d)) {fold_drive_fail("shelter-visit");return;}
+        /* Settle the one parked car while the camera is still faded out.
+         * The normal visit checks its identity and driver again at reveal. */
+        if (avenue && !strcmp(route,"parked")) {
+            uint32_t ms=rd32(GVA(0x01B035B4u));
+            if (fold_parked_step(d,ms,0,0)!=0 || !fold_parked_handle) {
+                fold_drive_fail("parked-unavailable");return;
+            }
+            PASS953_LOG("parked_stage ms=%u",ms);
+        }
 #endif
         FD(SET_CHAR_COORDINATES_NO_OFFSET,ped,FD_F(stand[0]),FD_F(stand[1]),FD_F(stand[2]));
         FD(SET_CHAR_HEADING,ped,FD_F(45.f)); FD(SET_CAM_BEHIND_PED,ped);
@@ -835,10 +850,20 @@ static void fold_pass953_step(struct fold_drive_call *d, uint64_t now, const flo
 #endif
             FD(SET_CHAR_HEADING,ped,FD_F(heading));
             FD(SET_CAM_BEHIND_PED,ped);
+#if defined(GTA4_MAC_FF512) && defined(GTA4_MAC_CITY)
+            const char *meter=getenv("GTA4_MAC_FF_METER");
+            if (meter) {
+                if (!avenue || strcmp(meter,"1")) {fold_drive_fail("ff-meter");return;}
+                gta4_ff_meter_view(2);
+            }
+#endif
             FD(DO_SCREEN_FADE_IN_UNHACKED,500);
             pass953.since=rd32(GVA(0x01B035B4u));
             s->stage=FD_DRIVING; s->next=now; s->deadline=now+8000;
             PASS953_LOG("street ms=%u camera=game across=%d",pass953.since,duel.across);
+#ifdef GTA4_MAC_CITY
+            city_detail(pass953.since);
+#endif
             return;
         }
 #endif

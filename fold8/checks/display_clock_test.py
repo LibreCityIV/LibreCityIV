@@ -188,6 +188,44 @@ int main() { checkCalibration(); }
                            env={**os.environ, "GTA4_FOLD8_TURNIP": "1"})
 
     @unittest.skipUnless(os.getenv("FOLD8_ANDROID_DXVK"), "requires DXVK sources")
+    def test_present_uses_current_size_after_one_successful_lookup(self):
+        from audit.acquire import method
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            self.patched_android(root)
+            code = (root / "src/wsi/sdl2/wsi_window_sdl2.cpp").read_text()
+            test = r"""
+#include <atomic>
+#include <cassert>
+#include <cstdint>
+#include <cstring>
+unsigned lookups = 0, calls = 0;
+void size(uint32_t* w, uint32_t* h) {
+  ++calls;
+  *w = calls == 1 ? 2040 : 1540;
+  *h = calls == 1 ? 1540 : 2040;
+}
+void* gta4AndroidWindowSym(const char* name) {
+  assert(!std::strcmp(name, "gta4_android_get_window_size"));
+  return ++lookups == 1 ? nullptr : reinterpret_cast<void*>(&size);
+}
+""" + method(code, "static void gta4GetAndroidWindowSize(") + r"""
+int main() {
+  uint32_t w, h;
+  gta4GetAndroidWindowSize(&w, &h);
+  assert(w == 1920 && h == 1080 && !calls);
+  gta4GetAndroidWindowSize(&w, &h);
+  assert(w == 2040 && h == 1540);
+  gta4GetAndroidWindowSize(&w, &h);
+  assert(w == 1540 && h == 2040 && lookups == 2 && calls == 2);
+}
+"""
+            exe = root / "probe"
+            subprocess.run(["clang++", "-std=c++17", "-O2", "-x", "c++", "-", "-o", exe],
+                           input=test, text=True, check=True, timeout=30)
+            subprocess.run([exe], check=True, timeout=10)
+
+    @unittest.skipUnless(os.getenv("FOLD8_ANDROID_DXVK"), "requires DXVK sources")
     def test_acquire_retry_and_teardown(self):
         with tempfile.TemporaryDirectory(prefix="fold8-dxvk-") as work:
             code = self.patched_android(Path(work))

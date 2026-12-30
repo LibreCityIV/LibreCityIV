@@ -25,7 +25,9 @@ FLAGS = ["-arch", "arm64", "-std=c11", "-DGTA4_FOLD8_CE=1", "-fvisibility=hidden
 
 
 def build(src, out, jobs, opt, *, melee_dodge=False, duel=False, counter_fall=False, city=False, mods=False,
-          fusion=None):
+          fusion=None, emissive=False):
+    if emissive and not fusion:
+        raise ValueError("the emissive trial requires FusionFix")
     if out.is_relative_to(ROOT) or out.is_relative_to(src) or src.is_relative_to(out):
         raise ValueError("use a separate output directory outside the clone and the input directory")
     out.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -38,10 +40,11 @@ def build(src, out, jobs, opt, *, melee_dodge=False, duel=False, counter_fall=Fa
                              city=city, mods=mods)
         if fusion and (not mods or manifest["lowering"] != dict(promote_registers="precise", ordered_sse=True)):
             raise ValueError("FusionFix requires --mods and an ordered precise lift")
-        compile_library(src, out, jobs, opt, manifest, hooks, counter_fall=counter_fall, fusion=fusion)
+        compile_library(src, out, jobs, opt, manifest, hooks, counter_fall=counter_fall,
+                        fusion=fusion, emissive=emissive)
 
 
-def compile_library(src, out, jobs, opt, manifest, hooks, *, counter_fall=False, fusion=None):
+def compile_library(src, out, jobs, opt, manifest, hooks, *, counter_fall=False, fusion=None, emissive=False):
     chunks = src / "chunks"
     units = [chunks / name for name in (*generation.CHUNKS, generation.TABLE)]
     decls = chunks / generation.DECLS
@@ -70,7 +73,7 @@ def compile_library(src, out, jobs, opt, manifest, hooks, *, counter_fall=False,
     remapped = {}
     if fusion:
         import ff_stage
-        folder, ff_key = ff_stage.stage(fusion, chunks, out)
+        folder, ff_key = ff_stage.stage(fusion, chunks, out, emissive=emissive)
         if fall:
             from fold8.checks import counter_fall as cf
             owners_ff = {row[3] for row in json.loads((folder/"bindings.json").read_text())["sites"]}
@@ -88,7 +91,7 @@ def compile_library(src, out, jobs, opt, manifest, hooks, *, counter_fall=False,
             else:
                 inputs[unit.name] = sha(path)
             remapped[unit] = path
-        if len(remapped) != 32:
+        if len(remapped) != 32 + int(emissive):
             raise ValueError("unexpected number of FusionFix translations")
     objects = out / ("O" + opt)
     objects.mkdir(exist_ok=True)
@@ -181,7 +184,9 @@ if __name__ == "__main__":
     p.add_argument("--mods", action="store_true", help="add the optional CE IMG list hook to --city")
     p.add_argument("--fusion", nargs=3, type=Path, metavar=("SDK", "SOURCE", "GAME"),
                    help="bind the private FF 5.1.2 renderer to an ordered precise lift")
+    p.add_argument("--ff-emissive", action="store_true", help="include the optional FF emissive depth trial")
     p.add_argument("--counter-fall", action="store_true", help="test IV's episode-2 transition for the player's two KO B counters only")
     a = p.parse_args()
     build(a.lift.resolve(), a.out.resolve(), a.jobs, a.opt, melee_dodge=a.melee_dodge,
-          duel=a.duel, counter_fall=a.counter_fall, city=a.city, mods=a.mods, fusion=a.fusion)
+          duel=a.duel, counter_fall=a.counter_fall, city=a.city, mods=a.mods, fusion=a.fusion,
+          emissive=a.ff_emissive)
