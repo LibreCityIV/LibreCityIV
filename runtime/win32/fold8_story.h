@@ -18,6 +18,7 @@ static struct fold_story {
     uint32_t packet, intro, last, key;
     uint64_t since;
     float anchor[3];
+    float requested;
 } story;
 
 static int fold_story_marker(int dir, const char *bytes) {
@@ -48,6 +49,17 @@ static void fold_story_reset(void) {
     fold_story_neutral();
     if (story.added) gta4_input_set_pad_connected(0,0);
     story=(struct fold_story){0};
+}
+
+/* Both callers already checked the player handle. CE 014E1120 reads
+ * the current script task, or any task for -1. A mismatch returns 7
+ * through 0154BE30 and need not mean the actor is idle. */
+static uint32_t fold_story_status(struct fold_drive_call *d, uint32_t task) {
+    uint32_t info=fold_trip_player(fd_state.id), out=d->ctx+96;
+    if (!info || !fold_trip_readable(rd32(rd32(info+0x598)+0x224),0x2ef)) return UINT32_MAX;
+    wr32(out,UINT32_MAX);
+    FD(STORY_TASK,fd_state.ped,task,out);
+    return d->failed ? UINT32_MAX : rd32(out);
 }
 
 static uint32_t fold_story_instances(struct fold_drive_call *d) {
@@ -96,12 +108,7 @@ static void fold_story_release(struct fold_drive_call *d) {
         FD0(GET_MISSION_FLAG) || fold_story_instances(d) || !FD0(STORY_CUT_DONE) ||
         !FD(IS_PLAYER_CONTROL_ON,s->id) || !FD(DOES_CHAR_EXIST,s->ped) ||
         FD(IS_CHAR_DEAD,s->ped) || !FD(IS_CHAR_ON_FOOT,s->ped)) return;
-    uint32_t info=fold_trip_player(s->id);
-    if (!info || !fold_trip_readable(rd32(rd32(info+0x598)+0x224),0x2ef)) return;
-    uint32_t out=d->ctx+96;
-    wr32(out,UINT32_MAX);
-    FD(STORY_TASK,s->ped,0x1b,out);
-    if (!d->failed && rd32(out)<=1) FD(CLEAR_CHAR_TASKS,s->ped);
+    if (fold_story_status(d,0x1b)<=1) FD(CLEAR_CHAR_TASKS,s->ped);
 }
 
 static void fold_story_push(struct fold_drive_call *d, float x, float y) {
@@ -168,6 +175,7 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
         }
     }
     float dx=depot[0]-s->pos[0], dy=depot[1]-s->pos[1], distance=hypotf(dx,dy);
+    int renewed=0;
     if (story.phase==HOME) {
         if (fold_drive_distance(s->pos,home)>3.f) {fold_drive_fail("story-not-home");return;}
         if (!control || !FD0(IS_INTERIOR_SCENE) || FD(IS_CHAR_WAITING_FOR_WORLD_COLLISION,s->ped)) return;
@@ -181,7 +189,6 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
         s->deadline=now+145000;
         story.since=now;
         memcpy(story.anchor,s->pos,12);
-        FD(STORY_NAV,s->ped,FD_F(east[0]),FD_F(east[1]),FD_F(east[2]),3,140000,FD_F(.8f));
         story.phase=WALK;
     } else if (story.phase==WALK) {
         if (!control) {fold_drive_fail("story-control");return;}
@@ -191,7 +198,8 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
         }
         if (now-story.since>=12000) {fold_drive_fail("story-stuck");return;}
         if (distance<6.f) {fold_drive_fail("story-early");return;}
-        if (fold_drive_distance(s->pos,east)<2.f && !FD0(IS_INTERIOR_SCENE)) {
+        float remaining=fold_drive_distance(s->pos,east);
+        if (remaining<2.f && !FD0(IS_INTERIOR_SCENE)) {
             if (fold_drive_distance(s->pos,s->previous)<.06f) ++s->stable; else s->stable=0;
             if (s->stable>=5) {
                 story.phase=EAST;
@@ -199,6 +207,25 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
                 s->deadline=now+15000;
             }
         } else s->stable=0;
+        /* A street turn can take five seconds without gaining two
+         * metres. Retry once per real advance, never extend either
+         * the 12 s stuck timer or the original task's time budget. */
+        if (now-story.since>=6000 && s->assigned<story.since && remaining>=2.f &&
+            story.requested-remaining>=12.f && s->retries<4 && now-s->start<139000 &&
+            fold_drive_distance(s->previous,s->pos)<.06f && !FD0(IS_INTERIOR_SCENE) &&
+            !FD(IS_CHAR_WAITING_FOR_WORLD_COLLISION,s->ped)) {
+            uint32_t status=fold_story_status(d,0x1b);
+            uint32_t any=status==7 ? fold_story_status(d,UINT32_MAX) : status;
+            s->assigned=now;
+            renewed=status==1 || status==3 || (status==7 && (any==3 || any==7));
+            if (renewed) ++s->retries;
+#if defined(__ANDROID__)
+            __android_log_print(ANDROID_LOG_INFO,"FoldDrive",
+                "story walk ms=%llu task=%u any=%u left=%.2f gain=%.2f retry=%u",
+                (unsigned long long)(now-s->start),status,any,remaining,
+                story.requested-remaining,renewed ? s->retries : 0);
+#endif
+        }
     } else if (story.phase==EAST) {
         if (!control || fold_drive_distance(s->pos,east)>=2.f) {fold_drive_fail("story-moved");return;}
         if (s->story==STORY_NEAR) {
@@ -215,6 +242,11 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
             s->deadline=now+40000;
         } else if (distance<13.f) fold_story_push(d,dx,dy);
         else fold_drive_fail("story-direction");
+    }
+    if (story.phase==WALK && (now==s->start || renewed)) {
+        story.requested=fold_drive_distance(s->pos,east);
+        FD(STORY_NAV,s->ped,FD_F(east[0]),FD_F(east[1]),FD_F(east[2]),3,
+           140000-(uint32_t)(now-s->start),FD_F(.8f));
     }
     if (story.phase==WAIT_INTRO) {
         if (mission && count==1 && playing && cut>0 && cut<300000) {
@@ -238,7 +270,7 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
     char line[180], pos[64]=",,";
     if (control>=0) snprintf(pos,sizeof(pos),"%.3f,%.3f,%.3f",s->pos[0],s->pos[1],s->pos[2]);
     int n=snprintf(line,sizeof(line),"%s,%llu,%u,%s,%d,%u,%u,%u,%d,%d\n",
-                   names[story.phase],(unsigned long long)(now-s->start),s->frame,
+                   renewed ? "renew" : names[story.phase],(unsigned long long)(now-s->start),s->frame,
                    pos,control,mission,count,cut,pad.thumb_lx,pad.thumb_ly);
     if (n<=0 || n>=(int)sizeof(line) || write(s->csv,line,n)!=n) fold_drive_fail("csv-write");
     else ++s->observations;
