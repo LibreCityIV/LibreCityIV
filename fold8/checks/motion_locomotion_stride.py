@@ -510,7 +510,24 @@ def check(image, dll, memory, n, bind):
                 if move != 0x320C2C27 and not -.002*step < hand[1]-previous < .0001:
                     raise ValueError(f"unexpected offhand release at {age} ms")
                 previous = hand[1]
-    print("prepared forearm, early hit, opening block, jab, release and raised hand passed")
+        # A step under LT starts lowering the prepared hand. Carry its
+        # last visible angle into a zero-weight clip on the same target.
+        for move, lock, target in ((0xE015DF2B, 1, C), (0xC43CA0E8, 1, C),
+                                   (0x93EA53DB, 1, C), (0xE015DF2B, 0, C),
+                                   (0xE015DF2B, 1, C+4)):
+            dll.gta4_stride_guard(0, 0, 0, 0)
+            memory[PED+0x398:PED+0x39C] = words(C)
+            memory[MAT:MAT+64] = matrix(0, 0, 0)
+            for t in range(-48*step, 0, step):
+                dll.gta4_stride_approach(PED, 2000+t, 1)
+            memory[MAT:MAT+64] = matrix(0, 1.33*step*.001, 0)
+            dll.gta4_stride_approach(PED, 2000, lock)
+            raw = draw(True)
+            memory[PED+0x398:PED+0x39C] = words(target)
+            dll.gta4_stride_guard(PED, 2000+step, move, 4)
+            if draw(lock and target == C) != (raw if lock and target == C else mem[OUT]):
+                raise ValueError("lost the prepared hand in motion or carried it to another target")
+    print("prepared forearm, early hit, opening block, moving entry, jab, release and raised hand passed")
 
     # Release LT as the first walking step turns. Take the first three
     # speed intervals from city-stride-a1 and vary the heading separately.

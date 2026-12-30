@@ -96,7 +96,7 @@ typedef struct {
     Vec pos;
     float dx, dy, speed, braking, lean_x, lean_y;
     int flags, free_arms, brace, standing;
-    uint32_t approach_ms, still_ms, launch_ms;
+    uint32_t approach_ms, still_ms, launch_ms, target;
     float drive;
     uint32_t level_ms, step_ms;
     float step_x, step_y;
@@ -226,8 +226,9 @@ static uint64_t advance(Stride *s, Vec delta, uint32_t dt, float length, uint32_
     /* CE IS_PLAYER_TARGETTING_ANYTHING (015425D0). A lock can precede
      * the melee task by many ticks. Let the existing lean settle, without
      * opening the elbows again as the player comes to a fighting stance. */
-    const int locked = rd32(s->ped+0x398) != 0;
-    s->standing = rival && locked && speed < .5f;
+    const uint32_t locked = rd32(s->ped+0x398);
+    s->target = rival ? locked : 0;
+    s->standing = s->target && speed < .5f;
     if (locked) {
         /* Carry the preceding free run only through the first stop.
          * Discard it on a new heading, strafe or target switch. */
@@ -688,9 +689,11 @@ void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags) {
         if ((opening || low_hit) && (flags & GTA4_GUARD_ENTRY) && ped &&
                 walking.ped == ped && walking.skel &&
                 ms-walking.ms < 100 && range_ok(ped, 0x7b8, GTA4_PROT_READ) &&
-                rd32(ped+0x398) && render_skeleton(ped) == walking.skel) {
+                walking.target && rd32(ped+0x398) == walking.target &&
+                render_skeleton(ped) == walking.skel) {
             uint64_t last = __atomic_load_n(&published, __ATOMIC_RELAXED);
-            if (walking.standing && (last >> 32) == (walking.skel | ARMS) &&
+            /* A step under LT can leave the forearm partway down. */
+            if ((last >> 32) == (walking.skel | ARMS) &&
                     (last & (READY | 3u)) == (READY | OFFHAND)) {
                 /* Hold through the zero-weight entry. Jab and high block
                  * blend at 8/s. The low hit takes over at 1000/s. */
