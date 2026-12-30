@@ -4,6 +4,36 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-xyz-proof"></a>
+## 30 December 2026 · Eight High shadow cascades matched with packed positions
+
+Fold8 USB Lab3 `r4gate22`, private `4fcbe87` from [the position recorder](#lab-shadow-positions), APK SHA-256 `0fc25fde4e75418921dbcdf83dc4848004c57760087ee20a1f373d2cac5aec20`. High 2040×1540, Turnip, PS12, reserve, navigation wake, absolute sleep, profiler and `fold-gpu` set to `pack36`. No watch, R32 or Z24 shortcut. The game used the original draws and attachments. A private replay applied every state block in order. Only VS448 / PS156 zero-based indexed triangle lists with one 36-byte stream, frequency one, FLOAT3 POSITION0 at offset zero, verified full static uploads and bounded 16-bit indices could use stride 12. Copied from the first upload, with no second lock of the game buffers. Preserved indices and draw arguments.
+
+| Interpolated distance | Frame | All draws | Matching program and arguments | Matching layout | Packed | Packed triangles | Created buffers | Uploaded bytes |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 308.01 m | 3,417 | 1,859 | 1,485 | 1,211 | 1,137 | 537,080 | 306 | 3,144,540 |
+| 398.21 m | 3,769 | 1,773 | 1,431 | 1,137 | 1,069 | 397,202 | 316 | 2,527,944 |
+
+Zero mismatches across four 2048² R32F, depth and stencil comparisons per frame and each completed 4096×1024 R16F atlas. All four stripes varied in both atlases. The one-frame buffers never grew. Peak CPU storage for source data was 37,902,846 and 43,160,650 bytes respectively with no budget rejection. Two views establish local correctness only. The observer copies and reads back data. Measure separately with no replay or readback. The existing 1024 batch gate stays unchanged. Clean F10, profile and settings restored, peak 38.7 °C, status 0.
+
+<a id="lab-fragment-grid"></a>
+## 30 December 2026 · Nearby triangles change the High fragment count
+
+Fold8 USB Lab3, offscreen launcher `271dc03`, Graphics `04fe78c`, APK SHA-256 `62ad13702a3166d1afc9d6693741e16fc21e9a0fba04f0f8b3175444c9e4aeda`. Same Turnip, depth 24, discard controls, separate occlusion queries and guards as [the large triangles](#lab-fragment-work). No guest. `r4gate23` stopped after install before configuration or launch on an activity marker change. The installed package, profile, settings, original and reference 150 were verified before proceeding. `r4gate24` repeated the small control exactly.
+
+In `r4gate25` the indexed grid covered 2040×1540. A retains PS1232 discard and B removes it on opaque synthetic inputs. Both returned 3,427,200 fragment invocations for the front layer alone and when overlapping triangles were 3,571–7,140 positions apart in the list. At separation 11–20 the A–B–B–A counts were **5,140,452 / 3,427,200 / 3,427,200 / 5,140,800**. The A repeats differ by 348. At separation two both A counts were 5,140,800 and both B counts 3,427,200. Ordering refers to the submitted list. Hardware scheduling is unknown.
+
+The four opaque comparisons matched in all six planes with 3,141,600 passing samples. Reversing the layers produced 4,712,400 passing samples and the same output. Fade detected differences on every plane. First establish how often excess invocations occur in the game's original commands. No evidence yet for speed, power or applicability to other shaders. Both runs closed normally with unchanged profiles, restored settings, peak guard 37.9 °C and status 0.
+
+<a id="lab-mixer-proof"></a>
+## 30 December 2026 · The mixer matched on 4,257,664 live samples
+
+Fold8 USB Lab3 `r4gate21`, private `aa2e2d5`, APK SHA-256 `3ba1cea8cbf82e22007cc738d892ed9a53a4cc066b7745f4a40361ab1d08ab7b`. Same controls and training as [r4gate17](#lab-mixer-quarters). The original path alone wrote to the guest. The candidate checked the same input pairs without a second read. One worker made 1,228,910 calls. Checked 4,803 of the 1,222,106 length-512 calls and all 6,804 other calls. All positions, truncated indices, fractional terms and output bits matched. No overlap, clock failure or invalid input observed.
+
+Over the first 1,228,800 calls the worker consumed 14.250 s of CPU in 190.077 s of wall time including observation. This total cannot isolate the cost of interpolation or establish a reduction in process CPU. All 123 DMA reports had queue depth 8–10. Two stale pulls were already present at the first report, with no further increase, source stops or requested silence. Clean F10, profile and settings restored, peak guard 37.9 °C, status 0.
+
+The signed uninstrumented candidate and control passed 1,656 synthetic ARM64 cases including access order and widths. The reverse patch restored both files byte for byte and passed the overlap tests. Check a cold integrated run and continue to treat audible quality and session health separately.
+
 <a id="lab-fragment-work"></a>
 ## 30 December 2026 · The PS1232 invocation saving disappears at High extent
 
