@@ -11,6 +11,15 @@ The [timed control](#lab-lit-cost) skipped 403,741,100 of 564,081,797 submitted 
 
 Mac ARM64 only. Compared a range test and four-register NEON masks to the original mirror. State, valid and dirty bits and counters matched in 6,000 ASan/UBSan examples including aliases. With about 71% of registers unchanged, four-register calls with scattered changes took 5.40 ns for NEON and 5.31 ns for a range test against 4.25 ns for the original. Sixteen-register calls with whole-range repeats favored NEON at 8.98 vs 14.45 ns. Synthetic inputs do not establish the distribution on the phone. Keep the existing setter until the workload justifies bypassing an entire update or specializing long ranges.
 
+<a id="lab-mask-cross"></a>
+## 30 December 2026 · Changing the cascade bounds changes the selected geometry
+
+Host replay on [the two selection captures](#lab-mask-light). Graphics replayed both CE intersection kernels against 352 and 435 queries. All masks match. Of 254 keys with bit-identical geometry, 78 changed their mask. Within the linked geometry, 705 submissions preserved arguments and order per object. B added 479 after early rejection, 54 after zero intersection, 81 extra cascades, 320 in free or changed slots and one ambiguous query. A lost 284 submissions including lost cascades on shared objects. The +81 and −12 on existing keys account for the earlier net +69.
+
+Applying A's bounds to B's geometry drops 418 of 1,639 linked main-list submissions including 221 of 479 early rejections. Adding newly accepted cascades on known objects gives a model delta of −406 draws and −122,176 triangles. The reverse gives +123 draws. This omits unknown geometry and changes the camera fit along with the sun. Using each frame's submitted bank instead of its selection bank changed two previously empty masks in A, none on the main path in B. All observed submitted cascades pass their own final fit. No evidence that stale masks explain the increase.
+
+Keep the game lists. Before a tighter bound can save a draw, verify the live mesh, effective transform and shader, including deformation and side effects. A sphere around a nominal center is insufficient proof.
+
 <a id="lab-mask-light"></a>
 ## 30 December 2026 · The forced clock does not hold the sun still
 
