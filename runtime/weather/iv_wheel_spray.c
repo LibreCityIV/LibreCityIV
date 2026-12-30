@@ -53,8 +53,12 @@ static float at_vent(uint32_t position, uint32_t now) {
     return 0;
 }
 
-static void pass_vent(uint32_t wheel, float speed, float wet) {
-    if (!(speed > .25f && speed <= 1 && wet > 0 && wet <= 1)) return;
+static void pass_vent(uint32_t wheel, float speed, float wet, float scale) {
+    /* IV reports 1 at 12 m/s for hard roads, but at 8 m/s in a puddle.
+     * Keep the same 3 m/s threshold when a tyre crosses the boundary. */
+    float mps = speed * scale;
+    if (!(mps > 3 && speed <= 1 && wet > 0 && wet <= 1)) return;
+    float strength = wet * fminf(1, (mps-3)*(1.f/6));
     uint32_t now = rd32(GVA(0x01B035B4u));
     float x = rdf32(wheel+0x90), y = rdf32(wheel+0x94), z = rdf32(wheel+0x98);
     for (unsigned i = 0; i < VENTS; i++) {
@@ -64,7 +68,7 @@ static void pass_vent(uint32_t wheel, float speed, float wet) {
         /* Ellipsoid with 2 m reach on the road and 0.5 m vertically.
          * Take the strongest tyre instead of stacking repeated calls. */
         float near = 1 - .25f*(dx*dx + dy*dy) - 4*dz*dz;
-        float kick = near * wet * fminf(1, (speed-.25f)*2);
+        float kick = near * strength;
         if (kick > 0 && kick > impulse(v, now)) {
             v->peak = kick;
             v->hit = now;
@@ -158,15 +162,18 @@ void __wrap_L_00F97490(CPU *c) {
         rd32(rd32(c->ebp + 0x14) + 0x3c) == 0xE82A4583u && /* wheel_disp_hard_w */
         !rd8(GVA(0x01B6923Cu))) {
         float speed = rdf32(c->esp + 8), wet = rdf32(c->ebp + 0x1c);
-        if (wake) pass_vent(c->edi, speed, wet);
+        if (wake) pass_vent(c->edi, speed, wet, 12);
         if (enabled) deflect(c->ecx + 0x120, speed, wet, 0);
-    } else if (enabled && pc == 0x015E4CD2u &&
+    } else if (pc == 0x015E4CD2u &&
                rd32(c->ebp + 4) == 0x0145FDBCu && rd8(c->ebp + 0x24) &&
                rd32(rd32(c->ebp + 0x14) + 0x2c) == 0xB6D8885Au && /* wheel_friction_water */
                !rd8(GVA(0x01B6923Cu))) {
         unsigned material = rd8(c->edi + 0xd8);
-        if (material == 96 || material == 97)
-            deflect(c->ecx + 0x120, rdf32(c->esp + 8), rdf32(c->ebp + 0x1c), 1);
+        if (material == 96 || material == 97) {
+            float speed = rdf32(c->esp + 8), wet = rdf32(c->ebp + 0x1c);
+            if (wake) pass_vent(c->edi, speed, wet, 8);
+            if (enabled) deflect(c->ecx + 0x120, speed, wet, 1);
+        }
     }
     __real_L_00F97490(c);
 }
