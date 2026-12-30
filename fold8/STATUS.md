@@ -11,6 +11,16 @@ The [timed control](#lab-lit-cost) skipped 403,741,100 of 564,081,797 submitted 
 
 Mac ARM64 only. Compared a range test and four-register NEON masks to the original mirror. State, valid and dirty bits and counters matched in 6,000 ASan/UBSan examples including aliases. With about 71% of registers unchanged, four-register calls with scattered changes took 5.40 ns for NEON and 5.31 ns for a range test against 4.25 ns for the original. Sixteen-register calls with whole-range repeats favored NEON at 8.98 vs 14.45 ns. Synthetic inputs do not establish the distribution on the phone. Keep the existing setter until the workload justifies bypassing an entire update or specializing long ranges.
 
+<a id="lab-nav-witness"></a>
+## 30 December 2026 · Identify the navigation lock at the time Main waits
+
+Fold8 USB Lab, `0c03c1d` on [the integrated candidate](#lab-joint-hit) with Performance `ac2bc78` and Runtime `57d9b42`, APK SHA-256 `7ec8a2dd9b6ae332e7ff4b65cc259bae6716598361e5cf7525a4f94e3879555b`. Main IV, High, Clip Capture off, PS12, R32, Turnip, 60 Hz layer, sleep, reserve, copied slot. Retain the longest 16 real waits at exit. Only interrupt the [navigation delay](#lab-nav-signal) during contention on `02048FA4`. Keep both locks, cancellation and search. No change to generic Win32 waits. Native checks, TSan and ASan/UBSan on the host, 72 quick, 757/760 extended with three private skips. Each 190 s drive includes a 170 s sample, scheduler, switch stacks for Main and 2017, SurfaceFlinger and GPU clocks.
+
+* A `r3trace30`, off. Live SKIN 34.3 → 40.3 °C, status 1. 1,133 m. 103 search delays, one contention. At +69.126 s Main waited **0.112 ms** for the first lock from `015B3E79` in the grid load. No overlapping search delay. Nearby displays 33.33 ms. Of 5,101 intervals, p99 37.50 ms, one 50 ms interval at display index 4,288, far from that wait. Request +27.28, Queue +25.92, ready +37.03, latch +42.31 ms from the prior display. Next 16.67 ms. Command-thread direct reclaim peak 1.04 ms.
+* B `r3trace31`, on. Live SKIN 32.0 → 40.2 °C, status 1. 942 m. 72 search delays, one bypass. At +118.259 s, same lock and caller. Worker 2017, one delay, 13.49 µs overlap in a **72.19 µs** Main wait. Switch stack through `015B3E30` and `015B3E60` into EnterCriticalSection, next Present 5,276. Nearby displays 33.33 ms. 5,101 intervals, p99 33.33 ms, maximum 37.50 ms. Command-thread direct reclaim peak 2.32 ms.
+
+Both 30.00 FPS. No skipped, repeated or failed Presents. Audio counts stayed at four and seven respectively. Both exits, copied slots, settings, original trial, old Lab and reference 150 verified. The targeted wake operated on the intended path. Neither run reproduced the long waits on [24](#lab-separate-use) or [27](#lab-high-clear). Different starts and traffic. No causal estimate of avoided stalls or heat. Carry the witness into a useful long drive instead of repeating short drives for a rare event.
+
 <a id="lab-z-known"></a>
 ## 30 December 2026 · Preserve known stencil values without a separate depth read
 
