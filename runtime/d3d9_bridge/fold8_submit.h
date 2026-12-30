@@ -327,7 +327,7 @@ public:
             mode = Mode::Pack;
             request = std::string(root) + "/fold-measure";
             active.store(true, std::memory_order_release);
-            __android_log_print(ANDROID_LOG_INFO, "FoldPackProof", "armed");
+            __android_log_print(ANDROID_LOG_INFO, "FoldPackProof", "armed mode=pack36");
             return;
         }
 #endif
