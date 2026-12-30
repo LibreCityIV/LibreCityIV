@@ -11,6 +11,15 @@ The [timed control](#lab-lit-cost) skipped 403,741,100 of 564,081,797 submitted 
 
 Mac ARM64 only. Compared a range test and four-register NEON masks to the original mirror. State, valid and dirty bits and counters matched in 6,000 ASan/UBSan examples including aliases. With about 71% of registers unchanged, four-register calls with scattered changes took 5.40 ns for NEON and 5.31 ns for a range test against 4.25 ns for the original. Sixteen-register calls with whole-range repeats favored NEON at 8.98 vs 14.45 ns. Synthetic inputs do not establish the distribution on the phone. Keep the existing setter until the workload justifies bypassing an entire update or specializing long ranges.
 
+<a id="lab-sz-checks"></a>
+## 30 December 2026 · Pause and impact on the integrated High build
+
+Same [Fold8 USB Lab build](#lab-sz-road) `91426cd`, `e3d84b353286b52906bf30397485fb06d5a9b8113c16a91a8095705ee60c9dd0`. Main IV, 2040×1540 High, Clip Capture off, PS12, R32, known stencil, navigation wake, Turnip, 60 Hz layer, sleep, reserve, separate training, copied save. No readback. Original trial, old Lab and reference 150 unchanged. Both runs ended cleanly with unchanged settings and slots.
+
+* **Paused in the apartment.** `r3sz03`, live startup 35.0 °C, peak guard 37.9 °C, max status 0. One pause and one resume, complete Present series. 307 layer updates in 10.26 s before, zero in 30.63 s paused, 307 in 10.25 s after. Process CPU 748→76→735 ms/s. GPU activity 71.13→0.02→71.21%. First recorded display 55.30 ms after the resume edge, worst subsequent gap 50 ms including transition. DMA reported six underruns before pause and still six after. No subjective audio verdict.
+* **Impact.** `r3sz04`, 33.3 °C at startup, peak guard 37.9 °C, max status 0. The [paired contact check](#lab-joint-hit) accepted one touch in 450 polls. Contact at 262 vs 263 game ms, 4.45 m, approach 20.96 m/s, speed loss 20.72 m/s, both cars lost 64 health. Nine other vehicles vs seven. 510 intervals, 30 FPS, max 37.50 ms, 7.149 GPU Mcycles per display. This is a functional check.
+* **Follow-up on [the lost car](#lab-sz-heat).** Benchmarks found a stop at 1,170.4 s before occupancy failed at 1,176.0 s. The AI retry needs 26 seconds. All 601 Presents in the last 20 s succeeded. The CE flag and vehicle pointer can disagree with the driver slot. Preserve the failure and the original route. If it recurs, distinguish loss of control from a real exit before cleanup.
+
 <a id="lab-gather-proof"></a>
 ## 30 December 2026 · A single gather reproduced the four shadow samples in the parked check
 
