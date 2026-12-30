@@ -40,8 +40,12 @@ compatibility patches to dxvk-native 3.2.0 (commit 19ed75f):
      src/d3d9/d3d9_device.cpp, src/dxvk/dxvk_shader_cache.cpp:
      Avoid emitting `OpImageSampleDref*` on color-or-depth D3D9 samplers on macOS Metal so
      SPIRV-Cross keeps `texture2d<float>` instead of promoting every D3D9 texture to single-channel
-     `depth2d<float>`. Perform `reference <= sampledDepth` in shader ALU and bump shader cache
+      `depth2d<float>`. Perform `reference <= sampledDepth` in shader ALU and bump shader cache
      version string.
+
+  9. Use dummy vertex and index buffers where null descriptors are unsupported.
+ 10. Only request physical addressing in translated Metal shaders that use
+     physical pointers. See MoltenVK #2876 and the street test in the log.
 
 Zero effect on Linux x86_64, Android, or Windows builds.
 """
@@ -1210,6 +1214,70 @@ def main() -> int:
                 "#endif\n"
                 "      }",
             ),
+        ],
+    )
+
+    # d3d9_options.cpp includes this header first. Apple's current cmath
+    # doesn't provide the unqualified size_t used by CACHE_LINE_SIZE.
+    patch_file(
+        dxvk_root / "src/util/util_math.h",
+        "GTA4_MACOS_SIZE_T",
+        [
+            (
+                "#include <cmath>",
+                "#include <cmath>\n"
+                "#if defined(__APPLE__) /* GTA4_MACOS_SIZE_T */\n"
+                "#include <stddef.h>\n"
+                "#endif",
+            ),
+        ],
+    )
+
+    # 10. MoltenVK 1.4.2 binds every live addressable buffer for shaders
+    # declaring this capability. Even a legal free of an unused DXVK chunk
+    # can then invalidate an unrelated Metal submission (KhronosGroup/MoltenVK
+    # issue 2876). Choose the addressing model after all pointer declarations
+    # are known. Keep physical addressing intact for modules that need it.
+    patch_file(
+        dxvk_root / "subprojects/dxbc-spirv/spirv/spirv_builder.cpp",
+        "GTA4_MACOS_SPIRV_ADDRESSES",
+        [
+            (
+                "  emitMemoryModel();\n}",
+                "#if !defined(__APPLE__)\n"
+                "  emitMemoryModel();\n"
+                "#endif\n}",
+            ),
+            (
+                "  finalize();\n}",
+                "  finalize();\n"
+                "#if defined(__APPLE__)\n"
+                "  emitMemoryModel();\n"
+                "#endif\n}",
+            ),
+            (
+                "  enableCapability(spv::CapabilityPhysicalStorageBufferAddresses);",
+                "#if defined(__APPLE__) /* GTA4_MACOS_SPIRV_ADDRESSES */\n"
+                "  if (std::none_of(m_ptrTypes.begin(), m_ptrTypes.end(), [](const auto& ptr) {\n"
+                "        return ptr.first.storageClass == spv::StorageClassPhysicalStorageBuffer;\n"
+                "      })) {\n"
+                "    enableCapability(spv::CapabilityVulkanMemoryModel);\n"
+                "    pushOp(m_memoryModel, spv::OpMemoryModel,\n"
+                "      spv::AddressingModelLogical, spv::MemoryModelVulkan);\n"
+                "    return;\n"
+                "  }\n"
+                "#endif\n"
+                "  enableCapability(spv::CapabilityPhysicalStorageBufferAddresses);",
+            ),
+        ],
+    )
+    # The patcher can also be rerun on an earlier Mac source tree.
+    patch_file(
+        dxvk_root / "src/dxvk/dxvk_shader_cache.cpp",
+        "-macos-nodref1-ptr1",
+        [
+            ('"-macos-nodref1";', '"-macos-nodref1-ptr1";'),
+            ('"-macos-nodref1"))', '"-macos-nodref1-ptr1"))'),
         ],
     )
 

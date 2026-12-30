@@ -564,9 +564,10 @@ def parked_result(events, start, end, hands_on, block_drive=None):
         if block_drive == "cabin":
             tuned = next((r["ms"] for r in radio if r["ms"] > gas["ms"] and
                           r["station"] != radio[0]["station"]), None)
-            hold, field = (key,"x") if key else (pov,"left")
+            hold, field = (key,"x") if key else (pov,"down" if pov and "down" in pov[0] else "left")
             bench.require(not (key and pov) and tuned is not None and
-                          [r[field] for r in hold] == ["1","0"] and hold[0]["ms"] == tuned and
+                          all(len({"x","left","down"}.intersection(r)) == 1 for r in hold) and
+                          [r.get(field) for r in hold] == ["1","0"] and hold[0]["ms"] == tuned and
                           1650 <= hold[1]["ms"]-tuned < 1800 and
                           radio and enter["ms"] < radio[0]["ms"] <= seat["ms"] and
                           radio[-1]["ms"] == out["ms"] and
@@ -581,7 +582,7 @@ def parked_result(events, start, end, hands_on, block_drive=None):
 
 
 def city_result(events, street, name, mode, *, hands_on=False, sunset=False, display_glass=False,
-                roam_minutes=0, ff_emissive=False, ff_meter=False, block_drive=None):
+                roam_minutes=0, ff_emissive=False, ff_meter=False, block_drive=None, clearing=None):
     bench.require(not roam_minutes or (hands_on and name == "avenue" and roam_minutes in (1,5,15)),
                   "free drive requires a playable avenue")
     bench.require(display_glass == bool(events.get("dukes_display")) and
@@ -603,7 +604,10 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False, dis
         ripple, = events["ripple_start"]
         motion, = events["getup_start"]
         actual = [weather["gusts"], weather["reflections"], ripple["enabled"], motion["enabled"]]
-        bench.require(actual == [str(int(bool(mode & bit))) for bit in (1, 16, 16, 0)],
+        expected = [str(int(bool(mode & bit))) for bit in (1, 16, 16, 0)]
+        if clearing == "fade":
+            expected[1] = "2"
+        bench.require(actual == expected,
                       "rain profile mismatch")
     else:
         iv_trial.startup(events, "stock")
@@ -637,6 +641,20 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False, dis
                   "unexpected skin changes")
     summary = dict(elapsed_ms=duration, palettes=moves, sign_contacts=len(events.get("sign_touch", [])),
                    detached=bool(events.get("sign_release")), departed=bool(events.get("sign_departed")))
+    bench.require(bool(events.get("clearing")) == bool(clearing), "missing or unexpected weather transition")
+    if clearing:
+        import scenes
+        bench.require(name == "avenue" and street == "along" and clearing in ("stock","fade"),
+                      "wrong clearing scene")
+        summary["clearing"] = scenes.clearing(events,start["ms"],end["ms"],clearing=="fade")
+        if not hands_on:
+            samples = events["city_pos"]
+            bench.require(samples and samples[0]["ms"] == start["ms"] and
+                          0 <= end["ms"]-samples[-1]["ms"] < 300 and
+                          all(0 < b["ms"]-a["ms"] < 300 for a,b in zip(samples,samples[1:])) and
+                          all(r["foot"] == "1" and math.hypot(float(r["x"])-1272.,
+                              float(r["y"])-32.5) <= .05 for r in samples),
+                          "moved away from the clearing comparison point")
     meter = events.get("street_meter", [])
     views = events.get("meter_view", [])
     bench.require(bool(meter) == bool(views) == ff_meter, "unexpected or missing FF view reset")
@@ -902,8 +920,8 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False, dis
     return summary
 
 
-MUTUAL, INTERRUPTED, FIRST_HIT = 16, 32, 64
-EDGES = MUTUAL | INTERRUPTED | FIRST_HIT
+MUTUAL, INTERRUPTED, FIRST_HIT, COMBO = 16, 32, 64, 128
+EDGES = MUTUAL | INTERRUPTED | FIRST_HIT | COMBO
 
 
 def check_trades(events, guard_motion):
@@ -916,6 +934,7 @@ def check_trades(events, guard_motion):
              "31f6bfed,ec7d2427": ("94a590b3", "41b7e5cd")}
     interrupted = {"9c896fef,f8ca225d": "027479ca", "027479ca,e7ed0493": "bfeb0ffb",
                    "bfeb0ffb,ec7d2427": "94a590b3", "41b7e5cd,220ddb00": "c9a8d740"}
+    combo = {"c4cf6699,bfeb0ffb":"94a590b3", "ec87d52a,41b7e5cd":"c9a8d740"}
     live = {r["ms"] for r in events["duel_guard"] if r["live"] == "1" and r.get("approach","0") == "0"}
     samples = events["duel"]
     eligible = {}
@@ -942,6 +961,11 @@ def check_trades(events, guard_motion):
             continue
         h, k = map(int, hit["hp"].split(","))
         a, b = map(int, before["hp"].split(","))
+        if (guard_motion & COMBO and h == a and h > 99 and 125 <= k < b
+                and hit["moves"] in combo and hit["lock"] == "1" and hit["fight"] == "11"
+                and 0 <= float(hit["d"]) < 3):
+            eligible[t] = (after["ms"], (None, combo[hit["moves"]]))
+            continue
         if not (99 < h < a and 99 < k <= b):
             continue
         if k < b and guard_motion & MUTUAL and hit["moves"] in moves:
@@ -1000,23 +1024,26 @@ def check_view(events, street, opponent, hold_lock=False, guard_motion=0, run_in
 
 def player_preview(paths, out, size, street, opponent, guard_motion=0, *, city=None, mode=None, sunset=False,
                    run_in=False, display_glass=False, sleeve=False, roam_minutes=0, ff_emissive=False,
-                   ff_meter=False):
+                   ff_meter=False, clearing=None):
     """Keep SDL input. No video, mix recording or scheduled player actions."""
     env = dict(os.environ, GTA4_MAC_WATCH="1")
     for k in ("GTA4_MAC_FD", "DXVK_CONFIG", "DXVK_CONFIG_FILE", "DXVK_HUD", "DXVK_FILTER_DEVICE_NAME"):
         env.pop(k, None)
     command = [paths["host"], paths["game"], out, paths["vk"], *map(str, size)]
-    with (out/"main.log").open("xb") as log, subprocess.Popen(
+    with (out/"main.log").open("x+b", buffering=0) as log, subprocess.Popen(
             command, env=env, stdout=log, stderr=log) as child:
         end = time.monotonic()+325+60*roam_minutes
+        position = 0
         try:
             while child.poll() is None and not (out/"fold-pass953.result").exists():
                 if (out.parent/"stop").exists() or (out/"stop").exists():
                     break
+                position = bench.check_graphics(log, position)
                 bench.require(time.monotonic() < end, "guest timeout")
                 time.sleep(.25)
         finally:
             bench.stop(child,out)
+        bench.check_graphics(log, position)
     bench.require(child.returncode == 0, f"guest exit {child.returncode}")
     result = out/"fold-pass953.result"
     if not result.is_file():
@@ -1028,7 +1055,7 @@ def player_preview(paths, out, size, street, opponent, guard_motion=0, *, city=N
         return dict(status="played", observed=city_result(events, street, city, mode,
                                                          hands_on=True, sunset=sunset, display_glass=display_glass,
                                                          roam_minutes=roam_minutes, ff_emissive=ff_emissive,
-                                                         ff_meter=ff_meter))
+                                                         ff_meter=ff_meter, clearing=clearing))
     check_view(events, street, opponent, guard_motion=guard_motion, run_in=run_in, sleeve=sleeve)
     bench.require(len(events["duel_play"]) == 1 and not events["duel_key"],
                   "expected the player to control the fight")
@@ -1069,7 +1096,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         hold_lock=False, guard_motion=0, layer=None, mod_pack=None, watch=None, sunset=False,
         hands_on=False, run_in=False, scene_clock=False, high_shadows=False, foot_frames=False, ff_emissive=False,
         display_glass=False, arm_frames=False, sleeve=False, roam_minutes=0, ff_meter=False, block_drive=None,
-        street_height=None, street_detail=None):
+        street_height=None, street_detail=None, clearing=None):
     size = view_size(street,street_height)
     bench.require(street_detail is None or (street and layer and street_detail in STREET_DETAIL),
                   "material controls require a street comparison")
@@ -1092,6 +1119,10 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     bench.require(drill != "play" or (street and not wave), "use --input play with --street and no --wave")
     bench.require(not run_in or drill == "play", "use --run-in only with --input play")
     city = drill in CITY_LIMITS
+    bench.require(not clearing or (clearing in ("stock","fade") and drill == "avenue" and
+                  street == "along" and layer and not scene_clock and not sunset and
+                  (not hands_on or roam_minutes in (5,15))),
+                  "clearing requires an avenue along the street with the running clock, or 5/15 minutes of play")
     bench.require(not sleeve or (street and not city and layer in ("experimental", "remake") and
                   " T _gta4_stride_sleeve\n" in symbols),
                   "sleeve repair requires an experimental street fight on a city host")
@@ -1114,7 +1145,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     bench.require(not sunset or drill in ("sign", "stride", "shelter", "dukes", "hydrant"), "use --sunset for a dry street")
     bench.require(not hold_lock or (street and drill != "play" and not city),
                   "hold LT only in a scripted street fight")
-    bench.require(not guard_motion or (guard_motion in range(1,128) and street and not city and
+    bench.require(not guard_motion or (guard_motion in range(1,256) and street and not city and
+                  (not guard_motion & COMBO or " T _gta4_stride_combo_hit\n" in symbols) and
                   (not guard_motion & FIRST_HIT or " T _gta4_stride_entry_hit\n" in symbols) and
                   (not guard_motion & EDGES or (" T _gta4_stride_trade_start\n" in symbols and
                                              " T ___wrap_"+RECEIVE+"\n" in symbols)) and
@@ -1156,7 +1188,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
                                                    "GTA4_MAC_FF_EMISSIVE", "GTA4_MAC_FF_METER", "GTA4_MAC_BLOCK_DRIVE",
                                                    "GTA4_MAC_FOOT_TRACE", "GTA4_MAC_DISPLAY_GLASS",
                                                    "GTA4_MAC_WATCH_PROP", "GTA4_MAC_ARM_FRAMES",
-                                                   "GTA4_MAC_SLEEVE", "GTA4_MAC_ROAM_MINUTES")),
+                                                   "GTA4_MAC_SLEEVE", "GTA4_MAC_ROAM_MINUTES",
+                                                   "GTA4_MAC_CLEARING")),
                   "choose street options on the command line")
     if watch is not None:
         city_mods.watch_name(watch)
@@ -1169,7 +1202,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         mode != "stock" or dodge or same_sample or left_only or guard_motion or sleeve)
     if drill == "dukes" and city_mode in (1,4,8,16):
         changes = display_glass  # same loose brick or recorded input in the controls
-    pack = city_mods.layer_inputs(layer, mod_pack, changes)
+    pack = city_mods.layer_inputs(layer, mod_pack, changes or clearing == "fade")
     bench.require(not ff_emissive or (city and pack and pack["tier"] == "shaders" and
                   " T _gta4_ff_emissive_depth\n" in symbols),
                   "use an --ff-emissive lift with a FusionFix street and its shaders")
@@ -1198,6 +1231,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     inputs.update(street=street, opponent=opponent, wave=wave, left_only=left_only)
     if street_detail:
         inputs["street_detail"] = street_detail
+    if clearing:
+        inputs["clearing"] = clearing
     inputs.update(hold_lock=hold_lock, guard_motion=guard_motion, run_in=run_in)
     if layer:
         inputs.update(layer=layer, pack=pack)
@@ -1255,6 +1290,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         environment["GTA4_MAC_SLEEVE"] = "1"
     if roam_minutes:
         environment["GTA4_MAC_ROAM_MINUTES"] = str(roam_minutes)
+    if clearing:
+        environment["GTA4_MAC_CLEARING"] = clearing
     if foot_frames:
         environment["GTA4_MAC_FOOT_TRACE"] = "1"
     if display_glass:
@@ -1285,7 +1322,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
             result = player_preview(paths,out,size,street,opponent,guard_motion,
                                     city=drill if city else None, mode=city_mode, sunset=sunset, run_in=run_in,
                                     display_glass=display_glass, sleeve=sleeve, roam_minutes=roam_minutes,
-                                    ff_emissive=ff_emissive, ff_meter=ff_meter)
+                                    ff_emissive=ff_emissive, ff_meter=ff_meter, clearing=clearing)
             if layer and result["status"] == "played":
                 log = (out/"main.log").read_text(errors="replace")
                 meta["opened"] = city_mods.receipt(log, pack, size=size, **settings)
@@ -1305,7 +1342,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         if city:
             summary = city_result(events, street, drill, city_mode, sunset=sunset,
                                   display_glass=display_glass, ff_emissive=ff_emissive, ff_meter=ff_meter,
-                                  block_drive=block_drive)
+                                  block_drive=block_drive, clearing=clearing)
             if "GTA4_MAC_WATCH_PROP" in environment:
                 summary["placements"] = street_props(events, watch)
             if drill == "puddle":
@@ -1325,7 +1362,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
             check_view(events, street, opponent, hold_lock, guard_motion, sleeve=sleeve)
             if sleeve:
                 summary["sleeve_repairs"] = len(events.get("duel_sleeve", []))
-            if drill in ("exchange","read-left"):
+            if drill in ("exchange","read-left","read-chain"):
                 summary["watch"] = exchange_watch(events, hold_lock)
             if arm_frames:
                 summary["arm_frames"] = len({r["host_frame"] for r in events.get("duel_arm", [])})
@@ -1374,6 +1411,8 @@ if __name__ == "__main__":
     p.add_argument("--watch-member", help="observe one CE archive member at both ends of a city take")
     p.add_argument("--sunset", action="store_true", help="sunny 17:49 control for a dry street")
     p.add_argument("--scene-clock", action="store_true", help="use CE forced time for FF weather too")
+    p.add_argument("--clearing", choices=("stock","fade"),
+                   help="let the 21:49 rain end on IV's clock, standing still unless playing manually")
     p.add_argument("--ff-emissive", action="store_true", help="use FF's emissive depth rule during the street")
     p.add_argument("--ff-meter", action="store_true", help="measure the new view twice during the initial FF fade")
     p.add_argument("--block-drive", choices=("wait","lights","cabin"),
@@ -1391,7 +1430,7 @@ if __name__ == "__main__":
     p.add_argument("--after-block", action="store_true", help="enable player replies in the action table")
     p.add_argument("--profile", choices=["stock", *guard.TABLES, *guard.SLIP_HOOK],
                    help="one table, replaces --guard/--after-block")
-    p.add_argument("--input", choices=("early", "close", "counter", "read", "read-jab", "read-left",
+    p.add_argument("--input", choices=("early", "close", "counter", "read", "read-jab", "read-chain", "read-left",
                                        "read-right", "reply", "release", "release-y", "feint", "exchange",
                                        "play", *CITY_LIMITS), default="close", help="play gives control to the player in a visible window")
     p.add_argument("--city-mode", type=int, help="stride bits 1 stop, 2 curb, 4 turn, 8 breathing, 16 arms. "
@@ -1415,16 +1454,16 @@ if __name__ == "__main__":
     p.add_argument("--left-only", action="store_true", help="keep stock physics for the right KO B")
     p.add_argument("--hold-lock", action="store_true", help="keep the scripted LT down during the fall")
     p.add_argument("--run-in", action="store_true", help="start a playable duel 5.2 metres apart")
-    p.add_argument("--guard-motion", type=int, choices=range(128), default=0, metavar="0..127",
+    p.add_argument("--guard-motion", type=int, choices=range(256), default=0, metavar="0..255",
                    help="recoil (1), dodge (2), approach (4), jab (8), mutual hits (16), "
-                        "interruptions (32), first hit or shove (64) or their sum")
+                        "interruptions (32), first hit or shove (64), hook to uppercut (128) or their sum")
     p.add_argument("--adaptive", action="store_true", help="use recent intervals in the Mac reply trial")
     args = p.parse_args()
     try:
         observed = run(json.loads(args.config.read_text()), args.host, args.out,
                        args.guard, args.input, args.after_block, args.profile, adaptive=args.adaptive,
                        street=args.street, street_height=args.street_height, street_detail=args.street_detail,
-                       opponent=args.opponent,
+                       opponent=args.opponent, clearing=args.clearing,
                        wave=args.wave, left_only=args.left_only,
                        city_mode=args.city_mode, hold_lock=args.hold_lock, guard_motion=args.guard_motion,
                        layer=args.layer, mod_pack=args.mod_pack, watch=args.watch_member, sunset=args.sunset,

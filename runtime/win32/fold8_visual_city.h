@@ -28,7 +28,7 @@ static void city_usage(uint32_t ms) {
 enum { CITY_STRIDE=1, CITY_SIGN=2, CITY_RAIN=3, CITY_SHELTER=4, CITY_DUKES=5, CITY_CROSSING=6,
        CITY_AVENUE=7, CITY_PUDDLE=8, CITY_HYDRANT=9, CITY_PARKED=10 };
 static struct fold_city {
-    int scene, mode, run, task, play;
+    int scene, mode, run, task, play, clearing;
     unsigned commands, island_cap, island_event, pad_stage;
     uint32_t island_ms;
     uint32_t began, previous, usage, roam_ms;
@@ -390,7 +390,15 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
             parked.block=!strcmp(block,"cabin") ? 3 : !strcmp(block,"lights") ? 2 : 1;
             PASS953_LOG("parked_block ms=%u option=%s",ms,block);
         }
-        s->deadline=now+(city.roam_ms ? city.roam_ms+180000 : city.play ? 90000 :
+        const char *sky=getenv("GTA4_MAC_CLEARING");
+        if (sky) {
+            if (city.scene!=CITY_AVENUE || duel.across || (city.play && city.roam_ms<300000) ||
+                (strcmp(sky,"stock") && strcmp(sky,"fade"))) {
+                fold_drive_fail("city-clearing");return;
+            }
+            city.clearing=1;
+        }
+        s->deadline=now+(city.roam_ms ? city.roam_ms+180000 : city.clearing ? 190000 : city.play ? 90000 :
                          parked.block ? 46000 : 36000);
         if (!city.roam_ms) {
             duel.weapon=fold_drive_out(d,FD_GET_CURRENT_CHAR_WEAPON,s->ped);
@@ -443,6 +451,13 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
     if (!city.began) {
         city.began=ms;
         PASS953_LOG("city_start ms=%u name=%s mode=%d across=%d",ms,name,city.mode,duel.across);
+        if (city.clearing) {
+            /* Keep this hour rainy. Requesting the next weather here can
+             * apply the 49/60 blend immediately on the FF street. */
+            FD(SET_TIME_OF_DAY,21,49);
+            FD0(RELEASE_TIME_OF_DAY);
+            if (d->failed) return;
+        }
 #ifdef FF_EMISSIVE_PHASE
         if (getenv("GTA4_MAC_FF_EMISSIVE")) {
             if (strcmp(getenv("GTA4_MAC_FF_EMISSIVE"),"1")) {fold_drive_fail("ff-emissive");return;}
@@ -471,9 +486,17 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
 #endif
     }
     const uint32_t t=ms-city.began;
+    if (city.clearing==1 && rd32(GVA(0x01C25848u))==21 && rd32(GVA(0x01C2584Cu))==59) {
+        /* Queue during normal clock advance, before 013BEABC consumes
+         * the request when the minute blend wraps at the next hour. */
+        FD(FORCE_WEATHER,1);
+        if (d->failed) return;
+        city.clearing=2;
+        PASS953_LOG("clearing_request ms=%u t=%u",ms,t);
+    }
     /* Retain the cold approach as well as a second block in live traffic.
      * The original 15 s cut ended while the first taxi was overtaking. */
-    const uint32_t limit=city.roam_ms ? city.roam_ms : city.play ? 60000 :
+    const uint32_t limit=city.roam_ms ? city.roam_ms : city.clearing ? 148000 : city.play ? 60000 :
                          parked.block ? 33000 :
                          (city.scene==CITY_AVENUE || city.scene==CITY_PARKED) ? 28500 : 15000;
     if (city.scene==CITY_PARKED && !parked_visit(d,ms,t,on_foot)) {
@@ -506,6 +529,11 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
                         ms,city_loaded(0x01C722A4u),city_loaded(0x02246F1Cu),
                         rdf32(GVA(0x019CFFACu)),rdf32(GVA(0x019CFFB0u)));
             gta4_street_fx_report(ms);
+            if (city.clearing && t<=150000)
+                PASS953_LOG("clearing ms=%u hour=%u minute=%u old=%u next=%u blend=%.6f wet=%.6f",
+                            ms,rd32(GVA(0x01C25848u)),rd32(GVA(0x01C2584Cu)),
+                            rd32(GVA(0x01C6DE80u)),rd32(GVA(0x01C6DE84u)),
+                            rdf32(GVA(0x01C6DE94u)),rdf32(GVA(0x01C6DE98u)));
         }
         city_usage(ms);
         city.usage=ms;
@@ -515,8 +543,11 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
         (city.scene==CITY_HYDRANT && city.mode)) {
         if (city.scene==CITY_STRIDE && !city.play) city_stride(t,duel.across);
         if (city.scene==CITY_AVENUE && !city.play) {
-            int run=t>=4750 && t<7750;
-            int walk=(t>=850 && t<4750) || (t>=9200 && t<13100) || (t>=15900 && t<25400);
+            /* The timed avenue walk can stop half a metre apart. During
+             * a clearing comparison stay at the original painted line. */
+            int run=!city.clearing && t>=4750 && t<7750;
+            int walk=!city.clearing && ((t>=850 && t<4750) || (t>=9200 && t<13100) ||
+                                         (t>=15900 && t<25400));
             city_input(0,run ? -1.f : walk ? -.70f : 0,run);
         }
         int safe=on_foot && FD(IS_PLAYER_CONTROL_ON,s->id) && !FD(IS_PED_RAGDOLL,s->ped) &&

@@ -42,6 +42,7 @@ static struct fold_story {
     char outcome[56];
     struct {
         uint32_t car, ped[2], handle[2], screen, render, tick, seen;
+        uint32_t successor, approach;
         float distance, previous[3];
         uint64_t stopped;
     } warn;

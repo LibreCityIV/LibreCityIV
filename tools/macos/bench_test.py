@@ -137,6 +137,15 @@ class BenchTest(unittest.TestCase):
         self.assertIsNone(duel.exchange_watch(dict(duel=rows[:2])))
         self.assertIsNone(duel.exchange_watch(dict(duel=[dict(rows[2], hp="193,0")])))
         self.assertIsNone(duel.exchange_watch(dict(duel=rows, duel_fall=[dict(ms=81)])))
+        # A left hook can leave the other fighter at 99, still targeted,
+        # and already out of combat before the scripted second Y is due.
+        dropped = dict(duel=[dict(ms=211443, fight="11", hp="196,99", lock="1"),
+                             dict(ms=211476, fight="10", hp="196,99", lock="1"),
+                             dict(ms=216976, fight="00", hp="196,99", lock="0")],
+                       duel_key=[], duel_watch=[dict(ms=211476, held="0")])
+        self.assertEqual(duel.exchange_watch(dropped)["start"], 211476)
+        with self.assertRaisesRegex(ValueError, "input after end of exchange"):
+            duel.exchange_watch(dict(dropped, duel_key=[dict(ms=211610, key="3")]))
         short = dict(data, duel=rows[:3]+[dict(rows[-1], hp="55,99", ms=114)])
         self.assertEqual(duel.exchange_watch(short)["elapsed"], 33)
 
@@ -186,6 +195,30 @@ class BenchTest(unittest.TestCase):
                                       (32,dict(hit,hp="176,192"),task), (32,hit,dict(task,result="00000000"))):
                 with self.assertRaises(ValueError):
                     duel.check_trades(sample(change,row), mode)
+
+    def test_second_hit_only_blends_the_opponent_after_a_standing_hook(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        # ff-chain-c2. Both the player recoil and target transition can
+        # start in this update. Only the latter should get a new rate.
+        hit = dict(ms=214676, hp="174,176", moves="c4cf6699,bfeb0ffb", lock="1", fight="11", d=".980")
+        task = dict(ms=214709, hit="214676", npc="1", result="94a590b3", changed="1", rate="16")
+        def sample(row, start):
+            return dict(duel=[dict(ms=214643,hp="174,189"), row, dict(ms=214709)],
+                        duel_guard=[dict(ms=t,live="1") for t in (214643,214676)],
+                        duel_trade=[dict(task,npc="0",changed="0",result="c0faa555"), start])
+        duel.check_trades(sample(hit,task), 128)
+        duel.check_trades(sample(dict(hit,hp="174,125"),task), 255)
+        left = dict(hit,moves="ec87d52a,41b7e5cd")
+        duel.check_trades(sample(left,dict(task,result="c9a8d740")), 128)
+        for mode, row, start in ((127,hit,task), (128,dict(hit,lock="0"),task),
+                                 (128,dict(hit,fight="10"),task), (128,dict(hit,d="3.0"),task),
+                                 (128,dict(hit,hp="174,124"),task), (128,dict(hit,hp="174,189"),task),
+                                 (128,dict(hit,hp="173,176"),task), (128,hit,dict(task,npc="0")),
+                                 (128,left,task), (128,hit,dict(task,ms=214710)),
+                                 (128,hit,dict(task,result="c9a8d740"))):
+            with self.assertRaises(ValueError):
+                duel.check_trades(sample(row,start), mode)
 
     def test_street_activity_needs_real_start_end_and_matched_mode(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
@@ -576,6 +609,19 @@ class BenchTest(unittest.TestCase):
         report = duel.city_result(events, "along", "avenue", 39)
         self.assertEqual(report["loaded_cars"], 9)
         self.assertEqual(report["street_effects"]["plume"], 3)
+        # scenes_test covers the clock and wet pass. Keep the two
+        # scripted viewpoints together without constraining free play.
+        here = dict(clearing=[{}], city_pos=[dict(ms=t,foot="1",x="1272",y="32.5")
+                                             for t in range(55,15081,125)])
+        with patch.object(scenes, "clearing", return_value={}):
+            def at_line(**change):
+                return duel.city_result({**events, **here, **change}, "along", "avenue", 39, clearing="stock")
+            at_line()
+            rows = here["city_pos"]
+            for samples in ([], rows[1:], rows[:-3], rows[:50]+rows[53:],
+                            [*rows[:-1],dict(rows[-1],y="33.1")], [*rows[:-1],dict(rows[-1],foot="0")]):
+                with self.assertRaisesRegex(ValueError,"comparison point"):
+                    at_line(city_pos=samples)
         reset = dict(ms=50, left="0")
         first = dict(frame="111", adapt="1", draw="0", restore="0")
         second = dict(first, frame="112", adapt="1.0000001")
@@ -713,13 +759,16 @@ class BenchTest(unittest.TestCase):
                  for t in range(600,28601,100)]
         cabin = dict(option="cabin", parked_pov=pov, parked_radio=radio)
         self.assertEqual(block(**cabin)["stations"],[5,16])
+        down = [dict(ms=r["ms"], down=r["left"]) for r in pov]
+        self.assertEqual(block(**{**cabin,"parked_pov":down})["radio_input"],"down")
         key = [dict(ms=r["ms"], x=r["left"]) for r in pov]
         self.assertEqual(block(option="cabin",parked_radio=radio,parked_key=key)["radio_input"],"x")
         for sample in (dict(parked_key=key),dict(**cabin,parked_key=key),
                        dict(option="cabin",parked_key=key[:1],parked_radio=radio)):
             with self.assertRaises(ValueError):
                 block(**sample)
-        for bad in (dict(parked_pov=pov[:1]),dict(parked_radio=radio[1:-1]),dict(option="lights"),
+        for bad in (dict(parked_pov=[down[0],pov[-1]]),dict(parked_pov=[dict(down[0],left="1"),down[-1]]),
+                    dict(parked_pov=pov[:1]),dict(parked_radio=radio[1:-1]),dict(option="lights"),
                     dict(parked_radio=radio[:50]+radio[51:]),dict(play=True)):
             with self.assertRaises(ValueError):
                 block(**{**cabin, **bad})
@@ -812,6 +861,22 @@ class BenchTest(unittest.TestCase):
                        dict(rain_splash=[dict(look, ms=50)]), dict(rain_splash=[dict(busy, request="1")])):
             with self.assertRaises(ValueError):
                 result(**change)
+
+    def test_graphics_failure_across_reads_does_not_move_output(self):
+        with (self.root/"main.log").open("x+b", buffering=0) as log:
+            log.write(b"!" * 70003 + b"VK_ERROR_DEVICE_")
+            position = bench.check_graphics(log, 0)
+            self.assertGreater(position, 65536)
+            self.assertEqual(bench.check_graphics(log, position), position)
+            self.assertEqual(log.tell(), log.seek(0, 2))
+            log.write(b"LOST\n")
+            with self.assertRaisesRegex(ValueError, "VK_ERROR_DEVICE_LOST"):
+                bench.check_graphics(log, position)
+            log.seek(0)
+            log.write(b"_" * 65530 + b"VK_ERROR_DEVICE_LOST")
+            log.truncate()
+            with self.assertRaisesRegex(ValueError, "VK_ERROR_DEVICE_LOST"):
+                bench.check_graphics(log, 0)
 
     def test_play_preview_has_no_fight_script_or_capture(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):

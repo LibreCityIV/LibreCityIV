@@ -21,16 +21,14 @@ echo '3    Experimental   IV с изменениями поведения'
 echo '4    Remake         Моды и изменения поведения'
 echo
 echo 'Любая версия запускается в 540p с высокими текстурами IV.'
-echo 'Добавьте к номеру + для 720p, * для усиленной фильтрации, - для прежних текстур.'
-echo 'Например, 4+ запустит Remake в 720p. Настройки основной игры не изменятся.'
+echo 'Добавьте к номеру * для усиленной фильтрации, - для прежних текстур.'
+echo 'Например, 4* запустит Remake с фильтрацией. Изменения действуют на один сеанс.'
 read -r -p 'Версия [4]  ' choice
 own=0
 pack=0
 opts=()
 case "$choice" in
   [1-4]-) choice=${choice%?} ;;
-  [1-4]+) choice=${choice%?}; opts+=(--street-detail textures --street-height 720)
-          export SDL_VIDEO_HIGHDPI_DISABLED=1 ;;
   [1-4]\*) choice=${choice%?}; opts+=(--street-detail both) ;;
   *) opts+=(--street-detail textures) ;;
 esac
@@ -228,7 +226,11 @@ if guard.is_file() and not guard.is_symlink():
 PY
 DIR=$(mktemp -d "$CITY_RUNS/play.XXXXXXXX")
 python3 -B tools/motion/duel.py --host "$CITY_BINS/$host/mac_visual" --config "$MACPROFILE" --out "$DIR/take" --input "$scene" --profile "$rules" --street "$street" --layer "$layer" "${opts[@]}" || {
-  echo 'Сеанс прерван. Подробности сохранены в папке запуска.'
+  if grep -Fqs VK_ERROR_DEVICE_LOST "$DIR/take/main.log"; then
+    echo 'Видеодрайвер прервал вывод. Сеанс остановлен. Журнал оставлен в папке запуска.'
+  else
+    echo 'Сеанс прерван. Подробности сохранены в папке запуска.'
+  fi
   echo "$DIR"
   exit 1
 }
