@@ -101,15 +101,19 @@ class Content(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "complete FF2"):
                         mods.select(None,None,tier,provider,None,variant)
 
-    def test_isolated_profile_changes_only_one_digit(self):
+    def test_isolated_profile_changes_only_one_setting(self):
         baseline = (b"[FOG]\r\nVolumetricFog=0\r\n[MISC]\r\nSunShafts=0\r\n"
                     b"AmbientOcclusion= 0\r\nAntialiasing=0\r\nToneMapping=1\r\n"
                     b"[SHADOWS]\r\nShadowFilter=1\r\n")
         generated = set()
         for name in mods.EFFECTS:
             alternate = mods.single_effect(baseline, name)
-            self.assertEqual(len(baseline), len(alternate))
-            self.assertEqual(sum(a != b for a, b in zip(baseline, alternate)), 1)
+            if name == "pc-exposure":
+                self.assertEqual(alternate, baseline.replace(b"[MISC]\r\n",
+                                 b"[MISC]\r\nConsoleAutoExposure=0\r\n"))
+            else:
+                self.assertEqual(len(baseline), len(alternate))
+                self.assertEqual(sum(a != b for a, b in zip(baseline, alternate)), 1)
             generated.add(alternate)
             for bad in (b"", baseline*2, alternate):
                 with self.assertRaises(ValueError):
@@ -165,6 +169,17 @@ class Content(unittest.TestCase):
         mods.check_renderer(actual, opened)
         base = actual.rstrip()+" no_shift=1 bias=8 chss=0\n"
         mods.check_renderer(base, opened)
+        shaders = opened+[root+"rage_postfx.fxc"]
+        console = base.rstrip()+" exposure=0.11111111\n"
+        pc = base.rstrip()+" exposure=0.0625\n"
+        mods.check_renderer(console, shaders)
+        mods.check_renderer(pc, shaders, "pc-exposure")
+        for text, files, effect in ((pc, shaders, None), (console, shaders, "pc-exposure"),
+                                    (pc, opened, "pc-exposure"), (base, shaders, "pc-exposure"),
+                                    (console+pc.splitlines()[-1], shaders, "pc-exposure"),
+                                    (pc.replace("0.0625", "nan"), shaders, None)):
+            with self.assertRaisesRegex(ValueError, "exposure"):
+                mods.check_renderer(text, files, effect)
         options = dict(scene_hour=21, high_shadows=True)
         timed = base.rstrip()+" shadows=4 clock=1 scene_h=21 scene_m=49 base_h=8 base_m=45\n"
         mods.check_renderer(timed, opened, **options)

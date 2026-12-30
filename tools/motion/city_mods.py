@@ -35,7 +35,7 @@ RAIN = {
     "rain-16384": ("NumberParticles", "16384", "94ac7a0bf8d574b46505d309f341f6c520b269da3c88dd24bb163463eb591b36"),
     "rain-bright": ("diffuse", "1.15", "47051caf95abac9ac1530f6b05005408e190c85b73c6b593fef099ba5399c6a5"),
 }
-# One byte in a private copy of FF2. Pin the resulting IV + VF index too.
+# One setting in a private copy of FF2. Pin the resulting IV + VF index too.
 # Inverse controls remove one enabled FF2 setting. Keep Bloom on.
 EFFECTS = {
     "smaa": ("Antialiasing", "2", "4a9908e41384c5aaeafdaa3b39481a6198ec4b8675cb16a15fb3044e21b9ddf9"),
@@ -44,6 +44,7 @@ EFFECTS = {
     "sun": ("SunShafts", "1", "a1e3b433fa0f278e2d63fedcff69f0c6a3e5f76d27821fc960e32a13afc8b2c5"),
     "ao": ("AmbientOcclusion", "1", "3554e2a9fd2e1147ff8b1a727bc5a900d9442f5a8550bb68e95a94f2f10a2386"),
     "notone": ("ToneMapping", "0", "5621664311605f068c8b3cd96af3b647f57f6e8e79684383eb28c07568249bb2"),
+    "pc-exposure": ("ConsoleAutoExposure", "0", "cf3c9a67bd2e9ed52d0c3f6ba4218b1fc878925615350ce85bffad57579a1117"),
     "sharp": ("ShadowFilter", "0", "c3d77288475120eaa3ec8ecd40df6f765d725186cada1ce1a2982afe8afb7d9d"),
     "chss": ("ShadowFilter", "2", "e98629f7a6e93c33c0c0feb57b4c2b72a8273b6948a6917ae5d08d2d617e2629"),
 }
@@ -95,6 +96,8 @@ def check_profile(pack, effect=None):
     with regular(pack/SETTINGS).open() as stream:
         cfg.read_file(stream)
     key, value = EFFECTS[effect][:2] if effect in EFFECTS else (None, None)
+    require(cfg.get("MISC", "ConsoleAutoExposure", fallback="1") ==
+            ("0" if effect == "pc-exposure" else "1"), "unexpected FF exposure setting")
     with (ROOT/"fold8/mods/profiles.tsv").open() as stream:
         for row in csv.DictReader(stream, delimiter="\t"):
             expected = value if row["key"] == key else row["ff2"]
@@ -104,6 +107,11 @@ def check_profile(pack, effect=None):
 
 def single_effect(raw, effect):
     key, value, _ = EFFECTS[effect]
+    if effect == "pc-exposure":
+        # FF2 omits this field. FF 5.1.2 and SDK6 both default to 1.
+        section = b"[MISC]\r\n"
+        require(raw.count(section) == 1 and key.encode() not in raw, "expected implicit FF2 exposure")
+        return raw.replace(section, section + f"{key}={value}\r\n".encode("ascii"))
     original = b"1" if key in ("ToneMapping", "ShadowFilter") else b"0"
     pattern = rb"(?m)^(%s=[ ]*)%s(?=\r?$)" % (key.encode("ascii"), original)
     changed, count = re.subn(pattern, lambda m: m[1]+value.encode("ascii"), raw)
@@ -266,6 +274,11 @@ def check_renderer(log, opened, effect=None, *, scene_hour=None, high_shadows=Fa
         active, ended, _ = tail.partition("IvTrial: city_end ")
         samples = post_rows(active)
         require(ended and samples, "missing FF samples during city scene")
+    if effect == "pc-exposure" or any("exposure" in row for row in samples):
+        divisor = 16 if effect == "pc-exposure" else 9
+        require(root+"rage_postfx.fxc" in opened and
+                all(abs(float(row.get("exposure", "nan"))-1/divisor) < 1e-6 for row in samples),
+                "FF exposure constant does not match the selected variant")
     if effect in RAIN:
         require(city and VISUAL in opened, "missing FF rain scene or data")
         rain = [dict(p.split("=", 1) for p in line.split() if "=" in p)
