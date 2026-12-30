@@ -4,6 +4,32 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="r4-late-turn"></a>
+## 30 December 2026 · Fix the late High comparison before changing code
+
+Performance matched 101 moving window pairs on visits 3–4 of the [two High controls](#lab-repeat-high). Core reproduced the selection. Of 32 continuous six-window groups, the same six independently maximized estimated GPU work in both runs. Third visit to goal 6, windows 565–570 (+963.8–974.0 s). Within 2.54 m, 0.37 m/s and 4.17°. Fix this **trajectory** and the next six windows in advance. Keep the goal 4 stop separately. The longest moving matches there were just three and two windows.
+
+| 306 display intervals per block | High 1 heavy | High 2 heavy | High 1 next | High 2 next |
+| --- | ---: | ---: | ---: | ---: |
+| Estimated GPU Mcycles / display | 10.861 | 10.556 | 8.087 | 8.156 |
+| Process CPU ms / display | 59.25 | 66.73 | 47.68 | 54.44 |
+
+With the same code, heavy-block GPU work fell 2.81% and process CPU rose 12.63%. Just two of the six pairs match active MHz within five. Removing one pair at a time gives a maximum difference of 3.82% for the six and 1.74% for all twelve. These are local noise checks for a future two-order experiment.
+
+For thermal comparison retain stops from +841.4 to +1,147.4 s and follow both sessions through exit. Mean SKIN 41.889 / 43.176 °C, initial motion 32.4 / 33.5 °C. Policy 0 limited to ≤1,555.2 MHz at both boundaries in 49 / 180 and 180 / 180 windows. Only 0.187 °C of the mean difference remains after subtracting the initial difference, up to 0.371 °C with alternate spans and starting references. None of the 101 pairs confirmed fresh USB status on both sides. Match start, power, camera and sun before attributing heat. No acceptance or causal claim.
+
+<a id="lab-return-failure"></a>
+## 30 December 2026 · Roman2 records a failure before script teardown
+
+Fold8 USB Lab3 `r4save01`, private `dea7a8f`, APK SHA-256 `8ee29948c03db0cb48cc445ca51e470e438a62b686247a178ae1fc77cf83cb98`. Reproduced the [earlier control](#lab-story-return) APK byte for byte. Added RAGE `8be9ba6` with the original Lab3 directory check. Only the main library changed. Same High IV, Turnip, PS12, profiler, reserve, separate training, absolute sleep, original traffic and `back2` controls. The observer calls the original handler. No change to the mission, health, driving task or acceptance.
+
+The call and reboarding succeeded. 4,217 rows including 668 on return, 452.41 m traveled from the return task, 210.24 m left to the depot. Of 77 observer records, 67 confirmed both original pursuers in the Willard. At 437,200 ms the player and Roman were seated in the taxi, the task matched, the cars were 2.8 m apart and all six entities passed the survival checks.
+
+* **88 ms later**, at the actual `01511B90` entry for the original owner, the flag and instance count were still one. Stat 253 remained one and 254 had risen from zero to one. The CE death predicate was true only for the player, with the brain present. No matching drive task remained.
+* **12 ms later**, in the same frame, both flag and count were zero and the script was in state 2. The controller rejected `FAIL cab-script` as required. This resolves the [ambiguity](#lab-cab-outcome) for this run. Neither the source of damage nor the earlier run's outcome is known.
+
+No new slot. No cold test. Clean F10, unchanged disposable campaign, original template and settings restored. Maximum SKIN 39.5 °C, status 0. Next change only the return driving strategy using ordinary game controls. Keep every failure check and require a fresh automatic save and independent cold load.
+
 <a id="lab-ps3-driver"></a>
 ## 30 December 2026 · Turnip exposes only the modified PS3 copies
 
