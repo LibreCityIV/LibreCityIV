@@ -296,6 +296,8 @@ int main() {
   if (!std::getenv("EXPECT_CENTER")) setenv("FOLD8_SHADER_USE","1",1);
   fold8_post_init_v1([](const void*, size_t, const uint8_t*) { return 1; });
 #ifdef FOLD8_POST_GAME
+  assert(bool(fold8R32.load()) == bool(std::getenv("EXPECT_R32")));
+  assert(fold8Z24.load() == bool(std::getenv("EXPECT_Z24")));
   if (!std::getenv("EXPECT_CENTER")) {
     d.draw(one, 0);
     return 0;
@@ -347,10 +349,14 @@ int main() {
             lab.mkdir(parents=True)
             marker = lab/"fold-ps12"
 
-            def run(files=lab, turnip="1", active=False):
+            def run(files=lab, turnip="1", active=False, fill=False, stencil=False):
                 env = dict(GTA4_FOLD_FILES=files, GTA4_FOLD8_TURNIP=turnip)
                 if active:
                     env["EXPECT_CENTER"] = "1"
+                if fill:
+                    env["EXPECT_R32"] = "1"
+                if stencil:
+                    env["EXPECT_Z24"] = "1"
                 subprocess.run([root/"game"], env=env, check=True)
 
             run()
@@ -368,6 +374,167 @@ int main() {
             run(root)
             run(turnip="0")
             run(active=True)
+            fill = lab/"fold-r32"
+            fill.write_bytes(b"1")
+            run(active=True)
+            stencil = lab/"fold-z24"
+            stencil.touch()
+            run(active=True)
+            fill.write_bytes(b"")
+            run(active=True, fill=True, stencil=True)
+            stencil.write_bytes(b"1")
+            run(active=True, fill=True)
+            stencil.unlink()
+            stencil.symlink_to(other)
+            run(active=True, fill=True)
+            stencil.unlink()
+            os.link(other, stencil)
+            run(active=True, fill=True)
+            stencil.unlink()
+            stencil.touch()
+            for name in ("fold-watch", "fold-batch", "fold-gpu"):
+                (lab/name).touch()
+                run(active=True)
+                (lab/name).unlink()
+            marker.unlink()
+            run(fill=True)
+            run(root)
+            run(turnip="0")
+            for name in ("fold-watch", "fold-batch", "fold-gpu"):
+                (lab/name).touch()
+                run()
+                (lab/name).unlink()
+
+    @unittest.skipUnless(shutil.which("c++"), "requires C++17")
+    def test_depth_known_zero(self):
+        # Exercise the actual state machine and the injected Clear eligibility
+        # on physical D24S8. Unknown is permanent on the same texture.
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root/"probe.cpp").write_text(r"""
+#include <atomic>
+#include <cassert>
+#include <cstdint>
+#include <algorithm>
+struct DxvkImage {};
+template<class T> struct Rc {};
+struct Texture {
+  Rc<DxvkImage> m_image;
+""" + post.ZERO + r"""
+};
+enum class D3D9Format { R32F, Other };
+struct Surface : Texture {
+  D3D9Format Format = D3D9Format::R32F;
+  Surface* GetCommonTexture() { return this; }
+  Surface* Desc() { return this; }
+};
+int main(){
+  Surface ds, rt;
+  auto& v = ds.fold8Zero;
+  assert(!v.known());
+  v.initialized();
+  assert(v.known());
+  std::atomic<bool> fold8Z24(true);
+  bool m_fold8Queries=false;
+  auto ShouldRecord=[](){return false;}, IsDeviceLost=ShouldRecord;
+  struct { bool hazardDS, unresolvableHazardDS; } m_textureSlotTracking{};
+  struct { Surface* depthStencil; Surface* renderTargets[1]; } m_state{&ds,{&rt}};
+  struct { unsigned x,y; } offset{};
+  struct { unsigned width,height; } extent{2048,2048};
+  int D3DCLEAR_ZBUFFER=2, D3DCLEAR_STENCIL=4, VK_IMAGE_ASPECT_STENCIL_BIT=4;
+  float Z=1;
+  int ANDROID_LOG_INFO=4;
+  auto __android_log_print=[](int,auto...){};
+  auto check=[&](int Flags, int Count=0, bool pRects=false){
+    int depthAspectMask=Flags;
+    struct { struct { unsigned stencil; } depthStencil; } clearValueDepth{{97}};
+""" + post.ZERO_CLEAR + r"""
+    return depthAspectMask==6 && !clearValueDepth.depthStencil.stencil;
+  };
+  assert(check(2));
+  assert(check(2) && !check(3) && v.known());
+  assert(!check(2,1) && !check(2,0,true));
+  fold8Z24=false; assert(!check(2)); fold8Z24=true;
+  for (bool active: {false, true, true, false}) {
+    fold8Z24 = active;
+    for (int j=0; j<255*4; ++j) {
+      assert(check(2) == active);
+      assert(v.known());
+    }
+  }
+  fold8Z24 = true;
+  offset.x=1; assert(!check(2)); offset.x=0;
+  extent.width=2047; assert(!check(2)); extent.width=2048;
+  rt.Format=D3D9Format::Other; assert(!check(2)); rt.Format=D3D9Format::R32F;
+  m_fold8Queries=true; assert(!check(2)); m_fold8Queries=false;
+  m_textureSlotTracking.hazardDS=true; assert(!check(2)); m_textureSlotTracking.hazardDS=false;
+  assert(check(2) && v.known());
+  Surface second;
+  second.fold8Zero.initialized();
+  m_state.depthStencil = &second;
+  fold8Z24 = false;
+  assert(!check(6));
+  fold8Z24 = true;
+  assert(!second.fold8Zero.known() && !check(2));
+  m_state.depthStencil = &ds;
+  assert(v.known() && check(2));
+  assert(!check(6) && !v.known() && !check(2));
+}
+""")
+            subprocess.run(['c++', '-std=c++17', 'probe.cpp', '-o', 'probe'], cwd=root, check=True)
+            subprocess.run([root/'probe'], cwd=root, check=True)
+
+
+    def test_fill_coverage(self):
+        source = r"""
+#include <cassert>
+#include <cstdint>
+#include <cstring>
+#include <initializer_list>
+""" + post.QUAD + r"""
+int main() {
+  float v[6][9]{};
+  auto valid = [&] { return fold8Quad(reinterpret_cast<uint8_t*>(v)); };
+  for (int shifted = 0; shifted < 2; ++shifted) {
+    int accepted = 0;
+    for (unsigned order = 0; order < 4096; ++order) {
+      for (int i = 0; i < 6; ++i) {
+        unsigned corner = order >> (2*i);
+        v[i][0] = (corner & 1 ? -1.f : 1.f) - shifted / 2048.f;
+        v[i][1] = (corner & 2 ? -1.f : 1.f) + shifted / 2048.f;
+      }
+      if (!valid()) continue;
+      ++accepted;
+      // The centroids of the two triangles must be on opposite sides
+      // of the square centre. Degenerate triangles cover no area.
+      for (int j = 0; j < 2; ++j) {
+        float s = 0;
+        for (auto& vertex : v) s += vertex[j];
+        assert(s == (j ? 6.f : -6.f) * shifted / 2048.f);
+      }
+      for (int i : {0, 3}) {
+        auto* p = v + i;
+        float area = (p[1][0]-p[0][0])*(p[2][1]-p[0][1])
+                   - (p[1][1]-p[0][1])*(p[2][0]-p[0][0]);
+        assert(area == 4.f || area == -4.f);
+      }
+      for (auto bits : {0x7fc00000u, 0x7f800000u, 0xbf800000u, 0x3f800001u}) {
+        std::memcpy(&v[5][2], &bits, 4);
+        assert(!valid());
+      }
+      v[5][2] = 0.f;
+      v[5][0] *= 0.99f;
+      assert(!valid());
+    }
+    assert(accepted == 2 * 2 * 6 * 6);
+  }
+}
+"""
+        with TemporaryDirectory() as tmp:
+            exe = Path(tmp)/"coverage"
+            subprocess.run(["c++", "-std=c++17", "-x", "c++",
+                            "-", "-o", exe], input=source, text=True, check=True)
+            subprocess.run([exe], check=True)
 
     def test_linked_capture_summary(self):
         evidence = Path(__file__).resolve().parents[1]/"evidence"
