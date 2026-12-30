@@ -3175,6 +3175,54 @@ int gta4_d3d9_try_fast_set_const_f(int is_ps, uint32_t dev_va, uint32_t reg_idx,
     gta4_d3d9_set_shader_const_f(is_ps, reg_idx, src, cnt);
     return 1;
 }
+
+#if defined(__aarch64__)
+// Reduce each 16-byte register to one lane. Equality includes NaN payloads and signed zero.
+static inline uint32x4_t wvp_equal4(uint32x4_t a, uint32x4_t b, uint32x4_t c, uint32x4_t d,
+                                   const float bank[][4]) {
+    uint32x4_t ma = vceqq_u32(a, vreinterpretq_u32_f32(vld1q_f32(bank[0])));
+    uint32x4_t mb = vceqq_u32(b, vreinterpretq_u32_f32(vld1q_f32(bank[1])));
+    uint32x4_t mc = vceqq_u32(c, vreinterpretq_u32_f32(vld1q_f32(bank[2])));
+    uint32x4_t md = vceqq_u32(d, vreinterpretq_u32_f32(vld1q_f32(bank[3])));
+    return vpminq_u32(vpminq_u32(ma, mb), vpminq_u32(mc, md));
+}
+
+// 00DC0CD0 sets VS and PS c0..c15 from the same guest matrix block. Only
+// combine cache updates on the owner, with no callbacks or state recording.
+int gta4_d3d9_try_fast_set_wvp(uint32_t dev_va, const float *src) {
+    if (!dev_va || !src || !g_vtbl_device || rd32(dev_va) != g_vtbl_device ||
+        d3d9_sb_is_recording_userland(dev_va) || d3d9_sc_is_sb_recording() ||
+        !is_sc_render_thread()) return 0;
+    uintptr_t base = (uintptr_t)&g_cc, p = (uintptr_t)src;
+    if (p < base + sizeof(g_cc) && (p >= base || base - p < 256u)) return 0;
+
+    // Independent writes or a reset can leave different values and valid bits.
+    uint32x4_t eq_vs = {0}, eq_ps = {0};
+    uint32x4_t weights = {1, 2, 4, 8};
+    for (unsigned j = 0; j < 16; j += 4) {
+        uint32x4_t a = vreinterpretq_u32_f32(vld1q_f32(src + j * 4));
+        uint32x4_t b = vreinterpretq_u32_f32(vld1q_f32(src + j * 4 + 4));
+        uint32x4_t c = vreinterpretq_u32_f32(vld1q_f32(src + j * 4 + 8));
+        uint32x4_t d = vreinterpretq_u32_f32(vld1q_f32(src + j * 4 + 12));
+        eq_vs |= weights & wvp_equal4(a, b, c, d, g_cc.vs_f + j);
+        eq_ps |= weights & wvp_equal4(a, b, c, d, g_cc.ps_f + j);
+        weights = vshlq_n_u32(weights, 4);
+    }
+
+    uint32_t vs = vaddvq_u32(eq_vs) & g_cc.vs_valid_f[0];
+    uint32_t ps = vaddvq_u32(eq_ps) & g_cc.ps_valid_f[0];
+    if (vs != 0xffffu) memcpy(g_cc.vs_f, src, 256);
+    if (ps != 0xffffu) memcpy(g_cc.ps_f, src, 256);
+    g_cc.vs_dirty_f[0] |= vs ^ 0xffffu;
+    g_cc.ps_dirty_f[0] |= ps ^ 0xffffu;
+    g_cc.vs_valid_f[0] |= 0xffffu;
+    g_cc.ps_valid_f[0] |= 0xffffu;
+    g_stat_const_writes += 32;
+    g_stat_const_skipped += __builtin_popcount(vs) + __builtin_popcount(ps);
+    return 1;
+}
+#endif
+
 int gta4_d3d9_try_fast_set_const_i(int is_ps, uint32_t dev_va, uint32_t reg_idx, const int32_t *src, uint32_t cnt) {
     if (__builtin_expect(!dev_va || !g_vtbl_device || !src, 0)) return 0;
     if (__builtin_expect(rd32(dev_va) != g_vtbl_device, 0)) return 0;

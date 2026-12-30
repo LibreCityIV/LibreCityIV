@@ -1029,6 +1029,20 @@ extern "C" void gta4_native_Matrix44_Multiply(CPU *c) {
     c->esp += 12u;
 }
 
+#if defined(__aarch64__)
+#pragma weak gta4_d3d9_try_fast_set_wvp
+extern "C" int gta4_d3d9_try_fast_set_wvp(uint32_t dev_va, const float *src);
+#endif
+
+static inline bool grc_try_set_wvp(uint32_t dev, const float *src) {
+#if defined(__aarch64__)
+    if (gta4_d3d9_try_fast_set_wvp && gta4_d3d9_try_fast_set_wvp(dev, src)) return true;
+#endif
+    return gta4_d3d9_try_fast_set_const_f &&
+           gta4_d3d9_try_fast_set_const_f(0, dev, 0u, src, 16u) &&
+           gta4_d3d9_try_fast_set_const_f(1, dev, 0u, src, 16u);
+}
+
 /* 0x00DC0CD0: __thiscall(ECX=mat_obj) -> ret */
 extern "C" void gta4_native_grc_set_wvp_consts(CPU *c) {
     uint32_t self_va = c->ecx;
@@ -1044,9 +1058,7 @@ extern "C" void gta4_native_grc_set_wvp_consts(CPU *c) {
         uint32_t dev_va = rd32(0x0217D8D8u);
         uint32_t raw_dev = unwrap_immediate_d3d9_dev(dev_va);
         const float *src = static_cast<const float *>(GTA4_PTR(src_va));
-        if (raw_dev && gta4_d3d9_try_fast_set_const_f &&
-            gta4_d3d9_try_fast_set_const_f(0, raw_dev, 0u, src, 16u) &&
-            gta4_d3d9_try_fast_set_const_f(1, raw_dev, 0u, src, 16u)) {
+        if (raw_dev && grc_try_set_wvp(raw_dev, src)) {
             if (raw_dev != dev_va) {
                 std::memcpy(GTA4_PTR(0x02183DE8u), src, 256u);
                 std::memcpy(GTA4_PTR(0x02182DE8u), src, 256u);
