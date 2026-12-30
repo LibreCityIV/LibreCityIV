@@ -1014,12 +1014,12 @@ def check(image, dll, memory, n, bind):
     memory[PED+0x5D0:PED+0x5D4] = words(0)
 
     for step in (16, 33, 50):
-        for flags in (0, 4, 5):
+        for flags in (0, 4, 5, 21):
             dll.gta4_stride_sample(0, 0, 0)
             x = y = yaw = 0.
             ms = 1000
 
-            def stride(rate, duration, speed=3.6):
+            def stride(rate, duration, speed=3.6, lock=False):
                 nonlocal x, y, yaw, ms
                 for _ in range(round(duration/step)):
                     yaw += rate*step*.001
@@ -1028,10 +1028,13 @@ def check(image, dll, memory, n, bind):
                     y += speed*step*.001*c
                     memory[MAT:MAT+64] = matrix(x, y, 0, ((c, -s, 0), (s, c, 0), (0, 0, 1)))
                     ms += step
-                    dll.gta4_stride_sample(PED, ms, flags)
+                    if lock:
+                        dll.gta4_stride_approach(PED, ms, 1)
+                    else:
+                        dll.gta4_stride_sample(PED, ms, flags)
 
-            def shoulder_turn():
-                head = struct.unpack_from("<12f", draw(bool(flags)), 32+48*4)
+            def shoulder_turn(active=bool(flags)):
+                head = struct.unpack_from("<12f", draw(active), 32+48*4)
                 return head[3]*math.cos(yaw) - head[7]*math.sin(yaw)
 
             stride(0, 300)
@@ -1059,6 +1062,25 @@ def check(image, dll, memory, n, bind):
             draw(False)
             if flags == 4:
                 print("turn", step, "ms head %.1f and %.1f mm" % (1000*right, 1000*left))
+            if flags == 21:
+                # LT for a single moving step. The opening punch can
+                # precede braking, while the bank is still visible.
+                for rate, target in ((1.25, C), (-1.25, C), (1.25, C+4)):
+                    dll.gta4_stride_sample(0, 0, 0)
+                    stride(rate, 500, 4.)
+                    memory[PED+0x398:PED+0x39C] = words(C)
+                    stride(0, step, 4., lock=True)
+                    before = shoulder_turn()
+                    if not .038 < abs(before) < .068 or before*rate < 0:
+                        raise ValueError(f"unexpected bank under LT: {before}")
+                    memory[PED+0x398:PED+0x39C] = words(target)
+                    for age in range(step, 125+step, step):
+                        dll.gta4_stride_guard(PED, ms+age, 0xD89A7251, 4)
+                        expected = before*max(0., 1-age/100) if target == C else 0
+                        actual = shoulder_turn(None if expected else False)
+                        if abs(actual-expected) > .002:
+                            raise ValueError(f"bank interrupted at {age} ms: {actual}")
+                    memory[PED+0x398:PED+0x39C] = words(0)
 
     # Carry the actual two-leg CE history, never infer contact from
     # the synthetic skin. Use its neutral torso to measure just the tilt.
