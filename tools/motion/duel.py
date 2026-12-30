@@ -413,7 +413,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
             first = int(events["city_start"][0]["host_frame"])
             last = int(events["city_end"][0]["host_frame"])
         else:
-            summary = summarize(events, *guard.options(mode), contact=mode == "contact")
+            summary = summarize(events, *guard.options(mode), contact=mode in guard.SLIP_HOOK)
             check_view(events, street, opponent, hold_lock, guard_motion)
             if guard_motion:
                 summary["guard_palettes"] = int(events["duel_guard"][-1]["applied"])
@@ -456,7 +456,8 @@ if __name__ == "__main__":
     p.add_argument("--watch-member", help="observe one CE archive member at both ends of a city take")
     p.add_argument("--guard", action="store_true")
     p.add_argument("--after-block", action="store_true", help="enable player replies in the action table")
-    p.add_argument("--profile", choices=["stock", *guard.TABLES, "contact"], help="one table, replaces --guard/--after-block")
+    p.add_argument("--profile", choices=["stock", *guard.TABLES, "contact", "early-cover"],
+                   help="one table, replaces --guard/--after-block")
     p.add_argument("--input", choices=("early", "close", "counter", "read", "read-jab",
                                        "read-right", "reply", "release", "release-y", "feint", "exchange",
                                        "play", *CITY_LIMITS), default="close", help="play gives control to the player in a visible window")
