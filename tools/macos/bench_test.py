@@ -348,6 +348,34 @@ class BenchTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unexpected player session"):
             duel.city_result(events, "along", "sign", 2, sunset=True)
 
+    def test_hydrant_contact_detachment_and_ray_are_independent(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        times = [(1500,"before"),(4410,"contact"),(6100,"after"),(13420,"late")]
+        probes = [dict(ms=t,event=k,ray=ray) for (t,k),ray in zip(times,"1100")]
+        parts = [dict(ms=t,event=k,handle="18",n="4",live=mask) for (t,k),mask in zip(times,"ff11")]
+        events = dict(hydrant_site=[dict(ms=0,gap="0.65")], hydrant_drive=[dict(ms=3200)],
+                      shelter_instance=[dict(ms=1500,state="found",model="57f336ca",index="1031",
+                                             x="934.642",y="-562.139",z="12.979",handle="18")],
+                      hydrant_car=[dict(ms=3290,x="924",y="-565",z="13",speed="7",heading="285",
+                                       fall="0",rise="0")],
+                      hydrant_touch=[dict(ms=4410,handle="18")],hydrant_probe=probes,shelter_parts=parts)
+
+        def observed(**change):
+            return duel.hydrant_result({**events,**change},dict(ms=10),dict(ms=15010,commands="0"),"0",True)
+
+        self.assertEqual(observed(),dict(listed_contact=True,lost_slots=3,clear_ray=True,walk=False,ragdoll=False))
+        self.assertFalse(observed(hydrant_probe=probes[:-1]+[dict(probes[-1],ray="-2")])["clear_ray"])
+        self.assertIsNone(observed(shelter_parts=parts[:-1]+[dict(ms=13420,event="late",state="unknown")])["lost_slots"])
+        no_hit = observed(hydrant_touch=[],hydrant_probe=[probes[0],*probes[2:]],
+                          shelter_parts=[parts[0],*parts[2:]])
+        self.assertFalse(no_hit["listed_contact"])
+        for bad in (dict(hydrant_touch=[dict(ms=4410,handle="19")]),dict(hydrant_walk=[dict(ms=7650)]),
+                    dict(shelter_parts=parts[:-1]+[dict(parts[-1],live="10")]),
+                    dict(shelter_instance=[dict(events["shelter_instance"][0],state="dummy")])):
+            with self.assertRaises(ValueError):
+                observed(**bad)
+
     def test_dukes_probe_needs_native_contact_and_an_opening_with_intact_neighbours(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
             import duel

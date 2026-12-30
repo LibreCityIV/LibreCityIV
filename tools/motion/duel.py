@@ -235,7 +235,7 @@ def input_hooks(symbols, mode, adaptive):
 
 OPPONENTS = {"factory": "M_M_FACTORY_01", "bouncer": "M_Y_BOUNCER_01", "builder": "M_Y_CONSTRUCT_01"}
 CITY_LIMITS = {"stride": 31, "sign": 4, "rain": 127, "shelter": 1, "dukes": 16,
-               "crossing": 47, "avenue": 39, "puddle": 2}
+               "crossing": 47, "avenue": 39, "puddle": 2, "hydrant": 0}
 RAIN_ACTORS = ("rain", "crossing")
 WET_STREETS = (*RAIN_ACTORS, "avenue", "puddle")
 
@@ -378,6 +378,53 @@ def dukes_display(events, parts, physical):
     return [int(setting["right"]), int(setting["left"])]
 
 
+def hydrant_result(events, start, end, across, manual):
+    """Report independent evidence. Missing bodies and occlusion never count as a clear ray."""
+    site, = events["hydrant_site"]
+    fixture, = events["shelter_instance"]
+    drive, = events["hydrant_drive"]
+    touches = events.get("hydrant_touch", [])
+    walk = events.get("hydrant_walk", [])
+    bench.require(site["gap"] == ("2.75" if across == "1" else "0.65") and
+                  site["ms"] <= start["ms"] < fixture["ms"] < drive["ms"] < end["ms"] and
+                  fixture["state"] == "found" and fixture["model"] == "57f336ca" and
+                  fixture["index"] == "1031" and math.dist([float(fixture[k]) for k in ("x","y","z")],
+                  [934.64178,-562.13879,13.04]) < .2, "wrong curb object")
+    bench.require(len(walk) == int(end["commands"]) <= int(not manual) and
+                  all(drive["ms"] < r["ms"] < end["ms"] for r in walk) and
+                  not events.get("rain_pass") and not events.get("duel_key"), "unexpected street input")
+    handle = fixture["handle"]
+    probes, parts = events["hydrant_probe"], events["shelter_parts"]
+    order = ["before"] + (["contact"] if touches else []) + ["after","late"]
+    bench.require([r["event"] for r in probes] == order and
+                  [(r["ms"],r["event"]) for r in parts] == [(r["ms"],r["event"]) for r in probes] and
+                  probes[0]["ms"] == fixture["ms"] and drive["ms"] < probes[-2]["ms"] < probes[-1]["ms"]
+                  <= end["ms"] and all(r["ray"] in ("-2","-1","0","1") for r in probes) and
+                  len(touches) <= 1 and all(r["handle"] == handle and
+                  drive["ms"] <= r["ms"] == probes[1]["ms"] < probes[-2]["ms"] for r in touches),
+                  "inconsistent curb observations")
+    masks = []
+    for r in parts:
+        if r.get("state") == "unknown":
+            masks.append(None)
+            continue
+        n, mask = int(r["n"]), int(r["live"],16)
+        bench.require(r["handle"] == handle and 0 < n <= 64 and 0 <= mask < 1<<n, "invalid hydrant slots")
+        masks.append(mask)
+    lost = None
+    if None not in (masks[0],*masks[-2:]) and parts[0]["n"] == parts[-2]["n"] == parts[-1]["n"]:
+        lost = (masks[0] & ~(masks[-2] | masks[-1])).bit_count()
+    cars = events["hydrant_car"]
+    bench.require(cars and all(r["fall"] in ("0","1") and r["rise"] in ("0","1") and
+                  start["ms"] < r["ms"] <= end["ms"] and all(math.isfinite(float(r[k]))
+                  for k in ("x","y","z","speed","heading")) for r in cars) and
+                  any(drive["ms"] <= r["ms"] < probes[-2]["ms"] and float(r["speed"]) >= 5
+                      for r in cars), "no moving car")
+    return dict(listed_contact=bool(touches), lost_slots=lost, walk=bool(walk),
+                clear_ray=[probes[i]["ray"] for i in (0,-2,-1)] == ["1","0","0"],
+                ragdoll=any(r["fall"] == "1" for r in cars))
+
+
 def city_result(events, street, name, mode, *, hands_on=False, sunset=False, display_glass=False):
     bench.require(display_glass == bool(events.get("dukes_display")) and
                   (not display_glass or name == "dukes" and mode in (1,3,4,8,16)),
@@ -430,6 +477,8 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False, dis
     bench.require((name in ("stride", "crossing", "avenue") and mode) or not moves, "unexpected skin changes")
     summary = dict(elapsed_ms=duration, palettes=moves, sign_contacts=len(events.get("sign_touch", [])),
                    detached=bool(events.get("sign_release")), departed=bool(events.get("sign_departed")))
+    if name == "hydrant":
+        summary.update(hydrant_result(events, start, end, across, hands_on))
     if name == "puddle":
         from scenes import water
         left, = events["puddle_start"]
@@ -805,7 +854,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     bench.require(not (hands_on and drill == "shelter"), "shelter is a scripted map comparison")
     bench.require(not hands_on or (city and street and not wave and not watch),
                   "use --hands-on only on a street without --wave or --watch-member")
-    bench.require(not sunset or drill in ("sign", "stride", "shelter", "dukes"), "use --sunset for a dry street")
+    bench.require(not sunset or drill in ("sign", "stride", "shelter", "dukes", "hydrant"), "use --sunset for a dry street")
     bench.require(not hold_lock or (street and drill != "play" and not city),
                   "hold LT only in a scripted street fight")
     bench.require(not guard_motion or (guard_motion in range(1,128) and street and not city and
@@ -1033,7 +1082,8 @@ if __name__ == "__main__":
                    "or a recorded IV collision test (4 slow, 8 fast, 16 controller replay). "
                    "Crossing 0 original, 47 rain plus gait and contact melee. Both use a free sign. "
                    "Avenue with native traffic and no staged actors: 0 original, 39 enhanced. "
-                   "Puddle 0 original, 1 foot rings, 2 stronger rings, recorded or hands-on")
+                   "Puddle 0 original, 1 foot rings, 2 stronger rings, recorded or hands-on. "
+                   "Hydrant 0 uses a real curb object. Across shifts the driver away from it.")
     p.add_argument("--street", choices=("along", "across"), help="IV camera and normal targeting at 960 x 540")
     p.add_argument("--opponent", choices=OPPONENTS, default="factory")
     p.add_argument("--wave", action="store_true", help="save the game's OpenAL mix in the private take")
