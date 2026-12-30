@@ -27,6 +27,13 @@ In [A38](#lab-selected-cost), three 58.31 ms intervals followed two displaced di
 
 Only A38 had the 16.67 → 50 ms pair within ten requests (±0.1 ms) in 183,595 intervals of 36 short histories. None in 163,294 intervals across sz02, sz05, scene01, joint03 and lap01. These include unsuccessful drives for event detection only. Performance replayed the [clock](../tools/android/fold8_clock.h) on the host. A third off-phase report before reset prevented the three shifts in the reconstruction. A real −4.167 ms phase change and 7.5 ms preparation gave a counterexample, changing a 29.167 ms step to 16.667 → 45.833. Keep the existing behavior. Revisit only if the pattern recurs with internal decision timestamps. The inferred submissions preceded Queue by 125–270 µs.
 
+<a id="host-r16-predicate"></a>
+## 30 December 2026 · Keep the fourth target at half precision
+
+Host replay of 14 High 2040×1540 frames. Following texture identity from MRT slot 3 reached deferred lighting variants 7, 8 and 11 on 1, 397 and 6 draws. The original PS12 also referenced it in all 14, while the [center path](#lab-post-road) leaves out that sampler. The three light variants multiply the value by 255, subtract 128 when the product reaches 128, then compare to 7.9.
+
+A direct R8 UNORM substitution can change this predicate. Storing 128/255 in R16F gives a product of 127.998046875 and a true result. At byte precision it gives 128, then zero and false. This is the only such change for the 256 byte-derived test inputs. Nearest-byte conversion of all half values in [0,1] changed 111 decisions. Four earlier road buffers had no positive examples and no discrepancy. No game regression was measured. Like the [stencil mismatch](#lab-s8-mismatch), it rules out a blanket substitution. Internal full-size attachments already reported UBWC in both of the [two recent drives](#lab-gmem-clear). The flag does not measure memory traffic.
+
 <a id="lab-ready-256"></a>
 ## 30 December 2026 · A fresh Turnip buffer reaches the draw stream off the command thread
 
