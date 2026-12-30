@@ -122,7 +122,7 @@ static struct fold_drive_state {
     int pass953, complete;
     uint32_t released_car;
 #endif
-    int impact, story, story_started;
+    int impact, story;
     int dir, csv, hidden, model_requested, forced, tasked, signal, park, park_gap, rainy;
     struct { int enabled; uint64_t since; float x,y; } lap;
     enum fold_drive_stage stage;
@@ -130,7 +130,7 @@ static struct fold_drive_state {
     uint32_t ped, id, car, model, thread_id, frame;
     unsigned stable, goal, retries, observations, duration_ms;
     float pos[3], previous[3], speed, heading, previous_speed, stop_pos[3];
-    const char *error;
+    const char *error, *story_result;
 } fd_state = {.dir=-1, .csv=-1};
 
 static void fold_drive_reset(void) {
@@ -176,7 +176,7 @@ static void fold_drive_finish(uint64_t now) {
     int dir = fd_state.dir;
     uint32_t first = fd_state.car, second = fd_state.goal;
     if (fd_state.story) {
-        if (!fd_state.story_started) fold_drive_fail("no-intro");
+        if (!fd_state.story_result) fold_drive_fail("no-intro");
         if (fd_state.csv >= 0 && close(fd_state.csv)) fold_drive_fail("csv-close");
         fd_state.csv = -1;
     }
@@ -205,7 +205,8 @@ static void fold_drive_finish(uint64_t now) {
     if (f >= 0) {
         char line[160];
         int n = fd_state.error ? snprintf(line, sizeof(line), "FAIL %s\n", fd_state.error)
-              : fd_state.story ? snprintf(line, sizeof(line), "OK Roman2 intro %u\n", fd_state.observations)
+              : fd_state.story ? snprintf(line, sizeof(line), "OK Roman2 %s %u\n",
+                                          fd_state.story_result, fd_state.observations)
                                : snprintf(line, sizeof(line), "OK %u %u\n", first, second);
         int ok = n > 0 && n < (int)sizeof(line) && write(f, line, n) == n;
         if (close(f) || !ok || renameat(dir, tmp, dir, result))
@@ -639,7 +640,7 @@ static void fold_drive_poll(CPU *c, uint64_t now) {
     wr32(active,thread);
     fold_drive_step(&call,now);
     int finish=s->error || (s->start && now-s->start>=s->duration_ms);
-    if (s->story) finish=s->error || s->story_started;
+    if (s->story) finish=s->error || s->story_result;
 #ifdef GTA4_PASS953
     if (s->pass953) finish=s->error || s->complete;
 #endif

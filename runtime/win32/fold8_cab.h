@@ -199,7 +199,7 @@ static void fold_cab_phone(struct fold_drive_call *d, uint64_t now, uint32_t pla
         story.since=now;
     } else if (story.phase==ENDED) {
         if (ring) fold_drive_fail("phone-overlap");
-        else if (now-story.since>=500) s->story_started=1;
+        else if (now-story.since>=500) s->story_result="call";
     }
 }
 
@@ -269,7 +269,7 @@ static void fold_cab_drop(struct fold_drive_call *d, uint64_t now, uint32_t v,
             memcpy(story.anchor,s->pos,12);
             s->stable=0;
             s->deadline=now+90000;
-        } else s->story_started=1;
+        } else s->story_result="drop";
     }
 }
 
@@ -382,7 +382,7 @@ static int fold_cab_step(struct fold_drive_call *d, uint64_t now, int playing) {
         if (s->stable>=5 && fold_drive_distance(story.anchor,s->pos)>=20.f) {
             story.phase=CAB_MOVED;
             if (s->story>=STORY_DROP) s->deadline=now+240000;
-            else s->story_started=1;
+            else s->story_result="ride";
         }
     }
     return 1;
