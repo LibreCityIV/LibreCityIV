@@ -321,7 +321,7 @@ def frontend(args, tmp, sdk, bt):
             root.remove(perm)
     app = root.find("application")
     app.attrib.pop(ANDROID + "requestLegacyExternalStorage", None)
-    label = "LibreCity IV · Lab" if args.lab else "LibreCity IV"
+    label = "LibreCity IV · USB Test 3" if args.lab else "LibreCity IV"
     app.set(ANDROID + "label", "Fold8 · Link test" if args.fixture else label)
     if args.fixture:
         app.set(ANDROID + "testOnly", "true")
