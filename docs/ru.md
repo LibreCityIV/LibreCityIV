@@ -11,9 +11,9 @@ LibreCity IV — нативный порт GTA IV для телефонов и �
 <a id="builder"></a>
 ## LibreCity IV Builder
 
-**Скачать** &nbsp; [**↓ macOS 13+ · Apple silicon**](https://github.com/LibreCityIV/LibreCityIV/releases/download/builder-v0.1.0/LibreCity-IV-Builder-macOS-arm64.zip) &nbsp; [**↓ Windows x64**](https://github.com/LibreCityIV/LibreCityIV/releases/download/builder-v0.1.0/LibreCity-IV-Builder-Windows-x64.zip) &nbsp; [Релиз 0.1.0 · SHA-256](https://github.com/LibreCityIV/LibreCityIV/releases/tag/builder-v0.1.0)
+**Скачать** &nbsp; [**↓ macOS 13+ · Apple silicon**](https://github.com/LibreCityIV/LibreCityIV/releases/download/builder-v0.1.0/LibreCity-IV-Builder-macOS-arm64.zip) &nbsp; [**↓ Windows x64**](https://github.com/LibreCityIV/LibreCityIV/releases/download/builder-v0.1.0/LibreCity-IV-Builder-Windows-x64.zip) &nbsp; [**↓ Linux x64**](https://github.com/LibreCityIV/LibreCityIV/releases/download/builder-v0.1.0/LibreCity-IV-Builder-Linux-x64.tar.gz) &nbsp; [Релиз 0.1.0 · SHA-256](https://github.com/LibreCityIV/LibreCityIV/releases/tag/builder-v0.1.0)
 
-- **Моды** — распакуйте ZIP и откройте Builder. По умолчанию выбраны 6 из 19 модов. Можно изменить набор или отключить все.
+- **Моды** — распакуйте архив и откройте Builder. По умолчанию выбраны 6 из 19 модов. Можно изменить набор или отключить все.
 - **Папка игры** — выберите папку GTA IV. Builder проверит GTAIV.exe и скачает моды. Некоторые архивы нужно получить на странице автора.
 - **APK** — Builder соберёт и подпишет приложение на вашем компьютере. Файлы игры перенесите на Android отдельно.
 

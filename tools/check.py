@@ -20,8 +20,8 @@ def check_overviews(*, sync=False):
         sys.exit("Expected one public Builder release in .recomp.json")
     version = tags[0].rsplit("/", 1)[1]
     downloads = [tags[0]] + [
-        f"{releases}download/{version}/LibreCity-IV-Builder-{platform}.zip"
-        for platform in ("macOS-arm64", "Windows-x64")
+        f"{releases}download/{version}/LibreCity-IV-Builder-{asset}"
+        for asset in ("macOS-arm64.zip", "Windows-x64.zip", "Linux-x64.tar.gz")
     ]
     for source, target in (("README.md", "site/index.html"), ("docs/ru.md", "site/ru.html")):
         text = (ROOT / source).read_text(encoding="utf-8")
@@ -229,6 +229,8 @@ if __name__ == "__main__":
         "sf_frames_test", "fixture_match_test",
         "scene_passes_test", "frame_diff_test", "rain_paths_test", "iv_ripple_draw_test",
         "rain_xml_test", "assets_test", "ce_test")
+    if sys.version_info >= (3, 11):  # Builder uses hashlib.file_digest.
+        run("builder", "-m", "unittest", "discover", "-p", "test_*.py")
     run("fold8/evidence", "report_test.py")
     run("fold8/evidence", "report.py", "--lab")
     print("Earlier drives, 22 December 2026 · gaps >49.9 ms / intervals and share", flush=True)

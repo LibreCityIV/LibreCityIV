@@ -6,10 +6,14 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 import zlib
 
 import archives
+
+
+HAS_BSDTAR = sys.platform in ("darwin", "linux") and archives._bsdtar().is_file()
 
 
 class ImportTests(unittest.TestCase):
@@ -99,7 +103,16 @@ class ImportTests(unittest.TestCase):
         with self.assertRaisesRegex(OSError, "disk full"):
             archives.read(self.path, {6}, fail, lambda: None)
 
-    @unittest.skipUnless(sys.platform == "darwin", "requires bsdtar with RAR support")
+    def test_linux_uses_bundled_bsdtar_or_system_bsdtar(self):
+        helper = self.root / "archive-tools/bsdtar"
+        with patch.object(sys, "platform", "linux"), patch.object(
+                archives, "__file__", str(self.root / "app/archives.py")):
+            self.assertEqual(archives._bsdtar(), Path("/usr/bin/bsdtar"))
+            helper.parent.mkdir()
+            helper.touch()
+            self.assertEqual(archives._bsdtar(), helper.resolve())
+
+    @unittest.skipUnless(HAS_BSDTAR, "requires bsdtar with RAR support")
     def test_system_rar_stream(self):
         # A stored RAR4 member, generated entirely from synthetic bytes.
         def header(kind, flags, body=b""):
@@ -114,13 +127,13 @@ class ImportTests(unittest.TestCase):
         archives.read(path, {5}, self.collect, lambda: None)
         self.assertEqual(self.seen, [data])
 
-    @unittest.skipUnless(sys.platform == "darwin", "requires bsdtar with 7zip writer")
+    @unittest.skipUnless(HAS_BSDTAR, "requires bsdtar with 7zip writer")
     def test_system_7z_stream_and_abort(self):
         path = self.root / "мод 7.7z"
         (self.root / "a").write_bytes(b"abc")
         (self.root / "b").write_bytes(b"x" * (2 << 20))
         (self.root / "c").symlink_to("a")
-        subprocess.run(["/usr/bin/tar", "-cf", path, "--format", "7zip", "a", "b", "c"],
+        subprocess.run([archives._bsdtar(), "-cf", path, "--format", "7zip", "a", "b", "c"],
                        cwd=self.root, check=True, timeout=10)
         archives.read(path, {0, 3}, self.collect, lambda: None)
         self.assertEqual(self.seen, [b"abc"])

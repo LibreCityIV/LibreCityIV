@@ -111,13 +111,23 @@ class _Pipe:
         return data
 
 
+def _bsdtar():
+    if sys.platform == "win32":
+        return Path(os.environ["SystemRoot"]) / "System32/tar.exe"
+    if sys.platform == "linux":
+        # GNU tar cannot transcode 7z/RAR. Source checkouts can use libarchive-tools.
+        bundled = Path(__file__).resolve().parents[1] / "archive-tools/bsdtar"
+        return bundled if bundled.is_file() else Path("/usr/bin/bsdtar")
+    return Path("/usr/bin/tar")
+
+
 def _native(path, sizes, consume, stop):
     _regular(path)
     with path.open("rb") as stream:
         if not stream.read(8).startswith((b"7z\xbc\xaf\x27\x1c", b"Rar!\x1a\x07\x00", b"Rar!\x1a\x07\x01\x00")):
             raise ValueError("Invalid 7z or RAR header.")
     windows = sys.platform == "win32"
-    tool = Path(os.environ["SystemRoot"]) / "System32/tar.exe" if windows else Path("/usr/bin/tar")
+    tool = _bsdtar()
     # bsdtar's @archive copies members into a new archive on stdout. No -x,
     # no member arguments, no PATH lookup and no writable extraction folder.
     command = [tool, "-cf", "-", "--format", "pax", "@" + str(path.absolute())]

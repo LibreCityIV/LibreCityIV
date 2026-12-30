@@ -78,8 +78,42 @@ def request(key, name):
     return dict(name=name, url=None, hint_ru="Выберите папку с модом", hint_en="Select the mod folder")
 
 
+def _linux_transfer(url, target, size, report, stop):
+    """Use the bundled interpreter and system CA roots even without curl."""
+    from http.client import HTTPException
+    from urllib.request import HTTPRedirectHandler, build_opener
+
+    class HTTPSOnly(HTTPRedirectHandler):
+        max_redirections = 5
+
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            if not newurl.startswith("https://"):
+                raise ValueError("Expected HTTPS download.")
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+    if not url.startswith("https://"):
+        raise ValueError("Expected HTTPS download.")
+    try:
+        with build_opener(HTTPSOnly()).open(url, timeout=15) as response, target.open("xb") as out:
+            done = 0
+            while True:
+                stop()
+                block = response.read(min(1024 * 1024, size - done + 1))
+                if not block:
+                    break
+                done += len(block)
+                if done > size:
+                    raise ValueError("Unexpected download size.")
+                out.write(block)
+                report(done)
+    except HTTPException as exc:
+        raise OSError("Official download unavailable.") from exc
+
+
 def transfer(url, target, size, report, stop):
     """Use OS trust roots. Do not load per-user curl configuration or execute payloads."""
+    if sys.platform == "linux":
+        return _linux_transfer(url, target, size, report, stop)
     windows = sys.platform == "win32"
     curl = Path(os.environ["SystemRoot"]) / "System32/curl.exe" if windows else Path("/usr/bin/curl")
     command = [curl, "-q", "--fail", "--silent", "--location", "--max-redirs", "5",

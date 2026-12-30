@@ -44,6 +44,11 @@ def forwarded(path):
 
 
 def data_home():
+    if sys.platform.startswith("linux"):
+        data = Path(os.environ.get("XDG_DATA_HOME", ""))
+        if not data.is_absolute():
+            data = Path.home() / ".local/share"
+        return data / "librecity-iv-builder"
     home = Path(os.environ["LOCALAPPDATA"]) if WINDOWS else Path.home() / "Library/Application Support"
     return home / "LibreCity IV Builder"
 
@@ -109,7 +114,9 @@ class Build:
         self.env = {k: v for k, v in os.environ.items() if k.upper() in {
             "HOME", "USERPROFILE", "TEMP", "TMP", "TMPDIR", "SYSTEMROOT", "WINDIR",
             "LOCALAPPDATA", "APPDATA", "SYSTEMDRIVE", "COMSPEC", "NUMBER_OF_PROCESSORS"}}
-        self.env.update(LANG="en_US.UTF-8", LC_ALL="en_US.UTF-8",
+        # Many Linux systems do not generate en_US. Java 17 needs a UTF-8 locale for paths.
+        locale = "C.UTF-8" if sys.platform.startswith("linux") else "en_US.UTF-8"
+        self.env.update(LANG=locale, LC_ALL=locale,
                         PATH=os.pathsep.join(map(str, [self.bin, self.java, self.bt,
                             Path(os.environ["SystemRoot"]) / "System32" if WINDOWS else "/usr/bin"])))
         self.log = home / "build.log"

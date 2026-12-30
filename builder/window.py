@@ -11,6 +11,8 @@ import tkinter as tk
 from tkinter import filedialog, font, ttk
 import webbrowser
 
+from acquire import download_folder
+
 
 def russian():
     if sys.platform == "win32":
@@ -71,6 +73,9 @@ def _scroll(dialog, unit, height):
         return "break"
 
     dialog.bind("<MouseWheel>", wheel)
+    if dialog.tk.call("tk", "windowingsystem") == "x11":
+        dialog.bind("<Button-4>", lambda _: view.yview_scroll(-2 * unit, "units"))
+        dialog.bind("<Button-5>", lambda _: view.yview_scroll(2 * unit, "units"))
     if tk.TkVersion >= 9:
         dialog.bind("<TouchpadScroll>", touchpad)
     return view, listing
@@ -95,7 +100,7 @@ def _archives():
     """Track only newly completed archives while the picker is open."""
     found = {}
     try:
-        for path in (Path.home() / "Downloads").iterdir():
+        for path in download_folder().iterdir():
             if path.suffix.casefold() in _ARCHIVES:
                 try:
                     info = path.lstat()

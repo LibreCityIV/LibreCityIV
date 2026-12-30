@@ -1,10 +1,13 @@
 """Import only known data from the user's installation, downloads or author releases."""
 from collections import defaultdict
 import errno
+from functools import cache
 import hashlib
 import io
 import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 
 import archives
@@ -14,7 +17,19 @@ import mods
 import sources
 
 
+@cache
 def download_folder():
+    # The desktop's download directory may be localized or moved. Resolve once
+    # so the background watcher doesn't start a new process on every poll.
+    if sys.platform == "linux":
+        try:
+            name = subprocess.check_output(["/usr/bin/xdg-user-dir", "DOWNLOAD"],
+                                           stderr=subprocess.DEVNULL, text=True, timeout=2)
+            folder = Path(name.rstrip("\n"))
+            if folder.is_absolute() and folder not in (Path.home(), Path("/")):
+                return folder
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
     return Path.home() / "Downloads"
 
 

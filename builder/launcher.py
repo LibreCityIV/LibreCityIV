@@ -1,7 +1,15 @@
-"""Cross-build the native Windows launcher using the release host's NDK."""
+"""Cross-build the desktop launchers for Windows and Linux."""
 from pathlib import Path
 import subprocess
 import tempfile
+
+
+def linux(dest: Path):
+    # A static launcher needs no system Python and can be opened by a file manager.
+    source = Path(__file__).with_name("launcher_linux.c")
+    subprocess.run(["zig", "cc", "-target", "x86_64-linux-musl", "-static", "-s", "-Os",
+                    "-Wall", "-Wextra", "-Werror", source, "-o", dest / "LibreCity IV Builder"],
+                   check=True)
 
 
 def windows(ndk: Path, dest: Path):

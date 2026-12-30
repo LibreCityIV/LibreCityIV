@@ -11,9 +11,9 @@ You need your own copy of **GTA IV PC Complete Edition 1.2.0.59**. We test on Ad
 <a id="builder"></a>
 ## LibreCity IV Builder
 
-**Download** &nbsp; [**↓ macOS 13+ · Apple silicon**](https://github.com/LibreCityIV/LibreCityIV/releases/download/builder-v0.1.0/LibreCity-IV-Builder-macOS-arm64.zip) &nbsp; [**↓ Windows x64**](https://github.com/LibreCityIV/LibreCityIV/releases/download/builder-v0.1.0/LibreCity-IV-Builder-Windows-x64.zip) &nbsp; [Release 0.1.0 · SHA-256](https://github.com/LibreCityIV/LibreCityIV/releases/tag/builder-v0.1.0)
+**Download** &nbsp; [**↓ macOS 13+ · Apple silicon**](https://github.com/LibreCityIV/LibreCityIV/releases/download/builder-v0.1.0/LibreCity-IV-Builder-macOS-arm64.zip) &nbsp; [**↓ Windows x64**](https://github.com/LibreCityIV/LibreCityIV/releases/download/builder-v0.1.0/LibreCity-IV-Builder-Windows-x64.zip) &nbsp; [**↓ Linux x64**](https://github.com/LibreCityIV/LibreCityIV/releases/download/builder-v0.1.0/LibreCity-IV-Builder-Linux-x64.tar.gz) &nbsp; [Release 0.1.0 · SHA-256](https://github.com/LibreCityIV/LibreCityIV/releases/tag/builder-v0.1.0)
 
-- **Mods** — extract the ZIP and open Builder. Six of 19 mods are selected by default. Change the selection or clear it.
+- **Mods** — extract the archive and open Builder. Six of 19 mods are selected by default. Change the selection or clear it.
 - **Game folder** — select your GTA IV folder. Builder checks GTAIV.exe and downloads the selected mods. Some require a visit to the author’s page.
 - **APK** — Builder compiles and signs the app on your computer. Transfer your game files to Android separately.
 

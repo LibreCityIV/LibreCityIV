@@ -26,6 +26,8 @@ def main():
         return engine.Build(engine.RUNTIME, home, report, cancel, selected).execute(folder)
 
     if len(sys.argv) == 1:
+        if sys.platform == "linux" and not os.environ.get("DISPLAY"):
+            sys.exit("Open Builder on an X11 or XWayland desktop, or run with --help for CLI options.")
         import window
 
         def prepare(folder, report, cancel, selected, ask):

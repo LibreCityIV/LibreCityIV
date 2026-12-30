@@ -1,11 +1,19 @@
 # LibreCity IV Builder
 
-Download the [Builder ZIP for your platform](https://github.com/LibreCityIV/LibreCityIV/releases/tag/builder-v0.1.0) and extract it completely. The build tools are included.
+Download the [Builder archive for your platform](https://github.com/LibreCityIV/LibreCityIV/releases/tag/builder-v0.1.0) and extract it completely. The build tools are included.
 
 - **macOS 13+ · Apple silicon** — open `LibreCity IV Builder.app`. It has an ad hoc signature and is not notarized by Apple.
 - **Windows x64** — open `LibreCity IV Builder.exe` inside the extracted folder. Keep the other files beside it. The launcher is unsigned.
+- **Linux x64 · glibc** — extract the tar.gz on a filesystem that allows programs to run. Open the executable named `LibreCity IV Builder` in the extracted folder. The mod picker uses X11 or XWayland.
 
-Your system may warn about an unknown publisher. The release includes SHA-256 checksums for both archives.
+Your system may warn about an unknown publisher. The release includes SHA-256 checksums for each archive.
+
+On Linux, you can also start Builder from your download directory.
+
+```sh
+tar -xzf LibreCity-IV-Builder-Linux-x64.tar.gz
+"./LibreCity IV Builder/LibreCity IV Builder"
+```
 
 Open **LibreCity IV Builder**. Keep the defaults or open **Mods** to select a set. Choose the game folder, then **Show APK in folder** when verification finishes. The source folder stays read-only. Once the selected data is cached, builds work offline.
 
@@ -19,6 +27,7 @@ Keep the **identity** folder private. Back it up before moving computers so you 
 | --- | --- |
 | macOS | `~/Library/Application Support/LibreCity IV Builder` |
 | Windows | `%LOCALAPPDATA%\LibreCity IV Builder` |
+| Linux | `~/.local/share/librecity-iv-builder` or `$XDG_DATA_HOME/librecity-iv-builder` |
 
 <a id="android-files"></a>
 ## Copy the game to Android
@@ -67,7 +76,7 @@ python3 -B builder/bundle.py --catalog --target mac --out "$WORK/LibreCity IV Bu
 
 Use a new kit directory and increase `--version` for updates. Supply `--kotlin "$WORK/app/kotlin"` to reuse verified compiler JARs offline. The common kit holds the Android frontend and the unlinked native inputs selected by CMake. The desktop app validates the executable, generates and compiles the private portion with precise ordered accesses, checks all 47,333 functions, links, signs and verifies the APK. A successful build replaces the prior result only after those checks.
 
-For Windows, prepare an x64 JRE 17 with keytool, the [Windows NDK r28c](https://dl.google.com/android/repository/android-ndk-r28c-windows.zip) and [Build Tools 35.0.0](https://dl.google.com/android/repository/build-tools_r35_windows.zip). Point the variables below at their extracted roots. Create both bundles on the Mac. The native Windows launcher is cross-compiled with the Mac NDK.
+For Windows, prepare an x64 JRE 17 with keytool, the [Windows NDK r28c](https://dl.google.com/android/repository/android-ndk-r28c-windows.zip) and [Build Tools 35.0.0](https://dl.google.com/android/repository/build-tools_r35_windows.zip). Point the variables below at their extracted roots. The native Windows launcher is cross-compiled with the Mac NDK.
 
 ```sh
 python3 -B builder/python_dist.py "$WORK/python-win" windows
@@ -76,10 +85,19 @@ python3 -B builder/bundle.py --catalog --target windows --out "$WORK/LibreCity I
   --ndk "$WIN_NDK" --tools "$WIN_BUILD_TOOLS"
 ```
 
+For Linux x86-64, use a standalone [Temurin 17 JRE](https://github.com/adoptium/temurin17-binaries/releases/tag/jdk-17.0.21.1%2B2) with keytool, [NDK r28c](https://dl.google.com/android/repository/android-ndk-r28c-linux.zip) and [Build Tools 35.0.0](https://dl.google.com/android/repository/build-tools_r35_linux.zip) for Linux. Put Zig 0.15.2 on PATH to compile the native launcher. The Linux release contains an `archive-tools/` directory with static bsdtar and its notices. Reuse that directory or follow the source hashes and build recipe in `archive-tools/Notices/Sources.txt` to rebuild the reader. Keep the executable permissions when packing the result.
+
+```sh
+python3 -B builder/python_dist.py "$WORK/python-linux" linux
+python3 -B builder/bundle.py --catalog --target linux --out "$WORK/LibreCity IV Builder" \
+  --kit "$WORK/kit" --python "$WORK/python-linux" --java "$LINUX_JRE" \
+  --ndk "$LINUX_NDK" --tools "$LINUX_BUILD_TOOLS" --archive-tools "$ARCHIVE_TOOLS"
+```
+
 Use `--catalog` for the public 19-mod picker. It ships only the catalog, checksums and credits. Omit it for a base build without a picker. For personal offline builds, `--modpack "$SDK6/pack/modpack"` can preload the seven sets in `sources.BUNDLED` after verification. Keep those builds private.
 
-For a headless check run the bundled Python with `-I -B -X utf8 app/main.py GAME_FOLDER` from the bundle root on Windows or `Contents/Resources` on macOS. An optional `--home` selects a disposable output and signing directory. Use `--list-mods` to view IDs, `--mods various,interiors` for a custom set, `--mods all` for the entire catalog, or `--no-mods` to remove all overrides. Add `--offline` to disable network transfers and repeat `--import-mods PATH` to supply local archives or directories. Repeat the run to verify reuse. Test a wrong EXE and cancellation with synthetic inputs.
+On Linux run `"./LibreCity IV Builder" GAME_FOLDER` inside the extracted folder for a headless build. For a headless check on other platforms run the bundled Python with `-I -B -X utf8 app/main.py GAME_FOLDER` from the bundle root on Windows or `Contents/Resources` on macOS. An optional `--home` selects a disposable output and signing directory. Use `--list-mods` to view IDs, `--mods various,interiors` for a custom set, `--mods all` for the entire catalog, or `--no-mods` to remove all overrides. Add `--offline` to disable network transfers and repeat `--import-mods PATH` to supply local archives or directories. Repeat the run to verify reuse. Test a wrong EXE and cancellation with synthetic inputs.
 
-Compare two verified APKs from the same kit with `python3 -B builder/compare.py MAC_APK WINDOWS_APK`. It compares the Android payload and allocated native sections. It ignores ZIP compression, signatures, compiler comments and the ELF build ID.
+Compare two verified APKs from the same kit with `python3 -B builder/compare.py FIRST_APK SECOND_APK`. It compares the Android payload and allocated native sections. It ignores ZIP compression, signatures, compiler comments and the ELF build ID.
 
 The generated APK is signed locally. For distribution, include the [component notices](../notices/README.md) and corresponding dependency sources. On macOS sign the finished app after adding the notices. Keep the APK, signing identity, working files and local logs private.
