@@ -37,6 +37,22 @@ class BenchTest(unittest.TestCase):
                 duel.check_view({**events, "street": [{**events["street"][0], **wrong}]},
                                 "along", "factory")
 
+    def test_combat_take_must_match_player_and_camera_options(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        lines = [
+            "street ms=11 camera=game across=0",
+            "duel_spawn ms=20 model=2fb107c1 street=1 across=0 hold=1 guard=3",
+            "duel_guard ms=1300 live=1 applied=5", "duel_fall ms=2400 t=0",
+            "duel_target ms=2400 held=1 same=0"]
+        events = scenes.iv_trial.parse("IvTrial: "+s for s in lines)
+        duel.check_view(events, "along", "factory", True, 3)
+        with self.assertRaises(ValueError):
+            duel.check_view(events, "along", "factory")
+        for change in (dict(duel_guard=[]), dict(duel_target=[]), dict(duel_target=[dict(held="0")])):
+            with self.assertRaises(ValueError):
+                duel.check_view({**events, **change}, "along", "factory", True, 3)
+
     def test_street_activity_needs_real_start_end_and_matched_mode(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
             import duel

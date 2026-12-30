@@ -2,6 +2,9 @@
 /* Mac Visual only, in the existing offline pass953 actor take. No gameplay
  * hook: both actors still use IV's decision, collision and animation code. */
 #include "../input/sdl_rp6_input.h"
+#ifdef GTA4_MAC_CITY
+#include "../motion/ce_stride.h"
+#endif
 
 enum fold_duel_native {
     FD_CREATE_CHAR = 0x0152E6B0,             /* 4A673763 */
@@ -24,7 +27,7 @@ static struct fold_duel_state {
     uint32_t last, answer, react;
     unsigned presses;
     int pad, button, counter, early, delayed, jab, right, reply, feint, transfer;
-    int street, across, exchange, play;
+    int street, across, exchange, play, hold_lock, guard_motion;
 } duel;
 
 /* Only the result (e.g. Block_High) survives into the task. Record the
@@ -94,6 +97,9 @@ static void duel_release_input(void) {
 
 static void fold_visual_melee_reset(void) {
     __atomic_store_n(&duel_participants[1],0,__ATOMIC_RELEASE);
+#ifdef GTA4_MAC_CITY
+    if (duel.guard_motion) gta4_stride_guard(0,0,0,0);
+#endif
     duel_release_input();
     duel=(struct fold_duel_state){0};
 }
@@ -303,6 +309,22 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
         const char *input=getenv("GTA4_MAC_DUEL_INPUT");
         duel.play=input && !strcmp(input,"play");
         if (duel.play && !duel.street) {fold_drive_fail("play-camera");return;}
+        const char *hold=getenv("GTA4_MAC_HOLD_LOCK");
+        if (hold) {
+            if (!duel.street || duel.play || strcmp(hold,"1")) {fold_drive_fail("hold-input");return;}
+            duel.hold_lock=1;
+        }
+        const char *guard=getenv("GTA4_MAC_GUARD_MOTION");
+        if (guard) {
+#ifdef GTA4_MAC_CITY
+            if (!duel.street || strlen(guard)!=1 || *guard<'1' || *guard>'3') {
+                fold_drive_fail("guard-motion");return;
+            }
+            duel.guard_motion=*guard-'0';
+#else
+            fold_drive_fail("guard-host");return;
+#endif
+        }
         duel.jab=input && !strcmp(input,"read-jab");
         duel.right=input && !strcmp(input,"read-right");
         duel.delayed=duel.jab || duel.right || (input && !strcmp(input,"read"));
@@ -348,8 +370,9 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
         FD(SET_CHAR_HEADING,ped,FD_F(duel.across ? 90.f : 0.f));
         FD(SET_CHAR_HEADING,duel.npc,FD_F(duel.across ? 270.f : 180.f));
         duel.born=ms;
-        PASS953_LOG("duel_spawn ms=%u rules=%u model=%08x street=%d across=%d",
-                    ms,(unsigned)rd16(GVA(0x020AC9C4u)),duel.model,duel.street,duel.across);
+        PASS953_LOG("duel_spawn ms=%u rules=%u model=%08x street=%d across=%d hold=%d guard=%d",
+                    ms,(unsigned)rd16(GVA(0x020AC9C4u)),duel.model,duel.street,duel.across,
+                    duel.hold_lock,duel.guard_motion);
         return;
     }
     uint32_t npc=duel.npc;
@@ -396,6 +419,17 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
     memcpy(GTA4_PTR(out+20),"Block",sizeof "Block");
     int block=!dead && FD(IS_CHAR_PLAYING_ANIM,npc,out,out+20);
     uint32_t own=duel_result(duel_object(ped)), other=duel_result(duel.object);
+#ifdef GTA4_MAC_CITY
+    if (duel.guard_motion) {
+        int live=lock && a && b && h && k && !duel.fallen && distance<3.f &&
+                 !FD0(GET_MISSION_FLAG) && FD(IS_PLAYER_CONTROL_ON,s->id) &&
+                 FD(IS_CHAR_ON_FOOT,ped) && !FD(IS_PED_RAGDOLL,ped) && !FD(IS_PED_RAGDOLL,npc) &&
+                 !fold_drive_out(d,FD_GET_CURRENT_CHAR_WEAPON,ped) &&
+                 !fold_drive_out(d,FD_GET_CURRENT_CHAR_WEAPON,npc);
+        gta4_stride_guard(duel_object(ped),ms,own,live && !d->failed ? duel.guard_motion : 0);
+        PASS953_LOG("duel_guard ms=%u live=%d applied=%u",ms,live,gta4_stride_applied());
+    }
+#endif
     PASS953_LOG("duel ms=%u t=%u d=%.3f lock=%d fight=%d%d hp=%u,%u moves=%08x,%08x block=%d",
         ms,ms-duel.start,distance,lock,a,b,h,k,own,other,block);
     duel_input(d,ms,duel_object(ped));
@@ -405,7 +439,14 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
     if (duel.fallen || !k || dead) {
         if (!duel.fallen) {
             duel.fallen=ms;
-            duel_release_input();
+            /* Compare letting go with a player who keeps LT down. IV
+             * still chooses the target, camera, cut and blend. */
+            if (!duel.hold_lock) duel_release_input();
+        }
+        if (duel.street) {
+            uint32_t owner=duel_object(ped);
+            int same=owner && fold_trip_readable(owner,0x39c) && rd32(owner+0x398)==duel.object;
+            PASS953_LOG("duel_target ms=%u same=%d held=%d",ms,same,duel.pad);
         }
         int down=!!FD(IS_PED_RAGDOLL,npc);
         int rising=!!FD(IS_CHAR_GETTING_UP,npc);
