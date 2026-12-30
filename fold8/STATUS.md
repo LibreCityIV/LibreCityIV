@@ -27,6 +27,16 @@ In [A38](#lab-selected-cost), three 58.31 ms intervals followed two displaced di
 
 Only A38 had the 16.67 → 50 ms pair within ten requests (±0.1 ms) in 183,595 intervals of 36 short histories. None in 163,294 intervals across sz02, sz05, scene01, joint03 and lap01. These include unsuccessful drives for event detection only. Performance replayed the [clock](../tools/android/fold8_clock.h) on the host. A third off-phase report before reset prevented the three shifts in the reconstruction. A real −4.167 ms phase change and 7.5 ms preparation gave a counterexample, changing a 29.167 ms step to 16.667 → 45.833. Keep the existing behavior. Revisit only if the pattern recurs with internal decision timestamps. The inferred submissions preceded Queue by 125–270 µs.
 
+<a id="lab-gmem-clear"></a>
+## 30 December 2026 · Clear both attachments and keep the regular Turnip policy
+
+Fold8 USB Lab `r3load01/02`, [same signed build and High settings](#lab-corelive-road), R32 and known stencil active, stock parked IV view at 14:49, Turnip pass tracing and no image readback. A default (PREFER_SYSMEM), B PREFER_GMEM. Four replacement fills remove four draws. The swap draw adds one. The best driver alignment was index + 1 and −3 draws relative to FoldProfiler (648/671 and 639/670 comparisons). Exclude four and one incomplete pass groups from the middle scene, retaining all display intervals.
+
+* On 357 and 359 frames every 2048² shadow pass reported UBWC and **8/0/8 clear/load/store bytes per pixel** instead of the [earlier 4/8/8](#lab-gmem-sun). These are attachment operations. No physical bandwidth reading. All 1,428 A geometry passes used system memory and all 1,436 B passes tiled. Atlas reductions stayed in system memory.
+* At the common 1,779 shadow draws (101 A, 69 B) median geometry cost 5.64 → 6.76 ms, including reduction 6.86 → 7.77 ms. Counts by cascade differed (256/333/534/656 vs 256/330/531/662). At natural clocks over both complete 17 s windows, GPU 285 → 358 MHz and estimated 7.12 → 9.42 Mcycles per display. This switch also tiled the main MRT. Camera yaw differed by 0.79° and traffic by about one vehicle. Keep the default. No isolated claim about an individual tile or energy.
+* Each trial had 510 intervals at 30 FPS, max 37.50 and 41.67 ms. First live samples 35.7/34.6 °C, guard peaks 38.3/37.9, status 0. F10, slot set, exact High/off, protected installations and reference 150 verified.
+* Graphics traced the [failed discard](#lab-store-end) to two guards. INTZ remained bound in s12 on 56 reductions that sampled only s0. Binding the framebuffer reset the pending data pointer before the test (0/256 on both host variants). With system memory, there is no separate tile store to save. Leave D24S8 intact.
+
 <a id="lab-corelive-heat"></a>
 ## 30 December 2026 · The combined build still reaches the thermal stop near goal 4 on the fourth visit
 
