@@ -503,20 +503,39 @@ static uint32_t start_guard(uint32_t ped, uint32_t result, int flags) {
 void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags) {
     /* A task has to start while observed. A held block, a pre-existing
      * reaction or a repeated tick is not a new impact. */
-    walking.ped = seated.ped = 0;
+    const int jab = result == 0xc43ca0e8;
     uint64_t value = 0;
-    if (!flags || flags & ~(GTA4_GUARD_IMPACT|GTA4_GUARD_SLIP)) ped = 0;
+    if (!flags || flags & ~(GTA4_GUARD_IMPACT|GTA4_GUARD_SLIP|GTA4_GUARD_ENTRY)) ped = 0;
     int fresh = !ped || ped != guard.ped || ms-guard.ms > 100 || flags != guard.flags;
     if (fresh || result != guard.result) {
         guard.skel = fresh ? 0 : start_guard(ped, result, flags);
         guard.start = ms;
+        /* The jab starts at zero weight. Fade only the already visible
+         * stop, measured from its last sample, before the feint window. */
+        if (jab && (flags & GTA4_GUARD_ENTRY) && ped && walking.ped == ped &&
+                walking.brace && ms-walking.ms < 100 && ms-walking.stop_ms < 280) {
+            uint64_t last = __atomic_load_n(&published, __ATOMIC_RELAXED);
+            if ((last >> 32) == (walking.skel | TURN) &&
+                    range_ok(ped, 0x7b8, GTA4_PROT_READ) && rd32(ped+0x398) &&
+                    render_skeleton(ped) == walking.skel) {
+                guard.skel = walking.skel;
+                guard.start = walking.ms;
+                guard.duration = 100;
+                guard.x = (int16_t)(last >> 16)*1e-5f;
+                guard.y = (int16_t)last*1e-5f;
+            }
+        }
     }
+    walking.ped = seated.ped = 0;
     /* Keep the contact frame intact, release before the manual reply. */
     uint32_t age = ms-guard.start;
     if (guard.skel && age < guard.duration) {
         float t = (float)age/guard.duration;
-        float weight = 4.f*t*(1.f-t);
-        value = pack(guard.skel, TURN, guard.x*weight*weight, guard.y*weight*weight);
+        if (jab) value = pack(guard.skel, TURN, guard.x*(1-t), guard.y*(1-t));
+        else {
+            float weight = 4.f*t*(1.f-t);
+            value = pack(guard.skel, TURN, guard.x*weight*weight, guard.y*weight*weight);
+        }
     }
     guard.ped = ped;
     guard.flags = flags;
