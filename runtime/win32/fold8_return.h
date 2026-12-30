@@ -1,7 +1,7 @@
 #pragma once
 enum { FOLD_DASH_CRUISE=24 };
 
-/* turn2 only. The first street runs back to the west. Both original
+/* turn2 and line2. The first street runs back to the west. Both original
  * departures drove away from the destination before turning. Try one
  * low-speed reverse arc with P1 while the driver still has control.
  * The ordinary return task, if issued, gets no further steering input. */
@@ -26,7 +26,7 @@ static int fold_cab_turn(struct fold_drive_call *d, uint64_t now) {
     __android_log_print(ANDROID_LOG_INFO,"FoldDrive",
         "turn2 ms=%llu frame=%u forward=%.3f,%.3f facing=%.3f path=%.2f speed=%.2f lt=%d rt=%d",
         (unsigned long long)(now-s->start),s->frame,x,y,facing,story.turn.path,s->speed,
-        story.held==HOLD_REVERSE,story.held==HOLD_BRAKE);
+        fold_story_lt(),story.held==HOLD_BRAKE);
 #endif
     if (!story.turn.start) {
         if (story.held || s->speed>=.5f || x<.8f || facing>-.7071f) {
@@ -35,6 +35,7 @@ static int fold_cab_turn(struct fold_drive_call *d, uint64_t now) {
         story.turn.start=now;
         story.turn.east=x;
         story.turn.north=y;
+        if (s->story==STORY_LINE) memcpy(story.anchor,s->pos,sizeof(story.anchor));
     } else {
         float rotation=story.turn.north*x-story.turn.east*y;
         if (now-s->sample>=250 || story.turn.path>15.f || s->speed>5.f ||
@@ -65,11 +66,27 @@ static int fold_cab_turn(struct fold_drive_call *d, uint64_t now) {
         if (!fold_drive_vacant(d,s->pos[0]-5*x,s->pos[1]-5*y,s->pos[2],1.f,1.f)) {
             fold_drive_fail("turn-blocked");return 0;
         }
-        hold=s->speed<3.f ? HOLD_REVERSE : HOLD_COAST;
+        /* In r4save03 the rear probe hit after 3.67 m of the arc. On
+         * an east-facing start, shift that arc west by one lane. Keep
+         * the same probe at every poll and the same 15 m total budget.
+         * Never resume the straight after committing to the turn. */
+        int line=s->story==STORY_LINE;
+        int straight=line && (!story.held || story.held==HOLD_STRAIGHT || story.held==HOLD_ROLL);
+        if (straight && (fabsf(y)>.06f || fabsf(s->pos[1]-story.anchor[1])>.5f)) {
+            fold_drive_fail("line-axis");return 0;
+        }
+        if (straight && story.anchor[0]-s->pos[0]<3.5f)
+            hold=s->speed<3.f ? HOLD_STRAIGHT : HOLD_ROLL;
+        else {
+            /* Reserve room to stop once the depot enters the forward half-plane. */
+            float limit=line && facing>0 ? 1.5f : 3.f;
+            hold=s->speed<limit ? HOLD_REVERSE : HOLD_COAST;
+        }
     }
     if (gta4_win32_is_shutting_down()) {fold_drive_fail("turn-exit");return 0;}
     if (hold!=story.held) {
         enum gta4_lab_motion motion=hold==HOLD_BRAKE ? GTA4_LAB_BRAKE :
+            hold==HOLD_STRAIGHT ? GTA4_LAB_REVERSE : hold==HOLD_ROLL ? GTA4_LAB_NEUTRAL :
             hold==HOLD_REVERSE ? GTA4_LAB_REVERSE_LEFT : GTA4_LAB_COAST_LEFT;
         if (!gta4_input_lab_p1(story.packet,motion)) {
             fold_drive_fail("story-pad-change");return 0;
@@ -106,7 +123,7 @@ static void fold_cab_return(struct fold_drive_call *d, uint64_t now) {
     if ((!story.turn.start && s->speed>=.5f) || !FD(IS_VEHICLE_ON_ALL_WHEELS,s->car) ||
         FD(IS_CAR_WAITING_FOR_WORLD_COLLISION,s->car) || FD0(STORY_PHONE) ||
         fold_cab_active(d,0xf) || s->error) {fold_drive_fail("back-busy");return;}
-    if (s->story==STORY_TURN && !fold_cab_turn(d,now)) return;
+    if (fold_story_turn() && !fold_cab_turn(d,now)) return;
     if (s->speed>=.5f || story.held) {fold_drive_fail("back-busy");return;}
     /* dash2 changes only argument six of the one return task. CE 0154CB60
      * truncates it before 01509990. Keep the type, traffic mode, destination

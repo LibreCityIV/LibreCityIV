@@ -118,7 +118,7 @@ void gta4_input_inject_pad_motion(int pad_idx, const float axes[6], int l2, int 
 /* Lab P1 only. A replacement input, disconnect or focus loss revokes the
  * temporary steering and triggers, even if the XInput packet wraps. */
 enum gta4_lab_motion {
-    GTA4_LAB_NEUTRAL, GTA4_LAB_REVERSE_LEFT, GTA4_LAB_COAST_LEFT, GTA4_LAB_BRAKE
+    GTA4_LAB_NEUTRAL, GTA4_LAB_REVERSE_LEFT, GTA4_LAB_COAST_LEFT, GTA4_LAB_REVERSE, GTA4_LAB_BRAKE
 };
 uint64_t gta4_input_p1_serial(void);
 int gta4_input_lab_p1_connected(uint64_t expected, int connected);
