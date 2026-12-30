@@ -29,6 +29,16 @@ class BenchTest(unittest.TestCase):
                  "duel_spawn ms=20 model=2fb107c1 street=1 across=0"]
         events = scenes.iv_trial.parse("IvTrial: "+s for s in lines)
         duel.check_view(events, "along", "factory")
+        with self.assertRaises(ValueError):
+            duel.check_view(events, "along", "factory", sleeve=True)
+        repair = dict(events, duel_spawn=[dict(events["duel_spawn"][0], sleeve="1")])
+        duel.check_view(repair, "along", "factory", sleeve=True)
+        repair["duel_sleeve"] = [dict(ms="2330")]
+        duel.check_view(repair, "along", "factory", sleeve=True)
+        with self.assertRaises(ValueError):
+            duel.check_view(repair, "along", "factory")
+        with self.assertRaises(ValueError):
+            duel.check_view(dict(events, duel_sleeve=repair["duel_sleeve"]), "along", "factory")
         for view, actor in (("across", "factory"), ("along", "builder"), (None, "factory")):
             with self.assertRaises(ValueError):
                 duel.check_view(events, view, actor)

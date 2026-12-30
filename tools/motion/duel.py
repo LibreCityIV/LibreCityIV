@@ -816,11 +816,13 @@ def check_trades(events, guard_motion):
             changed.add(key)
 
 
-def check_view(events, street, opponent, hold_lock=False, guard_motion=0, run_in=False):
+def check_view(events, street, opponent, hold_lock=False, guard_motion=0, run_in=False, sleeve=False):
     """Reject an old host or a camera fallback before comparing the two takes."""
     spawn, = events["duel_spawn"]
     bench.require(spawn.get("hold", "0") == str(int(hold_lock)) and
                   spawn.get("run_in", "0") == str(int(run_in)) and
+                  spawn.get("sleeve", "0") == str(int(sleeve)) and
+                  (sleeve or not events.get("duel_sleeve")) and
                   spawn.get("guard", "0") == str(guard_motion), "wrong street combat options")
     if guard_motion:
         bench.require(events.get("duel_guard"), "no live guard observations")
@@ -853,7 +855,7 @@ def check_view(events, street, opponent, hold_lock=False, guard_motion=0, run_in
 
 
 def player_preview(paths, out, size, street, opponent, guard_motion=0, *, city=None, mode=None, sunset=False,
-                   run_in=False, display_glass=False):
+                   run_in=False, display_glass=False, sleeve=False):
     """Keep SDL input. No video, mix recording or scheduled player actions."""
     env = dict(os.environ, GTA4_MAC_WATCH="1")
     for k in ("GTA4_MAC_FD", "DXVK_CONFIG", "DXVK_CONFIG_FILE", "DXVK_HUD", "DXVK_FILTER_DEVICE_NAME"):
@@ -880,17 +882,20 @@ def player_preview(paths, out, size, street, opponent, guard_motion=0, *, city=N
     if city:
         return dict(status="played", observed=city_result(events, street, city, mode,
                                                          hands_on=True, sunset=sunset, display_glass=display_glass))
-    check_view(events, street, opponent, guard_motion=guard_motion, run_in=run_in)
+    check_view(events, street, opponent, guard_motion=guard_motion, run_in=run_in, sleeve=sleeve)
     bench.require(len(events["duel_play"]) == 1 and not events["duel_key"],
                   "expected the player to control the fight")
-    return dict(status="played", sampled_presses=len(events["duel_press"]))
+    result = dict(status="played", sampled_presses=len(events["duel_press"]))
+    if sleeve:
+        result["sleeve_repairs"] = len(events.get("duel_sleeve", []))
+    return result
 
 
 def run(config, host, out, trial, drill, after_block=False, profile=None, *, adaptive=False,
         street=None, opponent="factory", wave=False, left_only=False, city_mode=None,
         hold_lock=False, guard_motion=0, layer=None, mod_pack=None, watch=None, sunset=False,
         hands_on=False, run_in=False, scene_clock=False, high_shadows=False, foot_frames=False,
-        display_glass=False, arm_frames=False):
+        display_glass=False, arm_frames=False, sleeve=False):
     bench.require("GTA4_MAC_MANUAL" not in os.environ, "unset GTA4_MAC_MANUAL")
     bench.require(not out.is_symlink(), "use a new directory")
     out = out.resolve()
@@ -910,6 +915,9 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     bench.require(drill != "play" or (street and not wave), "use --input play with --street and no --wave")
     bench.require(not run_in or drill == "play", "use --run-in only with --input play")
     city = drill in CITY_LIMITS
+    bench.require(not sleeve or (street and not city and layer in ("experimental", "remake") and
+                  " T _gta4_stride_sleeve\n" in symbols),
+                  "sleeve repair requires an experimental street fight on a city host")
     bench.require(not arm_frames or (street and not city and drill != "play" and
                   " T _gta4_stride_probe_arm\n" in symbols), "arm frames require a recorded street fight on a city host")
     bench.require(not foot_frames or (drill == "puddle" and not hands_on),
@@ -960,7 +968,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
                                                    "GTA4_MAC_SUNSET", "GTA4_MAC_RUN_IN", "FOLD_MOD_WATCH",
                                                    "GTA4_MAC_FF_SCENE_CLOCK", "GTA4_MAC_FF_HIGH_SHADOWS",
                                                    "GTA4_MAC_FOOT_TRACE", "GTA4_MAC_DISPLAY_GLASS",
-                                                   "GTA4_MAC_WATCH_PROP", "GTA4_MAC_ARM_FRAMES")),
+                                                   "GTA4_MAC_WATCH_PROP", "GTA4_MAC_ARM_FRAMES",
+                                                   "GTA4_MAC_SLEEVE")),
                   "choose street options on the command line")
     if watch is not None:
         city_mods.watch_name(watch)
@@ -970,7 +979,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         bench.require(street and not any((paths["game"]/name).exists() for name in ("update", "plugins")),
                       "use an isolated IV street copy without overlays")
     changes = (city_mode != (3 if drill == "sign" else 0)) if city else (
-        mode != "stock" or dodge or same_sample or left_only or guard_motion)
+        mode != "stock" or dodge or same_sample or left_only or guard_motion or sleeve)
     if drill == "dukes" and city_mode in (1,4,8,16):
         changes = display_glass  # same loose brick or recorded input in the controls
     pack = city_mods.layer_inputs(layer, mod_pack, changes)
@@ -1011,6 +1020,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         inputs.update(settings)
     if arm_frames:
         inputs["arm_frames"] = True
+    if sleeve:
+        inputs["sleeve"] = True
     if watch:
         inputs["member"] = watch
     if same_sample:
@@ -1032,6 +1043,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         environment["GTA4_MAC_FF_SCENE_CLOCK"] = "1"
     if arm_frames:
         environment["GTA4_MAC_ARM_FRAMES"] = "1"
+    if sleeve:
+        environment["GTA4_MAC_SLEEVE"] = "1"
     if foot_frames:
         environment["GTA4_MAC_FOOT_TRACE"] = "1"
     if display_glass:
@@ -1059,7 +1072,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         if drill == "play" or hands_on:
             result = player_preview(paths,out,size,street,opponent,guard_motion,
                                     city=drill if city else None, mode=city_mode, sunset=sunset, run_in=run_in,
-                                    display_glass=display_glass)
+                                    display_glass=display_glass, sleeve=sleeve)
             if layer and result["status"] == "played":
                 meta["opened"] = city_mods.receipt((out/"main.log").read_text(errors="replace"), pack, **settings)
             meta.update(result)
@@ -1090,7 +1103,9 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
             last = int(events["city_end"][0]["host_frame"])
         else:
             summary = summarize(events, *guard.options(mode), contact=mode in guard.SLIP_HOOK)
-            check_view(events, street, opponent, hold_lock, guard_motion)
+            check_view(events, street, opponent, hold_lock, guard_motion, sleeve=sleeve)
+            if sleeve:
+                summary["sleeve_repairs"] = len(events.get("duel_sleeve", []))
             if drill in ("exchange","read-left"):
                 summary["watch"] = exchange_watch(events, hold_lock)
             if arm_frames:
@@ -1142,6 +1157,7 @@ if __name__ == "__main__":
     p.add_argument("--scene-clock", action="store_true", help="use CE forced time for FF weather too")
     p.add_argument("--foot-frames", action="store_true", help="capture the first valid puddle step, may stall")
     p.add_argument("--arm-frames", action="store_true", help="trace NPC arms during contact and low-health exits, may stall")
+    p.add_argument("--sleeve", action="store_true", help="repair a bilateral arm draw reset on the street opponent")
     p.add_argument("--display-glass", action="store_true",
                    help="try IV shop-window strength on two upper panels in a private Dukes brick scene")
     p.add_argument("--high-shadows", action="store_true", help="request and verify CE Very High shadows")
@@ -1182,7 +1198,7 @@ if __name__ == "__main__":
                        layer=args.layer, mod_pack=args.mod_pack, watch=args.watch_member, sunset=args.sunset,
                        hands_on=args.hands_on, run_in=args.run_in, scene_clock=args.scene_clock,
                        high_shadows=args.high_shadows, foot_frames=args.foot_frames, display_glass=args.display_glass,
-                       arm_frames=args.arm_frames)
+                       arm_frames=args.arm_frames, sleeve=args.sleeve)
         print(json.dumps(observed, indent=2))
     except (OSError, ValueError, RuntimeError, KeyError, TypeError, IndexError, subprocess.SubprocessError) as error:
         p.error(str(error))

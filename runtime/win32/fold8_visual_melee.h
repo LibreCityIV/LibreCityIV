@@ -29,7 +29,7 @@ static struct fold_duel_state {
     unsigned previous_h, previous_k;
     unsigned presses;
     int pad, button, counter, early, delayed, jab, opening_left, right, reply, feint, transfer;
-    int street, across, exchange, play, hold_lock, guard_motion, run_in, entered, arm_frames;
+    int street, across, exchange, play, hold_lock, guard_motion, run_in, entered, arm_frames, sleeve;
 } duel;
 
 /* Only the result (e.g. Block_High) survives into the task. Record the
@@ -131,6 +131,7 @@ static void fold_visual_melee_reset(void) {
     __atomic_store_n(&duel_receive_npc,0,__ATOMIC_RELEASE);
     __atomic_store_n(&duel_trade,0,__ATOMIC_RELEASE);
     if (duel.arm_frames) gta4_stride_probe_arm(0,0);
+    if (duel.sleeve) gta4_stride_sleeve(0,0);
     if (duel.guard_motion) gta4_stride_guard(0,0,0,0);
 #endif
     duel_release_input();
@@ -388,6 +389,11 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
             duel.hold_lock=1;
         }
 #ifdef GTA4_MAC_CITY
+        const char *sleeve=getenv("GTA4_MAC_SLEEVE");
+        if (sleeve) {
+            if (!duel.street || strcmp(sleeve,"1")) {fold_drive_fail("sleeve-input");return;}
+            duel.sleeve=1;
+        }
         const char *frames=getenv("GTA4_MAC_ARM_FRAMES");
         if (frames) {
             if (!duel.street || duel.play || strcmp(frames,"1")) {fold_drive_fail("arm-input");return;}
@@ -453,13 +459,23 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
         FD(SET_CHAR_HEADING,ped,FD_F(duel.across ? 90.f : 0.f));
         FD(SET_CHAR_HEADING,duel.npc,FD_F(duel.across ? 270.f : 180.f));
         duel.born=ms;
-        PASS953_LOG("duel_spawn ms=%u rules=%u model=%08x street=%d across=%d hold=%d guard=%d run_in=%d",
+        PASS953_LOG("duel_spawn ms=%u rules=%u model=%08x street=%d across=%d hold=%d guard=%d run_in=%d sleeve=%d",
                     ms,(unsigned)rd16(GVA(0x020AC9C4u)),duel.model,duel.street,duel.across,
-                    duel.hold_lock,duel.guard_motion,duel.run_in);
+                    duel.hold_lock,duel.guard_motion,duel.run_in,duel.sleeve);
         return;
     }
     uint32_t npc=duel.npc;
-    if (!duel_owns(d)) {fold_drive_fail("duel-lost");return;}
+    if (!duel_owns(d)) {
+#ifdef GTA4_MAC_CITY
+        if (duel.sleeve) gta4_stride_sleeve(0,0);
+#endif
+        fold_drive_fail("duel-lost");return;
+    }
+#ifdef GTA4_MAC_CITY
+    /* The bad draw can precede both the damage and the ragdoll flag.
+     * Select only this verified opponent, including during recovery. */
+    if (duel.sleeve) gta4_stride_sleeve(duel.object,ms);
+#endif
     const int dead=!!FD(IS_CHAR_DEAD,npc);
     if (!duel.start) {
         if (dead) {fold_drive_fail("duel-lost");return;}
