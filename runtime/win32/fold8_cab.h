@@ -118,6 +118,63 @@ static uint32_t fold_cab_passenger(struct fold_drive_call *d, uint32_t vehicle) 
     fold_drive_fail("cab-seats");return 0;
 }
 
+/* During the scripted return a role can outlive its ped. A different
+ * passenger still has to pass all seat, life, model and ownership checks.
+ * Bind once, only after seeing the old pool tag retired and the unique new
+ * Roman on foot at the empty cab while the mission has control. */
+static void fold_cab_rejoin(struct fold_drive_call *d, uint32_t vehicle, uint32_t passenger) {
+    uint32_t pool=rd32(GVA(0x02246F1Cu)), list=rd32(GVA(0x01C4D0C4u));
+    if (!fold_trip_readable(pool,16) || !fold_trip_readable(list,4+256*44)) {
+        fold_drive_fail("cab-pool");return;
+    }
+    uint32_t base=rd32(pool), tags=rd32(pool+4), n=rd32(pool+8), stride=rd32(pool+12);
+    uint32_t old=story.roman>>8;
+    if (!base || stride<0xb34 || n>16384 || old>=n || !fold_trip_readable(tags,n) ||
+        base+(uint64_t)stride*old!=story.rider) {fold_drive_fail("cab-pool");return;}
+    /* 00E29D20 compares the tag even when the slot address was reused.
+     * Never invoke a native on the retired handle. */
+    uint32_t tag=rd8(tags+old), candidate=0, ped=0, matches=0;
+    if (tag!=(uint8_t)story.roman) for (unsigned i=0;i<256;i++) {
+        uint32_t e=list+4+i*44, h=rd32(e+4), slot=h>>8;
+        if (rd8(e)!=2 || rd32(e+8)!=story.owner || !h || slot>=n ||
+            (h&128) || rd8(tags+slot)!=(uint8_t)h) continue;
+        uint64_t p=base+(uint64_t)stride*slot;
+        if (p>UINT32_MAX || fold_cab_entity(0,p)!=h) {fold_drive_fail("cab-pool");return;}
+        /* Same bounded model lookup as 01536B90. */
+        uint32_t model=rd32(GVA(0x01C25CD8u)+4*rd16(p+0x2e));
+        if (rd32(model+0x3c)!=0x89395fc9u) continue;
+        ++matches;candidate=h;ped=(uint32_t)p;
+    }
+    int unique=matches==1 && candidate!=fd_state.ped &&
+               candidate!=story.warn.handle[0] && candidate!=story.warn.handle[1];
+    if (passenger) {
+#if defined(__ANDROID__)
+        __android_log_print(ANDROID_LOG_INFO,"FoldDrive",
+            "cab rejoin old=%u tag=%u roles=%u approach=%u foot=%u seat=%u owner=%u",
+            story.roman,tag,matches,story.warn.approach,story.warn.successor,passenger,story.owner);
+#endif
+        if (unique && passenger==candidate && passenger==story.warn.successor) {
+            story.roman=passenger;
+            story.rider=ped;
+            fd_state.stable=0;
+        }
+        return;
+    }
+    /* Diagnostic bits across the neutral polls only. Acceptance still
+     * requires all approach checks together on one poll. */
+    story.warn.approach|=1u | (tag!=(uint8_t)story.roman ? 2u : 0u) | (unique ? 4u : 0u);
+    if (!unique || story.warn.successor || impact_out(d,FD_IMPACT_PASSENGERS,fd_state.car)) return;
+    for (unsigned i=0;i<rd8(vehicle+0x1070);i++) if (rd32(vehicle+0xf54+4*i)) return;
+    story.warn.approach|=8;
+    uint32_t m=rd32(ped+0x20);
+    float at[]={rdf32(m+0x30),rdf32(m+0x34),rdf32(m+0x38)};
+    float gap=fold_drive_distance(at,fd_state.pos);
+    if (!(gap>=1.f && gap<20.f) || !fold_trip_readable(rd32(ped+0x224),0x2ef) ||
+        !FD(DOES_CHAR_EXIST,candidate) || FD(IS_CHAR_DEAD,candidate)) return;
+    story.warn.approach|=16;
+    if (FD(IS_CHAR_ON_FOOT,candidate)) story.warn.successor=candidate;
+}
+
 /* Task IDs from 01553D20 / 0154CB60. Leave cutscene and replacement
  * tasks alone. Neither task is retried or issued to the passenger. */
 static int fold_cab_active(struct fold_drive_call *d, int task) {
@@ -393,6 +450,11 @@ static int fold_cab_step(struct fold_drive_call *d, uint64_t now, int playing) {
     if (!driver || !FD(IS_CHAR_SITTING_IN_CAR,ped,car) || (!passenger && story.phase<CAB_STOP)) {
         if (story.phase!=CAB_BOARD) fold_drive_fail("cab-lost");
         return 1;
+    }
+    if (story.phase==REJOIN && story.roman!=story.warn.successor && passenger!=story.roman &&
+        (passenger || !control)) {
+        fold_cab_rejoin(d,v,passenger);
+        if (s->error) return -1;
     }
     if (story.roman && passenger && story.roman!=passenger) {fold_drive_fail("cab-swap");return -1;}
     if (story.phase==CAB_BOARD) {
