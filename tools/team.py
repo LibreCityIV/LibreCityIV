@@ -10,8 +10,14 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-ROLES = ("core", "runtime", "graphics", "performance", "benchmarks")
-TEAM_SIZES = range(3, len(ROLES) + 1)
+BASE_ROLES = ("core", "runtime", "graphics", "performance")
+# team.json stores only a count. Keep the existing worktree names for each size.
+ROUND_ROLES = {
+    3: BASE_ROLES[:3],
+    4: BASE_ROLES,
+    5: (*BASE_ROLES, "benchmarks"),
+    6: (*BASE_ROLES, "rage", "scenarios"),
+}
 # Only the shared entry points. Other files are divided by the current task.
 OWNERS = {
     "core": {"AGENTS.md", "RECOMP-PLAN.md", "fold8/STATUS.md", "CMakeLists.txt",
@@ -70,7 +76,7 @@ def start(folder, count, apply):
     require(not folder.exists() and folder.parent.is_dir(), "Choose a new folder under an existing parent")
     require(not any((p / ".git").exists() or p.name == ".git" for p in folder.parents)
             and not folder.is_relative_to(common(ROOT)), "Choose a folder outside all checkouts")
-    roles = ROLES[:count]
+    roles = ROUND_ROLES[count]
     base = git(ROOT, "rev-parse", "HEAD")
     prefix = f"refs/heads/team/{folder.name}"
     require(not git(ROOT, "for-each-ref", "--format=%(refname)", prefix),
@@ -100,9 +106,9 @@ def load(folder):
     require((folder / "team.json").is_file(), "Run inside a team worktree or give status the round folder")
     data = json.loads((folder / "team.json").read_text())
     base, count = data["base"], data["agents"]
-    require(type(count) is int and count in TEAM_SIZES and isinstance(base, str)
+    require(type(count) is int and count in ROUND_ROLES and isinstance(base, str)
             and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", base), "Invalid team.json")
-    return base, ROLES[:count]
+    return base, ROUND_ROLES[count]
 
 
 def check_member(folder, role, base):
@@ -210,7 +216,7 @@ def brief(anchors, revision, local=False):
     current = git(ROOT, "branch", "--show-current")
     head = git(ROOT, "rev-parse", "HEAD")
     team = re.fullmatch(r"team/([a-z0-9][a-z0-9-]{0,39})/([a-z]+)(?:[-/].+)?", current)
-    if team and team[2] not in (*ROLES, "rage"):
+    if team and not any(team[2] in roles for roles in ROUND_ROLES.values()):
         team = None
     # Frozen Lab branches predate the current plan. Only explicit round tags count.
     if not team:
@@ -258,7 +264,9 @@ def main():
     source.add_argument("--local", action="store_true", help="read the current working tree")
     init = commands.add_parser("start", help="preview a new round from clean HEAD")
     init.add_argument("folder", type=Path)
-    init.add_argument("--agents", choices=TEAM_SIZES, type=int, default=4)
+    init.add_argument("--agents", choices=ROUND_ROLES, type=int, default=4,
+                      help="3 includes core, runtime and graphics. 4 adds performance (default). "
+                           "5 combines rage and scenarios in benchmarks. 6 gives each its own worktree.")
     init.add_argument("--apply", action="store_true", help="create worktrees and local branches")
     board = commands.add_parser("status", help="show current heads, handoffs and overlaps")
     board.add_argument("folder", nargs="?", type=Path, default=ROOT.parent)
