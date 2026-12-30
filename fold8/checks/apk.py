@@ -84,6 +84,11 @@ def toolchain(ndk, sdk, tools, bt):
     }
 
 
+def navigation_lab(args):
+    # The lock and caller addresses belong to the current CE map.
+    return args.lab and not (args.legacy_archive or args.fixture)
+
+
 def build_inputs(args, ndk, sdk, tools, bt):
     archive = None
     if args.archive:
@@ -104,6 +109,7 @@ def build_inputs(args, ndk, sdk, tools, bt):
             "diagnostic": args.diagnostic, "fixture": args.fixture, "runtime_thinlto": args.thinlto,
             **({"pass953": True} if args.pass953 else {}),
             **({"entity_links": True} if args.entity_links else {}),
+            **({"navigation_lab": True} if navigation_lab(args) else {}),
             "turnip_sha256": TURNIP_SHA256 if args.archive else None,
             "android": {"abi": "arm64-v8a", "min_sdk": 29, "target_sdk": 34},
             "dependencies": deps, "toolchain": tool_versions}
@@ -245,6 +251,7 @@ def native(args, ndk, tools, build):
         f"-DGTA4_ENABLE_THINLTO={'ON' if args.thinlto else 'OFF'}",
         "-DGTA4_IV_WEATHER=" + ("OFF" if args.fixture else "ON"),
         "-DGTA4_IV_ENTITY_LINKS=" + ("ON" if args.entity_links else "OFF"),
+        "-DGTA4_CE_NAV_WAKE=" + ("ON" if navigation_lab(args) else "OFF"),
         "-DGTA4_IV_GETUP=" + ("ON" if args.pass953 and not args.fixture else "OFF"),
         "-DGTA4_PASS953=" + ("ON" if args.pass953 else "OFF"),
         "-DGTA4_LINK_LIFTED_ARCHIVE=ON", f"-DGTA4_LIFTED_ARCHIVE={archive}",
