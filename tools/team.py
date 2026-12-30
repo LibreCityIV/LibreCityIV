@@ -205,8 +205,17 @@ def status(folder):
     return int(bool(warnings))
 
 
-def brief(anchors, revision):
-    """Read only the requested sections, optionally from a single pinned Core commit."""
+def brief(anchors, revision, local=False):
+    """Keep the caller's code in place and use one revision for both documents."""
+    current = git(ROOT, "branch", "--show-current")
+    head = git(ROOT, "rev-parse", "HEAD")
+    team = re.fullmatch(r"team/([a-z0-9][a-z0-9-]{0,39})/([^/]+)", current)
+    if team and team[2] not in (*ROLES, "rage"):
+        team = None
+    if team and not local and revision is None:
+        revision = f"refs/heads/team/{team[1]}/core"
+        require(git(ROOT, "for-each-ref", "--format=%(refname)", revision) == revision,
+                "Missing round Core branch. Use --at <commit> or --local explicitly")
     commit = (git(ROOT, "rev-parse", "--verify", "--end-of-options", revision + "^{commit}")
               if revision is not None else None)
     selected = list(dict.fromkeys(anchors or ("first", "team")))
@@ -221,7 +230,18 @@ def brief(anchors, revision):
                 sections[key] = f"{name}#{key}\n{body.strip()}"
     missing = [key for key in selected if key not in sections]
     require(not missing, "Unknown section: " + ", ".join(missing))
-    print(commit or f"Working tree at {git(ROOT, 'rev-parse', '--short', 'HEAD')}")
+    print(f"Code {current or 'detached'} @ {head}")
+    print(f"Context {revision} @ {commit}" if commit else "Context local working tree")
+    if team and not anchors and not local:
+        # A branch tip identifies source, never the active package or its settings.
+        tips = git(ROOT, "for-each-ref", "--sort=-committerdate", "--count=3",
+                   "--format=%(refname:short)@%(objectname:short)",
+                   f"refs/heads/experiments/iv-{team[1]}-*")
+        if tips:
+            print("Experiment sources (verify the tested build separately)", *tips.splitlines())
+        data = git(ROOT, "config", "--local", "--default", "", "--get", "librecity.research")
+        if data:
+            print("Local research directory", data)
     print("\n\n".join(sections[key] for key in selected))
 
 
@@ -230,7 +250,9 @@ def main():
     commands = parser.add_subparsers(dest="action", required=True)
     view = commands.add_parser("brief", help="read plan and log sections by anchor")
     view.add_argument("anchors", nargs="*", help="default: first team")
-    view.add_argument("--at", help="read a committed revision without switching branches")
+    source = view.add_mutually_exclusive_group()
+    source.add_argument("--at", help="pin the plan and evidence to a commit instead of round Core")
+    source.add_argument("--local", action="store_true", help="read the current working tree")
     init = commands.add_parser("start", help="preview a new round from clean HEAD")
     init.add_argument("folder", type=Path)
     init.add_argument("--agents", choices=TEAM_SIZES, type=int, default=4)
@@ -245,7 +267,7 @@ def main():
         require(not any(k in os.environ for k in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE",
                                                    "GIT_COMMON_DIR")), "Use a normal Git environment")
         if args.action == "brief":
-            brief(args.anchors, args.at)
+            brief(args.anchors, args.at, args.local)
         elif args.action == "note":
             note(args.text, args.submit)
         else:
