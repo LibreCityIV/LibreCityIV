@@ -572,11 +572,14 @@ static uint32_t start_guard(uint32_t ped, uint32_t result, int flags) {
     return render_skeleton(ped);
 }
 
+static const uint32_t tough_jab = 0xfb079a68u, tough_cross_r = 0xf8ca225du;
+static const uint32_t shove_tough = 0x34d37bbdu;
+
 static int receiving_jab(uint32_t player, uint32_t actor, uint32_t opponent_result) {
     /* Hit_Jab is also used for pistol and rifle strikes. Require the
      * opponent's Tough_Jab or its own immediate recoil, never a pair. */
     return player && player == actor &&
-           (opponent_result == 0xfb079a68u || opponent_result == 0x12bf2c27u) &&
+           (opponent_result == tough_jab || opponent_result == 0x12bf2c27u) &&
            range_ok(player, 0x270, GTA4_PROT_READ) && rd8(player+0x219) &&
            !(rd8(player+0x26c)&4) && rdf32(player+0x1f0) > 99.f;
 }
@@ -640,7 +643,7 @@ int gta4_stride_jab_target(uint32_t player, uint32_t actor, uint32_t task,
 uint32_t gta4_stride_trade(uint32_t own, uint32_t other, unsigned h, unsigned k,
                            unsigned previous_h, unsigned previous_k) {
     if (h <= 99 || k <= 99 || h >= previous_h || k > previous_k) return 0;
-    if (own == 0x9c896fefu && other == 0xf8ca225du)
+    if (own == 0x9c896fefu && other == tough_cross_r)
         return k == previous_k ? hit_cross_r : own; /* interrupted cross or both hit */
     if (k == previous_k) {
         /* Player only. Return the expected reaction, never the NPC's swing.
@@ -654,27 +657,28 @@ uint32_t gta4_stride_trade(uint32_t own, uint32_t other, unsigned h, unsigned k,
     return 0;
 }
 
-uint32_t gta4_stride_shove(uint32_t own, uint32_t other, int fighting, int lock) {
-    /* Shove_Tough causes no HP loss. Before the new task, the player's
-     * hands are down at rest or during a low right. Keep the raised guard. */
-    if (other != 0x34d37bbdu) return 0;
-    if (!own && !fighting && !lock) return hit_shove_front;
-    return own == lowblow_r && fighting && lock ? lowblow_r : 0;
+uint32_t gta4_stride_entry_hit(uint32_t own, uint32_t other, int fighting, int lock) {
+    /* Outside combat the hands can go from rest to a full reaction
+     * in one tick. Keep the raised guard, even when own is zero. */
+    if (!own && !fighting && !lock &&
+            (other == shove_tough || other == tough_jab || other == tough_cross_r)) return other;
+    return own == lowblow_r && other == shove_tough && fighting && lock ? lowblow_r : 0;
 }
 
 int gta4_stride_trade_start(uint32_t player, uint32_t actor, uint32_t task,
                             uint32_t opponent, uint32_t trade) {
-    uint32_t hit;
-    if (trade == 0x9c896fefu) hit = hit_cross_r;
+    uint32_t hit, target = opponent;
+    if (actor == player && (trade == shove_tough || trade == tough_jab || trade == tough_cross_r)) {
+        /* Pre-combat only. The new task still has to name this attacker. */
+        target = 0;
+        hit = trade == shove_tough ? hit_shove_front : trade == tough_jab ? 0x320c2c27u : hit_cross_r;
+    } else if (trade == 0x9c896fefu) hit = hit_cross_r;
     else if (trade == 0x31f6bfedu) hit = actor == player ? hit_upper_r : hit_hook_r;
-    else if (actor == player && (trade == hit_shove_front || trade == lowblow_r)) hit = hit_shove_front;
+    else if (actor == player && trade == lowblow_r) hit = hit_shove_front;
     else if (actor == player && (trade == hit_upper_r || trade == hit_upper_l ||
                                  trade == hit_cross_r || trade == hit_hook_l)) hit = trade;
     else return 0;
     if (!opponent || player == opponent || (actor != player && actor != opponent)) return 0;
-    /* Only the idle shove starts outside lock-on. Its attacker must
-     * still match the active opponent in the new task at +1c. */
-    const uint32_t target = trade == hit_shove_front ? 0 : opponent;
     Span span = {0};
     return readable(&span, player, 0x39c) && rd8(player+0x219)
         && rd32(player+0x398) == target && !(rd8(player+0x26c)&4) && rdf32(player+0x1f0) > 99.f
