@@ -29,7 +29,7 @@ enum { MAX_RIPPLES = 12 };
 static Ripple rings[MAX_RIPPLES];
 static unsigned step_next, generation;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
-static int enabled;
+static int ripple_mode;
 
 static void clear_rings(void) {
     pthread_mutex_lock(&lock);
@@ -39,14 +39,15 @@ static void clear_rings(void) {
     pthread_mutex_unlock(&lock);
 }
 
-void gta4_ripples_start(int on) {
-    enabled = on;
+void gta4_ripples_start(int mode) {
+    ripple_mode = mode;
     clear_rings();
-    RIPPLE_LOG("event=ripple_start enabled=%d steps_only=1", on);
+    RIPPLE_LOG("event=ripple_start enabled=%d steps_only=1%s", !!mode,
+               mode == GTA4_RIPPLE_CONTRAST ? " contrast=1" : "");
 }
 
 int gta4_ripples_active(void) {
-    return enabled && !rd8(GVA(0x01B6923Cu)) && !rd32(GVA(0x01B66FD4u));
+    return ripple_mode && !rd8(GVA(0x01B6923Cu)) && !rd32(GVA(0x01B66FD4u));
 }
 
 void gta4_ripple_contact(uint32_t now, uint32_t source, unsigned mode,
@@ -142,6 +143,10 @@ static unsigned waves(Wave *out) {
         float fade = (1 - t) * (1 - t) * (1 + 2*t) * fminf(1, (age + 8) / 32.f);
         unsigned alpha = (unsigned)((120 + 24*impact) * fade * depth);
         if (!alpha) continue;
+        /* 1 - (1 - a)^2 lifts the faint arc as the heel leaves the
+         * water. Apply it after quantization so no extra frame draws. */
+        if (ripple_mode == GTA4_RIPPLE_CONTRAST)
+            alpha += alpha * (255u - alpha) / 255u;
         float spread = t * (1.6f - .6f*t);
         spread += .5f * impact * spread * (1 - spread);
         float radius = .085f + .46f * spread;
@@ -183,7 +188,7 @@ static void draw_wave(CPU *c, const Wave *wave) {
 
 void __wrap_L_0144F670(CPU *c) {
     const uint32_t rs = GVA(0x02185848u);
-    int scene = enabled && rd32(c->esp) == 0x014334F6u && c->esi == GVA(0x01D40EF0u)
+    int scene = ripple_mode && rd32(c->esp) == 0x014334F6u && c->esi == GVA(0x01D40EF0u)
         && rd32(rs + 24*4) == 0x10;
     __real_L_0144F670(c);
     if (!scene) return;

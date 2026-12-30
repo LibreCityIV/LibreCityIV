@@ -5,7 +5,10 @@
 extern "C" {
 #endif
 
-void gta4_ripples_start(int enabled);
+/* Before guest threads. 0 keeps IV, 1 uses the original contact curve.
+ * The contrast option lifts the faint arc on dark wet pavement. */
+enum { GTA4_RIPPLE_CONTRAST = 2 };
+void gta4_ripples_start(int mode);
 int gta4_ripples_active(void);
 struct CPU;
 /* Only for CE material 96/97 footsteps, with the original movement mode
