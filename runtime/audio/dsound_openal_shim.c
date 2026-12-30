@@ -423,6 +423,12 @@ static int            g_dma_started = 0;
 static int            g_dma_stop = 0;
 static int            g_resume_wanted, g_resume_busy; /* protected by g_al_lock */
 static uint64_t       g_dma_underruns = 0ull;
+/* Cumulative under g_al_lock. A stale pull and a stopped source can occur
+ * together. Only the stale pull and the decision to refill count above. */
+static struct {
+    uint64_t stale_pulls, al_stopped, stop_refills;
+    uint64_t silence_requested, silence_queued;
+} g_dma_recovery;
 static uint64_t       g_dma_out_of_order = 0ull;
 static uint64_t       g_dma_deadlocks = 0ull;
 static uint64_t       g_dma_al_err = 0ull;
@@ -699,11 +705,12 @@ static void configure_direct_2d_source_locked(ALuint src, uint16_t channels, int
     }
 }
 
-static void record_al_err_locked(void) {
+static ALenum record_al_err_locked(void) {
     ALenum err = alGetError();
     if (err != AL_NO_ERROR) {
         g_dma_al_err++;
     }
+    return err;
 }
 
 typedef struct {
@@ -917,13 +924,16 @@ static int cursor_crossed(uint32_t prev, uint32_t cur, uint32_t target, uint32_t
     return (target > prev || target <= cur);
 }
 
-static void dma_prime_silence_locked(ds_buffer_t *b, uint32_t num_slices) {
-    if (!b->al_source || b->dma_slice_bytes == 0u || b->buf_bytes == 0u) return;
+/* Count only submissions with a clean existing AL check. An outstanding
+ * error can hide a success. Keep the original queue accounting either way. */
+static uint32_t dma_prime_silence_locked(ds_buffer_t *b, uint32_t num_slices) {
+    if (!b->al_source || b->dma_slice_bytes == 0u || b->buf_bytes == 0u) return 0;
     uint32_t frames = b->dma_slice_bytes / (b->src_block_align ? b->src_block_align : 1u);
-    if (frames == 0u) return;
+    if (frames == 0u) return 0;
     uint32_t total_samples = frames * b->channels;
     int16_t *zeros = (int16_t *)calloc(total_samples, sizeof(int16_t));
-    if (!zeros) return;
+    if (!zeros) return 0;
+    uint32_t queued = 0u;
     ALsizei al_bytes = (ALsizei)(total_samples * sizeof(int16_t));
     for (uint32_t p = 0u; p < num_slices && b->al_q_count < GTA4_DS_STREAM_QUEUE_BUFS - 1u; ++p) {
         uint32_t slot = b->al_q_tail;
@@ -931,12 +941,13 @@ static void dma_prime_silence_locked(ds_buffer_t *b, uint32_t num_slices) {
         if (!albuf) break;
         alBufferData(albuf, b->al_format, zeros, al_bytes, (ALsizei)b->sample_rate);
         alSourceQueueBuffers(b->al_source, 1, &albuf);
-        record_al_err_locked();
+        if (record_al_err_locked() == AL_NO_ERROR) ++queued;
         b->al_queue_bytes[slot] = b->dma_slice_bytes;
         b->al_q_tail = (b->al_q_tail + 1u) % GTA4_DS_STREAM_QUEUE_BUFS;
         b->al_q_count++;
     }
     free(zeros);
+    return queued;
 }
 
 /* ---- Circular DMA Pull Engine (1.5 ms Gold-core thread) ---- */
@@ -983,6 +994,7 @@ static int dma_pull_one_slice_locked(ds_buffer_t *b, int allow_underrun_count) {
         /* A submitted fade advances the cursor and notifications like any other slice. */
         if (allow_underrun_count) {
             g_dma_underruns++;
+            g_dma_recovery.stale_pulls++;
             b->dma_need_fadein = 1;
         }
         uint32_t fade_n = (frames < GTA4_DMA_FADE_SAMPLES) ? frames : GTA4_DMA_FADE_SAMPLES;
@@ -1088,19 +1100,43 @@ static void dma_restart_locked(ds_buffer_t *b, uint32_t previous) {
     if (state == AL_PLAYING) return;
 
     if (state == AL_STOPPED) {
+        g_dma_recovery.al_stopped++;
         /* The mixer can drain the queue during refill. OpenAL then reports
          * even newly appended buffers as processed. Only the prefix from
          * before the refill is known to have finished. */
         if (previous) reclaim_stream_prefix_locked(b, previous);
         if (b->al_q_count < 6u) {
+            uint32_t missing = 6u - b->al_q_count;
             g_dma_underruns++;
-            dma_prime_silence_locked(b, 6u - b->al_q_count);
+            g_dma_recovery.stop_refills++;
+            g_dma_recovery.silence_requested += missing;
+            g_dma_recovery.silence_queued += dma_prime_silence_locked(b, missing);
         }
     }
     if (b->al_q_count >= 4u) {
         alSourcePlay(b->al_source);
         record_al_err_locked();
     }
+}
+
+/* AL_STOPPED is observed only at DMA restart. Silence counts exclude the
+ * initial Play prime. OpenAL owns the device stream and exposes no xrun
+ * count here. g_xrun_count instead tracks other AL source restarts. */
+static void dma_report_locked(FILE *out) {
+    fprintf(out,
+            "[audio/dma] rms_dbfs=%.1f q_depth=%u underruns=%llu out_of_order=%llu deadlocks=%llu al_err=%llu"
+            " stale_pulls=%llu al_stopped=%llu stop_refills=%llu silence_requested=%llu silence_queued=%llu output_xruns=na\n",
+            g_dma_last_rms_dbfs,
+            g_dma_last_q_depth,
+            (unsigned long long)g_dma_underruns,
+            (unsigned long long)g_dma_out_of_order,
+            (unsigned long long)g_dma_deadlocks,
+            (unsigned long long)g_dma_al_err,
+            (unsigned long long)g_dma_recovery.stale_pulls,
+            (unsigned long long)g_dma_recovery.al_stopped,
+            (unsigned long long)g_dma_recovery.stop_refills,
+            (unsigned long long)g_dma_recovery.silence_requested,
+            (unsigned long long)g_dma_recovery.silence_queued);
 }
 
 static void dma_resume_device_locked(void) {
@@ -1278,14 +1314,7 @@ static void *dma_thread_main(void *arg) {
                 g_dma_rms_sum_sq = 0.0;
                 g_dma_rms_samples = 0ull;
             }
-            fprintf(stderr,
-                    "[audio/dma] rms_dbfs=%.1f q_depth=%u underruns=%llu out_of_order=%llu deadlocks=%llu al_err=%llu\n",
-                    g_dma_last_rms_dbfs,
-                    g_dma_last_q_depth,
-                    (unsigned long long)g_dma_underruns,
-                    (unsigned long long)g_dma_out_of_order,
-                    (unsigned long long)g_dma_deadlocks,
-                    (unsigned long long)g_dma_al_err);
+            dma_report_locked(stderr);
         }
 
         if (cand_cnt > 0 && !g_dma_stop) {
@@ -3497,6 +3526,7 @@ void gta4_audio_shutdown(void) {
     g_eax_reverb_active = 0;
     g_eax_reverb_gain = 0.0f;
     g_dma_underruns = 0ull;
+    memset(&g_dma_recovery, 0, sizeof(g_dma_recovery));
     g_dma_out_of_order = 0ull;
     g_dma_deadlocks = 0ull;
     g_dma_al_err = 0ull;
