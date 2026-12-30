@@ -11,6 +11,26 @@ The [timed control](#lab-lit-cost) skipped 403,741,100 of 564,081,797 submitted 
 
 Mac ARM64 only. Compared a range test and four-register NEON masks to the original mirror. State, valid and dirty bits and counters matched in 6,000 ASan/UBSan examples including aliases. With about 71% of registers unchanged, four-register calls with scattered changes took 5.40 ns for NEON and 5.31 ns for a range test against 4.25 ns for the original. Sixteen-register calls with whole-range repeats favored NEON at 8.98 vs 14.45 ns. Synthetic inputs do not establish the distribution on the phone. Keep the existing setter until the workload justifies bypassing an entire update or specializing long ranges.
 
+<a id="lab-high-clear"></a>
+## 30 December 2026 · A typed High shadow clear in both road orders
+
+Fold8 USB Lab. Signed `888418e` on [the integrated control](#lab-mix-heat), APK SHA-256 `1502e3c45b3326492ffaa335e5057635d6376e209643e01bccdae49dace99659`. Main IV, 2040×1540 High, Clip Capture off, PS12, Turnip, 60 Hz layer, sleep and reserve, separate processes with a copied control save. Same APK. Only B replaces [the first full R32F draw](#lab-high-init) with a typed clear, gated by the shader pair, resources, state, full coverage and query state. A keeps the original draw with diagnostic code installed. Host 72 quick, 754/757 with three private skips and native checks passed.
+
+| Run | SKIN live / peak °C | m / moving s | Intervals / >49.9 / max ms | CPU ms / Mcycles per display | GPU Mcycles per display | dxvk-cs direct reclaim ms / GPU peak MiB |
+| --- | --- | --- | --- | --- | --- | --- |
+| r3trace25 A | 35.9 / 40.4 | 940 / 123 | 5100 / 1 / 54.17 | 53.72 / 85.88 | 8.222 | 81.7 / 1567.6 |
+| r3trace26 B | 35.9 / 40.2 | 1139 / 156 | 5099 / 2 / 91.55 | 53.70 / 86.61 | 7.640 | 193.7 / 1574.4 |
+| r3trace27 B | 35.9 / 40.7 | 817 / 128 | 5099 / 3 / 99.84 | 53.80 / 86.82 | 7.945 | 140.5 / 1553.5 |
+| r3trace28 A | 35.9 / 40.3 | 939 / 126 | 5101 / 0 / 41.67 | 53.75 / 86.77 | 8.244 | 21.9 / 1540.0 |
+
+**Steady work.** 190 s drives, 170 s consecutive display histories. No trace loss, full scheduler frequency coverage, p99 37.5 ms each. Both B logs reached 20,480 clears, both A had zero. A25 failed the strict FoldDrive clock check. Do not waive it. Diagnostic [Present alignment](#lab-separate-use) gave 21 and 25 matched moving pairs across the two orders (100–600 m, same goal, 10 m, 3 m/s, 10°). GPU Mcycles per display A → B 8.320 → 7.955 and 8.559 → 7.956. Shifting either Present key by one frame preserved the sign. Strict clock alignment on the reverse pair alone gave 8.550 → 7.968.
+
+With draws, states and constants within 5%, 10 and 14 pairs remained. GPU 8.296 → 7.847 (−5.4%, 10/10) and 8.518 → 8.007 (−6.0%, 12/14). Active GPU 25.03 → 25.21 and 25.18 → 25.49 ms at 331 → 311 and 338 → 314 MHz. CPU Mcycles 88.34 → 87.71 and 88.14 → 87.04. Requiring similar CPU and GPU frequencies left only two and one pairs. These are estimates under natural clocks. Neither joules nor a heat improvement established.
+
+**Hitches.** A25's 54.17 ms and both B gaps around 91.54 ms contained respectively 20.68, 39.24 and 51.11 ms of direct reclaim on `dxvk-cs`. The latter two include single stalls of 37.89 and 40.02 ms followed by +128 KiB on the same thread after 1.003 and 0.153 ms. Each first Queue went undisplayed. B27’s 99.84 ms gap had zero CS reclaim. Main slept 96.70 ms overlapping eight delays on 2017 for 75.20 ms. Render waited 81.65 ms. Keep looking for the navigation lock at the switch. No single cause covers the two remaining 50 ms gaps.
+
+**Decision.** B spent more time reclaiming in both orders. CS positive growth (55.66, 57.95, 51.76, 50.04 MiB) and peak allocations do not establish why. Take the clear into a guarded combined Lab trial. Keep default draws until after-caster depth, atlas and downstream equality, allocation behaviour and sustained delivery are checked. Thermal status peaked at 1. Stable audio counters during the road, normal exit, isolated profile restored and protected hashes matched after each trial.
+
 <a id="lab-batch-bound"></a>
 ## 30 December 2026 · Bound the return from batching before touching High
 
