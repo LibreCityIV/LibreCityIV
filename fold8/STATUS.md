@@ -27,6 +27,13 @@ In [A38](#lab-selected-cost), three 58.31 ms intervals followed two displaced di
 
 Only A38 had the 16.67 → 50 ms pair within ten requests (±0.1 ms) in 183,595 intervals of 36 short histories. None in 163,294 intervals across sz02, sz05, scene01, joint03 and lap01. These include unsuccessful drives for event detection only. Performance replayed the [clock](../tools/android/fold8_clock.h) on the host. A third off-phase report before reset prevented the three shifts in the reconstruction. A real −4.167 ms phase change and 7.5 ms preparation gave a counterexample, changing a 29.167 ms step to 16.667 → 45.833. Keep the existing behavior. Revisit only if the pattern recurs with internal decision timestamps. The inferred submissions preceded Queue by 125–270 µs.
 
+<a id="lab-s8-mismatch"></a>
+## 30 December 2026 · A counterexample to replacing the lighting mask by stencil
+
+Fold8 USB Lab `r3s802`. [Same signed build and High settings](#lab-s8-mask), fixed apartment instead of the drive. Frame 1,345 after loading. Both comparisons true on 3,141,597 pixels. Stencil bit 3 set on **three additional pixels** with zero R16F. Zero misses in the other direction, no invalid values or uncovered pixels. The extra `uniform` warning is correct for the full stencil mask. The host rejected the two-line result after exit. Even without a nonuniform stencil, this sample rules out exact replacement. It does not show that those three pixels affect final output.
+
+Graphics checked 13,485 draws in 14 earlier High frames. 11,409 draw outputs for the fourth target depend on a constant. The same cutout program has used both 0 and 8/255. Do not select by shader ID alone. Color and Z clears need not reset stencil. Keep R16F. Revisit only with a proof covering the consumers, previous contents and mixing. Live start 35.1 °C, guard peak 37.8, status 0. Clean F10, High/off, slots, trial, older Lab and reference 150 unchanged.
+
 <a id="lab-story-rejoin"></a>
 ## 30 December 2026 · The warning call worked, the returning passenger failed the identity check
 
