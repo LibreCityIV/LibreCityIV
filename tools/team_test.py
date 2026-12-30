@@ -63,6 +63,40 @@ class TeamTest(unittest.TestCase):
         (log / "STATUS.md").write_text('<a id="first"></a>\nwrong\n')
         self.assertIn("Ambiguous", self.cli(self.src, "brief", code=2))
 
+    def test_round_context_tracks_core_without_changing_worker(self):
+        (self.src / "fold8").mkdir()
+        plan = '<a id="first"></a>\n{}\n<a id="team"></a>\nowners\n'
+        log = '<a id="trial"></a>\n{}\n'
+        self.change(self.src, "RECOMP-PLAN.md", plan.format("old priority"))
+        base = self.change(self.src, "fold8/STATUS.md", log.format("old evidence"))
+        self.git(self.src, "checkout", "-qb", "team/demo/core")
+        self.change(self.src, "RECOMP-PLAN.md", plan.format("new priority"))
+        core = self.change(self.src, "fold8/STATUS.md", log.format("new evidence"))
+        self.git(self.src, "branch", "experiments/iv-demo-check", base)
+        self.git(self.src, "branch", "experiments/iv-else-check", core)
+        self.git(self.src, "config", "--local", "librecity.research", "demo-data")
+        self.git(self.src, "checkout", "-qb", "team/demo/rage", base)
+        (self.src / "RECOMP-PLAN.md").write_text(plan.format("local edit"))
+        state = self.git(self.src, "status", "--short", "--branch")
+        result = self.cli(self.src, "brief")
+        for expected in (base, core, "new priority", "iv-demo-check", "demo-data"):
+            self.assertIn(expected, result)
+        for other in ("iv-else-check", "local edit", "old priority"):
+            self.assertNotIn(other, result)
+        self.assertIn("new evidence", self.cli(self.src, "brief", "trial"))
+        self.assertIn("old priority", self.cli(self.src, "brief", "--at", base))
+        self.assertIn("local edit", self.cli(self.src, "brief", "--local"))
+        self.cli(self.src, "brief", "--at", base, "--local", code=2)
+        self.assertEqual(self.git(self.src, "status", "--short", "--branch"), state)
+        self.assertEqual(self.git(self.src, "rev-parse", "HEAD"), base)
+        self.git(self.src, "checkout", "-qb", "team/demo/graphics-ps3")
+        self.assertIn("new priority", self.cli(self.src, "brief"))
+
+    def test_missing_round_does_not_silently_read_old_plan(self):
+        self.git(self.src, "checkout", "-qb", "team/r1/graphics")
+        self.git(self.src, "branch", "team/r2/core")
+        self.assertIn("Missing round Core", self.cli(self.src, "brief", code=2))
+
     def test_preview_and_start_guards(self):
         self.cli(self.src, "start", self.team)
         self.assertFalse(self.team.exists())
