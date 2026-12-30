@@ -4,6 +4,39 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-fragment-work"></a>
+## 30 December 2026 · The PS1232 invocation saving disappears at High extent
+
+Fold8 USB Lab3, supervised offscreen launcher. Original PS1232 and the same module without its material discard, supplied with opaque synthetic inputs on three depth layers. Generated geometry and textures, four color targets, LEQUAL and stencil replacement. Same pinned Turnip and existing native libraries as [r4gate14](#lab-ps3-isolated). No guest launch. A scene command was accepted only after both guards were active. The app acknowledged F10 after the native call returned.
+
+* `r4gate18` launcher `de0167b`, Graphics `9660330`, APK SHA-256 `72081b3509918ae08d5b50cc3178bb58793b3e772c5a0f2a2b951c40c4f9fa36`. Direct driver loading could not resolve libhardware in the app namespace. Stopped before rendering. Verified the protected baseline after closure.
+* `r4gate19/20` launcher `271dc03`, Graphics `f9b9cd3`, APK SHA-256 `b0d1852583b0889aacd0b971a2abb20700ffb39148776227bb2efec7f231c2e0`. Use the same loader as the game. Both runs verified Turnip, 24-bit depth, counters and the presence / absence of discard in Final NIR and IR3. Both orders in A–B–B–A returned identical repeats. Occlusion queries were separate. All opaque comparisons were exact across four colors, depth and stencil. The broken fade control produced mismatches on all six planes.
+
+| Fragment invocations per draw sequence | 127×73 A / B | 2040×1540 A / B |
+| --- | ---: | ---: |
+| Visible | 28,416 / 28,416 | 9,424,800 / 9,424,800 |
+| Tied depth | 28,416 / 28,416 | 9,424,800 / 9,424,800 |
+| Blocked | 18,944 / 9,472 | 3,141,600 / 3,141,600 |
+| Split | 15,188 / 9,768 | 3,141,600 / 3,141,600 |
+
+At High extent the original already reached the passed sample count on both covered views. The small test alone would have given the wrong decision. Keep the game shader. A different depth distribution or another shader needs its own evidence. These counts cannot establish elapsed time, power or road equivalence. All three tests closed with profile intact, settings restored, peak guard 37.9 °C and status 0.
+
+<a id="lab-return-cruise"></a>
+## 30 December 2026 · Roman2 accepted the higher request but still failed
+
+Fold8 USB Lab3 `r4save02`, private `a06b080` (RAGE `1528310` on [r4save01](#lab-return-failure)), APK SHA-256 `acee8ffb3a504a094b3b00212daba4ffcc0830566b124fd50b4aa467fc22f4cd`. Same High, training archive, PS12, Turnip and isolated campaign. `dash2` changed one return task request from 18 to 24 and recorded the actual vehicle controls. All 59 observations paired. Where readable, all 54 had cruise 24 and mode 2. Type varied among 4, 29, 30, 31 and 32. Cruise does not measure road speed.
+
+Only 146.69 m of the return was covered, with 465.09 m left in a straight line. The pursuing crew remained linked at a gap of 10.3 m just 83 ms before cleanup. On entry the player death bit was set, stat 253 remained 1 and 254 rose from 0 to 1. Both mission flag and count fell 17 ms later in that frame. The controller rejected `FAIL cab-script`. No new slot or cold test. This rules out the higher request as a sufficient fix. Avoid tuning cruise by outcome. Clean F10, slot template, profile and settings restored. Peak 39.1 °C, status 0.
+
+<a id="lab-mixer-quarters"></a>
+## 30 December 2026 · Faster interpolation on live road audio
+
+Fold8 USB Lab3 `r4gate17`, private `56a885a` from `ea4706c`, APK SHA-256 `2c4943e11206566bc3c46d697553f33a6c45d2bbbabbe449c151337c4de91774`. High 2040×1540, Turnip, PS12, R32, Z24, navigation wake, reserve, absolute sleep, profiler and `fold-lut`. No frame capture or GPU readback. Each guest call ran once. During the road segment a single worker used randomized four-call groups to compare native `gta4_native_lut_lerp4` (A) with the vectorized position calculation in Runtime `272d6f4` (B). This isolates a part of [mixer work](#r4-role-cost). Before and after the window all calls used A.
+
+The seeded sequence matched all 9,387 complete groups through 1,238,344 calls in 190.02 s, with 512 samples in 37,348 of 37,548 measured calls. In 6,968 mixed groups the B/A ratio of wall time per padded sample had a median of **0.636** across 24 consecutive blocks, with ordered values 7 and 18 at 0.588 and 0.706. ABBA and BAAB medians were 0.627 and 0.645. The A/A and B/B checks gave 1.006 and 1.005. Pooled B/A was 0.628 with work ratio 0.99991. No zero durations. Estimated clock cost was 6.84% of the bracketed time. A second calculation agreed on all ratios.
+
+At the observed rate, the raw difference of 1,445 versus 907 ns per measured call projects to roughly 3.5 ms per second, including scheduling and instrumentation effects. Verify indices, fractional terms, output bits and [sound continuity](#lab-dma-observed) before adopting B. No whole-frame, thermal or audible benefit established. Over 122 DMA reports five stale pulls were already present at the first and remained constant. Queue 7–10, no stopped source or inserted silence. Peak 38.1 °C, status 0. Clean F10, profile unchanged and settings restored.
+
 <a id="lab-shadow-positions"></a>
 ## 30 December 2026 · Dense position spans in two High shadow lists
 
