@@ -505,10 +505,17 @@ def hydrant_result(events, start, end, across, manual):
     return result
 
 
-def parked_result(events, start, end, hands_on):
+def parked_result(events, start, end, hands_on, block_drive=None):
     ready, = events.get("parked_ready", ())
     cars = events.get("parked_car", [])
     trace = events.get("parked_trip", [])
+    block = events.get("parked_block", [])
+    bench.require(bool(block) == bool(block_drive), "missing or unexpected second block")
+    if block_drive:
+        option, = block
+        bench.require(not hands_on and block_drive in ("wait","lights") and option["option"] == block_drive
+                      and option["ms"] <= start["ms"] and end["ms"]-start["ms"] >= 33000,
+                      "wrong second block or player control")
     bench.require(ready["ms"] == start["ms"] and ready["car"] == "39da2754" and
                   ready["mode"] == "0" and 0 <= float(ready["speed"]) < .22 and
                   cars and cars[0]["ms"] == start["ms"] and cars[0]["driver"] == "0" and
@@ -521,14 +528,17 @@ def parked_result(events, start, end, hands_on):
     if hands_on:
         bench.require(not trace, "recorded controls during a player visit")
         return result
-    bench.require([r["event"] for r in trace] == ["enter","seated","gas","brake","leave","out"] and
+    expected = ["enter","seated","gas","brake"]
+    if block_drive:
+        expected += ["wait","first","second","resume","slow"]
+    bench.require([r["event"] for r in trace] == expected + ["leave","out"] and
                   start["ms"] < trace[0]["ms"] and trace[-1]["ms"] < end["ms"] and
                   all(a["ms"] < b["ms"] for a,b in zip(trace,trace[1:])), "unfinished parking trip")
-    enter,seat,gas,brake,leave,out = trace
+    enter,seat,gas,brake,*stops,leave,out = trace
     bench.require(all(r["foot"]=="1" and r["driver"]==r["seated"]=="0" for r in (enter,out)) and
                   0 < float(enter["gap"]) <= 3.9 and 0 < seat["ms"]-enter["ms"] <= 10000 and
                   all(r["foot"]=="0" and r["driver"]==r["seated"]==r["wheels"]=="1"
-                      for r in (seat,gas,brake,leave)) and
+                      for r in trace[1:-1]) and
                   all(0 <= float(r["speed"]) <= .4 for r in (seat,gas,leave)) and
                   gas["ms"]-seat["ms"] >= 650 and 3.0 <= float(brake["speed"]) <= 10,
                   "unconfirmed seat, launch or stop")
@@ -539,13 +549,22 @@ def parked_result(events, start, end, hands_on):
                       for r,q in zip(drive,drive[1:])), "missing driver or discontinuous movement")
     metres = float(drive[-1]["y"])-float(drive[0]["y"])
     bench.require(metres >= 4, "parked car did not travel down the street")
+    if block_drive:
+        wait,first,second,resume,slow = stops
+        held = [r for r in drive if wait["ms"] <= r["ms"] <= resume["ms"]]
+        bench.require(held and all(0 <= float(r["speed"]) <= .6 for r in held + stops[:-1]) and
+                      first["ms"]-wait["ms"] >= 500 and second["ms"]-first["ms"] >= 1850 and
+                      resume["ms"]-second["ms"] >= 1350 and resume["ms"]-start["ms"] >= 19200 and
+                      5 < float(slow["speed"]) < 20 and metres >= 32,
+                      "missing stop or second acceleration")
+        result.update(block_drive=block_drive, stopped_ms=resume["ms"]-wait["ms"])
     result.update(entry_ms=seat["ms"]-enter["ms"], forward_m=round(metres,2),
                   exit_ms=out["ms"]-leave["ms"])
     return result
 
 
 def city_result(events, street, name, mode, *, hands_on=False, sunset=False, display_glass=False,
-                roam_minutes=0, ff_emissive=False, ff_meter=False):
+                roam_minutes=0, ff_emissive=False, ff_meter=False, block_drive=None):
     bench.require(not roam_minutes or (hands_on and name == "avenue" and roam_minutes in (1,5,15)),
                   "free drive requires a playable avenue")
     bench.require(display_glass == bool(events.get("dukes_display")) and
@@ -776,11 +795,16 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False, dis
         bench.require(all(int(r.get("plume",0)) == 0 for r in events.get("city_fx", [])),
                       "plume size changed during a native-radius pass")
     if name != "parked":
-        bench.require(not any(events.get(k) for k in ("parked_ready","parked_car","parked_trip")),
+        bench.require(not block_drive and not any(events.get(k) for k in
+                      ("parked_ready","parked_car","parked_trip","parked_stage","parked_block")),
                       "unexpected staged car")
     else:
         bench.require(street=="along" and not sunset and mode in (0,7), "wrong parking scene")
-        summary.update(parked_result(events,start,end,hands_on))
+        if events.get("parked_stage"):
+            staged, = events["parked_stage"]
+            bench.require(staged["ms"] < camera["ms"], "vehicle appeared after the fade started")
+            summary["parked_before_fade_ms"] = camera["ms"]-staged["ms"]
+        summary.update(parked_result(events,start,end,hands_on,block_drive))
     if name in ("avenue", "parked"):
         street_start, = events["avenue_start"]
         rows = events["avenue"]
@@ -1000,7 +1024,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         street=None, opponent="factory", wave=False, left_only=False, city_mode=None,
         hold_lock=False, guard_motion=0, layer=None, mod_pack=None, watch=None, sunset=False,
         hands_on=False, run_in=False, scene_clock=False, high_shadows=False, foot_frames=False, ff_emissive=False,
-        display_glass=False, arm_frames=False, sleeve=False, roam_minutes=0, ff_meter=False):
+        display_glass=False, arm_frames=False, sleeve=False, roam_minutes=0, ff_meter=False, block_drive=None):
     bench.require("GTA4_MAC_MANUAL" not in os.environ, "unset GTA4_MAC_MANUAL")
     bench.require(not out.is_symlink(), "use a new directory")
     out = out.resolve()
@@ -1025,6 +1049,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
                   "sleeve repair requires an experimental street fight on a city host")
     bench.require(not arm_frames or (street and not city and drill != "play" and
                   " T _gta4_stride_probe_arm\n" in symbols), "arm frames require a recorded street fight on a city host")
+    bench.require(block_drive is None or (drill == "parked" and not hands_on and
+                  block_drive in ("wait","lights")), "record the second block only in a parked take")
     bench.require(not foot_frames or (drill == "puddle" and not hands_on),
                   "foot frames require a recorded puddle walk")
     if display_glass:
@@ -1078,7 +1104,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
                                                    "GTA4_MAC_HOLD_LOCK", "GTA4_MAC_GUARD_MOTION",
                                                    "GTA4_MAC_SUNSET", "GTA4_MAC_RUN_IN", "FOLD_MOD_WATCH",
                                                    "GTA4_MAC_FF_SCENE_CLOCK", "GTA4_MAC_FF_HIGH_SHADOWS",
-                                                   "GTA4_MAC_FF_EMISSIVE", "GTA4_MAC_FF_METER",
+                                                   "GTA4_MAC_FF_EMISSIVE", "GTA4_MAC_FF_METER", "GTA4_MAC_BLOCK_DRIVE",
                                                    "GTA4_MAC_FOOT_TRACE", "GTA4_MAC_DISPLAY_GLASS",
                                                    "GTA4_MAC_WATCH_PROP", "GTA4_MAC_ARM_FRAMES",
                                                    "GTA4_MAC_SLEEVE", "GTA4_MAC_ROAM_MINUTES")),
@@ -1139,6 +1165,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
             inputs["ff_emissive"] = True
         if ff_meter:
             inputs["ff_meter"] = True
+        if block_drive:
+            inputs["block_drive"] = block_drive
         if roam_minutes:
             inputs["roam_minutes"] = roam_minutes
         inputs.update(settings)
@@ -1169,6 +1197,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         environment["GTA4_MAC_FF_EMISSIVE"] = "1"
     if ff_meter:
         environment["GTA4_MAC_FF_METER"] = "1"
+    if block_drive:
+        environment["GTA4_MAC_BLOCK_DRIVE"] = block_drive
     if arm_frames:
         environment["GTA4_MAC_ARM_FRAMES"] = "1"
     if sleeve:
@@ -1218,7 +1248,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         events = iv_trial.parse(log.splitlines())
         if city:
             summary = city_result(events, street, drill, city_mode, sunset=sunset,
-                                  display_glass=display_glass, ff_emissive=ff_emissive, ff_meter=ff_meter)
+                                  display_glass=display_glass, ff_emissive=ff_emissive, ff_meter=ff_meter,
+                                  block_drive=block_drive)
             if "GTA4_MAC_WATCH_PROP" in environment:
                 summary["placements"] = street_props(events, watch)
             if drill == "puddle":
@@ -1289,6 +1320,8 @@ if __name__ == "__main__":
     p.add_argument("--scene-clock", action="store_true", help="use CE forced time for FF weather too")
     p.add_argument("--ff-emissive", action="store_true", help="use FF's emissive depth rule during the street")
     p.add_argument("--ff-meter", action="store_true", help="measure the new view twice during the initial FF fade")
+    p.add_argument("--block-drive", choices=("wait","lights"),
+                   help="record a second acceleration after holding at the junction, optionally hold X twice")
     p.add_argument("--foot-frames", action="store_true", help="capture the first valid puddle step, may stall")
     p.add_argument("--arm-frames", action="store_true", help="trace NPC arms during contact and low-health exits, may stall")
     p.add_argument("--sleeve", action="store_true", help="repair a bilateral arm draw reset on the street opponent")
@@ -1335,7 +1368,7 @@ if __name__ == "__main__":
                        layer=args.layer, mod_pack=args.mod_pack, watch=args.watch_member, sunset=args.sunset,
                        hands_on=args.hands_on, run_in=args.run_in, scene_clock=args.scene_clock,
                        high_shadows=args.high_shadows, foot_frames=args.foot_frames, display_glass=args.display_glass,
-                       ff_emissive=args.ff_emissive, ff_meter=args.ff_meter,
+                       ff_emissive=args.ff_emissive, ff_meter=args.ff_meter, block_drive=args.block_drive,
                        arm_frames=args.arm_frames, sleeve=args.sleeve, roam_minutes=args.roam_minutes)
         print(json.dumps(observed, indent=2))
     except (OSError, ValueError, RuntimeError, KeyError, TypeError, IndexError, subprocess.SubprocessError) as error:

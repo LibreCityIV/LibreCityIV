@@ -370,7 +370,17 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
             fold_drive_fail("dukes-display");return;
         }
         fold_dukes_display_pending=!!display;
-        s->deadline=now+(city.roam_ms ? city.roam_ms+180000 : city.play ? 90000 : 36000);
+        const char *block=getenv("GTA4_MAC_BLOCK_DRIVE");
+        if (block) {
+            if (city.play || city.scene!=CITY_PARKED ||
+                (strcmp(block,"wait") && strcmp(block,"lights"))) {
+                fold_drive_fail("parked-input");return;
+            }
+            parked.block=!strcmp(block,"lights") ? 2 : 1;
+            PASS953_LOG("parked_block ms=%u option=%s",ms,block);
+        }
+        s->deadline=now+(city.roam_ms ? city.roam_ms+180000 : city.play ? 90000 :
+                         parked.block ? 46000 : 36000);
         if (!city.roam_ms) {
             duel.weapon=fold_drive_out(d,FD_GET_CURRENT_CHAR_WEAPON,s->ped);
             if (duel.weapon) FD(SET_CURRENT_CHAR_WEAPON,s->ped,0,1);
@@ -453,6 +463,7 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
     /* Retain the cold approach as well as a second block in live traffic.
      * The original 15 s cut ended while the first taxi was overtaking. */
     const uint32_t limit=city.roam_ms ? city.roam_ms : city.play ? 60000 :
+                         parked.block ? 33000 :
                          (city.scene==CITY_AVENUE || city.scene==CITY_PARKED) ? 28500 : 15000;
     if (city.scene==CITY_PARKED && !parked_visit(d,ms,t,on_foot)) {
         fold_drive_fail("parked-trip");return;

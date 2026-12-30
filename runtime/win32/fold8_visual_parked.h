@@ -4,22 +4,23 @@
 static struct parked_route {
     float car[3];
     uint32_t since, sample, release;
-    int step, button;
+    int step, button, block;
 } parked;
 
 static void parked_release_pad(void) {
     if (!city.play && city.began) {
         city_input(0,0,0);
         if (parked.release) gta4_input_inject_pad_button(0,parked.button,0);
+        if (parked.block) gta4_input_inject_pad_button(0,5,0);
         gta4_input_inject_pad_axis(0,5,0);
         gta4_input_inject_pad_axis(0,4,0);
     }
     parked=(struct parked_route){0};
 }
 
-static void parked_tap_y(uint32_t ms) {
-    parked.button=3 ^ !!gta4_input_get_effective_swap();
-    parked.release=ms+120;
+static void parked_press(uint32_t ms,int button,uint32_t duration) {
+    parked.button=button ^ !!gta4_input_get_effective_swap();
+    parked.release=ms+duration;
     gta4_input_inject_pad_button(0,parked.button,1);
     ++city.commands;
 }
@@ -47,14 +48,18 @@ static int parked_visit(struct fold_drive_call *d,uint32_t ms,uint32_t t,int foo
     }
     const uint32_t elapsed=ms-parked.since;
     const char *event=NULL;
-    if (parked.step>=2 && parked.step<=4 && (!seated || foot)) return 0;
-    switch (parked.step) {
+    /* The short visit leaves at the first stop. The optional block drive
+     * stays seated, holds RB, waits for cross traffic and drives on. */
+    int leg=parked.step;
+    if (leg>=4 && !parked.block) leg+=5;
+    if (leg>=2 && leg<=9 && (!seated || foot)) return 0;
+    switch (leg) {
     case 0:
         if (t<850) break;
         if (!foot || driver || s->speed>.4f || t>9000) return 0;
         if (gap>3.9f) {city_input(-.14f,-1,1); break;}
         city_input(0,0,0);
-        parked_tap_y(ms);
+        parked_press(ms,3,120);
         event="enter"; break;
     case 1:
         if (elapsed>10000) return 0;
@@ -74,10 +79,37 @@ static int parked_visit(struct fold_drive_call *d,uint32_t ms,uint32_t t,int foo
     case 4:
         if (elapsed>4500) return 0;
         if (s->speed>.32f || !wheels) break;
+        gta4_input_inject_pad_button(0,5,1);
         gta4_input_inject_pad_axis(0,4,0);
-        parked_tap_y(ms);
-        event="leave"; break;
+        ++city.commands;
+        event="wait"; break;
     case 5:
+    case 6:
+        if (!wheels || s->speed>.6f) return 0;
+        if (elapsed<(leg==5 ? 500u : 1850u)) break;
+        /* Standard X hold, once each way. Never write vehicle lights. */
+        if (parked.block==2) parked_press(ms,2,900);
+        event=leg==5 ? "first" : "second"; break;
+    case 7:
+        if (!wheels || s->speed>.6f) return 0;
+        if (t<19200 || elapsed<1350 || !FD(IS_PLAYER_CONTROL_ON,s->id)) break;
+        gta4_input_inject_pad_button(0,5,0);
+        gta4_input_inject_pad_axis(0,5,.89f);
+        ++city.commands;
+        event="resume"; break;
+    case 8:
+        if (elapsed<6250 && s->speed<16.f && parked.car[1]<123.f) break;
+        gta4_input_inject_pad_axis(0,5,0);
+        gta4_input_inject_pad_axis(0,4,.85f);
+        ++city.commands;
+        event="slow"; break;
+    case 9:
+        if (elapsed>4500) return 0;
+        if (s->speed>.32f || !wheels) break;
+        gta4_input_inject_pad_axis(0,4,0);
+        parked_press(ms,3,120);
+        event="leave"; break;
+    case 10:
         if (elapsed>5500) return 0;
         if (!foot || driver) break;
         event="out"; break;

@@ -666,6 +666,33 @@ class BenchTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 result(**bad)
 
+        # Reuse the same entry and the first acceleration. Check a hold
+        # followed by a second stretch of ordinary, sampled driving.
+        stop = trace[4]
+        legs = [dict(stop,event=label,ms=at,speed=v) for label,at,v in (
+            ("wait",4750,"0"), ("first",5250,"0"), ("second",7100,"0"),
+            ("resume",19300,"0"), ("slow",24500,"12"), ("leave",26000,"0"))]
+        trip = trace[:4] + legs + [dict(trace[-1],ms=28600)]
+        for ms in range(6300,33101,100):
+            v = max(0,min(12,(ms-19300)*.004,(26000-ms)*.008))
+            y += v*.1
+            cars.append(dict(cars[-1], ms=ms, y=str(y), speed=str(v)))
+        for r in cars[49:]:
+            r["driver"] = r["seated"] = str(int(r["ms"] <= 26000))
+        def block(play=False, **changes):
+            events = dict(parked_ready=[ready], parked_car=cars, parked_trip=trip,
+                          parked_block=[dict(ms=90,option="lights")])
+            return duel.parked_result({**events, **changes},start,dict(ms=33100),play,"lights")
+        self.assertEqual(block()["stopped_ms"],14550)
+        with self.assertRaises(ValueError):
+            block(True)
+        for bad in (dict(parked_block=[]), dict(parked_block=[dict(ms=90,option="wait")]),
+                    dict(parked_trip=trip[:7]+trip[8:]),
+                    dict(parked_car=cars[:99]+[dict(cars[99],speed="1.0")]+cars[100:]),
+                    dict(parked_trip=trip[:8]+[dict(legs[4],speed="0")]+trip[9:])):
+            with self.assertRaises(ValueError):
+                block(**bad)
+
     def test_crossing_separates_pass_impact_release_and_motion(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
             import duel
