@@ -69,7 +69,8 @@ typedef struct {
     Vec pos;
     float dx, dy, speed, braking, lean_x, lean_y;
     int flags, free_arms;
-    uint32_t level_ms;
+    uint32_t level_ms, step_ms;
+    float step_x, step_y;
     float fx, fy, rest;
     Spring bank;
 } Stride;
@@ -78,28 +79,44 @@ typedef struct {
  * and pelvis together. Only respond to a new one-sided descent. */
 static void down_step(Stride *s, Vec delta, float length, float speed) {
     uint32_t ik = s->ped+0xbb0;
-    if (rd32(ik+0x40) != s->ped || !(rdf32(ik+0x120) > .5f)
-            || !(rdf32(ik+0x108) > .93f && rdf32(ik+0x118) > .93f)) {
-        s->level_ms = 0;
+    if (rd32(ik+0x40) != s->ped || !(rdf32(ik+0x120) > .5f)) {
+        s->level_ms = s->step_ms = 0;
+        return;
+    }
+    /* A sweep crossing the lip can briefly report an oblique normal.
+     * Wait for flat support on both sides before deciding. */
+    if (!(rdf32(ik+0x108) > .93f && rdf32(ik+0x118) > .93f)) {
+        s->step_ms = 0;
         return;
     }
     float pelvis = rdf32(ik+0x12c), floor = rdf32(ik+0x134);
     float l = rdf32(ik+0x138), r = rdf32(ik+0x13c);
-    if (fabsf(l) < .035f && fabsf(r) < .035f && fabsf(pelvis) < .035f)
+    if (fabsf(l) < .035f && fabsf(r) < .035f && fabsf(pelvis) < .035f) {
         s->level_ms = s->ms;
+        s->step_ms = 0;
+    }
+    /* The foot starts down before the pelvis. Keep just that stride
+     * when the player stops translating on the first lower contact. */
+    if (floor < -.015f && speed > .4f && speed < 2.6f) {
+        s->step_ms = s->ms;
+        s->step_x = delta.x/length;
+        s->step_y = delta.y/length;
+    }
     if (!s->level_ms || s->ms-s->level_ms > 200 ||
             !(pelvis < -.035f && floor < -.075f && floor > -.23f)) return;
     if (!(l < -.065f || r < -.065f)) return;
     s->level_ms = 0;
     if ((s->lean_x || s->lean_y) && s->ms-s->stop_ms < 600) return;
-    if (!(speed > .4f && speed < 2.6f && fabsf(l < r ? r : l) < .04f)) return;
+    if (!s->step_ms || s->ms-s->step_ms > 80 || !(speed < 2.6f && fabsf(l < r ? r : l) < .04f)) return;
     /* Project the separation of the two probes onto the lateral axis.
      * The front foot alone cannot establish the side of the transfer. */
     Vec feet = sub(point(ik+0x160), point(ik+0x150));
-    float dx = delta.x/length, dy = delta.y/length;
+    float dx = s->step_x, dy = s->step_y;
     float side = dy*feet.x - dx*feet.y;
     if (!(fabsf(side) > .045f && fabsf(side) < .55f)) return;
-    float roll = copysignf(fminf(.09f, -.58f*floor), l < r ? -side : side);
+    /* At onset the filtered height varies with the simulation tick even
+     * on one identical curb. Use it for qualification, not amplitude. */
+    float roll = copysignf(.077f, l < r ? -side : side);
     s->lean_x = dx*.035f + dy*roll;
     s->lean_y = dy*.035f - dx*roll;
     s->free_arms = 0;
