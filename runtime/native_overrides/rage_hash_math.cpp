@@ -7,6 +7,7 @@
  */
 #include "native_overrides.h"
 #include "../core/mem.h"
+#include "../d3d9_bridge/fold8_wvp_lab.h"
 
 #include <atomic>
 #include <cmath>
@@ -1029,6 +1030,11 @@ extern "C" void gta4_native_Matrix44_Multiply(CPU *c) {
     c->esp += 12u;
 }
 
+#ifdef FOLD_WVP_LAB
+extern "C" int gta4_d3d9_try_fast_set_wvp(uint32_t dev_va, const float *src);
+#include "fold8_wvp_trial.h"
+#endif
+
 /* 0x00DC0CD0: __thiscall(ECX=mat_obj) -> ret */
 extern "C" void gta4_native_grc_set_wvp_consts(CPU *c) {
     uint32_t self_va = c->ecx;
@@ -1042,8 +1048,11 @@ extern "C" void gta4_native_grc_set_wvp_consts(CPU *c) {
         }
         uint32_t src_va = self_va + 0x80u;
         uint32_t dev_va = rd32(0x0217D8D8u);
-        uint32_t raw_dev = unwrap_immediate_d3d9_dev(dev_va);
         const float *src = static_cast<const float *>(GTA4_PTR(src_va));
+#ifdef FOLD_WVP_LAB
+        if (fold_wvp::apply(dev_va, src)) {
+#else
+        uint32_t raw_dev = unwrap_immediate_d3d9_dev(dev_va);
         if (raw_dev && gta4_d3d9_try_fast_set_const_f &&
             gta4_d3d9_try_fast_set_const_f(0, raw_dev, 0u, src, 16u) &&
             gta4_d3d9_try_fast_set_const_f(1, raw_dev, 0u, src, 16u)) {
@@ -1051,6 +1060,7 @@ extern "C" void gta4_native_grc_set_wvp_consts(CPU *c) {
                 std::memcpy(GTA4_PTR(0x02183DE8u), src, 256u);
                 std::memcpy(GTA4_PTR(0x02182DE8u), src, 256u);
             }
+#endif
             c->esp += 4u;
             return;
         }
