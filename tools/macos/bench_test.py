@@ -348,6 +348,27 @@ class BenchTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unexpected player session"):
             duel.city_result(events, "along", "sign", 2, sunset=True)
 
+    def test_surface_uses_the_recipient_and_the_same_tick(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        duel_rows = [dict(ms=10,hp="200,200"),dict(ms=43,hp="200,189"),dict(ms=76,hp="195,189")]
+        a = dict(ms=43,npc="0",part="12",known="0",paired="0",mat="112",same_body="1",tag="1205",
+                 point="12.1,14.2,0.3",normal="0.6,0.8,0.0")
+
+        def report(*hits):
+            return duel.contact_surfaces(dict(duel=duel_rows,duel_contact=list(hits)))
+
+        self.assertIsNone(report(dict(part="12",ms=43)))
+        fresh, early, later = report(a, dict(a,known="1"), dict(a,mat="115",tag="1218"),
+                                     dict(a,npc="1"), dict(a,ms=76,npc="1",same_body="0",tag="-1"))
+        self.assertEqual([r["material"] for r in fresh["surfaces"]],[112,115])
+        self.assertEqual((fresh["target"],fresh["loss"]),("npc",11))
+        self.assertEqual((early["target"],early["loss"],later["loss"]),("player",0,5))
+        for bad in (dict(a,mat="-1"),dict(a,same_body="0"),dict(a,point="1,2"),
+                    dict(a,normal="NaN,1,1"),dict(ms=76,part="12")):
+            with self.assertRaises(ValueError):
+                report(a,bad)
+
     def test_hydrant_contact_detachment_and_ray_are_independent(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
             import duel

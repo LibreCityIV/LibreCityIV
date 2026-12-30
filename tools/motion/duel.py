@@ -164,6 +164,38 @@ def exchange_watch(events, hold_lock=False):
     return dict(start=cue, elapsed=elapsed)
 
 
+def contact_surfaces(events):
+    """Keep candidate surfaces separate from actual loss of health in the same game tick."""
+    hits = events.get("duel_contact", [])
+    fields = {"mat","same_body","tag","point","normal"}
+    if not any(fields.intersection(r) for r in hits):
+        return None  # Older takes only recorded the part number.
+    rows = events["duel"]
+    losses = {}
+    for before, after in zip(rows, rows[1:]):
+        for i, (a, b) in enumerate(zip(before["hp"].split(","), after["hp"].split(","))):
+            if int(a) > int(b):
+                losses[after["ms"],i] = int(a)-int(b)
+    groups = {}
+    for r in hits:
+        bench.require(fields.issubset(r) and r["npc"] in ("0","1") and r["known"] in ("0","1")
+                      and r["same_body"] in ("0","1") and 0 <= int(r["mat"]) <= 255 and
+                      -1 <= int(r["tag"]) < 65536 and (r["tag"] == "-1" or r["same_body"] == "1"),
+                      "invalid contact surface")
+        point = tuple(map(float,r["point"].split(",")))
+        normal = tuple(map(float,r["normal"].split(",")))
+        bench.require(len(point) == len(normal) == 3 and all(map(math.isfinite,point+normal)),
+                      "invalid contact vector")
+        if r["known"] == "0":
+            # npc is the attacker. Do not select a single cause when IV
+            # reported multiple contacts for the same target in a tick.
+            groups.setdefault((r["ms"],1-int(r["npc"])),[]).append(
+                dict(part=int(r["part"]),material=int(r["mat"]),same_body=r["same_body"]=="1",
+                     bone_tag=int(r["tag"]),point=point,normal=normal))
+    return [dict(ms=ms,target="npc" if i else "player",loss=losses.get((ms,i),0),surfaces=surfaces)
+            for (ms,i),surfaces in groups.items()]
+
+
 def summarize(events, trial, after_block=False, feint=False, *, contact=False):
     iv_trial.startup(events, "stock")
     bench.require(len(events["duel_spawn"]) == 1, "expected one scripted opponent")
@@ -199,6 +231,7 @@ def summarize(events, trial, after_block=False, feint=False, *, contact=False):
                 straight_to_guard_ms=[r["ms"] for r in straight if r["after"] == intro],
                 pose_samples=len(events["duel_pose"]), contacts=len(events["duel_contact"]),
                 fresh_ms=[r["ms"] for r in events["duel_contact"] if r["known"] == "0"],
+                contact_ticks=contact_surfaces(events),
                 health_change_ms=changes, fall=fall_summary(events),
                 health=[rows[0]["hp"],rows[-1]["hp"]])
 
