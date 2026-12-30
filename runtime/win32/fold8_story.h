@@ -20,7 +20,10 @@ enum fold_story_native {
     FD_STORY_STAT = 0x01546380, /* 48994D58 */
 };
 enum { STORY_NEAR=1, STORY_CALL, STORY_RIDE, STORY_DROP, STORY_PICK, STORY_FAST, STORY_WARN,
-       STORY_BACK, STORY_STAT };
+       STORY_BACK, STORY_STAT, STORY_DASH };
+static int fold_story_returning(void) {
+    return fd_state.story==STORY_BACK || fd_state.story==STORY_DASH;
+}
 enum { HOME, WALK, EAST, STICK, WAIT_INTRO, CAB_CUT, CAB_FIND, CAB_BOARD,
        CAB_PAIR, CAB_DRIVE, CAB_MOVED, CAB_STOP, CAB_LEFT, RING, ANSWER, TALK, ENDED,
        LOOKOUT, APPROACHING, PARKED, PHONE_UP, PHONE_MENU, PHONE_BOOK, PHONE_SELECT,
@@ -31,6 +34,7 @@ struct fold_chase_sample {
     uint64_t ms;
     uint32_t frame, flag, instances;
     int phase, playing, state, marked, passed, failed, task, gap_dm, owner_changed;
+    int kind, cruise, mode;
     unsigned valid, owned, drivers, passengers, dead, no_brain;
 };
 static struct fold_story {
@@ -69,7 +73,7 @@ static int fold_story_marker(int dir, const char *bytes) {
              !memcmp(bytes,"ride2",5) ? STORY_RIDE : !memcmp(bytes,"drop2",5) ? STORY_DROP :
              !memcmp(bytes,"pick2",5) ? STORY_PICK : !memcmp(bytes,"fast2",5) ? STORY_FAST :
              !memcmp(bytes,"warn2",5) ? STORY_WARN : !memcmp(bytes,"back2",5) ? STORY_BACK :
-             !memcmp(bytes,"stat2",5) ? STORY_STAT : 0;
+             !memcmp(bytes,"stat2",5) ? STORY_STAT : !memcmp(bytes,"dash2",5) ? STORY_DASH : 0;
     if (!mode || !fold_story_lab()) return 0;
     struct stat st;
     const char *conflicts[]={"fold-drive.csv","fold-drive.result","fold-drive.result.tmp",
@@ -180,7 +184,7 @@ static int fold_story_next(struct fold_drive_call *d, const float *east, int byp
 }
 
 static uint32_t fold_story_count(struct fold_drive_call *d, int phone) {
-    int watch=!phone && fd_state.story==STORY_BACK && story.phase>=RETURNED && story.owner;
+    int watch=!phone && fold_story_returning() && story.phase>=RETURNED && story.owner;
     if (watch) {
         story.chase.thread=0;
         story.chase.state=story.chase.marked=-1;
@@ -341,7 +345,7 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
     uint32_t mission=FD0(GET_MISSION_FLAG), count=fold_story_instances(d);
     int playing=!FD0(STORY_CUT_DONE);
     uint32_t cut=playing ? FD0(STORY_CUT_MS) : 0;
-    if (s->story==STORY_BACK && story.phase>=RETURNED && story.phase<=DEPOT &&
+    if (fold_story_returning() && story.phase>=RETURNED && story.phase<=DEPOT &&
         (!s->error || (story.chase.owner_changed && !d->failed)))
         fold_chase_observe(now,mission,story.chase.owner_changed ? 1 : count,playing);
     if (s->error) return;
@@ -415,7 +419,7 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
         if (story.phase!=before && story.phase>=CAB_BOARD)
             __android_log_print(ANDROID_LOG_INFO,"FoldDrive",
                 "%s %s owner=%u car=%u roman=%u goal=%u speed=%.2f boarding=%u",
-                s->story==STORY_BACK ? "back2" : s->story==STORY_WARN ? "warn2" :
+                fold_story_returning() ? "back2" : s->story==STORY_WARN ? "warn2" :
                 s->story==STORY_FAST ? "fast2" : s->story==STORY_PICK ? "pick2" :
                 s->story==STORY_DROP ? "drop2" : "ride2",names[story.phase],
                 story.owner,s->car,story.roman,s->goal,s->speed,story.boarding);
@@ -441,7 +445,7 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
     if (story.phase==HOME) {
         if (fold_drive_distance(s->pos,home)>3.f) {fold_drive_fail("story-not-home");return;}
         if (!control || !FD0(IS_INTERIOR_SCENE) || FD(IS_CHAR_WAITING_FOR_WORLD_COLLISION,s->ped)) return;
-        if (s->story==STORY_BACK) {
+        if (fold_story_returning()) {
             story.failed=FD(STORY_STAT,254);
             if (FD(STORY_STAT,253)!=1 || story.failed>INT32_MAX || d->failed) {
                 fold_drive_fail("back-baseline");return;
@@ -517,7 +521,7 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
         if (control!=1 || distance<.55f) {
             fold_story_neutral();
             if (fold_drive_distance(s->pos,depot)>5.f) {fold_drive_fail("story-distant");return;}
-            if (s->story==STORY_BACK) memcpy(story.depot,s->pos,12);
+            if (fold_story_returning()) memcpy(story.depot,s->pos,12);
             story.phase=WAIT_INTRO;
             s->deadline=now+40000;
         } else if (distance<13.f) fold_story_push(d,dx,dy);

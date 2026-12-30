@@ -1,4 +1,6 @@
 #pragma once
+enum { FOLD_DASH_CRUISE=24 };
+
 /* back2 starts with the entire warn2 sequence. The old shop blip is
  * retired and Roman has boarded the same taxi again. Use only a fresh
  * visible coordinate from that same script. A pursuer blip can coexist
@@ -25,8 +27,12 @@ static void fold_cab_return(struct fold_drive_call *d, uint64_t now) {
     if (s->speed>=.5f || !FD(IS_VEHICLE_ON_ALL_WHEELS,s->car) ||
         FD(IS_CAR_WAITING_FOR_WORLD_COLLISION,s->car) || FD0(STORY_PHONE) ||
         fold_cab_active(d,0xf) || s->error) {fold_drive_fail("back-busy");return;}
+    /* dash2 changes only argument six of the one return task. CE 0154CB60
+     * truncates it before 01509990. Keep the type, traffic mode, destination
+     * and stopping behaviour of back2, including the handoff within 8 m. */
+    float cruise=s->story==STORY_DASH ? FOLD_DASH_CRUISE : 18.f;
     FD(TASK_CAR_DRIVE_TO_COORD_NOT_AGAINST_TRAFFIC,s->ped,s->car,
-       FD_F(p[0]),FD_F(p[1]),FD_F(p[2]),FD_F(18.f),0,0x8cd0264cu,2,FD_F(3.f),0);
+       FD_F(p[0]),FD_F(p[1]),FD_F(p[2]),FD_F(cruise),0,0x8cd0264cu,2,FD_F(3.f),0);
     memcpy(story.anchor,s->pos,12);
     memcpy(story.target,p,12);
     story.drive_task=0; /* The first trip's task must not be reused as evidence. */
