@@ -119,6 +119,50 @@ def vehicle_clips(image):
         yield name, lookup[reference(tag, image)["eax"]]
 
 
+def receive(image, dll, memory):
+    """Run the same CE weight update on the original and the edited player."""
+    hit, jab, recoil = 0x320C2C27, 0xFB079A68, 0x12BF2C27
+    clip = DATA+0x44000
+    raw = bytearray(0x78)
+    raw[:4], raw[0x2C:0x30] = words(0x185B7CC), floats(-1)
+    raw[0x40:0x48] = words(F, 0x200001)
+    raw[0x5C:0x64] = floats(1, 1000)
+    memory[PED+0x219] = 1
+    memory[PED+0x1F0:PED+0x1F4] = floats(196)
+    change = dll.gta4_stride_receive
+    for actor, result, other, at, patch in (
+            (B, hit, jab, 0, b""), (PED, 0x2A8B556E, jab, 0, b""),
+            (PED, hit, 0x8F6D27BF, 0, b""), (PED, hit, 0, 0, b""),
+            (PED, hit, jab, PED+0x1F0, floats(99)), (PED, hit, jab, PED+0x26C, b"\x04"),
+            *((PED, hit, jab, clip+off, data) for off, data in (
+                (0, words(0)), (0x40, words(0)), (0x44, words(1)), (0x4C, floats(.04)),
+                (0x58, floats(.1)), (0x5C, floats(0)), (0x60, floats(32))))):
+        memory[clip:clip+len(raw)] = raw
+        old = memory[at:at+len(patch)]
+        memory[at:at+len(patch)] = patch
+        before = memory[PED:clip+len(raw)]
+        if change(PED, actor, result, clip, other) or memory[PED:clip+len(raw)] != before:
+            raise ValueError(f"unrelated reaction edited at {at:#x}")
+        memory[at:at+len(patch)] = old
+    for other in (jab, recoil):
+        memory[clip:clip+len(raw)] = raw
+        if not change(PED, PED, hit, clip, other) or change(PED, PED, hit, clip, other):
+            raise ValueError("incoming jab must be edited exactly once")
+        edited = memory[clip:clip+len(raw)]
+        if edited != raw[:0x60]+floats(16)+raw[0x64:]:
+            raise ValueError("changed more than the blend rate")
+    for hz in (20, 30, 60):
+        for rate, state in ((1000, bytes(raw)), (16, edited)):
+            for tick in range(1, 5):
+                case = dict(name="receive", va=0x15F2EE0, ecx=clip, args=[],
+                            mem={clip: state, 0x1B035BC: floats(1/hz)}, out=[(clip, len(raw))])
+                state, = reference(case, image)["out"]
+                weight, = struct.unpack_from("<f", state, 0x58)
+                if not math.isclose(weight, min(1., tick*rate/hz), abs_tol=1e-6):
+                    raise ValueError(f"unexpected CE jab reaction at {hz} Hz")
+    print("player jab reaction, stock, weapon, KO threshold and CE blend 20/30/60 Hz passed")
+
+
 def check(image, dll, memory, n, bind):
     mem = pose(image, n, bind)
     for address, data in mem.items():
@@ -131,7 +175,8 @@ def check(image, dll, memory, n, bind):
         count = dll.gta4_stride_applied()
         dll.draw(OUT, SP)
         result = memory[OUT:OUT+len(raw)]
-        if (result != raw) != active or dll.gta4_stride_applied() != count + active:
+        changed = result != raw
+        if (active is not None and changed != active) or dll.gta4_stride_applied() != count + changed:
             raise ValueError("unexpected palette edit")
         for i in ((3, 4) if driver else (2, 3, 4, 7, 8, 9, 10, 11, 12)):
             slot = OUT + 32 + 48*i
@@ -183,6 +228,45 @@ def check(image, dll, memory, n, bind):
     print(n, "bones", "bind" if bind else "direct",
           "head %.1f to %.1f mm" % (1000*min(travel), 1000*max(travel)),
           "run, walk, restart, other actor and off passed")
+
+    # First two starts in city-stride-a1, speeds per 132 ms interval.
+    # The log doesn't include gait or foot spacing. Vary them independently.
+    for step in (16, 33, 50):
+        for foot, gait, delay, lock, flags in ((-.30, 3, 0, False, 16), (.30, 4, 0, False, 31),
+                                               (-.30, 3, 150, False, 16), (0., 3, 0, False, 16),
+                                               (.30, 2, 0, False, 16), (.30, 3, 0, True, 16),
+                                               (.30, 3, 0, False, 15)):
+            dll.gta4_stride_sample(0, 0, 0)
+            memory[WORLD+6*64:WORLD+7*64] = matrix(12.2, 5+foot, 3.1)
+            memory[PED+0x398:PED+0x39C] = words(C if lock else 0)
+            y = peak = previous = 0.
+            eligible = foot and gait >= 3 and not lock and flags & 16
+            for t in range(-10*step, 580, step):
+                speed = .02 if t <= 0 else (.44, 1.33, 1.93, 2.44, 2.88)[(t-1)//132]
+                y += speed*step*.001
+                memory[MAT:MAT+64] = matrix(0, y, 0)
+                memory[PED+0xB80:PED+0xB84] = words(gait if t > delay else 1)
+                dll.gta4_stride_sample(PED, 1100+t, flags)
+                result = draw(None if eligible and delay < t < 440 else False)
+                if result[:32+48*7] != mem[OUT][:32+48*7] or result[32+48*10:] != mem[OUT][32+48*10:]:
+                    raise ValueError("running start changed the trunk, feet or raised arm")
+
+                def joint(k):
+                    row = struct.unpack_from("<12f", result, 32+48*k)
+                    return [row[i+3]+(.5*row[i+2] if bind else 0) for i in (0, 4, 8)]
+
+                a, b, hand = map(joint, (7, 8, 9))
+                if (abs(math.dist(a, b)-math.hypot(.25, .10)) > 1e-5 or
+                        abs(math.dist(b, hand)-math.hypot(.29, .10)) > 1e-5 or
+                        abs(hand[1]-previous) > .00155*step):
+                    raise ValueError("arm stretched or snapped into a late running start")
+                previous = hand[1]
+                peak = max(peak, -math.copysign(1, foot)*hand[1])
+            if eligible and not (.08 if foot < 0 else .04) < peak < .18:
+                raise ValueError(f"unexpected arm lead {peak}")
+    memory[PED+0xB80:PED+0xB84] = words(0)
+    memory[WORLD:WORLD+n*64] = mem[WORLD]
+    print("first step, mirrored feet, delayed gait, walk, target, raised hand and off passed")
 
     if n != 80 or bind:
         return
@@ -290,6 +374,27 @@ def check(image, dll, memory, n, bind):
                 elif not expected or t >= 280:
                     draw(False)
         print("approach", step, "ms, both sides, walk, wrong target, late stop and re-lock passed")
+        # At the first city stop, LT may land just after speed dips
+        # below running pace. A turn or prolonged jog cancels the carry.
+        ticks = round(132/step)
+        for coast, slow, turn, expected in ((1, ticks, False, True), (ticks, ticks, False, True),
+                                            (1, ticks, True, False), (ticks, 450//step, False, False),
+                                            (200//step+1, 200//step+1, False, False)):
+            dll.gta4_stride_sample(0, 0, 0)
+            x = y = 0.
+            speeds = [3.91]*13 + [2.44]*slow + [1.33]*round(140/step)
+            for i, speed in enumerate(speeds):
+                if turn and i >= 13:
+                    x += speed*step*.001
+                else:
+                    y += speed*step*.001
+                lock = i >= 13+coast
+                memory[MAT:MAT+64] = matrix(x, y, 0)
+                memory[PED+0x398:PED+0x39C] = words(C if lock else 0)
+                dll.gta4_stride_approach(PED, 1000+i*step, lock)
+            head = struct.unpack_from("<f", draw(expected), 32+4*48+28)[0]
+            if expected and not .032 < head < .060:
+                raise ValueError(f"unexpected carry through deceleration {head}")
     # First city stop, segment speeds interpolated on the 33 ms tick.
     # Change direction during the same interval for the negative control.
     for turn in (False, True):
@@ -684,6 +789,7 @@ if __name__ == "__main__":
     image = ce_jit.read_image(parser.parse_args().pe)
     with tempfile.TemporaryDirectory() as work:
         dll, memory = native(Path(work))
+        receive(image, dll, memory)
         for n in (80, 90):
             for bind in (False, True):
                 check(image, dll, memory, n, bind)

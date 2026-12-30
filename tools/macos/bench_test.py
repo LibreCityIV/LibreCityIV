@@ -52,6 +52,14 @@ class BenchTest(unittest.TestCase):
         for change in (dict(duel_guard=[]), dict(duel_target=[]), dict(duel_target=[dict(held="0")])):
             with self.assertRaises(ValueError):
                 duel.check_view({**events, **change}, "along", "factory", True, 3)
+        spawn = dict(events["duel_spawn"][0], run_in="1", guard="7", hold="0")
+        changes = dict(duel_spawn=[spawn], duel_guard=[dict(approach="1"), dict(approach="0")])
+        duel.check_view({**events, **changes}, "along", "factory", guard_motion=7, run_in=True)
+        with self.assertRaises(ValueError):
+            duel.check_view({**events, **changes}, "along", "factory", guard_motion=7)
+        changes["duel_guard"].reverse()
+        with self.assertRaisesRegex(ValueError, "repeated approach"):
+            duel.check_view({**events, **changes}, "along", "factory", guard_motion=7, run_in=True)
 
     def test_street_activity_needs_real_start_end_and_matched_mode(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
@@ -72,6 +80,52 @@ class BenchTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             duel.city_result(events, "along", "sign", 3)
 
+    def test_shelter_side_requires_the_same_live_instance(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        lines = [
+            "weather gusts=0 reflections=0", "ripple_start enabled=0", "getup_start enabled=0",
+            "street ms=11 camera=game across=0", "city_start ms=55 name=shelter mode=0 across=0",
+            "shelter_floor x=127.800 y=895.470", "shelter_line east=0", "shelter_line east=1",
+            "shelter_walk leg=1 x=133.800 y=895.470", "shelter_walk leg=2 x=127.800 y=895.470",
+            "city_end ms=15080 t=15025 applied=0"]
+        events = scenes.iv_trial.parse("IvTrial: "+s for s in lines)
+        obj = dict(ms=55, state="found", model="d52508a6", index="3", handle="4", matrix="1",
+                   x="130.801", y="895.473", z="13.711", m10="-1")
+        def verify(**change):
+            events["shelter_instance"] = [obj, {**obj, "ms":15080, **change}]
+            return duel.city_result(events, "along", "shelter", 0)["shelter_side"]
+        self.assertEqual(verify(), -1)
+        for mismatch in (dict(state="unavailable"), dict(m10="1"), dict(matrix="0"), dict(handle="7"),
+                         dict(x="129"), dict(m10="nan")):
+            self.assertIsNone(verify(**mismatch))
+        events["shelter_walk"].reverse()
+        with self.assertRaisesRegex(ValueError, "route"):
+            verify()
+
+    def test_manual_street_requires_control_and_a_matching_clock(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        lines = [
+            "weather gusts=0 reflections=0", "ripple_start enabled=0", "getup_start enabled=0",
+            "city_light hour=17 minute=49 weather=1", "street ms=11 camera=game across=0",
+            "city_start ms=55 name=sign mode=2 across=0", "city_play ms=55",
+            "city_end ms=60080 t=60025 applied=0 commands=0"]
+        events = scenes.iv_trial.parse("IvTrial: "+s for s in lines)
+        def verify(**change):
+            return duel.city_result({**events, **change}, "along", "sign", 2, hands_on=True, sunset=True)
+        self.assertEqual(verify()["elapsed_ms"], 60025)
+        end = events["city_end"][0]
+        for change in (dict(city_play=[]), dict(city_light=[]), dict(duel_key=[{}]), dict(sign_approach=[{}]),
+                       dict(city_end=[{**end, "commands":"1"}]),
+                       dict(city_end=[{**end, "ms":15080, "t":"15025"}])):
+            with self.assertRaises(ValueError):
+                verify(**change)
+        with self.assertRaisesRegex(ValueError, "wrong city light"):
+            duel.city_result(events, "along", "sign", 2, hands_on=True)
+        with self.assertRaisesRegex(ValueError, "unexpected player session"):
+            duel.city_result(events, "along", "sign", 2, sunset=True)
+
     def test_rain_takes_need_a_real_pass_and_yield_to_other_reactions(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
             import duel
@@ -90,6 +144,24 @@ class BenchTest(unittest.TestCase):
         self.assertFalse(result()["splash"])
         self.assertTrue(result(rain_splash=[look])["look_request"])
         self.assertFalse(result(rain_splash=[busy])["look_request"])
+        early = dict(look, ms=5280, x="1266", y="50", z="36")
+        with self.assertRaises(ValueError):
+            result(rain_glance=[early])
+        armed = dict(events, city_start=[dict(events["city_start"][0], mode="95")])
+
+        def reaction(at, hit):
+            return duel.city_result(dict(armed, rain_glance=at, rain_splash=hit), "along", "rain", 95)
+
+        late = dict(look, request="0")
+        self.assertTrue(reaction([early], [late])["approach_request"])
+        self.assertTrue(reaction([early], [late])["splash"])
+        self.assertFalse(reaction([early], [])["splash"])
+        self.assertFalse(reaction([], [])["look_request"])
+        self.assertTrue(reaction([dict(early, free="0", request="0")], [look])["look_request"])
+        for at, hit in (([early], [look]), ([early, early], [late]), ([dict(early, ms=5580)], [late]),
+                        ([dict(early, free="0")], [late]), ([dict(early, y="nan")], [late])):
+            with self.assertRaises(ValueError):
+                reaction(at, hit)
         for change in (dict(rain_drive=[]), dict(rain_pass=[dict(ms=4888, speed=0)]),
                        dict(ripple_start=[dict(enabled="0")]), dict(rain_splash=[look, look]),
                        dict(rain_splash=[dict(look, ms=50)]), dict(rain_splash=[dict(busy, request="1")])):
@@ -155,7 +227,7 @@ class BenchTest(unittest.TestCase):
         events["duel"].extend(dict(ms=i+80,moves=m+",00000000",hp="99,99",block="0")
                               for i,m in enumerate(("c43ca0e8","e015df2b","9c896fef","00000000","e015df2b")))
         for mode, count in (("full",1195), ("full-control",1195), ("guard",1191),
-                            ("contact",1196), ("early-cover",1196)):
+                            ("contact",1196), ("early-cover",1196), ("hook-blend",1196)):
             events["duel_spawn"][0]["rules"]=str(count)
             report=duel.summarize(events,*duel.guard.options(mode),contact=mode in duel.guard.SLIP_HOOK)
             self.assertEqual(report["straight_to_guard_ms"], [81])

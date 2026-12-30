@@ -111,6 +111,7 @@ int main(int argc, char **argv) try {
         {"full",  472780, 0x1f5b791d24ee1556ull},
         {"contact", 473080, 0xb9ad48ffa047016dull},
         {"early-cover", 473082, 0x25f3d608f176ff4dull},
+        {"hook-blend", 473317, 0x41157e00a0d0a509ull},
     };
     auto *selected = &rules[0];
     if (trial) {
@@ -136,7 +137,7 @@ int main(int argc, char **argv) try {
     const char *input = getenv("GTA4_MAC_DUEL_INPUT");
     interactive = trial && input && !strcmp(input,"play") && watch && *watch == '1';
 #endif
-    // Only the visible user-controlled duel uses the normal output device.
+    // Only a visible, player-controlled street or duel uses normal audio.
     if (!interactive) setenv("ALSOFT_DRIVERS", "null", 1);
 #ifdef GTA4_MAC_DUEL_PROBE
     // Record this process's existing mix, never the microphone or system output.
@@ -211,8 +212,8 @@ int main(int argc, char **argv) try {
             if (place && !strcmp(place, "rain")) {
                 const char *value = getenv("GTA4_MAC_CITY_MODE");
                 if (!trial || !getenv("GTA4_MAC_STREET") || !value || !*value ||
-                    strlen(value)>2 || strspn(value,"0123456789")!=strlen(value) ||
-                    (rain=unsigned(atoi(value)))>63) return -1;
+                    strlen(value)>3 || strspn(value,"0123456789")!=strlen(value) ||
+                    (rain=unsigned(atoi(value)))>127 || ((rain&64) && !(rain&8))) return -1;
             }
             gta4_street_gust_start(!!(rain & 1));
             gta4_wheel_spray_start(!!(rain & 2));

@@ -27,7 +27,7 @@ static struct fold_duel_state {
     uint32_t last, answer, react;
     unsigned presses;
     int pad, button, counter, early, delayed, jab, right, reply, feint, transfer;
-    int street, across, exchange, play, hold_lock, guard_motion;
+    int street, across, exchange, play, hold_lock, guard_motion, run_in, entered;
 } duel;
 
 /* Only the result (e.g. Block_High) survives into the task. Record the
@@ -309,6 +309,11 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
         const char *input=getenv("GTA4_MAC_DUEL_INPUT");
         duel.play=input && !strcmp(input,"play");
         if (duel.play && !duel.street) {fold_drive_fail("play-camera");return;}
+        const char *run_in=getenv("GTA4_MAC_RUN_IN");
+        if (run_in) {
+            if (!duel.play || strcmp(run_in,"1")) {fold_drive_fail("run-in");return;}
+            duel.run_in=1;
+        }
         const char *hold=getenv("GTA4_MAC_HOLD_LOCK");
         if (hold) {
             if (!duel.street || duel.play || strcmp(hold,"1")) {fold_drive_fail("hold-input");return;}
@@ -317,7 +322,7 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
         const char *guard=getenv("GTA4_MAC_GUARD_MOTION");
         if (guard) {
 #ifdef GTA4_MAC_CITY
-            if (!duel.street || strlen(guard)!=1 || *guard<'1' || *guard>'3') {
+            if (!duel.street || strlen(guard)!=1 || *guard<'1' || *guard>'7') {
                 fold_drive_fail("guard-motion");return;
             }
             duel.guard_motion=*guard-'0';
@@ -353,8 +358,9 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
         if (!FD(HAS_MODEL_LOADED,duel.model)) return;
         /* Stay outside the player's own occupancy envelope. Let IV set
          * the fighting distance on approach instead of forcing a pose. */
-        float x=s->pos[0]-(duel.across ? 2.2f : 0.f);
-        float y=s->pos[1]+(duel.across ? 0.f : 2.2f), z=s->pos[2];
+        const float gap=duel.run_in ? 5.2f : 2.2f;
+        float x=s->pos[0]-(duel.across ? gap : 0.f);
+        float y=s->pos[1]+(duel.across ? 0.f : gap), z=s->pos[2];
         if (!fold_drive_vacant(d,x,y,z-.5f,.32f,.32f)) {
             if (ms-pass953.since>4000) fold_drive_fail("duel-occupied");
             return;
@@ -370,9 +376,9 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
         FD(SET_CHAR_HEADING,ped,FD_F(duel.across ? 90.f : 0.f));
         FD(SET_CHAR_HEADING,duel.npc,FD_F(duel.across ? 270.f : 180.f));
         duel.born=ms;
-        PASS953_LOG("duel_spawn ms=%u rules=%u model=%08x street=%d across=%d hold=%d guard=%d",
+        PASS953_LOG("duel_spawn ms=%u rules=%u model=%08x street=%d across=%d hold=%d guard=%d run_in=%d",
                     ms,(unsigned)rd16(GVA(0x020AC9C4u)),duel.model,duel.street,duel.across,
-                    duel.hold_lock,duel.guard_motion);
+                    duel.hold_lock,duel.guard_motion,duel.run_in);
         return;
     }
     uint32_t npc=duel.npc;
@@ -421,13 +427,19 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
     uint32_t own=duel_result(duel_object(ped)), other=duel_result(duel.object);
 #ifdef GTA4_MAC_CITY
     if (duel.guard_motion) {
-        int live=lock && a && b && h && k && !duel.fallen && distance<3.f &&
+        /* Use only the first unarmed approach. A reaction also ends it,
+         * including a hit the player takes without locking on. */
+        if (own) duel.entered=1;
+        int approach=(duel.guard_motion & GTA4_GUARD_ENTRY) && !duel.entered;
+        int live=(approach || (lock && a && b && distance<3.f)) && h && k && !dead && !duel.fallen &&
                  !FD0(GET_MISSION_FLAG) && FD(IS_PLAYER_CONTROL_ON,s->id) &&
                  FD(IS_CHAR_ON_FOOT,ped) && !FD(IS_PED_RAGDOLL,ped) && !FD(IS_PED_RAGDOLL,npc) &&
                  !fold_drive_out(d,FD_GET_CURRENT_CHAR_WEAPON,ped) &&
                  !fold_drive_out(d,FD_GET_CURRENT_CHAR_WEAPON,npc);
-        gta4_stride_guard(duel_object(ped),ms,own,live && !d->failed ? duel.guard_motion : 0);
-        PASS953_LOG("duel_guard ms=%u live=%d applied=%u",ms,live,gta4_stride_applied());
+        uint32_t player=duel_object(ped);
+        if (approach && live && !d->failed) gta4_stride_approach(player,ms,lock);
+        else gta4_stride_guard(player,ms,own,live && !d->failed ? duel.guard_motion : 0);
+        PASS953_LOG("duel_guard ms=%u live=%d applied=%u approach=%d",ms,live,gta4_stride_applied(),approach);
     }
 #endif
     PASS953_LOG("duel ms=%u t=%u d=%.3f lock=%d fight=%d%d hp=%u,%u moves=%08x,%08x block=%d",

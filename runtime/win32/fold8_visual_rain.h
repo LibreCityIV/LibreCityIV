@@ -11,12 +11,13 @@ enum rain_native {
     FD_SET_CAR_FORWARD_SPEED = 0x01557580,  /* 65BB0060 */
     FD_FORCE_CAR_LIGHTS = 0x01555870,       /* 71B81DE7 */
     FD_TASK_LOOK_AT_VEHICLE = 0x0154A000,  /* 4A2C5544 */
+    FD_TASK_LOOK_AT_COORD = 0x01549FA0,    /* 26E27605 */
     FD_TASK_CAR_TEMP_ACTION = 0x01549310,   /* 11612815 */
 };
 
 static struct rain_state {
     uint32_t driver, object;
-    int driving, splash;
+    int driving, splash, looked;
 } rain_take;
 
 /* First island, Road_BkN_20. Original vent placements by the straight
@@ -128,6 +129,9 @@ static int rain_scene(struct fold_drive_call *d,uint32_t ms) {
             FD_SIGN_BUSY,FD_SIGN_COMBAT,FD_SIGN_MELEE};
         for (unsigned i=0;i<sizeof(handlers)/sizeof(handlers[0]);++i)
             if (!gta4_dispatch_lookup(handlers[i])) {fold_drive_fail("rain-handler");return 0;}
+        if ((city.mode&64) && !gta4_dispatch_lookup(FD_TASK_LOOK_AT_COORD)) {
+            fold_drive_fail("rain-glance-handler");return 0;
+        }
         duel.model=0xDA0E92D1u; /* M_M_BUSINESS_02 */
         FD(REQUEST_MODEL,duel.model);
         return 0;
@@ -150,7 +154,10 @@ static int rain_scene(struct fold_drive_call *d,uint32_t ms) {
     }
     uint32_t t=ms-city.began;
     if (!city.task && t>=650) {
-        rain_walk(d,s->ped,8,4.6f);
+        if (!city.play) {
+            rain_walk(d,s->ped,8,4.6f);
+            ++city.commands;
+        }
         rain_walk(d,duel.npc,-11,2.1f);
         city.task=1;
     }
@@ -172,10 +179,22 @@ static int rain_scene(struct fold_drive_call *d,uint32_t ms) {
     }
     FD(GET_CHAR_COORDINATES,duel.npc,out,out+4,out+8);
     float x=rdf32(out), y=rdf32(out+4), z=rdf32(out+8);
-    if (!rain_take.splash && gta4_street_splash(pass953.vehicle,ms,x,y,z)) {
+    float at[3];
+    int event=rain_take.splash ? 0 : gta4_street_pass(pass953.vehicle,ms,x,y,z,
+                                                     (city.mode&64) && !rain_take.looked ? at : NULL);
+    if (event==GTA4_STREET_APPROACH) {
+        int free=rain_free_to_look(d);
+        if (free) {
+            FD(TASK_LOOK_AT_COORD,duel.npc,FD_F(at[0]),FD_F(at[1]),FD_F(at[2]),800,0);
+            rain_take.looked=1;
+        }
+        PASS953_LOG("rain_glance ms=%u free=%d request=%d x=%.3f y=%.3f z=%.3f",
+                    ms,free,free,at[0],at[1],at[2]);
+    }
+    if (event==GTA4_STREET_SPLASH) {
         rain_take.splash=1;
         int free=rain_free_to_look(d);
-        int ask=free && (city.mode&8);
+        int ask=free && (city.mode&8) && !rain_take.looked;
         if (ask) FD(TASK_LOOK_AT_VEHICLE,duel.npc,s->car,1100,0);
         PASS953_LOG("rain_splash ms=%u free=%d request=%d",ms,free,ask);
     }

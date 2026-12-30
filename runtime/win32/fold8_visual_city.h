@@ -3,6 +3,7 @@
  * ragdoll and camera. Switches are fixed before entering the street. */
 #include "../motion/ce_stride.h"
 #include "fold8_visual_sign.h"
+#include "fold8_visual_shelter.h"
 
 #ifdef GTA4_MAC_MODS
 #include <libproc.h>
@@ -22,16 +23,52 @@ static void city_usage(uint32_t ms) {
 }
 #endif
 
-enum { CITY_STRIDE=1, CITY_SIGN=2, CITY_RAIN=3 };
+enum { CITY_STRIDE=1, CITY_SIGN=2, CITY_RAIN=3, CITY_SHELTER=4 };
 static struct fold_city {
-    int scene, mode, run, task;
+    int scene, mode, run, task, play;
+    unsigned commands;
     uint32_t began, previous, usage;
     float x,y,z;
 } city;
 
 #include "fold8_visual_rain.h"
 
+/* manhat08.wpl #119. The two WPLs rotate the real instance by 180 degrees.
+ * Keep the pavement path fixed in world coordinates. Never spawn the object
+ * or change its collision. A reverse pass starts on the other side. */
+static void shelter_stand(float p[3], int reverse) {
+    p[0]=reverse ? 133.8f : 127.8f;
+    p[1]=895.47f;
+    p[2]=14.77f;
+}
+
+static void shelter_obstacles(struct fold_drive_call *d, uint32_t ms, float y, float floor) {
+    /* Each ray stops short of the player start. Collision material and
+     * position are observations, not proof of a particular pane or model. */
+    for (int i=0;i<2;++i) {
+        float side=i ? 1.f : -1.f;
+        const float x=130.8008f, z=floor+1.35f;
+        struct fold_survey_site hit={0};
+        int found=survey_ray(d,x+side*1.50f,y,z,x-side*1.50f,y,z,&hit);
+        PASS953_LOG("shelter_line ms=%u east=%d hit=%d x=%.4f y=%.4f z=%.4f mat=%u",
+                    ms,i,found,hit.x,hit.y,hit.z,hit.material);
+    }
+}
+
+static void shelter_walk(struct fold_drive_call *d,uint32_t ms,uint32_t elapsed) {
+    int leg=(elapsed>=1500)+(elapsed>=8000);
+    if (city.play || leg==city.task) return;
+    float target[3];
+    shelter_stand(target,leg==1 ? !duel.across : duel.across);
+    FD(TASK_GO_STRAIGHT_TO_COORD,fd_state.ped,FD_F(target[0]),FD_F(target[1]),FD_F(city.z+1.f),2,4400);
+    ++city.commands;
+    city.task=leg;
+    PASS953_LOG("shelter_walk ms=%u leg=%d x=%.3f y=%.3f",ms,leg,target[0],target[1]);
+}
+
 static void city_input(float x, float y, int run) {
+    if (city.play) return;
+    ++city.commands;
     gta4_input_inject_pad_axis(0,0,x);
     gta4_input_inject_pad_axis(0,1,y);
     if (run!=city.run) {
@@ -42,10 +79,10 @@ static void city_input(float x, float y, int run) {
 
 static void city_release(struct fold_drive_call *d) {
     if (!city.scene) return;
-    if (city.scene==CITY_STRIDE) city_input(0,0,0);
+    if (!city.play && city.scene==CITY_STRIDE) city_input(0,0,0);
     if (city.scene==CITY_RAIN) rain_release(d);
     gta4_stride_sample(0,0,0);
-    if (city.task && FD(DOES_CHAR_EXIST,fd_state.ped) && !FD0(GET_MISSION_FLAG))
+    if (city.task && !city.play && FD(DOES_CHAR_EXIST,fd_state.ped) && !FD0(GET_MISSION_FLAG))
         FD(CLEAR_CHAR_TASKS,fd_state.ped);
     fold_visual_sign_finish(d);
     city=(struct fold_city){0};
@@ -77,10 +114,11 @@ static int city_board(struct fold_drive_call *d, uint32_t ms) {
     if (!city.began) return 1;
     uint32_t t=ms-city.began;
     int task=(t>=900)+(t>=4300)+(t>=7600)+(t>=11100);
-    if (task!=city.task) {
+    if (!city.play && task!=city.task) {
         float x=city.x+(city.mode==4 ? 1.65f : duel.across && !(task&1) ? 1.45f : 0);
         float y=city.y+((task&1) ? 1.10f : -2.85f);
         FD(TASK_GO_STRAIGHT_TO_COORD,s->ped,FD_F(x),FD_F(y),FD_F(city.z+.98f),2,3000);
+        ++city.commands;
         city.task=task;
         PASS953_LOG("sign_approach ms=%u leg=%d",ms,task);
     }
@@ -101,16 +139,36 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
     if (!city.scene) {
         const char *option=getenv("GTA4_MAC_CITY_MODE");
         if (!option || !*option || strspn(option,"0123456789")!=strlen(option) ||
-            strlen(option)>2) {fold_drive_fail("city-mode");return;}
+            strlen(option)>3) {fold_drive_fail("city-mode");return;}
         city.mode=atoi(option);
         if (!strcmp(name,"stride") && city.mode<=31) city.scene=CITY_STRIDE;
         else if (!strcmp(name,"sign") && city.mode<=4) city.scene=CITY_SIGN;
-        else if (!strcmp(name,"rain") && city.mode<=63) city.scene=CITY_RAIN;
+        else if (!strcmp(name,"rain") && city.mode<=127 &&
+                 (!(city.mode&64) || (city.mode&8))) city.scene=CITY_RAIN;
+        else if (!strcmp(name,"shelter") && !city.mode) city.scene=CITY_SHELTER;
         else {fold_drive_fail("city-name");return;}
-        s->deadline=now+36000;
+        const char *input=getenv("GTA4_MAC_DUEL_INPUT");
+        city.play=input && !strcmp(input,"play");
+        s->deadline=now+(city.play ? 90000 : 36000);
         duel.weapon=fold_drive_out(d,FD_GET_CURRENT_CHAR_WEAPON,s->ped);
         if (duel.weapon) FD(SET_CURRENT_CHAR_WEAPON,s->ped,0,1);
         city.x=s->pos[0];city.y=s->pos[1]+3.1f;
+        if (city.scene==CITY_SHELTER) {
+            float start[3];
+            shelter_stand(start,duel.across);
+            struct fold_survey_site floor;
+            /* Sample clear pavement beside the standing player. */
+            float side=start[1]-.85f;
+            if (!survey_ray(d,start[0],side,start[2]+.35f,start[0],side,start[2]-2.5f,&floor) ||
+                fabsf(floor.z-13.711f)>.85f || fabsf(floor.z+1.f-s->pos[2])>.55f) {
+                fold_drive_fail("shelter-floor");return;
+            }
+            city.x=start[0];city.y=start[1];city.z=floor.z;
+            PASS953_LOG("shelter_floor ms=%u x=%.3f y=%.3f z=%.3f mat=%u",
+                        ms,city.x,city.y,city.z,floor.material);
+            shelter_obstacles(d,ms,city.y,city.z);
+            if (d->failed) {fold_drive_fail("shelter-check");return;}
+        }
         if (city.scene==CITY_SIGN) {
             if (duel.across) city.x-=1.45f;
             struct fold_survey_site floor;
@@ -128,19 +186,23 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
     if (!city.began) {
         city.began=ms;
         PASS953_LOG("city_start ms=%u name=%s mode=%d across=%d",ms,name,city.mode,duel.across);
+        if (city.scene==CITY_SHELTER) fold_shelter_observe(d,ms);
+        if (city.play) PASS953_LOG("city_play ms=%u",ms);
 #ifdef GTA4_MAC_MODS
         gta4_win32_mod_selection_report();
 #endif
     }
     const uint32_t t=ms-city.began;
+    const uint32_t limit=city.play ? 60000 : 15000;
+    if (city.scene==CITY_SHELTER) shelter_walk(d,ms,t);
 #ifdef GTA4_MAC_MODS
-    if (!city.usage || ms-city.usage>=1000 || t>=15000) {
+    if (!city.usage || ms-city.usage>=1000 || t>=limit) {
         city_usage(ms);
         city.usage=ms;
     }
 #endif
     if (city.scene==CITY_STRIDE) {
-        city_stride(t,duel.across);
+        if (!city.play) city_stride(t,duel.across);
         int safe=FD(IS_PLAYER_CONTROL_ON,s->id) && !FD(IS_PED_RAGDOLL,s->ped) &&
                  !FD(IS_CHAR_IN_MELEE_COMBAT,s->ped) && !fold_drive_out(d,FD_GET_CURRENT_CHAR_WEAPON,s->ped);
         gta4_stride_sample(duel_object(s->ped),ms,safe ? city.mode : 0);
@@ -150,11 +212,12 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
                     ms,t,s->pos[0],s->pos[1],s->pos[2],gta4_stride_applied());
         city.previous=ms;
     }
-    if (t>=15000) {
+    if (t>=limit) {
+        if (city.scene==CITY_SHELTER) fold_shelter_observe(d,ms);
 #ifdef GTA4_MAC_MODS
         gta4_win32_mod_selection_report();
 #endif
-        PASS953_LOG("city_end ms=%u t=%u applied=%u",ms,t,gta4_stride_applied());
+        PASS953_LOG("city_end ms=%u t=%u applied=%u commands=%u",ms,t,gta4_stride_applied(),city.commands);
         s->complete=1;
     }
 }

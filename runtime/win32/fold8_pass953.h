@@ -694,8 +694,14 @@ static void fold_pass953_step(struct fold_drive_call *d, uint64_t now, const flo
         p=stand;
         hour=21;
     }
+    int shelter=pass953.actors && route && !strcmp(route,"shelter") &&
+                getenv("GTA4_MAC_DUEL") && getenv("GTA4_MAC_STREET");
+    if (shelter) {
+        shelter_stand(stand,!strcmp(getenv("GTA4_MAC_STREET"),"across"));
+        p=stand;
+    }
     if (getenv("GTA4_MAC_SUNSET")) {
-        if (!pass953.actors || !route || (strcmp(route,"stride") && strcmp(route,"sign")) ||
+        if (!pass953.actors || !route || (strcmp(route,"stride") && strcmp(route,"sign") && !shelter) ||
             !getenv("GTA4_MAC_DUEL") || !getenv("GTA4_MAC_STREET") ||
             strcmp(getenv("GTA4_MAC_SUNSET"),"1")) {fold_drive_fail("sunset");return;}
         hour=17;
@@ -789,6 +795,7 @@ static void fold_pass953_step(struct fold_drive_call *d, uint64_t now, const flo
 #ifdef GTA4_MAC_CITY
             if (duel.across && route && !strcmp(route,"sign")) heading=26.f;
             if (rain) heading=31.f;
+            if (shelter) heading=duel.across ? 90.f : 270.f;
 #endif
             FD(SET_CHAR_HEADING,ped,FD_F(heading));
             FD(SET_CAM_BEHIND_PED,ped);
