@@ -1239,6 +1239,9 @@ static void gdi32_ExtEscape(CPU *c) {
  * Registration (53 USER32 + 5 GDI32 = 58 imports)
  * ============================================================================ */
 void gta4_register_user32_gdi32_shims(void) {
+#ifdef FOLD_STORY
+    fold_chase_install();
+#endif
 #define REG_U32(fn) gta4_register_import("USER32.dll", #fn, u32_##fn)
     REG_U32(AdjustWindowRect);
     REG_U32(CallNextHookEx);
