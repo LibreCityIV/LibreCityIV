@@ -564,9 +564,10 @@ def parked_result(events, start, end, hands_on, block_drive=None):
         if block_drive == "cabin":
             tuned = next((r["ms"] for r in radio if r["ms"] > gas["ms"] and
                           r["station"] != radio[0]["station"]), None)
-            hold, field = (key,"x") if key else (pov,"left")
+            hold, field = (key,"x") if key else (pov,"down" if pov and "down" in pov[0] else "left")
             bench.require(not (key and pov) and tuned is not None and
-                          [r[field] for r in hold] == ["1","0"] and hold[0]["ms"] == tuned and
+                          all(len({"x","left","down"}.intersection(r)) == 1 for r in hold) and
+                          [r.get(field) for r in hold] == ["1","0"] and hold[0]["ms"] == tuned and
                           1650 <= hold[1]["ms"]-tuned < 1800 and
                           radio and enter["ms"] < radio[0]["ms"] <= seat["ms"] and
                           radio[-1]["ms"] == out["ms"] and
