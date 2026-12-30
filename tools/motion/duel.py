@@ -561,8 +561,8 @@ def parked_result(events, start, end, hands_on, block_drive=None):
                       "missing stop or second acceleration")
         result.update(block_drive=block_drive, stopped_ms=resume["ms"]-wait["ms"])
         if block_drive == "cabin":
-            bench.require([r["left"] for r in pov] == ["1","0"] and pov[0]["ms"] == seat["ms"] and
-                          1250 <= pov[1]["ms"]-seat["ms"] < 1400 and
+            bench.require([r["left"] for r in pov] == ["1","0"] and pov[0]["ms"] == gas["ms"] and
+                          1650 <= pov[1]["ms"]-gas["ms"] < 1800 and
                           radio and enter["ms"] < radio[0]["ms"] <= seat["ms"] and
                           radio[-1]["ms"] == out["ms"] and
                           all(0 < b["ms"]-a["ms"] <= 150 for a,b in zip(radio,radio[1:])) and

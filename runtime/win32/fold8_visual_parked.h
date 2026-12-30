@@ -79,15 +79,16 @@ static int parked_visit(struct fold_drive_call *d,uint32_t ms,uint32_t t,int foo
     case 1:
         if (elapsed>10000) return 0;
         if (!seated || foot || !wheels || s->speed>.4f) break;
-        if (parked.block==3) {
-            gta4_input_inject_pad_pov(0,27000);
-            parked.pov_release=ms+1250;
-            ++city.commands;
-            PASS953_LOG("parked_pov ms=%u left=1",ms);
-        }
         event="seated"; break;
     case 2:
         if (elapsed<650 || !wheels || !FD(IS_PLAYER_CONTROL_ON,s->id)) break;
+        /* Seating precedes engine start. Hold through the first tune. */
+        if (parked.block==3) {
+            gta4_input_inject_pad_pov(0,27000);
+            parked.pov_release=ms+1650;
+            ++city.commands;
+            PASS953_LOG("parked_pov ms=%u left=1",ms);
+        }
         gta4_input_inject_pad_axis(0,5,.80f);
         ++city.commands;
         event="gas"; break;

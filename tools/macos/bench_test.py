@@ -695,7 +695,7 @@ class BenchTest(unittest.TestCase):
                           parked_block=[dict(ms=90,option=option)])
             return duel.parked_result({**events, **changes},start,dict(ms=33100),play,option)
         self.assertEqual(block()["stopped_ms"],14550)
-        pov = [dict(ms=1800,left="1"),dict(ms=3050,left="0")]
+        pov = [dict(ms=2500,left="1"),dict(ms=4150,left="0")]
         radio = [dict(ms=t,seated=str(int(1800 <= t <= 26000)),station="5",track="00000000")
                  for t in range(600,28601,100)]
         cabin = dict(option="cabin", parked_pov=pov, parked_radio=radio)
