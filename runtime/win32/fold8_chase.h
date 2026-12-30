@@ -1,5 +1,5 @@
 #pragma once
-/* back2 evidence only. self2 and stop2 also check the existing rear probe.
+/* back2 evidence only. self2, stop2 and west2 also check the existing rear probe.
  * The observers make no script calls, guest writes, result or CSV changes.
  * Bits 1/2 = taxi/Willard, 4/8 = player/Roman, 16/32 = the two people
  * observed at LOOKOUT. valid checks pool identity independently of survival.
