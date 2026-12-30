@@ -4,6 +4,7 @@ import configparser
 import csv
 from hashlib import sha256
 import json
+import math
 from pathlib import Path
 import shutil
 import subprocess
@@ -154,10 +155,28 @@ def layer_inputs(layer, pack, changes):
     return verify(pack) if pack is not None else None
 
 
+def check_renderer(log, opened):
+    root = "update/common/shaders/win32_30/"
+    require({root+"gpuptfx_update.fxc", root+"deferred_lighting.fxc"} <= set(opened),
+            "FF lighting or rain FXC was not opened")
+    require("[FF512] episode=0 shaders=1 " in log and "[FF512] pre-alpha R32F " in log
+            and "[FF512] CE post " in log, "FusionFix did not reach the post pass")
+    samples = [dict(pair.split("=", 1) for pair in line.split("[FF512] ", 1)[1].split() if "=" in pair)
+               for line in log.splitlines() if "[FF512] post=" in line]
+    require(samples and all(row.get("failed") == "0" for row in samples), "FF post pass failed or not measured")
+    # Unmodified FF2. Check the device state after an actual CE post draw.
+    # Initial camera state during loading differs from the street.
+    require(any(int(row["post"]) > 1 and int(row["depth"]) > 1 and
+                math.isfinite(float(row["clip"])) and float(row["clip"]) > 0 and
+                math.isfinite(float(row["ratio"])) and float(row["ratio"]) > 1 and
+                all(float(row[k]) == 1 for k in ("tone", "unclamp", "filter", "tree"))
+                for row in samples), "no verified FF lighting constants on the device")
+
+
 def receipt(log, pack):
     lines = [line.partition("[FoldPack] ")[2] for line in log.splitlines() if "[FoldPack] " in line]
     if not pack:
-        require(not lines, "unexpected mod access in a stock-content take")
+        require(not lines and "[FF512]" not in log, "unexpected mod access in a stock-content take")
         return []
     require(any(line.endswith("index="+pack["index"]) for line in lines), "no matching pack index")
     registered = [line[9:] for line in lines if line.startswith("register ")]
@@ -165,6 +184,11 @@ def receipt(log, pack):
     require(registered == pack["images"], f"wrong IMG registration order: {registered}")
     missing = set(registered) - set(opened)
     require(not missing, f"IMG files not opened: {sorted(missing)}")
+    if pack["tier"] == "shaders":
+        check_renderer(log, opened)
+    else:
+        require("[FF512]" not in log and not any(p.lower().endswith(".fxc") for p in opened),
+                "unexpected FF renderer in data-only take")
     return opened
 
 

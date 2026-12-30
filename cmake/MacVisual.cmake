@@ -18,6 +18,24 @@ option(GTA4_MAC_REPLY "Test a shared guard-release and attack sample in a Mac du
 option(GTA4_MAC_DUEL_PROBE "Observe melee choices during the Mac-only sparring take" OFF)
 option(GTA4_MAC_CITY "Include the optional actor and wheel trials for a street take" OFF)
 option(GTA4_MAC_MODS "Allow an external read-only pack for a private city take" OFF)
+set(GTA4_MAC_FF_DIR "" CACHE PATH "Verified private FusionFix adapter and bindings")
+if(GTA4_MAC_FF_DIR)
+    if(NOT GTA4_MAC_MODS)
+        message(FATAL_ERROR "FusionFix requires the private mod host")
+    endif()
+    set(ff "${GTA4_MAC_FF_DIR}")
+    target_sources(visual_runtime PRIVATE
+        "${ff}/ce_hooks.c" "${ff}/commands.c" "${ff}/settings.c" "${ff}/lighting.c"
+        "${ff}/night.cpp" "${ff}/weather.c" "${ff}/shader_params.c")
+    set_property(SOURCE runtime/d3d9_bridge/dxvk_backend.cpp host_pc/visual/main.cpp "${ff}/ce_hooks.c"
+                 APPEND PROPERTY COMPILE_DEFINITIONS GTA4_MAC_FF512=1)
+    set_property(SOURCE runtime/d3d9_bridge/dxvk_backend.cpp host_pc/visual/main.cpp
+                 APPEND PROPERTY INCLUDE_DIRECTORIES "${ff}")
+    set_property(SOURCE "${ff}/night.cpp" "${ff}/weather.c" "${ff}/shader_params.c"
+                 APPEND PROPERTY COMPILE_OPTIONS "-ffp-contract=off")
+    # SDK6 settings.c defines this Apple feature-test macro itself.
+    set_property(SOURCE "${ff}/settings.c" APPEND PROPERTY COMPILE_OPTIONS "-U_DARWIN_C_SOURCE")
+endif()
 if(GTA4_MAC_MODS)
     if(NOT GTA4_MAC_CITY)
         message(FATAL_ERROR "Use a private Mac city host for mod comparisons")

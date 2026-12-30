@@ -87,7 +87,7 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
         city.mode=atoi(option);
         if (!strcmp(name,"stride") && city.mode<=31) city.scene=CITY_STRIDE;
         else if (!strcmp(name,"sign") && city.mode<=4) city.scene=CITY_SIGN;
-        else if (!strcmp(name,"rain") && city.mode<=31) city.scene=CITY_RAIN;
+        else if (!strcmp(name,"rain") && city.mode<=63) city.scene=CITY_RAIN;
         else {fold_drive_fail("city-name");return;}
         s->deadline=now+36000;
         duel.weapon=fold_drive_out(d,FD_GET_CURRENT_CHAR_WEAPON,s->ped);

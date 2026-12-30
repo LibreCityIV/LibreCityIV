@@ -196,7 +196,7 @@ def input_hooks(symbols, mode, adaptive):
 
 
 OPPONENTS = {"factory": "M_M_FACTORY_01", "bouncer": "M_Y_BOUNCER_01", "builder": "M_Y_CONSTRUCT_01"}
-CITY_LIMITS = {"stride": 31, "sign": 4, "rain": 31}
+CITY_LIMITS = {"stride": 31, "sign": 4, "rain": 63}
 
 
 def city_result(events, street, name, mode):
@@ -343,7 +343,10 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     pack = city_mods.layer_inputs(layer, mod_pack, changes)
     if pack:
         bench.require(" T ___wrap_"+IMG_LIST+"\n" in symbols, "build --duel --city --mods")
-        bench.require(pack["tier"] == "data", "shader pack needs the FusionFix renderer")
+    bench.require((" T _ff_start\n" in symbols) == bool(pack and pack["tier"] == "shaders"),
+                  "shader pack and --ff512 host must be selected together")
+    if drill == "rain" and pack and pack["tier"] == "shaders":
+        bench.require(not city_mode & 16, "extended wet pass and ripples are only verified on IV shaders")
     table = guard.generate(roster.loose(paths["game"]), mode) if mode != "stock" else None
     recipe = bench.stage(paths,out,"getup","A")
     if table is not None:
@@ -448,7 +451,7 @@ if __name__ == "__main__":
                                        "play", *CITY_LIMITS), default="close", help="play gives control to the player in a visible window")
     p.add_argument("--city-mode", type=int, help="stride bits 1 stop, 2 curb, 4 turn, 8 breathing, 16 arms. "
                    "Sign 0 off, 1 fixed, 2 mounted, 3 free, 4 miss. Rain bits 1 gust, 2 spray, 4 wake, "
-                   "8 look, 16 wet reflections and contact ripples")
+                   "8 look, 16 IV wet reflections and contact ripples, 32 tyre plume")
     p.add_argument("--street", choices=("along", "across"), help="IV camera and normal targeting at 960 x 540")
     p.add_argument("--opponent", choices=OPPONENTS, default="factory")
     p.add_argument("--wave", action="store_true", help="save the game's OpenAL mix in the private take")

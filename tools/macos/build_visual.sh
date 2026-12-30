@@ -36,6 +36,7 @@ p.add_argument("--melee-reply", action="store_true", help="test simultaneous rel
 p.add_argument("--duel", action="store_true", help="enable Mac-only sparring observations")
 p.add_argument("--city", action="store_true", help="add the street particle and skinning hooks to --duel")
 p.add_argument("--mods", action="store_true", help="allow a read-only mod pack in --city")
+p.add_argument("--ff512", action="store_true", help="use a --mods archive built with lift.py --fusion")
 p.add_argument("--counter-fall", action="store_true", help="test IV's episode-2 transition for the player's two KO B counters only")
 p.add_argument("--jobs", type=int, choices=range(1, 5), default=3)
 p.add_argument("--prefix", type=Path, default=os.getenv("GTA4_BREW_PREFIX", "/opt/homebrew"),
@@ -45,6 +46,8 @@ if a.city and not a.duel:
     p.error("--city requires --duel")
 if a.mods and not a.city:
     p.error("--mods requires --city")
+if a.ff512 and not (a.mods and a.archive):
+    p.error("--ff512 requires --mods and an explicit --archive built with --fusion")
 if a.melee_reply and (not a.duel or a.melee_dodge):
     p.error("--melee-reply requires --duel without --melee-dodge")
 # Both use the same lifted input call. Select the behavior only at link time.
@@ -105,6 +108,11 @@ def check_archive(archive):
     proof = archive.with_name("lifted.json")
     require(archive.parent, [archive.name, proof.name])
     data = json.loads(proof.read_text())
+    if ("ff512" in data) != a.ff512:
+        p.error("FusionFix selection does not match the CE archive")
+    if a.ff512:
+        from ff_stage import checked
+        a.ff_dir = checked(archive.parent, data["ff512"])
     if bool(data.get("counter_fall")) != a.counter_fall or bool(data.get("paired_fall")) != a.counter_fall:
         p.error("counter fall selection does not match the CE archive")
     hooks = visual_hooks(repo, melee_dodge=input_hook, duel=a.duel, counter_fall=a.counter_fall,
@@ -198,9 +206,13 @@ try:
           "-DGTA4_MAC_DUEL_PROBE=" + ("ON" if a.duel else "OFF"),
           "-DGTA4_MAC_CITY=" + ("ON" if a.city else "OFF"),
           "-DGTA4_MAC_MODS=" + ("ON" if a.mods else "OFF"),
+          "-DGTA4_MAC_FF_DIR=" + (str(a.ff_dir) if a.ff512 else ""),
           f"-DGTA4_DEPS_MAC_DIR={deps_dir}", f"-DGTA4_BREW_PREFIX={prefix}")
     if sha(archive) != archive_hash:
         p.error("CE archive changed during link")
+    if a.ff512:
+        from ff_stage import checked
+        checked(archive.parent, a.ff_dir.name[3:])
     stamp.write_text(json.dumps([key, sha(host)]))
     print(host)
 except (OSError, ValueError, subprocess.CalledProcessError) as e:
