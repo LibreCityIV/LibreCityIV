@@ -22,13 +22,14 @@ PED, SKEL, WORLD, BANK, MAT, OUT = A, B, D, E, G, H
 SP = DATA + 0x30000
 
 
-def pose(image, n, bind, width=.4, reach=0.):
+def pose(image, n, bind, width=.4, reach=0., lean=0.):
     # No game assets. One free arm, one raised, in world space.
     tags = {0x4B2: 2, 0x4B4: 3, 0x4B5: 4, 0x1A4: 5, 0x1A9: 6,
             0x4C8: 7, 0x4C9: 8, 0x4D0: 9, 0x4C1: 10, 0x4C2: 11, 0x4C3: 12}
     parents = [0, 0, 1, 2, 3, 1, 1, 2, 7, 8, 2, 10, 11] + [1]*(n-13)
     points = [(0, 0, 0), (0, 0, .9), (0, 0, 1), (0, 0, 1.48),
-              (0, 0, 1.65), (-width/2, 0, .1), (width/2, .3, .1), (.3, 0, 1.4),
+              (0, .65*math.sin(lean), 1+.65*math.cos(lean)),
+              (-width/2, 0, .1), (width/2, .3, .1), (.3, 0, 1.4),
               (.3+reach/2, -.10, 1.15), (.3+reach, 0, .86), (-.3, 0, 1.4),
               (-.3, .15, 1.18), (-.3, .38, 1.38)]
     world = b"".join(matrix(x+12, y+5, z+3) for x, y, z in points)
@@ -382,6 +383,28 @@ def check(image, dll, memory, n, bind):
                 peak = max(peak, -math.copysign(1, foot)*hand[1])
             if eligible and not (.08 if foot < 0 else .04) < peak < .18:
                 raise ValueError(f"unexpected arm lead {peak}")
+        # A lock at peak swing cancels the running start. A tap must
+        # finish releasing it too, without starting the swing again.
+        for foot, rival, release in ((-.3, True, 500), (.3, True, 500),
+                                     (-.3, True, 275), (-.3, False, 500)):
+            dll.gta4_stride_sample(0, 0, 0)
+            memory[WORLD+6*64:WORLD+7*64] = matrix(12.2, 5+foot, 3.1)
+            y = 0.
+            for t in range(-10*step, 490, step):
+                y += step*.001*(.02 if t <= 0 else (.44, 1.33, 1.93, 2.44)[(t-1)//132])
+                lock = 220 < t <= release
+                memory[MAT:MAT+64] = matrix(0, y, 0)
+                memory[PED+0x398:PED+0x39C] = words(C if lock else 0)
+                memory[PED+0xB80:PED+0xB84] = words(3)
+                dll.gta4_stride_approach(PED, 1100+t, rival and lock)
+                raw = draw(False if t >= 370 or (not rival and lock) else None)
+                _, _, hand = free_arm(raw)
+                if 220-step < t <= 220 and abs(hand[1]) < .04:
+                    raise ValueError("missed the swing before target lock")
+                if t > 220 and rival and (math.dist(previous, hand) > .0016*step or
+                                           abs(hand[1]) > abs(previous[1])+.0001):
+                    raise ValueError("target lock interrupted or repeated the first swing")
+                previous = hand
     memory[PED+0xB80:PED+0xB84] = words(0)
     memory[WORLD:WORLD+n*64] = mem[WORLD]
     print("first step, mirrored feet, delayed gait, walk, target, raised hand and off passed")
@@ -465,6 +488,40 @@ def check(image, dll, memory, n, bind):
                     raise ValueError(f"unexpected offhand release at {age} ms")
                 previous = hand[1]
     print("prepared forearm, early hit, opening block, jab, release and raised hand passed")
+
+    # Release LT as the first walking step turns. Take the first three
+    # speed intervals from city-stride-a1 and vary the heading separately.
+    for step in (16, 33, 50):
+        for yaw in (1.2, -1.2, 3., -3.):
+            baseline = {}
+            for prepared in (False, True):
+                dll.gta4_stride_sample(0, 0, 0)
+                x = y = 0.
+                for t in range(-48*step, 235, step):
+                    a = yaw*max(t, 0)*.001
+                    u, v = math.sin(a), math.cos(a)
+                    speed = 0 if t <= -132 else .44 if t <= 0 else 1.33 if t < 132 else 1.93
+                    x += u*speed*step*.001
+                    y += v*speed*step*.001
+                    memory[MAT:MAT+64] = matrix(x, y, 0, basis=((v, -u, 0), (u, v, 0), (0, 0, 1)))
+                    lock = prepared and t <= 0
+                    memory[PED+0x398:PED+0x39C] = words(C if lock else 0)
+                    dll.gta4_stride_approach(PED, 3000+t, lock)
+                    if t < 0:
+                        continue
+                    raw = draw(None)
+                    head = struct.unpack_from("<12f", raw, 32+4*48)[3::4]
+                    _, _, wrist = free_arm(raw)
+                    if not prepared:
+                        baseline[t] = head, wrist
+                    elif (math.dist(head, baseline[t][0]) > .002 or
+                          (not t and wrist[1] < .14) or
+                          (t and math.dist(previous, wrist) > .0021*step) or
+                          (t >= 160 and wrist != baseline[t][1])):
+                        raise ValueError(f"interrupted turn or forearm release at {t} ms")
+                    previous = wrist
+            if abs(head[0]) < .005:
+                raise ValueError("missed the turn on exit")
 
     if n != 80 or bind:
         return
@@ -731,6 +788,29 @@ def check(image, dll, memory, n, bind):
               (max(wrist)*1000, lag, opening*1000))
 
     original = mem
+    # Second slowdown in city-stride-b2, before the pole. Replay interval
+    # speeds on a straight line. The authored lean and stance are unknown.
+    for flags, width, reach, active in ((21, .45, 0., True), (5, .45, 0., False),
+                                        (21, .15, 0., False), (21, .45, .28, False)):
+        mem = pose(image, n, bind, width, reach, lean=.32)
+        memory[WORLD:WORLD+n*64] = mem[WORLD]
+        dll.gta4_stride_sample(0, 0, 0)
+        y = peak = 0.
+        for i in range(32):
+            y += .033*(5.16, 5.17, 5.14, 4.65, 3.18, 1.35, 1.69, 2.19)[i//4]
+            memory[MAT:MAT+64] = matrix(0, y, 0)
+            dll.gta4_stride_sample(PED, 6501+i*33, flags)
+            if i < 20:
+                continue
+            result = draw(active)
+            if result[:32+48*7] != mem[OUT][:32+48*7] or result[32+48*10:] != mem[OUT][32+48*10:]:
+                raise ValueError("elbow balance moved the upper body or raised hand")
+            _, elbow, hand = free_arm(result)
+            peak = max(peak, elbow[0]-.3)
+            if active and abs(hand[1]) > .0001:
+                raise ValueError("arm compensated for a suppressed lean")
+        if active and not .032 < peak < .040:
+            raise ValueError(f"lost balance at the lean limit {peak}")
     for width, reach in ((.15, 0.), (.5, .28)):
         mem = pose(image, n, bind, width, reach)
         memory[WORLD:WORLD+n*64] = mem[WORLD]
