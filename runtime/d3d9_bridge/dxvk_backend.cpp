@@ -101,10 +101,10 @@ static_assert(sizeof(D3DGAMMARAMP) == 1536, "D3DGAMMARAMP layout mismatch");
 #include "fold8_trace.h"
 #include "fold8_draw.h"
 #include "fold8_sky.h"
-#if defined(GTA4_PASS953) && defined(__ANDROID__)
+#include "fold8_batch_dxvk.h"
+#if defined(GTA4_PASS953) && (defined(__ANDROID__) || (defined(GTA4_MAC_VISUAL) && defined(GTA4_MAC_FF512)))
 #include "fold8_ripple_probe.h"
 #endif
-#include "fold8_batch_dxvk.h"
 #include "fold8_submit.h"
 #ifdef GTA4_MAC_FF512
 #include "post.h"
@@ -3875,10 +3875,12 @@ uint32_t gta4_dxvk_dev_draw_primitive(uint32_t dev_va, uint32_t prim_type, uint3
     if (!dev) g_fold_dx.missing_draw.fetch_add(1, std::memory_order_relaxed);
 #endif
     if (!dev) return hr_u32(D3D_OK);
-#if defined(GTA4_FOLD8_CE) && defined(__ANDROID__)
+#if defined(GTA4_FOLD8_CE) && (defined(__ANDROID__) || (defined(GTA4_MAC_VISUAL) && defined(GTA4_MAC_FF512)))
     uint32_t result;
+#ifdef __ANDROID__
     if (fold_trace::active() && fold_trace::sky::replay(dev, prim_type, start_vertex, prim_count, result))
         return result;
+#endif
 #ifdef GTA4_PASS953
     if (fold_trace::active() && fold_trace::ripple::observe(dev, prim_type, start_vertex, prim_count, result))
         return result;

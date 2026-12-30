@@ -10,7 +10,6 @@ import re
 import shutil
 import subprocess
 import sys
-import zipfile
 
 import various
 
@@ -68,29 +67,11 @@ XENON_SHA = "5540e57adf069805e44bc0f63285ad74e03a4cb392e811000eff963cfc0f8762"
 XENON_INDEX = "e96ada99b9a6c2e46df986b402802f8c2a902671a44cf25f916cc67dd7eec2fd"
 
 
-def xenon_shader(archive):
-    """Read only the exact release, without loading the ASI or writing an executable."""
-    import pefile
-    name = "plugins/GTAIV.EFLC.FusionFix.asi"
-    try:
-        with zipfile.ZipFile(regular(archive)) as pack:
-            entries = [e for e in pack.infolist() if e.filename == name]
-            require(len(entries) == 1 and entries[0].file_size == 14526680, "expected FusionFix 5.1.2")
-            raw = pack.read(entries[0])
-    except zipfile.BadZipFile as exc:
-        raise ValueError("invalid FusionFix archive") from exc
-    require(sha256(raw).hexdigest() == "14f6ac879bcc7df5fb18ce7b410bc436e16675b0dad640378dcb1e6dd3be98b3",
-            "different FusionFix module")
-    with pefile.PE(data=raw, fast_load=True) as pe:
-        pe.parse_data_directories(directories=[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_RESOURCE"]])
-        resource, = (lang.data.struct for group in pe.DIRECTORY_ENTRY_RESOURCE.entries if group.id == 10
-                     for entry in group.directory.entries if entry.id == 134
-                     for lang in entry.directory.entries if lang.id == 1033)
-        fxo = pe.get_data(resource.OffsetToData, resource.Size)
-    require(sha256(fxo).hexdigest() == "7641073590d223af142bc4f34a102091f0ab10fe386cb72037bff70683ba16bc",
-            "wrong gamma effect")
-    # The smaller 516-byte Cell shader occurs first in the compiled file.
-    code = fxo[2224:3076]
+def xenon_shader(shader):
+    """The optional final pass takes a standalone pixel shader as input."""
+    source = regular(shader)
+    require(source.stat().st_size == 852, "expected the 852-byte Xenon pixel shader")
+    code = source.read_bytes()
     require(sha256(code).hexdigest() == XENON_SHA, "wrong Xenon shader")
     return code
 
@@ -167,11 +148,11 @@ def verify(root):
                 images=[name for kind, _, _, name in rows if kind == "img"])
 
 
-def select(ff2, update, tier, provider, supplement, effect=None, archive=None):
+def select(ff2, update, tier, provider, supplement, effect=None, xenon_ps=None):
     require((tier, provider) in INDICES, "shader tier requires FusionFix")
     require(effect is None or (effect in (*EFFECTS, *RAIN, "xenon") and (tier, provider) == ("shaders", "both")),
             "individual FF effects require the complete FF2 + VF shader pack")
-    require((effect == "xenon") == (archive is not None), "provide --ff-zip only with --effect xenon")
+    require((effect == "xenon") == (xenon_ps is not None), "provide --xenon-ps only with --effect xenon")
     items = []
     if provider != "vf":
         require(ff2, "provide --ff2")
@@ -191,7 +172,7 @@ def select(ff2, update, tier, provider, supplement, effect=None, archive=None):
                 digest = sha256(src).hexdigest()
             items.append(((kind, size, digest, name), src))
     if effect == "xenon":
-        items.append((("file", "852", XENON_SHA, XENON), xenon_shader(archive)))
+        items.append((("file", "852", XENON_SHA, XENON), xenon_shader(xenon_ps)))
     if provider != "ff":
         require(update, "provide --vf-update")
         if provider == "iv27":
@@ -219,12 +200,12 @@ def select(ff2, update, tier, provider, supplement, effect=None, archive=None):
     return items, index
 
 
-def build(out, ff2, update, tier="data", provider="both", supplement=None, effect=None, archive=None):
+def build(out, ff2, update, tier="data", provider="both", supplement=None, effect=None, xenon_ps=None):
     require(not out.is_symlink() and not out.exists() and out.parent.is_dir(), "choose a fresh private path")
     out = out.resolve()
     require(not any((p/".git").exists() for p in out.parents), "do not store packs under Git")
     require(not any(out.is_relative_to(p.resolve()) for p in (ff2, update, supplement) if p), "pack inside input")
-    items, index = select(ff2, update, tier, provider, supplement, effect, archive)
+    items, index = select(ff2, update, tier, provider, supplement, effect, xenon_ps)
     out.mkdir(mode=0o700)
     try:
         for row, src in items:
@@ -402,14 +383,14 @@ def main():
     parser.add_argument("--tier", choices=("data", "shaders"), default="data")
     parser.add_argument("--provider", choices=("both", "ff", "vf", "iv27"), default="both")
     parser.add_argument("--effect", choices=(*EFFECTS, *RAIN, "xenon"), help="change one FF effect in a new private pack")
-    parser.add_argument("--ff-zip", type=Path, help="local FusionFix 5.1.2 release, only for the Xenon pass")
+    parser.add_argument("--xenon-ps", type=Path, help="local standalone FF 5.1.2 Xenon pixel shader, only for --effect xenon")
     parser.add_argument("--verify", action="store_true", help="rehash an existing pack without writing")
     a = parser.parse_args()
     try:
-        if a.verify and (a.effect or a.ff_zip):
+        if a.verify and (a.effect or a.xenon_ps):
             parser.error("--verify reports the actual effect from the index")
         result = verify(a.out) if a.verify else build(a.out, a.ff2, a.vf_update, a.tier,
-                                                      a.provider, a.supplement, a.effect, a.ff_zip)
+                                                      a.provider, a.supplement, a.effect, a.xenon_ps)
         print(json.dumps(result, indent=2))
     except (OSError, ValueError, subprocess.SubprocessError, configparser.Error) as error:
         parser.error(str(error))

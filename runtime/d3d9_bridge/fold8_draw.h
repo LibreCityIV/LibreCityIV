@@ -138,6 +138,15 @@ struct Snapshot {
         emit("state.shader", {v.token, v.bytes, v.lo, v.hi, p.token, p.bytes, p.lo, p.hi,
                               layout, index, d.Size, uint32_t(d.Format),
                               texture(base), texture(base + 1), texture(base + 2), texture(base + 3)});
+#if defined(GTA4_MAC_VISUAL) && defined(GTA4_MAC_FF512)
+        // WaterFx reconstructs depth from this draw's clip range. A later
+        // sample from the post pass may refer to a different camera.
+        if (p.bytes == 588 && p.lo == 0xd5e07083u && p.hi == 0x939f99dbu) {
+            float c[4]{};
+            check(dev->GetPixelShaderConstantF(209, c, 1));
+            emit("inputs.ps209", {bits(c[0]), bits(c[1]), bits(c[2]), bits(c[3])});
+        }
+#endif
     }
 
     void streams(unsigned first, const char *name) {

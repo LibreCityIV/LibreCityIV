@@ -9,6 +9,21 @@ import city_mods as mods
 
 
 class Content(unittest.TestCase):
+    def test_xenon_requires_the_exact_standalone_shader(self):
+        shader = self.root/"gamma.ps"
+        shader.write_bytes(bytes(516))
+        with self.assertRaisesRegex(ValueError, "852-byte"):
+            mods.xenon_shader(shader)
+        shader.write_bytes(bytes(852))
+        with self.assertRaisesRegex(ValueError, "wrong Xenon"):
+            mods.xenon_shader(shader)
+        with patch.object(mods, "XENON_SHA", sha256(bytes(852)).hexdigest()):
+            self.assertEqual(mods.xenon_shader(shader), bytes(852))
+            link = self.root/"link.ps"
+            link.symlink_to(shader)
+            with self.assertRaisesRegex(ValueError, "regular file"):
+                mods.xenon_shader(link)
+
     def test_member_selection_is_separate_from_open_and_load(self):
         prefix = "[FoldSelection] "
         name = "house.wdr"
@@ -188,9 +203,9 @@ class Content(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Xenon"):
             mods.check_renderer(base+gamma, opened)
         with patch.dict(mods.INDICES, {("shaders", "both"): "synthetic"}):
-            with self.assertRaisesRegex(ValueError, "ff-zip"):
+            with self.assertRaisesRegex(ValueError, "xenon-ps"):
                 mods.select(None, None, "shaders", "both", None, "xenon")
-            with self.assertRaisesRegex(ValueError, "ff-zip"):
+            with self.assertRaisesRegex(ValueError, "xenon-ps"):
                 mods.select(None, None, "shaders", "both", None, "smaa", self.root)
         notone = base.replace("tone=1", "tone=0").replace("no_shift=1", "no_shift=0")
         sharp = base.replace("softness=3", "softness=1.5").replace("bias=8", "bias=5")

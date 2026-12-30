@@ -26,7 +26,7 @@ static void city_usage(uint32_t ms) {
 #endif
 
 enum { CITY_STRIDE=1, CITY_SIGN=2, CITY_RAIN=3, CITY_SHELTER=4, CITY_DUKES=5, CITY_CROSSING=6,
-       CITY_AVENUE=7 };
+       CITY_AVENUE=7, CITY_PUDDLE=8 };
 static struct fold_city {
     int scene, mode, run, task, play;
     unsigned commands, island_cap, island_event, pad_stage;
@@ -178,7 +178,8 @@ static void city_release(struct fold_drive_call *d) {
     shelter_leave(d);
     if (!city.scene) return;
     if (city.pad_stage) city_throw_pad(0,0);
-    if (!city.play && (city.scene==CITY_STRIDE || city.scene==CITY_AVENUE)) city_input(0,0,0);
+    if (!city.play && (city.scene==CITY_STRIDE || city.scene==CITY_AVENUE || city.scene==CITY_PUDDLE))
+        city_input(0,0,0);
     if (city.scene==CITY_AVENUE) gta4_street_fx_probe(0);
     if (city.scene==CITY_RAIN || city.scene==CITY_CROSSING) rain_release(d);
     gta4_stride_sample(0,0,0);
@@ -249,6 +250,30 @@ static int city_board(struct fold_drive_call *d, uint32_t ms) {
     return 1;
 }
 
+/* Keep the stock follow camera. Recheck the live surface before and
+ * after the walk so the dock comparison can use the same event audit. */
+static int city_puddle(struct fold_drive_call *d,uint32_t ms,int end) {
+    const struct dock_lane *p=&dock_lanes[0];
+    if (end && city.play) {
+        /* The original point can be out of streaming range after a minute.
+         * Keep the actual crossing flag. Never steer a player into the water. */
+        PASS953_LOG("puddle_end ms=%u site=%u manual=1 crossed=%d",ms,p->id,docks.crossed);
+        return 1;
+    }
+    struct fold_survey_site h;
+    if (!survey_ray(d,p->x,p->y,p->z+1.85f,p->x,p->y,p->z-.3f,&h) ||
+        !(fabsf(h.z-p->z)<=.09f) || (h.material!=96 && h.material!=97)) return 0;
+    if (end) {
+        PASS953_LOG("puddle_end ms=%u site=%u material=%u crossed=%d",ms,p->id,h.material,docks.crossed);
+    } else {
+        PASS953_LOG("puddle_start ms=%u site=%u material=%u x=%.3f y=%.3f z=%.3f",
+                    ms,p->id,h.material,p->x,p->y,h.z);
+        if (getenv("GTA4_MAC_FOOT_TRACE")) pass953_subject(3);
+        else gta4_ripple_subject(3); /* No full frames or readback in the movie. */
+    }
+    return 1;
+}
+
 static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const char *name) {
     struct fold_drive_state *s=&fd_state;
     if (!FD(IS_CHAR_ON_FOOT,s->ped) || FD0(GET_MISSION_FLAG)) {fold_drive_fail("city-control");return;}
@@ -267,12 +292,20 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
         else if (!strcmp(name,"dukes") && (city.mode<=4 || city.mode==8 || city.mode==16)) city.scene=CITY_DUKES;
         else if (!strcmp(name,"crossing") && (!city.mode || city.mode==47)) city.scene=CITY_CROSSING;
         else if (!strcmp(name,"avenue") && (!city.mode || city.mode==39)) city.scene=CITY_AVENUE;
+        else if (!strcmp(name,"puddle") && !duel.across && city.mode<=2) city.scene=CITY_PUDDLE;
         else {fold_drive_fail("city-name");return;}
         const char *input=getenv("GTA4_MAC_DUEL_INPUT");
         city.play=input && !strcmp(input,"play");
+        if (city.play && getenv("GTA4_MAC_FOOT_TRACE")) {fold_drive_fail("puddle-input");return;}
         if (city.scene==CITY_DUKES && ((city.mode&1 && !city.play) || (city.mode>=4 && city.play))) {
             fold_drive_fail("dukes-input");return;
         }
+        const char *display=getenv("GTA4_MAC_DISPLAY_GLASS");
+        if (display && (strcmp(display,"1") || city.scene!=CITY_DUKES ||
+                        (city.mode<4 && !(city.mode&1)))) {
+            fold_drive_fail("dukes-display");return;
+        }
+        fold_dukes_display_pending=!!display;
         s->deadline=now+(city.play ? 90000 : 36000);
         duel.weapon=fold_drive_out(d,FD_GET_CURRENT_CHAR_WEAPON,s->ped);
         if (duel.weapon) FD(SET_CURRENT_CHAR_WEAPON,s->ped,0,1);
@@ -317,6 +350,7 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
     if (!city.began) {
         city.began=ms;
         PASS953_LOG("city_start ms=%u name=%s mode=%d across=%d",ms,name,city.mode,duel.across);
+        if (city.scene==CITY_PUDDLE && !city_puddle(d,ms,0)) {fold_drive_fail("puddle-floor");return;}
         if (city.scene==CITY_SHELTER) fold_shelter_observe(d,ms);
         if (city.scene==CITY_AVENUE) {
             if (pass953.traffic || pass953.vehicle || duel.npc || s->car) {
@@ -334,6 +368,12 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
     /* Retain the cold approach as well as a second block in live traffic.
      * The original 15 s cut ended while the first taxi was overtaking. */
     const uint32_t limit=city.play ? 60000 : city.scene==CITY_AVENUE ? 28500 : 15000;
+    if (city.scene==CITY_PUDDLE) {
+        const struct dock_lane *p=&dock_lanes[0];
+        if (fabsf(s->pos[0]-p->x)<.4f && fabsf(s->pos[1]-p->y)<.35f) docks.crossed=1;
+        if (!city.play) city_input(0,t>=850 && t<7100 ? -.70f : 0,0);
+        if (t>=limit && !city_puddle(d,ms,1)) {fold_drive_fail("puddle-changed");return;}
+    }
     if (city.scene==CITY_SHELTER) {
         shelter_walk(d,ms,t);
         fold_shelter_step(d,ms);

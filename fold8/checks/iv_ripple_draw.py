@@ -38,7 +38,7 @@ class UnexpectedWaterProgram(ValueError):
     """A known water program outside the audited capture profile."""
 
 
-def ff512_foot(events):
+def ff512_foot(events, *, frustum=None):
     """One Mac step sample from frame_diff.read. Contact and visibility are separate checks."""
     require(not events[-1].hr, "failed present")
     matches = []
@@ -72,6 +72,10 @@ def ff512_foot(events):
         require(all(map(math.isfinite, clip)) and near > 0 and ratio > 1
                 and math.isclose(x*near, 1, rel_tol=2e-5)
                 and math.isclose(y*math.log2(ratio), 1, rel_tol=2e-5), "invalid waterFx c209")
+        if frustum is not None:
+            require(math.isclose(near, frustum[0], rel_tol=2e-5) and
+                    math.isclose(near * ratio, frustum[1], rel_tol=2e-5),
+                    "waterFx depth differs from the street camera")
         matches.append(draw)
     require(len(matches) == 1, "missing or ambiguous FF foot strip")
     return matches[0]

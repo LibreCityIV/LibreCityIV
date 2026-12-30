@@ -57,6 +57,22 @@ On a private `gpu-post` Lab build, `fold-gpu-trace` containing `use` enables the
 
 In the [isolated IV profile](../STATUS.md#device-rules), an empty `fold-drive` requests 190 seconds. For a sustained drive, stage exactly `21min` without a newline in a temporary file and rename it into place atomically. Use a fresh process, a long enough reservation and a live safety monitor. The car follows the same route through every waypoint and wraps at the end. Check for a fresh `OK` and use `drive_path.read(path, False, sustained=True)` before summarizing. A short drive or interrupted session cannot qualify. More than 78 seconds continuously below 0.65 m/s within 2 m of the stop invalidates the run even at cycling lights. Check older logs for such stops before using them. Keep the 190-second comparison and parked controls separate.
 
+For campaign probes, atomically stage a five-byte `fold-drive` in the [isolated IV Lab](../STATUS.md#device-rules). Each run starts in a fresh process with a disposable copy of the apartment save after the first mission, except the cold load below. Keep all other inputs and test markers out. Match the request, final phase and fresh result. Successful results begin with `OK Roman2`, then the milestone below and the observation count.
+
+| Request | Milestone | Required observation |
+| --- | --- | --- |
+| `near2` | `FAIL story-withheld` | Stop east of the depot for three seconds with control, neutral P1 and no Roman2. |
+| `call2` | `intro` | Approach with P1, release on takeover. Require a live script, mission flag and a second of advancing cutscene time. |
+| `ride2` | `ride` | Player drives the script's taxi with Roman aboard for at least 20 m. |
+| `drop2` | `drop` | Reach the marked shop and observe Roman alive on foot outside the stopped cab. |
+| `pick2` | `call` | Answer a live ring with one A press and release. Require both speakers and the complete call with the original taxi stopped. |
+| `fast2` | `call` | Same endpoint. Request one introductory cutscene skip. Distinguish a confirmed skip from an ignored request. |
+| `warn2` | `return` | Observe both arrivals, use fresh in-game phone labels to place the warning call and verify Roman boards the same taxi again. |
+| `back2` | `passed 253=2 254=F` | Follow the fresh destination to the depot. Require script exit, two missions passed, unchanged failure count F and stable player control. |
+| `stat2` | `stats 253=2 254=F` | Cold load only the new slot. Match both counts and confirm a live player with control and no active mission. |
+
+A `load-gap` records missing polls during neutral cinematics. Confirm control again before boarding and exclude the gap from smoothness claims. Completion alone cannot certify saving. Preserve the source slot and settings, verify a fresh stable autosave with [iv_save.py](iv_save.py) and match its hash before cold loading. Run [the host scenarios](lab_story_test.py) with `--chunks` and the private CE chunks to exercise the real script, blip and seat queries.
+
 An empty `fold-park` requests the daytime control. Stage exactly `rainy` instead for the same 190 s view at 22:49 with rain. Use the same atomic rename. Require marker consumption, a fresh `OK`, verified camera, time and weather in the observations. Compare only within one scene. Both requests release the forced time and weather on exit.
 
 The Android importer targets `SGTA400` and accepts the known main IV CE structure up to 16 MiB. It leaves unsupported imports, including recognized episode titles, outside the profile. A successful transfer does not verify the game's checksum or a cold load. Export can copy other numbered slots without interpreting the campaign. The JVM test simulates Activity ownership and session state.

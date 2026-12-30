@@ -10,6 +10,7 @@ extern "C" {
  * and selected effects during free movement on foot with no weapon.
  * Pass flags=0 at scene exit or whenever another task takes over. */
 enum {
+    /* CURB + TURN also carries uphill running effort into the shoulders. */
     GTA4_STRIDE_STOP = 1, GTA4_STRIDE_CURB = 2, GTA4_STRIDE_TURN = 4,
     GTA4_STRIDE_BREATH = 8,
     GTA4_STRIDE_ARMS = 16  /* Running start and STOP with empty hands. */
@@ -32,7 +33,7 @@ void gta4_stride_seated(uint32_t ped, uint32_t ms, float speed, int flags);
  * selector's candidate. Disable on loss of control or exit. */
 enum {
     GTA4_GUARD_IMPACT = 1, GTA4_GUARD_SLIP = 2,
-    GTA4_GUARD_ENTRY = 4,  /* Brake, prepare the free arm, enter the first jab or block. */
+    GTA4_GUARD_ENTRY = 4,  /* Brake and prepare the arm for an opening punch or high block. */
     GTA4_GUARD_RECEIVE = 8 /* Separate live task call below. */
 };
 void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags);
@@ -55,6 +56,10 @@ int gta4_stride_jab_target(uint32_t player, uint32_t actor, uint32_t task,
  * Clear it on exit, a gap or a change of target. */
 uint32_t gta4_stride_trade(uint32_t own, uint32_t other, unsigned h, unsigned k,
                            unsigned previous_h, unsigned previous_k);
+/* Separate opt-in for hits before combat and the interrupted low right.
+ * Sample while the same nearby unarmed opponent is fighting. Pass the
+ * player's melee and target flags. Use trade_start only on the next tick. */
+uint32_t gta4_stride_entry_hit(uint32_t own, uint32_t other, int fighting, int lock);
 int gta4_stride_trade_start(uint32_t player, uint32_t actor, uint32_t task,
                             uint32_t opponent, uint32_t trade);
 

@@ -67,6 +67,8 @@ echo "b38afcbc103ed088564865915dc0efada9ad0076b5906d00d1d3a33adb7b4bce  $DW8_PCR
 python3 -B fold8/checks/archive.py --lift "$WORK/lift" --out "$WORK/arm64" --jobs 6
 ```
 
+For a local comparison, pass `--promote-registers=precise-chain` or `--promote-registers=precise-separate` to `fold8/checks/lift.py` and use a fresh output directory for each lift and archive. Both keep guest accesses ordered. The second mode tells [Clang](https://clang.llvm.org/docs/LanguageExtensions.html#builtin-assume-separate-storage) that every host CPU object lives outside the guest allocation. Use it only with that guarantee on every entry, including guest callbacks and worker threads. Train each mode separately when using profile guidance. The command above keeps the default.
+
 The Fold8 configuration requires the extracted `libvulkan_freedreno.so` from the [pinned Turnip A8xx build](https://github.com/The412Banner/Banners-Turnip/releases/tag/v27.0.0-20261222). Set `FOLD8_TURNIP_SO` to its absolute path. The packager checks the library hash, including the copy inside the APK.
 
 ```sh
@@ -76,6 +78,8 @@ python3 -B fold8/checks/apk.py --offline --deps "$DEPS" --out "$WORK/app" \
 
 For a private device comparison, add `--lab` to the archive command. This creates `fold8-ce-lab.apk` with package `com.gta4recomp.fold8.lab`, label **LibreCity IV · Lab**, and its own app storage. Confirm this ID in the record and on the device. Use only copied profiles and point every tool at the correct package. The default tools target `com.gta4recomp.fold8`. Use the same package and signing identity for both arms. Never install an empty fixture.
 
+To try the [drawable cleanup fix](../fold8/STATUS.md#lab-link-pool), add `--entity-links` to a current Lab archive build. It adds `-links` before `-lab`. The build checks that both pool functions are external to their callers before linking and that both wrappers survived. Omit the option for the original locking behaviour.
+
 Keep the signing key, APK, game folder and build records private. This is the end of the build check. Setting up game storage and testing on a device are separate work. Review [the device safeguards](../fold8/STATUS.md) before any installation. The existing Winlator installer cannot prepare this version.
 
-**First launch.** The IV content inventory and a verified executable alone did not reach gameplay on a fresh Lab profile. A Social Club startup message with code 1 can coexist with a steady 30 Present calls per second. Check the original PC runtime supplied with your installation, including the private `files/gta4_docs/Rockstar Games/Social Club/` folder. The [Mac staging check](../tools/macos/bench.py) records the fingerprint used for the successful [offline trial](../fold8/STATUS.md#lab-control). Keep that input outside the APK and repository. Confirm an actual menu, load, controllable scene and orderly exit before timing the game.
+**First launch.** The IV content inventory and a verified executable alone did not reach gameplay on a fresh Lab profile. A Social Club startup message with code 1 can coexist with a steady 30 Present calls per second. Check the original PC runtime supplied with your installation, including the private `files/gta4_docs/Rockstar Games/Social Club/` folder. The [Mac staging check](../tools/macos/bench.py) records the fingerprint used for the successful [offline trial](../fold8/STATUS.md#lab-initial-control). Keep that input outside the APK and repository. Confirm an actual menu, load, controllable scene and orderly exit before timing the game.

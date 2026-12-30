@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 import bench
-from ce_hooks import CITY, DIE, DODGE, DUEL, IMG_LIST, IMG_MEMBER, RECEIVE, visual_hooks
+from ce_hooks import ANDROID_LINKS, CITY, DIE, DODGE, DUEL, IMG_LIST, IMG_MEMBER, RECEIVE, visual_hooks
 import scenes
 
 
@@ -93,6 +93,28 @@ class BenchTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 duel.check_trades(dict(take, duel=[rows[0],dict(rows[1],hp=hp),rows[2]]), 16)
 
+    def test_first_hit_respects_lock_stance_and_the_incoming_player_task(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        guards = [dict(ms=210,live="0",entry="1"),dict(ms=243,live="1")]
+        for own,other,fight,lock,result in (("00000000","34d37bbd","01","0","5ce748e1"),
+                                             ("00000000","fb079a68","01","0","320c2c27"),
+                                             ("00000000","f8ca225d","01","0","027479ca"),
+                                             ("00000000","14134882","01","1","93ea53db"),
+                                             ("5f7c662e","34d37bbd","11","1","5ce748e1")):
+            hit = dict(ms=210,hp="192,200",d=".565",fight=fight,lock=lock,moves=own+","+other)
+            task = dict(ms=243,hit="210",npc="0",result=result,changed="1",rate="16")
+            def sample(h, row):
+                return dict(duel=[h,dict(ms=243)],duel_guard=guards,duel_trade=[row])
+            duel.check_trades(sample(hit,task), 64)
+            duel.check_trades(sample(hit,task), 127)
+            for mode,h,row in ((63,hit,task), (64,dict(hit,lock=str(1-int(lock))),task),
+                               (64,dict(hit,fight="10"),task), (64,dict(hit,hp="99,200"),task),
+                               (64,dict(hit,d="3.1"),task), (64,hit,dict(task,npc="1")),
+                               (64,hit,dict(task,ms=244)), (64,hit,dict(task,result="00000000"))):
+                with self.assertRaises(ValueError):
+                    duel.check_trades(sample(h,row), mode)
+
     def test_interrupted_moves_only_blend_the_player_when_the_other_health_is_unchanged(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
             import duel
@@ -132,6 +154,52 @@ class BenchTest(unittest.TestCase):
                 duel.city_result({**events, **change}, "along", "sign", 2)
         with self.assertRaises(ValueError):
             duel.city_result(events, "along", "sign", 3)
+
+    def test_puddle_keeps_the_road_stock_and_checks_the_same_player_step(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        lines = [
+            "weather gusts=0 reflections=0", "ripple_start enabled=1", "getup_start enabled=0",
+            "city_light hour=21 minute=49 weather=4", "street ms=11 camera=game across=0",
+            "city_start ms=55 name=puddle mode=1 across=0",
+            "puddle_start ms=55 site=21 material=97 host_frame=2",
+            "ripple_contact ms=399 wheel=0 player=1 material=97 active=1 result=created host_frame=12",
+            "ripple_submit ms=432 subject=3 player=1 total=1 vertices=6",
+            "puddle_end ms=15080 site=21 material=97 crossed=1 host_frame=450",
+            "city_end ms=15080 t=15025 applied=0"]
+        events = scenes.iv_trial.parse("IvTrial: "+s for s in lines)
+        def result():
+            return duel.city_result(events, "along", "puddle", 1)["foot"]
+        self.assertTrue(result()["observed"])
+        manual = dict(events, city_play=[dict(ms=55)],
+                      city_end=[dict(events["city_end"][0],ms=60080,t="60025",commands="0")],
+                      puddle_end=[dict(ms=60080,site="21",manual="1",crossed="0",host_frame="1800")])
+        def walk(**change):
+            return duel.city_result({**manual,**change}, "along", "puddle", 1, hands_on=True)
+        self.assertFalse(walk()["crossed"])
+        self.assertTrue(walk()["foot"]["observed"])
+        self.assertFalse(walk(ripple_contact=[],ripple_submit=[])["foot"]["observed"])
+        for bad in (dict(foot_capture=[{}]),dict(ripple_pixels=[{}]),
+                    dict(city_end=[dict(manual["city_end"][0],commands="1")]),
+                    dict(puddle_end=[dict(manual["puddle_end"][0],manual="0")])):
+            with self.assertRaises(ValueError):
+                walk(**bad)
+        with patch.dict(events["city_start"][0], mode="2"):
+            with self.assertRaisesRegex(ValueError,"contrast"):
+                duel.city_result(events, "along", "puddle", 2)
+            with patch.dict(events["ripple_start"][0], contrast="1"):
+                self.assertTrue(duel.city_result(events, "along", "puddle", 2)["foot"]["observed"])
+        for kind, change in (("puddle_end", dict(crossed="0")), ("puddle_start", dict(site="22")),
+                             ("ripple_submit", dict(vertices="12")), ("weather", dict(reflections="1")),
+                             ("weather", dict(gusts="1")), ("ripple_start", dict(enabled="0"))):
+            with patch.dict(events[kind][0], change), self.assertRaises(ValueError):
+                result()
+        events["ripple_submit"].clear()
+        self.assertFalse(result()["observed"])
+        events["city_start"][0]["mode"]="0"
+        events["ripple_start"][0]["enabled"]="0"
+        events["ripple_contact"][0].update(active="0",result="off")
+        self.assertTrue(duel.city_result(events, "along", "puddle", 0)["foot"]["observed"])
 
     def test_shelter_side_requires_the_same_live_instance(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
@@ -250,6 +318,7 @@ class BenchTest(unittest.TestCase):
             return duel.dukes_probe({**events, **change}, 4, 100, 15100, "0", [dict(handle="516")])
 
         self.assertTrue(replay()["test_opening"])
+        self.assertFalse(replay(shelter_parts=[*parts[:-1],dict(parts[-1],live="1fffe")])["test_opening"])
         pending = dict(ms=5267,event="body_pending",handle="501",elapsed="40")
         ready = dict(ms=5300,event="body_ready",handle="501",elapsed="73")
         delayed = dict(dukes_test=[pending,ready,launch,hit], shelter_parts=[dict(parts[0],ms=5267),*parts[1:]])
@@ -284,7 +353,7 @@ class BenchTest(unittest.TestCase):
             import duel
         parts = [dict(ms=t,handle="18",event=e,live="fffff")
                  for t,e in ((10,"ready"),(900,"contact"),(1200,"after"))]
-        sample = dict(handle="18",east="1",state="hit",mat="74",base_hp="5250")
+        sample = dict(handle="18",east="1",state="hit",mat="74",base_hp="5250",part="16")
         rays = [dict(sample,ms=t,bay=k,tag=tag,mat=mat) for t in (0,1200,1550)
                 for k,tag,mat in (("-1","6512","74"),("0","0","55"),("1","6143","74"))]
         for r in rays[3:]:
@@ -298,11 +367,41 @@ class BenchTest(unittest.TestCase):
         self.assertFalse(duel.dukes_glass(parts,removed,1550)["brick_opening"])
         other = [*parts[:-1],dict(parts[-1],live="effff")]
         self.assertTrue(duel.dukes_glass(other,removed,1550)["brick_opening"])
+        for mask in ("dffff", "efffe"):
+            off = [*other[:-1],dict(other[-1],live=mask)]
+            self.assertFalse(duel.dukes_glass(off,removed,1550)["brick_opening"])
+        self.assertFalse(duel.dukes_glass(other,removed[:-1]+[dict(removed[-1],hp="5249")],
+                                          1550)["brick_opening"])
+        early = [parts[0],dict(parts[0],ms=700,event="released",live="effff"),*other[-2:]]
+        self.assertFalse(duel.dukes_glass(early,removed,1550)["brick_opening"])
         self.assertFalse(duel.dukes_glass(other,removed[:-3]+rays[-3:],1550)["brick_opening"])
         for broken in (rays[:-1],rays+[rays[2]],rays[:-1]+[dict(rays[-1],hp="nan")],
                        rays[:-1]+[dict(rays[-1],tag="6512")]):
             with self.assertRaises(ValueError):
                 duel.dukes_glass(parts,broken,1550)
+
+    def test_display_glass_requires_the_pristine_pair_on_the_actual_loaded_model(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        physical = [dict(ms=90,handle="18",index="1628")]
+        parts = [dict(ms=110,handle="18")]
+        for target in (15, 16):
+            change = dict(ms=100,handle="18",old_gate="100",old_base="5250",gate="100",base_hp="100",
+                          right=str(target),left=str(target-2))
+            right = dict(ms=100,handle="18",east="1",bay="-1",part=change["right"],group="3",
+                         tag="6512",gate="100",base_hp="100",mat="74")
+            post = dict(right,bay="0",group="0",mat="55")
+            left = dict(right,bay="1",part=change["left"],group="1",tag="6143")
+            def sample(row=right, setting=change):
+                return duel.dukes_display(dict(dukes_display=[setting],shelter_pane=[row,post,left]),
+                                          parts,physical)
+            self.assertEqual(sample(),[target,target-2])
+            for bad in (dict(right,part="1"),dict(right,gate="180"),dict(right,base_hp="5250"),
+                        dict(right,hp="100"),dict(right,tag="6143"),dict(right,bay="1")):
+                with self.assertRaises(ValueError):
+                    sample(bad)
+            with self.assertRaises(ValueError):
+                sample(setting=dict(change,ms=120))
 
     def test_avenue_has_live_traffic_and_no_staged_driver(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
@@ -454,7 +553,7 @@ class BenchTest(unittest.TestCase):
         events["duel"].extend(dict(ms=i+80,moves=m+",00000000",hp="99,99",block="0")
                               for i,m in enumerate(("c43ca0e8","e015df2b","9c896fef","00000000","e015df2b")))
         for mode, count in (("full",1195), ("full-control",1195), ("guard",1191),
-                            ("contact",1196), ("early-cover",1196), ("hook-blend",1196)):
+                            ("contact",1196), ("early-cover",1196), ("hook-blend",1196), ("long-hook",1196)):
             events["duel_spawn"][0]["rules"]=str(count)
             report=duel.summarize(events,*duel.guard.options(mode),contact=mode in duel.guard.SLIP_HOOK)
             self.assertEqual(report["straight_to_guard_ms"], [81])
@@ -579,6 +678,9 @@ class BenchTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             visual_hooks(bench.ROOT, mods=True)
         default = visual_hooks(bench.ROOT, duel=True, city=True)
+        android_links = (bench.ROOT/"runtime/native_overrides/ce_entity_links.c").read_text()
+        self.assertEqual(set(re.findall(r"void __wrap_(L_[0-9A-F]{8})\(", android_links)), ANDROID_LINKS)
+        self.assertTrue(ANDROID_LINKS.isdisjoint(default))
         self.assertNotIn(IMG_LIST, default)
         self.assertNotIn(IMG_MEMBER, default)
         self.assertEqual(visual_hooks(bench.ROOT, duel=True, city=True, mods=True),
@@ -617,7 +719,8 @@ class BenchTest(unittest.TestCase):
         android = Path("android/app/src/main/cpp/CMakeLists.txt")
         (self.root / android).parent.mkdir(parents=True)
         raw = (bench.ROOT / android).read_text()
-        for bad in (raw.replace(DODGE, "absent"), raw.replace(DIE, "missing"), raw + " --wrap=L_00123456"):
+        for bad in (raw.replace(DODGE, "absent"), raw.replace(DIE, "missing"), raw + " --wrap=L_00123456",
+                    *(raw.replace(link, "missing") for link in ANDROID_LINKS)):
             (self.root / android).write_text(bad)
             with self.assertRaises(ValueError):
                 visual_hooks(self.root)

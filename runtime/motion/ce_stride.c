@@ -101,8 +101,23 @@ typedef struct {
     uint32_t level_ms, step_ms;
     float step_x, step_y;
     float fx, fy, rest, ready;
-    Spring bank;
+    Spring bank, climb;
 } Stride;
+
+/* During a sustained uphill run the root rises and both CE foot sweeps
+ * report the same grade. A single high step or a cross slope is different. */
+static float uphill(const Stride *s, Vec delta, float length, float speed, float x, float y) {
+    if (!(speed >= 2.6f && delta.z > .02f*length && delta.z < .22f*length &&
+            x*delta.x+y*delta.y > .9f*length)) return 0;
+    uint32_t ik = s->ped+0xbb0, gait = rd32(s->ped+0xb80);
+    if ((gait != 3 && gait != 4) || rd32(ik+0x40) != s->ped ||
+            (rd32(ik+0x30)&12) || !(rdf32(ik+0x120) > .5f)) return 0;
+    Vec left = point(ik+0x100), right = point(ik+0x110);
+    if (!(left.z > .97f && right.z > .97f)) return 0;
+    float l = -left.x*x-left.y*y, r = -right.x*x-right.y*y;
+    if (!(fabsf(l-r) < .035f && l > .04f && r > .04f && l < .22f && r < .22f)) return 0;
+    return fminf(.12f, (l+r-.08f)*.9f);
+}
 
 /* 0137B5B8 -> 016277C0 -> 0162B4E0 updates the two foot offsets
  * and pelvis together. Only respond to a new one-sided descent. */
@@ -250,7 +265,7 @@ static uint64_t advance(Stride *s, Vec delta, uint32_t dt, float length, uint32_
         if (s->flags & GTA4_STRIDE_STOP) brake(s, delta, length, speed, dt);
         if (s->flags & GTA4_STRIDE_CURB) down_step(s, delta, length, speed);
     }
-    float roll = 0, breath = 0;
+    float roll = 0, breath = 0, climb = 0;
     if (s->flags & (GTA4_STRIDE_TURN|GTA4_STRIDE_BREATH)) {
         /* Use change of heading, not changes of foot position. A gait
          * oscillation or an external push on a straight path is not a turn. */
@@ -259,19 +274,28 @@ static uint64_t advance(Stride *s, Vec delta, uint32_t dt, float length, uint32_
         if (norm > .96f && norm < 1.01f) {
             float x = f.x/norm, y = f.y/norm;
             if (s->flags & GTA4_STRIDE_TURN) {
-                float seconds = dt*.001f;
+                float seconds = dt*.001f, decay = expf(-16.f*seconds);
                 float lateral = speed*(s->fy*x-s->fx*y)/seconds;
                 if (locked || speed < 1.f || s->fx*x+s->fy*y < .85f) lateral = 0;
                 float magnitude = fminf(.16f, .022f*fmaxf(0, fabsf(lateral)-.8f));
                 float target = copysignf(magnitude, lateral);
-                roll = settle(&s->bank, target, seconds, expf(-16.f*seconds));
+                roll = settle(&s->bank, target, seconds, decay);
+                /* Share the bank's limit throughout braking. Switching
+                 * pose limits as the climb settles causes a second nod. */
+                if (s->flags & GTA4_STRIDE_CURB) {
+                    float slope = locked ? 0 : uphill(s, delta, length, speed, x, y);
+                    if (slope || s->climb.angle) {
+                        climb = settle(&s->climb, slope, seconds, decay);
+                        if (!slope && climb < .001f) s->climb = (Spring){0};
+                    }
+                }
             }
             if (s->flags & GTA4_STRIDE_BREATH) breath = exhale(s, !locked && speed < .45f, dt);
             s->fx = x;
             s->fy = y;
         } else {
             s->fx = s->fy = s->rest = 0;
-            s->bank = (Spring){0};
+            s->bank = s->climb = (Spring){0};
         }
     }
     /* Critically damped response to braking. Peak at 120 ms.
@@ -307,10 +331,11 @@ static uint64_t advance(Stride *s, Vec delta, uint32_t dt, float length, uint32_
         s->brace = 0;
     }
     /* Share the range with the existing stop or step response. */
-    if (roll || breath) {
+    if (roll || breath || climb) {
         float remaining = fmaxf(0, 1.f-hypotf(x,y)/.17f);
-        x += remaining*(s->fy*roll+s->fx*breath);
-        y += remaining*(s->fy*breath-s->fx*roll);
+        float forward = fmaxf(breath, climb*(1.f-fabsf(roll)/.16f));
+        x += remaining*(s->fy*roll+s->fx*forward);
+        y += remaining*(s->fy*forward-s->fx*roll);
     }
     int mode = (s->flags & GTA4_STRIDE_TURN) ? TURN : NORMAL;
     /* With LT held IV can leave both hands by the thighs for seconds.
@@ -572,11 +597,14 @@ static uint32_t start_guard(uint32_t ped, uint32_t result, int flags) {
     return render_skeleton(ped);
 }
 
+static const uint32_t tough_jab = 0xfb079a68u, tough_cross_r = 0xf8ca225du;
+static const uint32_t shove_tough = 0x34d37bbdu;
+
 static int receiving_jab(uint32_t player, uint32_t actor, uint32_t opponent_result) {
     /* Hit_Jab is also used for pistol and rifle strikes. Require the
      * opponent's Tough_Jab or its own immediate recoil, never a pair. */
     return player && player == actor &&
-           (opponent_result == 0xfb079a68u || opponent_result == 0x12bf2c27u) &&
+           (opponent_result == tough_jab || opponent_result == 0x12bf2c27u) &&
            range_ok(player, 0x270, GTA4_PROT_READ) && rd8(player+0x219) &&
            !(rd8(player+0x26c)&4) && rdf32(player+0x1f0) > 99.f;
 }
@@ -597,10 +625,13 @@ int gta4_stride_receive(uint32_t player, uint32_t actor, uint32_t result,
 static const uint32_t hit_cross_r = 0x027479cau;
 static const uint32_t hit_hook_l = 0xbfeb0ffbu, hit_hook_r = 0x41b7e5cdu;
 static const uint32_t hit_upper_l = 0xc9a8d740u, hit_upper_r = 0x94a590b3u;
+static const uint32_t cross_r = 0x9c896fefu, lowblow_l = 0xe6068078u, lowblow_r = 0x5f7c662eu;
+static const uint32_t hit_shove_front = 0x5ce748e1u;
+static const uint32_t hit_lowblow_l = 0x93ea53dbu;
 
 static int blend_hit(uint32_t task, uint32_t attacker, uint32_t expected) {
-    /* Hit_Hook_R plays at 1.2 in IV. Preserve its authored speed. */
-    const float playback = expected == hit_hook_r ? 1.2f : 1.f;
+    /* Preserve IV's authored speed, including the faster shove and hook. */
+    const float playback = expected == hit_shove_front ? 1.25f : expected == hit_hook_r ? 1.2f : 1.f;
     if (!range_ok(task, 0x50, GTA4_PROT_RW) || rd32(task) != GVA(0x0186a96cu)
             || rd32(task+0x1c) != attacker || !rd8(task+0x21) || rd32(task+0x24)
             || rd32(task+0x34) == UINT32_MAX || rd32(task+0x38) == UINT32_MAX
@@ -639,7 +670,7 @@ int gta4_stride_jab_target(uint32_t player, uint32_t actor, uint32_t task,
 uint32_t gta4_stride_trade(uint32_t own, uint32_t other, unsigned h, unsigned k,
                            unsigned previous_h, unsigned previous_k) {
     if (h <= 99 || k <= 99 || h >= previous_h || k > previous_k) return 0;
-    if (own == 0x9c896fefu && other == 0xf8ca225du)
+    if (own == cross_r && other == tough_cross_r)
         return k == previous_k ? hit_cross_r : own; /* interrupted cross or both hit */
     if (k == previous_k) {
         /* Player only. Return the expected reaction, never the NPC's swing.
@@ -653,18 +684,35 @@ uint32_t gta4_stride_trade(uint32_t own, uint32_t other, unsigned h, unsigned k,
     return 0;
 }
 
+uint32_t gta4_stride_entry_hit(uint32_t own, uint32_t other, int fighting, int lock) {
+    /* Outside combat the hands can go from rest to a full reaction
+     * in one tick. Keep the raised guard, even when own is zero. */
+    if (!own && !fighting && !lock &&
+            (other == shove_tough || other == tough_jab || other == tough_cross_r)) return other;
+    /* Builder C2: LT is down but the player has not entered melee yet.
+     * A gap between reactions in a live fight must keep its stock rate. */
+    if (!own && !fighting && lock && other == 0x14134882u) return hit_lowblow_l;
+    return own == lowblow_r && other == shove_tough && fighting && lock ? lowblow_r : 0;
+}
+
 int gta4_stride_trade_start(uint32_t player, uint32_t actor, uint32_t task,
                             uint32_t opponent, uint32_t trade) {
-    uint32_t hit;
-    if (trade == 0x9c896fefu) hit = hit_cross_r;
+    uint32_t hit, target = opponent;
+    if (actor == player && (trade == shove_tough || trade == tough_jab || trade == tough_cross_r)) {
+        /* Pre-combat only. The new task still has to name this attacker. */
+        target = 0;
+        hit = trade == shove_tough ? hit_shove_front : trade == tough_jab ? 0x320c2c27u : hit_cross_r;
+    } else if (trade == cross_r) hit = hit_cross_r;
     else if (trade == 0x31f6bfedu) hit = actor == player ? hit_upper_r : hit_hook_r;
+    else if (actor == player && trade == lowblow_r) hit = hit_shove_front;
     else if (actor == player && (trade == hit_upper_r || trade == hit_upper_l ||
-                                 trade == hit_cross_r || trade == hit_hook_l)) hit = trade;
+                                 trade == hit_cross_r || trade == hit_hook_l ||
+                                 trade == hit_lowblow_l)) hit = trade;
     else return 0;
-    if (player == opponent || (actor != player && actor != opponent)) return 0;
+    if (!opponent || player == opponent || (actor != player && actor != opponent)) return 0;
     Span span = {0};
     return readable(&span, player, 0x39c) && rd8(player+0x219)
-        && rd32(player+0x398) == opponent && !(rd8(player+0x26c)&4) && rdf32(player+0x1f0) > 99.f
+        && rd32(player+0x398) == target && !(rd8(player+0x26c)&4) && rdf32(player+0x1f0) > 99.f
         && readable(&span, opponent, 0x270) && !rd8(opponent+0x219)
         && !(rd8(opponent+0x26c)&4) && rdf32(opponent+0x1f0) > 99.f
         && blend_hit(task, actor == player ? opponent : player, hit);
@@ -674,8 +722,13 @@ void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags) {
     /* A task has to start while observed. A held block, a pre-existing
      * reaction or a repeated tick is not a new impact. */
     const int jab = result == 0xc43ca0e8;
-    const int opening = jab || result == 0xe015df2bu; /* Block_High_Intro */
-    const int low_hit = result == 0x93ea53dbu; /* Hit_Lowblow_L */
+    /* The long hooks can replace the straights on either button.
+     * Like the body punches and Block_High_Intro, they blend at 8/s.
+     * Short hooks from a dodge have a different entry. */
+    const int opening = jab || result == cross_r || result == lowblow_l ||
+                        result == lowblow_r || result == 0xe015df2bu ||
+                        result == 0xd89a7251u || result == 0xb386984eu;
+    const int low_hit = result == hit_lowblow_l;
     uint64_t value = 0;
     flags &= ~GTA4_GUARD_RECEIVE;
     if (!flags || flags & ~(GTA4_GUARD_IMPACT|GTA4_GUARD_SLIP|GTA4_GUARD_ENTRY)) ped = 0;
@@ -684,8 +737,7 @@ void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags) {
         guard.skel = fresh ? 0 : start_guard(ped, result, flags);
         guard.start = ms;
         guard.offhand = 0;
-        /* Jab and high block start at zero weight. Finish a visible
-         * running stop from its last sample before the contact. */
+        /* Finish a visible running stop from its last sample. */
         if ((opening || low_hit) && (flags & GTA4_GUARD_ENTRY) && ped &&
                 walking.ped == ped && walking.skel &&
                 ms-walking.ms < 100 && range_ok(ped, 0x7b8, GTA4_PROT_READ) &&
@@ -695,15 +747,17 @@ void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags) {
             /* A step under LT can leave the forearm partway down. */
             if ((last >> 32) == (walking.skel | ARMS) &&
                     (last & (READY | 3u)) == (READY | OFFHAND)) {
-                /* Hold through the zero-weight entry. Jab and high block
-                 * blend at 8/s. The low hit takes over at 1000/s. */
+                /* Hold through the zero-weight entry. Yield to an
+                 * incoming low hit on its first update. */
                 guard.skel = walking.skel;
                 guard.duration = low_hit ? 1 : 125;
                 guard.offhand = READY;
                 guard.x = (((last>>9)&127)-64.f)/220.f;
                 guard.y = (((last>>2)&127)-64.f)/220.f;
-            } else if (opening && walking.brace && ms-walking.stop_ms < 280 &&
-                    (last >> 32) == (walking.skel | TURN)) {
+            } else if (opening && (last >> 32) == (walking.skel | TURN) &&
+                    (walking.brace ? ms-walking.stop_ms < 280 : fabsf(walking.bank.angle) >= .002f)) {
+                /* The first swing can start while still turning, before
+                 * the speed drops enough for a stop. Fade in world space. */
                 guard.skel = walking.skel;
                 guard.start = walking.ms;
                 guard.duration = 100;

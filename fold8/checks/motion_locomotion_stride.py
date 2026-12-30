@@ -220,6 +220,23 @@ def receive(image, dll, memory):
             or trade(cross, right, 169, 99, 176, 192) or trade(hook, upper, 99, 192, 186, 200)
             or trade(hook, right, 169, 183, 176, 192) or trade(cross, upper, 169, 183, 176, 192)):
         raise ValueError("unrelated swing, opponent-only hit or fall accepted")
+    # Idle at 2277, 10164 and 2475 ms. C1 is in stance, J2 bent over.
+    entry = dll.gta4_stride_entry_hit
+    entry.restype = ctypes.c_uint32
+    push, front, low = 0x34D37BBD, 0x5CE748E1, 0x5F7C662E
+    tough_low_l, hit_low_l = 0x14134882, 0x93EA53DB
+    for swing in (push, jab, right):
+        if (entry(0, swing, 1, 1) or entry(0, swing, 0, 1) or entry(0, swing, 1, 0)
+                or entry(low, swing, 0, 0) or entry(low, swing, 1, 0)
+                or entry(cross, swing, 1, 1) or entry(hurt, swing, 0, 0)):
+            raise ValueError("wrong pre-hit stance")
+    if (entry(low, right, 1, 1) or entry(low, jab, 1, 1) or entry(0, recoil, 0, 0)
+            or entry(0, 0x80FFEF3E, 0, 0) or entry(0, tough_hook_l, 0, 0) or entry(0, upper, 0, 0)):
+        raise ValueError("wrong attack at entry")
+    # E1 at 4125: already fighting, although the last hit just ended.
+    if (entry(0, tough_low_l, 1, 1) or entry(0, tough_low_l, 0, 0)
+            or entry(hook_r, tough_low_l, 0, 1)):
+        raise ValueError("low left outside the pre-combat lock")
     trades = []
     for own, other, hp, previous, reactions in (
             (cross, right, (169, 183), (176, 192), (hurt, hurt)),
@@ -227,18 +244,24 @@ def receive(image, dll, memory):
             (cross, right, (186, 180), (192, 180), (hurt, None)),
             (hurt, tough_hook_l, (178, 189), (185, 189), (hook_l, None)),  # Builder C2
             (hook_l, upper, (181, 200), (189, 200), (0x94A590B3, None)),
-            (hook_r, left, (169, 200), (179, 200), (0xC9A8D740, None))):
-        token = trade(own, other, *hp, *previous)
+            (hook_r, left, (169, 200), (179, 200), (0xC9A8D740, None)),
+            (0, jab, (193, 200), None, (hit, None)),
+            (0, right, (162, 200), None, (hurt, None)),
+            (0, push, (200, 200), None, (front, None)),
+            (0, tough_low_l, (192, 200), None, (hit_low_l, None)),  # Builder C2
+            (low, push, (192, 189), None, (front, None))):
+        locked = bool(own) or other == tough_low_l
+        token = trade(own, other, *hp, *previous) if previous else entry(own, other, bool(own), locked)
         if not token or trade(own, other, *hp, *hp):
             raise ValueError("missed or repeated exchange")
         for actor, state, reaction in zip((player, npc), (stock, reverse), reactions):
             memory[A:A+len(arena)] = state
-            memory[player+0x398:player+0x39C] = words(npc)
+            memory[player+0x398:player+0x39C] = words(npc if locked else 0)
             memory[player+0x1F0:player+0x1F4] = floats(hp[0])
             memory[npc+0x1F0:npc+0x1F4] = floats(hp[1])
             memory[result:result+4] = words(reaction or reactions[0])
             # CE copies Playback Rate to +44, independently of BlendInFactor.
-            playback = 1.2 if reaction == 0x41B7E5CD else 1.
+            playback = {0x41B7E5CD: 1.2, front: 1.25}.get(reaction or reactions[0], 1.)
             memory[task+0x44:task+0x48] = floats(playback)
             before = memory[A:A+len(arena)]
             if reaction is None:
@@ -247,11 +270,13 @@ def receive(image, dll, memory):
                 continue
             for who, kind, at, patch in (
                     (C, token, 0, b""), (actor, 0, 0, b""), (actor, token, task+0x1C, words(C)),
-                    (actor, token, task+0x44, floats(1. if playback == 1.2 else 1.2)),
+                    (actor, token, task+0x44, floats(1. if playback != 1. else 1.2)),
+                    (actor, token, player+0x398, words(0 if locked else npc)),
                     (actor, token, player+0x398, words(C)), (actor, token, actor+0x1F0, floats(99)),
                     (actor, token, actor+0x26C, b"\4"), (actor, token, result, words(0x2A8B556E)),
                     (actor, token, result, words(0xA99E277F)),  # hook-blend profile
-                    (actor, token, result, words(hit)), (actor, token, result, words(0x0EF75F3D))):
+                    (actor, token, result, words(hurt if reaction == hit else hit)),
+                    (actor, token, result, words(0x0EF75F3D))):
                 memory[at:at+len(patch)] = patch
                 initial = memory[A:A+len(arena)]
                 if enter(player, who, task, npc, kind) or memory[A:A+len(arena)] != initial:
@@ -300,7 +325,7 @@ def receive(image, dll, memory):
                     expected = progress if clip == new else 1-progress
                     if not math.isclose(weight, expected, abs_tol=1e-6):
                         raise ValueError(f"unexpected CE hit reaction at {hz} Hz")
-    print("jab, mutual hits, interrupted cross, uppercuts, stock, late edit, block, KO and both CE tracks at 15/20/30/60 Hz passed")
+    print("jab, mutual hits, interrupted cross, uppercuts, shove, stock, late edit, block, KO and both CE tracks at 15/20/30/60 Hz passed")
 
 
 def check(image, dll, memory, n, bind):
@@ -471,9 +496,12 @@ def check(image, dll, memory, n, bind):
 
     # In guard-e2 and builder-h2 the right arm stays down under LT until
     # the first action. Keep the elbow fixed, then yield to the real clip.
+    # K3 has the same 8/s start for a cross, both body punches and long hooks.
+    openings = (0xC43CA0E8, 0xE015DF2B, 0x9C896FEF, 0xE6068078, 0x5F7C662E,
+                0xD89A7251, 0xB386984E)
     for step in (16, 33, 50):
         memory[MAT:MAT+64] = matrix(0, 0, 0)
-        for move in (0xC43CA0E8, 0xE015DF2B, 0x320C2C27, 0x93EA53DB, 0):
+        for move in (*openings, 0x320C2C27, 0x93EA53DB, 0):
             dll.gta4_stride_guard(0, 0, 0, 0)
             memory[PED+0x398:PED+0x39C] = words(C)
             previous = 0
@@ -505,16 +533,19 @@ def check(image, dll, memory, n, bind):
                     if draw(not age) != (mem[OUT] if age else raw):
                         raise ValueError("wrong release at the first low hit")
                     continue
-                result = draw(False if move == 0x320C2C27 or age >= 160 else None)
+                done = age >= (125 if move else 160)
+                result = draw(False if move == 0x320C2C27 or done else None)
                 _, _, hand = free_arm(result)
-                if move in (0xC43CA0E8, 0xE015DF2B) and not age and result != raw:
-                    raise ValueError("arm jumped on the zero-weight entry frame")
+                if move in openings and not age and result != raw:
+                    raise ValueError(f"wrong handoff for {move:08x} at {age} ms")
                 if move != 0x320C2C27 and not -.002*step < hand[1]-previous < .0001:
                     raise ValueError(f"unexpected offhand release at {age} ms")
                 previous = hand[1]
         # A step under LT starts lowering the prepared hand. Carry its
         # last visible angle into a zero-weight clip on the same target.
         for move, lock, target in ((0xE015DF2B, 1, C), (0xC43CA0E8, 1, C),
+                                   (0x9C896FEF, 1, C), (0x9C896FEF, 1, C+4),
+                                   (0xD89A7251, 1, C), (0xB386984E, 0, C),
                                    (0x93EA53DB, 1, C), (0xE015DF2B, 0, C),
                                    (0xE015DF2B, 1, C+4)):
             dll.gta4_stride_guard(0, 0, 0, 0)
@@ -529,7 +560,7 @@ def check(image, dll, memory, n, bind):
             dll.gta4_stride_guard(PED, 2000+step, move, 4)
             if draw(lock and target == C) != (raw if lock and target == C else mem[OUT]):
                 raise ValueError("lost the prepared hand in motion or carried it to another target")
-    print("prepared forearm, early hit, opening block, moving entry, jab, release and raised hand passed")
+    print("prepared forearm, early hit, opening block, straights, body punches, long hooks and release passed")
 
     # Release LT as the first walking step turns. Take the first three
     # speed intervals from city-stride-a1 and vary the heading separately.
@@ -741,7 +772,8 @@ def check(image, dll, memory, n, bind):
                 raise ValueError(f"unexpected carry through deceleration {head}")
     # First city stop, segment speeds interpolated on the 33 ms tick.
     # Change direction during the same interval for the negative control.
-    for turn, opening in ((False, 0xC43CA0E8), (False, 0xE015DF2B), (True, 0xC43CA0E8)):
+    for opening in (*openings, None):
+        turn = opening is None
         dll.gta4_stride_guard(0, 0, 0, 0)
         x = y = 0.
         for i, speed in enumerate([3.83]*9 + [3.91]*4 + [2.44]*4 + [1.33]*4):
@@ -982,12 +1014,12 @@ def check(image, dll, memory, n, bind):
     memory[PED+0x5D0:PED+0x5D4] = words(0)
 
     for step in (16, 33, 50):
-        for flags in (0, 4, 5):
+        for flags in (0, 4, 5, 21):
             dll.gta4_stride_sample(0, 0, 0)
             x = y = yaw = 0.
             ms = 1000
 
-            def stride(rate, duration, speed=3.6):
+            def stride(rate, duration, speed=3.6, lock=False):
                 nonlocal x, y, yaw, ms
                 for _ in range(round(duration/step)):
                     yaw += rate*step*.001
@@ -996,10 +1028,13 @@ def check(image, dll, memory, n, bind):
                     y += speed*step*.001*c
                     memory[MAT:MAT+64] = matrix(x, y, 0, ((c, -s, 0), (s, c, 0), (0, 0, 1)))
                     ms += step
-                    dll.gta4_stride_sample(PED, ms, flags)
+                    if lock:
+                        dll.gta4_stride_approach(PED, ms, 1)
+                    else:
+                        dll.gta4_stride_sample(PED, ms, flags)
 
-            def shoulder_turn():
-                head = struct.unpack_from("<12f", draw(bool(flags)), 32+48*4)
+            def shoulder_turn(active=bool(flags)):
+                head = struct.unpack_from("<12f", draw(active), 32+48*4)
                 return head[3]*math.cos(yaw) - head[7]*math.sin(yaw)
 
             stride(0, 300)
@@ -1027,6 +1062,25 @@ def check(image, dll, memory, n, bind):
             draw(False)
             if flags == 4:
                 print("turn", step, "ms head %.1f and %.1f mm" % (1000*right, 1000*left))
+            if flags == 21:
+                # LT for a single moving step. The opening punch can
+                # precede braking, while the bank is still visible.
+                for rate, target in ((1.25, C), (-1.25, C), (1.25, C+4)):
+                    dll.gta4_stride_sample(0, 0, 0)
+                    stride(rate, 500, 4.)
+                    memory[PED+0x398:PED+0x39C] = words(C)
+                    stride(0, step, 4., lock=True)
+                    before = shoulder_turn()
+                    if not .038 < abs(before) < .068 or before*rate < 0:
+                        raise ValueError(f"unexpected bank under LT: {before}")
+                    memory[PED+0x398:PED+0x39C] = words(target)
+                    for age in range(step, 125+step, step):
+                        dll.gta4_stride_guard(PED, ms+age, 0xD89A7251, 4)
+                        expected = before*max(0., 1-age/100) if target == C else 0
+                        actual = shoulder_turn(None if expected else False)
+                        if abs(actual-expected) > .002:
+                            raise ValueError(f"bank interrupted at {age} ms: {actual}")
+                    memory[PED+0x398:PED+0x39C] = words(0)
 
     # Carry the actual two-leg CE history, never infer contact from
     # the synthetic skin. Use its neutral torso to measure just the tilt.
@@ -1075,6 +1129,48 @@ def check(image, dll, memory, n, bind):
         if side and not .048 < side*dx < .060:
             raise ValueError(f"lost support at the edge {rotation}: {dx}")
         print("stopped at edge", rotation, "rad head %.1f mm" % (dx*1000))
+
+    # Avenue R2 climbs 522 mm in 5.431 m. Retain the two CE sweeps
+    # on a tilted upper face, then feed their normals to a running rig.
+    scene[edge.BODIES[0]+16] = matrix(0, 0, -.24)
+    slope = .522/5.431
+    c = 1/math.hypot(1, slope)
+    s = c*slope
+    scene[edge.BODIES[1]+16] = matrix(0, 0, -.13/c, ((1, 0, 0), (0, c, s), (0, -s, c)))
+    ramp, _, _, _ = edge.advance(image, scene, legs.INITIAL, 0, (0, 1))
+    for step in (16, 33, 50):
+        for grade, gait, flags, normals, active in (
+                (slope, 4, 6, ramp, True), (slope, 3, 15, ramp, True),
+                (slope, 4, 2, ramp, False), (slope, 4, 4, ramp, False),
+                (slope, 2, 6, ramp, False), (0., 4, 6, ramp, False),
+                (slope, 4, 6, ramp[:32]+floats(0), False),  # no IK weight
+                (slope, 4, 6, ramp[:16]+floats(0, 0, 1), False),
+                (-slope, 4, 6, floats(0, s, c, 0)*2, False),
+                (slope, 4, 6, floats(-s, 0, c, 0)*2, False)):
+            dll.gta4_stride_sample(0, 0, 0)
+            memory[ik+256:ik+256+len(ramp)] = ramp
+            memory[ik+256:ik+256+len(normals)] = normals
+            memory[PED+0xB80:PED+0xB84] = words(gait)
+            for t in range(0, 700, step):
+                y = .00514*t
+                memory[MAT:MAT+64] = matrix(0, y, y*grade)
+                dll.gta4_stride_sample(PED, 5000+t, flags)
+            out = draw(active)
+            if active:
+                head = struct.unpack_from("<12f", out, 32+48*4)
+                forward = head[7]+(.5*head[6] if bind else 0)
+                if not .055 < forward < .075:
+                    raise ValueError(f"unexpected uphill lean at {step} ms: {forward}")
+                p = WORLD+64*4+48
+                saved = memory[p:p+12]
+                memory[p:p+12] = floats(12, 5.21, 4.65)
+                draw(False)  # IV is already leaning into the hill.
+                memory[p:p+12] = saved
+                print("uphill", step, "ms head %.1f mm" % (1000*forward))
+            for t in range(t+step, 1550, step):
+                memory[MAT:MAT+64] = matrix(0, .00514*t, y*grade)
+                dll.gta4_stride_sample(PED, 5000+t, flags)
+            draw(False)
 
     car = DATA+0x20000
     mixer, node = car+0x2000, car+0x4000

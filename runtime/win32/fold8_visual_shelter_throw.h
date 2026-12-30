@@ -128,6 +128,53 @@ static const struct fold_shelter_site fold_dukes_stop={
     0x4bca75efu,1817.1581f,638.1862f,27.7458f,1.30f,29.14f
 };
 
+/* Private Mac scene with a fresh model. Apply only the shop-window capacity
+ * from ld_show_glass3 to the two upper groups of bm_busstop5 once. Other
+ * instances of that model can share the definition for this process.
+ * The collision solver, cache, joints and fragment list remain IV's. */
+static int fold_dukes_display_pending;
+static int fold_dukes_display(struct fold_drive_call *d, uint32_t ms) {
+    if (!fold_dukes_display_pending) return 1;
+    fold_dukes_display_pending=0;
+    const struct fold_shelter_site *s=&fold_dukes_stop;
+    uint32_t obj=fold_shelter_seen.object, handle=fold_shelter_seen.handle;
+    if (fold_shelter_seen.site.model!=s->model || fold_shelter_seen.probed ||
+        !obj || fold_sign_object(handle)!=obj || !fold_trip_readable(obj,0x3c) ||
+        rd16(obj+0x2e)!=1628) return 0;
+    uint32_t type=0, body=0, fields[2]={0};
+    unsigned part[2]={0};
+    for (int bay=-1;bay<=1;bay++) {
+        float y=s->y+bay*s->bay;
+        struct fold_shelter_hit hit;
+        if (fold_shelter_ray(d,s->x+1.5f,y,s->probe_z,s->x,y,s->probe_z,&hit)!=1) return 0;
+        int group, bone;
+        uint32_t fragment=0;
+        int tag=fold_shelter_tag(hit.body,hit.part,&group,&bone,&fragment);
+        if (!fragment || (type && (fragment!=type || hit.body!=body))) return 0;
+        type=fragment;
+        body=hit.body;
+        if (!bay) {
+            if (group!=0 || tag!=0 || hit.material!=55) return 0;
+            continue;
+        }
+        if (hit.material!=74 || group!=(bay<0 ? 3 : 1) || tag!=(bay<0 ? 6512 : 6143) ||
+            !(fabsf(hit.x-(s->x+.7015f))<.02f)) return 0;
+        uint32_t tune=fold_shelter_tune(type,group), page, bytes;
+        int prot;
+        if (!tune || (tune&3) || rdf32(tune)!=100.f || rdf32(tune+4)!=5250.f ||
+            gta4_mem_query(tune,&page,&bytes,&prot)!=1 || prot!=GTA4_PROT_RW ||
+            bytes<8 || tune<page || tune-page>bytes-8) return 0;
+        fields[bay>0]=tune;
+        part[bay>0]=hit.part;
+    }
+    if (d->failed || fold_sign_object(handle)!=obj || rd32(obj+0x38)!=body ||
+        rd32(body+0x64) || fields[0]==fields[1] || part[0]==part[1]) return 0;
+    for (unsigned i=0;i<2;++i) wrf32(fields[i]+4,100.f);
+    PASS953_LOG("dukes_display ms=%u handle=%u right=%u left=%u old_gate=100 old_base=5250 "
+                "gate=100 base_hp=100",ms,handle,part[0],part[1]);
+    return 1;
+}
+
 static inline void fold_dukes_stand(float p[3], int east) {
     p[0]=fold_dukes_stop.x+(east ? 3.f : -3.f);
     p[1]=fold_dukes_stop.y;
@@ -145,6 +192,7 @@ static inline int fold_dukes_step(struct fold_drive_call *d, uint32_t ms, uint32
     if (fold_shelter_seen.site.model!=site->model) return -1;
     fold_shelter_step(d,ms);
     if (!fold_shelter_seen.object) return fold_shelter_seen.retried ? -1 : 0;
+    if (offer && !fold_dukes_display(d,ms)) return -1;
     fold_shelter_glass(d,ms);
     if (d->failed) return -1;
     if (!offer) return 1;
@@ -221,6 +269,7 @@ static inline int fold_dukes_test(struct fold_drive_call *d, uint32_t ms, uint32
         if (loaded!=1) return loaded;
         if (FD0(GET_MISSION_FLAG) || !FD(IS_CHAR_ON_FOOT,fd_state.ped) ||
             fold_drive_out(d,FD_GET_CURRENT_CHAR_WEAPON,fd_state.ped) || d->failed) return -1;
+        if (!fold_dukes_display(d,ms)) return -1;
         fold_shelter_glass(d,ms);
         /* The back wall is .70 m east of the centre. The walking survey
          * deliberately stops halfway, so aim across the full width here.

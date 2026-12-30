@@ -125,7 +125,7 @@ def observe(root, arm, plan, data, offsets, zone):
     need(len(rows) == 100 and len(run.meters) == 101 and run.heat["window_first_c"] is not None,
          "incomplete_capture")
     rb, bm = offsets
-    start, _, _ = series.motion.arm_start(root, run.meters[0][0]+rb/1e9, zone)
+    start, _, _ = series.motion.arm_start(root, run.meters[0][0]+rb/1e9, zone, rb+bm)
     bounds = [((times[i][0]+rb+bm)/1e9-start)*1000 for i in (0, -1)]
     check(all(abs(x-y) <= 250 for x, y in zip(bounds, plan["capture_ms"])), "capture_span")
     first, last, meta, initial = runtime(root, data, plan["arms"][arm]["stream_wait"], times, start, rb+bm, zone)

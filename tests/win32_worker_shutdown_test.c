@@ -418,6 +418,15 @@ static void faulting_guest(CPU *cpu) {
 static void main_return(CPU *cpu) { cpu->eax = 37; }
 static int admit(void *context) { return context != NULL; }
 
+static int splash_retry;
+static void splash_wait(CPU *cpu) {
+    query_call(cpu, "Sleep", 1, 0x00F2D602u);
+    gta4_win32_wake_for_shutdown();
+    query_call(cpu, "Sleep", 1, 0x0EFFFFFEu);
+    splash_retry = 1;
+    query_call(cpu, "Sleep", 1, 0x00F2D602u);
+}
+
 static void check_process_result(CPU *cpu) {
     const uint32_t entry = 0x0EF01080u, original_stack = cpu->esp;
     CHECK(gta4_dispatch_register_override(entry, main_exit) == 0, "Registered main exit probe");
@@ -450,6 +459,13 @@ static void check_process_result(CPU *cpu) {
     CHECK(call_k32(cpu, "CreateThread", worker, 6) && gta4_win32_wait_for_guests(2000) &&
           gta4_win32_exit_result().source == GTA4_EXIT_NONE && gta4_win32_exit_result().host_error,
           "Worker fault drained without a main guest jump buffer");
+    gta4_win32_shutdown();
+    cpu->esp = original_stack;
+    cpu->eip = entry + 96;
+    CHECK(!gta4_dispatch_register_override(cpu->eip, splash_wait), "Registered splash wait");
+    CHECK(gta4_guest_run(cpu, admit, NULL, cpu) == GTA4_GUEST_EXITED && splash_retry &&
+          gta4_win32_exit_result().source == GTA4_EXIT_NONE && !gta4_win32_exit_result().host_error,
+          "Only the splash retry after shutdown leaves Main, without reporting ExitProcess");
     gta4_win32_shutdown();
     cpu->esp = original_stack;
     cpu->eip = entry + 32;
