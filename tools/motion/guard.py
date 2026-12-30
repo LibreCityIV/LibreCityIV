@@ -21,8 +21,9 @@ TABLES = {
 PRIVATE = {
     "contact": "748963b676abf3552c5d32fb0466aa89fa7c99ca7ae2c2dacab6fd60a7e1652d",
     "early-cover": "3e692e356e6f2f84fed1df41cea68619324c6324120a35193ef03b9689de8395",
+    "hook-blend": "c55ba911c519f25b4d8e8f7f1cc4c7d72f0b33faeb4e9e4c0053253aad69d9e4",
 }
-SLIP_HOOK = ("contact", "early-cover")
+SLIP_HOOK = ("contact", "early-cover", "hook-blend")
 # These are names of existing decisions. Borrow the opponent move, time
 # window and relative height. The defender never receives the player's inputs.
 MOVES = (("HookL", "Hook_L_Long", "1.0 : 1.4"), ("HookR", "Hook_R_Long", "1.0 : 1.4"),
@@ -176,6 +177,16 @@ def insert(raw, profile="guard"):
         early.append(check)
         rows[at:at] = [encode(rule) for rule in actions]
         rows.append(encode(cover))
+    if profile == "hook-blend":
+        # Seven other attacks share the receiver. Give just the front
+        # hit from the short left hook IV's existing stun blend rate.
+        hit = fields("Hit_Hook_L_Front_Act")
+        i = rows.index(encode(hit))
+        reaction = fields(hit[39])
+        hit[39] = reaction[0] = "MotionHookHit_Res"
+        reaction[9] = fields("Hit_stun_Res")[9]
+        rows[i] = encode(hit)
+        rows.append(encode(reaction))
     rows[first:first] = [encode(rule) for rule in early]
     return b"".join(rows)
 
