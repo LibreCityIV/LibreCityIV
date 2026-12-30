@@ -21,6 +21,9 @@ never the draw itself. Validate identically sized memory requirements, actual
 same-pixel UV, clear coverage, overlaps and history before modifying a frame.
 --tone joins exact rage_postfx variants to .regs values at each draw.
 The conditional RGB dependencies never replace the original graph edges.
+--lifetime DRAW SLOT audits the suffix of one frame for a selected write
+(0..3 colour, 4 depth). Counts are per attachment or sampler, not per draw.
+Static sampler references are possible readers, even across a partial rewrite.
 """
 import argparse
 from collections import Counter, defaultdict
@@ -209,6 +212,7 @@ class Bindings:
         self.context = (draw.call.tid, draw.call.args[0])
         self.epoch = defaultdict(int)
         self.registered, self.views, self.bound, self.textures = {}, {}, {}, {}
+        self.held = {}
         self.by_token = defaultdict(set)
         self.cleared = set()
 
@@ -223,14 +227,56 @@ class Bindings:
             self.epoch[a[0]] = event.seq
             self.registered.pop(a[0], None)
             self.views.pop(a[0], None)
-            if op == "register" and a[2] == 3 and a[9]:
-                self.registered[a[0]] = (a[1], self.key(a[9]))
+            if op == "register" and a[2] == 3:
+                self.registered[a[0]] = (a[1], self.key(a[9]) if a[9] else None)
+        elif op == "acquire" and a[2] == 3:
+            # wrap_real_obj can populate a parent on a previously parentless
+            # GetRenderTarget/GetDepthStencilSurface wrapper. The handle
+            # generation stays the same. Level/face still need a getter.
+            va, token, _, parent, refs = a
+            old = self.registered.get(va)
+            key = self.key(parent) if parent else None
+            if (event.hr or not va or not token or refs < 2 or
+                    not old and self.epoch[va] or
+                    old and (old[0] != token or old[1] and old[1] != key)):
+                raise ValueError(f"ambiguous surface acquire at {event.seq}")
+            self.registered[va] = token, key
         elif op in ("tex_get_surface_level", "cube_get_cubemap_surface"):
+            if event.hr or not a[-1]:
+                return
             va = a[-1]
-            self.views.pop(va, None)
+            known = self.views.get(va)
             reg = self.registered.get(va)
-            if reg and not event.hr and reg[1] == self.key(a[0]):
-                self.views[va] = Surface(*reg, a[-2], a[1] if op.startswith("cube") else -1)
+            if reg and reg[1] != self.key(a[0]):
+                raise ValueError(f"conflicting surface parent at {event.seq}")
+            if reg:
+                ref = Surface(*reg, a[-2], a[1] if op.startswith("cube") else -1)
+                if known and known != ref:
+                    raise ValueError(f"conflicting surface level at {event.seq}")
+                self.views[va] = ref
+                for slot, handle in self.held.items():
+                    if handle == (self.key(va), ref.token):
+                        self.bound[slot] = ref
+        elif op in ("dev_get_render_target", "dev_get_depth_stencil_surface"):
+            if event.hr or not a[-1]:
+                return
+            if (event.tid, a[0]) != self.context:
+                raise ValueError(f"ambiguous {op} at {event.seq}")
+            slot = a[1] if op == "dev_get_render_target" else 4
+            va = a[-1]
+            reg = self.registered.get(va)
+            if reg:
+                # The getter itself ties this handle to the bound object.
+                # A repeating 32-bit native token by itself never does.
+                ref = self.attachment(slot, reg[0])
+                view = self.views.get(va)
+                if (self.bound.get(slot) and self.bound[slot].token != reg[0] or
+                        ref and (reg[1] and reg[1] != ref.parent or view and view != ref)):
+                    raise ValueError(f"conflicting attachment getter at {event.seq}")
+                if ref:
+                    self.views[va] = ref
+                self.bound[slot] = ref or view
+                self.held[slot] = self.key(va), reg[0]
         elif op in ("dev_set_texture", "dev_set_depth_stencil_surface", "dev_set_render_target", "dev_clear"):
             if event.hr or (event.tid, a[0]) != self.context:
                 raise ValueError(f"ambiguous {op} at {event.seq}")
@@ -248,6 +294,7 @@ class Bindings:
                 slot = a[1] if op == "dev_set_render_target" else 4
                 ref = self.views.get(a[-2])
                 self.bound[slot] = ref if ref and ref.token == a[-1] else None
+                self.held[slot] = self.key(a[-2]), a[-1]
 
     def attachment(self, slot, token):
         ref = self.bound.get(slot)
@@ -283,6 +330,7 @@ class Output:
     last_attachment: int = 0
     pool_after: int = 0
     pool_slot: int = -1
+    ambiguous: bool = False
 
     @property
     def last_sampler(self):
@@ -308,10 +356,11 @@ class Output:
         return dict(producer=self.node, slot="z" if self.slot == 4 else str(self.slot),
                     width=self.desc[0], height=self.desc[1], format=self.desc[2],
                     parent_known=self.ref.level >= 0, mip=self.ref.level, face=self.ref.face,
+                    ambiguous=self.ambiguous,
                     last_sampler=self.last_sampler,
                     last_attachment=self.last_attachment, carry=self.carry, history=self.history,
                     feedback=self.feedback, pool_after=self.pool_after, pool_slot=self.pool_slot,
-                    dead_review=bool(self.clear_before_next and not self.edges and
+                    dead_review=bool(not self.ambiguous and self.clear_before_next and not self.edges and
                                      not self.last_attachment and not self.feedback),
                     edges=list(self.edges.values()))
 
@@ -326,7 +375,7 @@ def pool(outputs):
     slots = defaultdict(list)
     for versions in grouped.values():
         out = versions[0]
-        if (len(versions) != 1 or out.history or out.feedback or out.slot == 4 or
+        if (len(versions) != 1 or out.ambiguous or out.history or out.feedback or out.slot == 4 or
                 out.ref.level or out.ref.face != -1 or out.desc[3] or
                 out.desc[2] == 114 and out.desc[:2] == (1024, 1024) or not out.last_sampler):
             continue
@@ -341,13 +390,74 @@ def pool(outputs):
             available.append(out)
 
 
-def analyze(events, shaders, regs=None):
+class Lifetime:
+    """Audit a single attachment in the existing replay. Never infer a full overwrite."""
+    def __init__(self, number, slot):
+        self.number, self.slot = number, slot
+        self.target = None
+        self.counts = Counter()
+        self.first = {}
+
+    def event(self, e, state):
+        if e.op in ("register", "retire") and e.args[0] == self.target.parent[0]:
+            self.counts["parent_boundary"] += 1
+        if e.op != "dev_clear":
+            return
+        for slot in range(5):
+            if not e.args[3] & (6 if slot == 4 else 1):
+                continue
+            held = state.held.get(slot)
+            if held and held[0][0] == held[1] == 0:
+                continue
+            ref = state.attachment(slot, held[1]) if held else None
+            self.attachment(slot, ref, None, "clear")
+
+    def attachment(self, slot, ref, desc, kind):
+        # A missing parent can still be excluded by role or an incompatible
+        # surface description. Clear itself does not include that description.
+        if ref:
+            relation = "same" if ref == self.target else "other_view"
+        elif ((slot == 4) != (self.slot == 4) or
+              desc and all(desc[:3]) and desc != self.desc):
+            relation = "opaque_incompatible"
+        else:
+            relation = "opaque_possible"
+        self.counts[f"{kind}_{relation}"] += 1
+
+    def samplers(self, draw, state, stage, slots, bias, uses):
+        for slot, token in enumerate(slots):
+            if not token:
+                continue
+            parent = state.texture(slot+bias, token)
+            if not parent:
+                relation = "unknown"
+            elif slot+bias not in state.textures:
+                # Another slot's token is a hint, never a proof of identity.
+                relation = "inferred"
+            else:
+                relation = "same_parent" if parent == self.target.parent else "other_parent"
+            key = ("tex_" if slot in uses else "inactive_") + relation
+            self.counts[key] += 1
+            if slot in uses and key not in self.first:
+                self.first[key] = dict(draw=draw.number, stage=stage, slot=slot)
+
+    def report(self, draws):
+        if not self.target:
+            raise ValueError("requested draw has no resolved writable attachment at this slot")
+        return dict(draw=self.number, slot=self.slot, desc=self.desc, mip=self.target.level,
+                    face=self.target.face, following_draws=draws-self.number,
+                    counts=dict(self.counts), first=self.first, future="unknown")
+
+
+def analyze(events, shaders, regs=None, lifetime=None):
     if not events[-1].args[0] or events[-1].hr:
         raise ValueError("empty frame or failed Present")
     outputs, previous, prior_reads = [], {}, set()
+    producers = defaultdict(list)
     tone, catalog = [], getattr(shaders, "tone", {})
     linked = missing = unbound = start = 0
     state = None
+    audit = Lifetime(*lifetime) if lifetime else None
     for node, (((rt, ds), _), group) in enumerate(groupby(passes.runs(events), key=lambda r: r[0]), 1):
         writes = {}
         for _, _, draw in group:
@@ -355,6 +465,8 @@ def analyze(events, shaders, regs=None):
                 state = Bindings(draw)
             for e in events[start:draw.call.seq-1]:
                 state.event(e)
+                if audit and audit.target:
+                    audit.event(e, state)
             start = draw.call.seq
             states = draw.states
             sh = states["state.shader"].args
@@ -367,7 +479,10 @@ def analyze(events, shaders, regs=None):
             sampled = set()
             for stage, index, slots, bias in (("vs", 0, sh[12:], 257),
                                               ("ps", 4, states["state.tex"].args, 0)):
-                for slot, (n, plain) in shaders(stage, sh[index+1:index+4]).items():
+                uses = shaders(stage, sh[index+1:index+4])
+                if audit and audit.target:
+                    audit.samplers(draw, state, stage, slots, bias, uses)
+                for slot, (n, plain) in uses.items():
                     token = slots[slot]
                     if not token:
                         unbound += 1
@@ -383,7 +498,11 @@ def analyze(events, shaders, regs=None):
                         continue
                     # SetTexture cannot identify the LOD or cube face. Treat
                     # all written subresources of this epoch as potentially read.
+                    if any(output.ambiguous for output in refs.values()):
+                        missing += 1
                     for output in refs.values():
+                        if output.ambiguous:
+                            continue
                         output.use(node, stage, slot, n, plain, extent, full)
                         if variant and stage == "ps":
                             sources[slot].add(output.node)
@@ -393,16 +512,24 @@ def analyze(events, shaders, regs=None):
             for slot, item in enumerate((*rt, ds)):
                 if not item[0]:
                     continue
+                depth = states["state.depth"].args
+                if slot == 4:
+                    test = states["state.test"].args
+                    ops = test[:3] + (test[5:8] if test[3] else ())
+                    writable = (depth[6] and depth[7]) or (
+                        depth[11] and depth[15] and any(op != 1 for op in ops))  # KEEP
+                else:
+                    writable = states[("state.rt01", "state.rt23")[slot//2]].args[(slot % 2)*8+6] & 15
                 ref = state.attachment(slot, item[0])
+                if audit:
+                    if (draw.number, slot) == (audit.number, audit.slot) and writable and ref:
+                        audit.target, audit.desc = ref, item[1:]
+                    elif audit.target and draw.number > audit.number:
+                        audit.attachment(slot, ref, item[1:], "write" if writable else "bound")
                 if not ref:
                     # Do not link an anonymous native pointer across runs
                     # even if its value repeats (pointer reuse).
                     ref = Surface(item[0], (0, (node, item[0])), -1)
-                depth = states["state.depth"].args
-                if slot == 4:
-                    writable = (depth[6] and depth[7]) or (depth[11] and depth[15])
-                else:
-                    writable = states[("state.rt01", "state.rt23")[slot//2]].args[(slot % 2)*8+6] & 15
                 refs = previous.setdefault(ref.parent, {})
                 part = ref.level, ref.face
                 old = refs.get(part)
@@ -418,15 +545,27 @@ def analyze(events, shaders, regs=None):
                         out = Output(node, slot, item[1:], ref, history=ref.parent in prior_reads)
                         refs[part] = writes[ref] = out
                         outputs.append(out)
+                        if ref.level < 0:
+                            # A new anonymous write might be a reissued view.
+                            # Token equality can veto an edge, never prove one.
+                            for possible in producers.pop(ref.token, ()):
+                                possible.ambiguous = True
+                        else:
+                            producers[ref.token].append(out)
                     out = writes[ref]
                     if ref.parent in sampled:
                         out.feedback = True
                     state.cleared.discard(ref)
     for e in events[start:]:
         state.event(e)
+        if audit and audit.target:
+            audit.event(e, state)
     pool(outputs)
-    return dict(frame=events[0].frame, passes=node, linked=linked,
-                unresolved=missing, unbound=unbound, tone=tone, outputs=[out.row() for out in outputs])
+    graph = dict(frame=events[0].frame, passes=node, linked=linked,
+                 unresolved=missing, unbound=unbound, tone=tone, outputs=[out.row() for out in outputs])
+    if audit:
+        graph["lifetime"] = audit.report(events[-1].args[0])
+    return graph
 
 
 def summary(graph):
@@ -469,20 +608,26 @@ def main():
     group.add_argument("--summary", action="store_true", help="CSV counts only")
     group.add_argument("--probes", action="store_true", help="CSV candidates for measurement")
     group.add_argument("--tone", action="store_true", help="CSV tone draws, requires .regs")
+    group.add_argument("--lifetime", type=int, nargs=2, metavar=("DRAW", "SLOT"),
+                       help="JSON suffix counts for one frame, slots 0..3 colour or 4 depth")
     args = parser.parse_args()
     try:
         shaders = Shaders(args.nv8)
         def frame(path, events, item=None):
             side = path.with_suffix(".regs")
             regs = None
-            if args.tone or (not args.probes and not args.summary and side.exists()):
+            if args.tone or (not args.probes and not args.summary and not args.lifetime and side.exists()):
                 regs = read_regs(side, events[-1].args[0], item["regs_sha256"] if item else None)
-            g = analyze(events, shaders, regs)
+            g = analyze(events, shaders, regs, args.lifetime)
+            if args.lifetime:
+                return dict(frame=g["frame"], **g["lifetime"])
             return dict(run=item["run"], scene=item["scene"], **g) if item else g
 
         if args.source.is_file():
             frames = [frame(args.source, fd.read(args.source))]
         else:
+            if args.lifetime:
+                raise ValueError("--lifetime requires one .bin frame")
             frames = [frame(args.source/r["run"]/r["scene"]/r["frame"], ev, r)
                       for r, ev in passes.reference_frames(args.source)]
         if args.summary or args.probes or args.tone:

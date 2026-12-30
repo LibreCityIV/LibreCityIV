@@ -41,7 +41,8 @@ class TestGraph(unittest.TestCase):
         self.emit("dev_set_render_target", 1, 0, 777, target)
         self.emit("retire", 777, target, 3)
 
-    def draw(self, output, *textures, mask=1, vs=False, count=1, size=64, inherited=False):
+    def draw(self, output, *textures, mask=1, vs=False, count=1, size=64, inherited=False,
+             stencil=None):
         if not inherited:
             for slot, (parent, token) in enumerate(textures):
                 self.emit("dev_set_texture", 1, slot+(257 if vs else 0), parent, token)
@@ -49,6 +50,9 @@ class TestGraph(unittest.TestCase):
         shader = (0, mask, count, 0) if tex else (0, 0, 0, 0)
         s = dict()
         s["state.rt01"] = (output, size, size, 113, 0, 0, 15, 1)
+        if stencil:
+            s["state.depth"] = (111, size, size, rg.passes.INTZ, 0, 0, 1, 0, 4, 0, 0, 1, 8, 7, 255, 255)
+            s["state.test"] = stencil
         s["state.viewport"] = (0, 0, size, size)
         s["state.shader"] = (shader+(0,)*8+tex if vs else (0,)*4+shader)
         s["state.tex"] = () if vs else tex
@@ -58,10 +62,149 @@ class TestGraph(unittest.TestCase):
             args = s.get(key, ())
             self.emit(key, *args, *([0]*(16-len(args))))
 
-    def graph(self):
+    def events(self):
         end = pack(len(self.data)+1, "frame.end", (self.count, 0))
         self.path.write_bytes(b"".join([*self.data, end]))
-        return rg.analyze(fd.read(self.path), shader_ops)
+        return fd.read(self.path)
+
+    def graph(self):
+        return rg.analyze(self.events(), shader_ops)
+
+    def test_acquire_refines_surface_without_reusing_old_producer(self):
+        self.bind(51, 101)
+        self.draw(101)
+        # Rewrap a live native attachment from GetRenderTarget. Its new
+        # wrapper initially has no parent. The texture getter supplies it.
+        self.emit("register", 778, 101, 3, 64, 64, 0, 113, 1, 0, 0)
+        self.emit("dev_get_render_target", 1, 0, 778)
+        self.emit("acquire", 778, 101, 3, 51, 2)
+        self.emit("tex_get_surface_level", 51, 0, 778)
+        self.bind(52, 102)
+        self.draw(102)
+        self.emit("dev_set_render_target", 1, 0, 778, 101)
+        self.emit("retire", 778, 101, 3)
+        self.draw(101)
+        self.bind(53, 103)
+        self.draw(103, (51, 201))
+        a, _, b, _ = self.graph()["outputs"]
+        self.assertEqual((a["last_sampler"], a["carry"], b["last_sampler"]), (0, 3, 4))
+
+    def test_acquire_alone_cannot_identify_a_level(self):
+        self.emit("acquire", 778, 101, 3, 51, 2)
+        self.emit("dev_set_render_target", 1, 0, 778, 101)
+        self.draw(101)
+        self.bind(52, 102)
+        self.draw(102, (51, 201))
+        self.assertEqual(self.graph()["linked"], 0)
+
+    def test_acquire_cannot_change_a_live_face(self):
+        self.emit("register", 778, 101, 3, 64, 64, 0, 113, 1, 0, 51)
+        self.emit("cube_get_cubemap_surface", 51, 0, 0, 778)
+        self.emit("acquire", 778, 101, 3, 51, 2)
+        self.emit("cube_get_cubemap_surface", 51, 1, 0, 778)
+        self.draw(101)
+        with self.assertRaisesRegex(ValueError, "conflicting surface"):
+            self.graph()
+
+    def test_acquire_after_retirement_requires_a_fresh_registration(self):
+        self.bind(51, 101)
+        self.emit("acquire", 777, 101, 3, 51, 2)
+        self.draw(101)
+        with self.assertRaisesRegex(ValueError, "acquire"):
+            self.graph()
+
+    def test_acquire_then_confirm_held_depth_level(self):
+        self.draw(101)
+        self.emit("acquire", 778, 111, 3, 0, 2)
+        self.emit("dev_get_depth_stencil_surface", 1, 778)
+        self.emit("acquire", 778, 111, 3, 51, 3)
+        self.emit("tex_get_surface_level", 51, 0, 778)
+        self.emit("retire", 778, 111, 3)
+        events = self.events()
+        state = rg.Bindings(next(fd.draws(events)))
+        for e in events:
+            state.event(e)
+        self.assertEqual(state.attachment(4, 111), rg.Surface(111, (51, 0), 0))
+
+    def test_acquire_does_not_revive_a_stale_parent(self):
+        self.emit("register", 778, 101, 3, 64, 64, 0, 113, 1, 0, 51)
+        self.emit("retire", 51, 201, 4)
+        self.emit("register", 51, 201, 4, 64, 64, 0, 113, 1, 0, 0)
+        self.emit("acquire", 778, 101, 3, 51, 2)
+        self.emit("tex_get_surface_level", 51, 0, 778)
+        self.emit("dev_set_render_target", 1, 0, 778, 101)
+        self.draw(101)
+        self.bind(52, 102)
+        self.draw(102, (51, 201))
+        with self.assertRaisesRegex(ValueError, "acquire"):
+            self.graph()
+
+    def test_opaque_overwrite_cannot_certify_an_old_edge(self):
+        self.bind(51, 101)
+        self.draw(101)
+        self.bind(52, 102)
+        self.draw(102)
+        self.emit("dev_set_render_target", 1, 0, 779, 101)  # unknown view
+        self.draw(101)
+        self.bind(53, 103)
+        self.draw(103, (51, 201))
+        g = self.graph()
+        self.assertEqual((g["linked"], g["unresolved"]), (0, 1))
+        self.assertEqual(g["outputs"][0]["last_sampler"], 0)
+        self.assertTrue(g["outputs"][0]["ambiguous"])
+
+    def test_lifetime_distinguishes_unused_sampler_and_opaque_writes(self):
+        self.bind(51, 101)
+        self.draw(101)
+        self.emit("dev_set_render_target", 1, 0, 778, 102)
+        self.draw(102, (52, 202), (51, 201), mask=1, size=32)
+        self.emit("dev_set_render_target", 1, 0, 779, 103)
+        self.draw(103, (51, 201), vs=True)
+        self.emit("dev_clear", 1, 0, 0, 2, 0, 0, 0)
+        self.emit("dev_set_render_target", 1, 1, 0, 0)
+        self.emit("dev_clear", 1, 0, 0, 1, 0, 0, 0)
+        g = rg.analyze(self.events(), shader_ops, lifetime=(1, 0))
+        a = g["lifetime"]
+        self.assertEqual((a["following_draws"], a["future"]), (2, "unknown"))
+        self.assertEqual(a["counts"], dict(write_opaque_incompatible=1, write_opaque_possible=1,
+                         tex_other_parent=1, inactive_same_parent=1, tex_same_parent=1,
+                         clear_opaque_incompatible=1, clear_opaque_possible=3))
+        self.assertEqual(a["first"]["tex_same_parent"], dict(draw=3, stage="vs", slot=0))
+        self.assertNotIn("777", json.dumps(g))
+        with self.assertRaisesRegex(ValueError, "no resolved"):
+            rg.analyze(self.events(), shader_ops, lifetime=(2, 0))
+
+    def test_lifetime_preserves_possible_reads_through_next_write_and_retirement(self):
+        self.bind(51, 101)
+        self.draw(101)
+        self.draw(101)
+        self.bind(52, 102)
+        self.emit("dev_set_texture", 1, 5, 51, 201)
+        self.draw(102, (51, 201), inherited=True)
+        self.draw(102, (51, 201))
+        self.emit("retire", 51, 201, 4)
+        self.draw(102, (51, 201), inherited=True)
+        a = rg.analyze(self.events(), shader_ops, lifetime=(1, 0))["lifetime"]
+        self.assertEqual(a["first"]["tex_same_parent"]["draw"], 4)
+        self.assertEqual(a["counts"], dict(write_same=1, write_other_view=3, tex_inferred=1,
+                         tex_same_parent=1, tex_unknown=1, parent_boundary=1))
+        with self.assertRaisesRegex(ValueError, "no resolved"):
+            rg.analyze(self.events(), shader_ops, lifetime=(6, 0))
+
+    def test_depth_lifetime_counts_keep_and_second_face(self):
+        self.emit("register", 778, 111, 3, 64, 64, 0, rg.passes.INTZ, 2, 0, 51)
+        self.emit("tex_get_surface_level", 51, 0, 778)
+        self.emit("dev_set_depth_stencil_surface", 1, 778, 111)
+        self.emit("retire", 778, 111, 3)
+        self.draw(101, stencil=(1, 1, 3))
+        self.draw(101, stencil=(1, 1, 1))
+        self.draw(101, stencil=(1, 1, 1, 1, 8, 1, 1, 3))
+        self.emit("dev_clear", 1, 0, 0, 4, 0, 0, 0)
+        a = rg.analyze(self.events(), shader_ops, lifetime=(1, 4))["lifetime"]
+        self.assertEqual(a["counts"], dict(write_opaque_incompatible=2, bound_same=1,
+                                          write_same=1, clear_same=1))
+        with self.assertRaisesRegex(ValueError, "no resolved"):
+            rg.analyze(self.events(), shader_ops, lifetime=(2, 4))
 
     def test_guest_surface_reuse_and_stale_sampler(self):
         self.bind(51, 101)
