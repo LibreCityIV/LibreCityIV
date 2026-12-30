@@ -84,15 +84,18 @@ def analyze(events):
         width, height = rt[0][1:3]
         formats = "+".join(str(t[3]) if t[0] else "-" for t in rt).rstrip("+-")
         stats = summarize(group, width, height)
-        if (rt[0][1:5] == (1024, 1024, 114, 0) and not any(t[0] for t in rt[1:])
-                and ds[0] and ds[1:5] == (1024, 1024, INTZ, 0)):
+        # The reference frames use 1024, while IV on High uses 2048.
+        if (width == height and width in (1024, 2048) and rt[0][3:5] == (114, 0)
+                and not any(t[0] for t in rt[1:])
+                and ds[0] and ds[1:5] == (width, height, INTZ, 0)):
             candidates.append((len(rows), cleared and stats["z_writes"] > 0))
         rows.append({"frame": first.call.frame, "pass": len(rows)+1, "first": first.number,
                      "draws": len(group), "width": width, "height": height,
                      "rt_formats": formats, "ds_format": ds[3] if ds[0] else 0, **stats})
     ids = [index for index, ok in candidates if ok]
+    sizes = {rows[index]["width"] for index in ids}
     for i, row in enumerate(rows):
-        if len(candidates) != 4 or len(ids) != 4:
+        if len(candidates) != 4 or len(ids) != 4 or len(sizes) != 1:
             row["phase"] = "ambiguous" if candidates else "no_cascades"
         elif i in ids:
             row["phase"] = f"c{ids.index(i)+1}"
