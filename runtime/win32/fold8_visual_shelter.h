@@ -181,61 +181,84 @@ static int fold_shelter_tag(uint32_t body, unsigned part, int *group, int *bone)
     return fold_trip_readable(bones,offset+2) ? rd16(bones+offset) : -1;
 }
 
-/* Opt in after fold_shelter_step. Once per observed live instance, test
- * the centre post and the second bay on each side. Each line ends at the
- * middle plane, so it cannot report the far wall through an open entrance.
- * Same CE call frame as survey_ray. Its road mask 6 rejects this body and
- * its result omits the body and part, both required here. */
-static inline void fold_shelter_glass(struct fold_drive_call *d, uint32_t ms) {
+struct fold_shelter_hit {
+    float x,y,z;
+    unsigned part,material;
+    uint32_t body;
+};
+
+/* Same CE call frame as survey_ray. Its road mask 6 rejects this body
+ * and its result omits the body and part, both required here.
+ * 1 = this shelter, 0 = miss, -2 = other body, -1 = no valid sample.
+ * Only 1 supplies a result. Call after observing a live instance. */
+static int fold_shelter_ray(struct fold_drive_call *d,
+                            float x,float y,float z,float x2,float y2,float z2,
+                            struct fold_shelter_hit *out) {
     uint32_t obj=fold_shelter_seen.object;
-    if (!d || d->failed || !obj || fold_shelter_seen.probed) return;
-    fold_shelter_seen.probed=1;
-    uint32_t pool=rd32(GVA(0x01FC2C60u)), handle=fold_shelter_seen.handle;
-    if (pass953_object(pool,handle)!=obj || !fold_trip_readable(obj,0x3c)) goto unavailable;
+    if (!d || d->failed || !obj || !out ||
+        !isfinite(x) || !isfinite(y) || !isfinite(z) ||
+        !isfinite(x2) || !isfinite(y2) || !isfinite(z2) ||
+        (x==x2 && y==y2 && z==z2)) return -1;
+    uint32_t pool=rd32(GVA(0x01FC2C60u));
+    if (pass953_object(pool,fold_shelter_seen.handle)!=obj ||
+        !fold_trip_readable(obj,0x3c)) return -1;
     uint32_t body=rd32(obj+0x38);
-    if (!fold_trip_readable(body,16) || rd32(body+12)!=obj) goto unavailable;
+    if (!fold_trip_readable(body,16) || rd32(body+12)!=obj) return -1;
     uint32_t arch=rd32(body+4);
     if (!fold_trip_readable(arch,0x18) || !(rd32(arch+16)&0x80) || !rd32(arch+20))
-        goto unavailable;
+        return -1;
     uint32_t world=rd32(GVA(0x01C49C78u));
-    if (!world) goto unavailable;
+    if (!world) return -1;
     CPU *c=d->cpu;
     uint32_t line=(d->ctx-128u)&~15u, hit=line+32;
-    for (int bay=-1;bay<=1;bay++) for (int east=0;east<=1;east++) {
-        float x=130.8008f, y=895.4729f+bay*1.85f, z=15.10f;
-        const float ends[8]={x+(east ? 1.5f : -1.5f),y,z,0,x,y,z,0};
-        c->esp=line;
-        c->ecx=hit;
-        push32(c,0x0165DB4Du);
-        L_00E57C10(c);
-        if (c->esp!=line) goto failed;
-        memcpy(GTA4_PTR(line),ends,sizeof ends);
-        c->ecx=world;
-        push32(c,0); push32(c,1); push32(c,7); push32(c,UINT32_MAX);
-        push32(c,0x80); push32(c,0); push32(c,hit); push32(c,line);
-        push32(c,0x013E458Fu);
-        L_010C8880(c);
-        if (c->esp!=line) goto failed;
-        if (!c->eax || rd32(hit)!=body) {
-            PASS953_LOG("shelter_pane ms=%u handle=%u bay=%d east=%d state=%s",
-                        ms,handle,bay,east,c->eax ? "other" : "miss");
-            continue;
-        }
-        float f=rdf32(hit+64), hx=rdf32(hit+16), hy=rdf32(hit+20), hz=rdf32(hit+24);
-        if (!(f>=0 && f<=1 && fabsf(hx-(ends[0]+f*(x-ends[0])))<.03f &&
-              fabsf(hy-y)<.03f && fabsf(hz-z)<.03f)) goto unavailable;
-        int group, bone, part=rd16(hit+0x52);
-        int tag=fold_shelter_tag(body,part,&group,&bone);
-        PASS953_LOG("shelter_pane ms=%u handle=%u bay=%d east=%d state=hit x=%.4f y=%.4f "
-                    "z=%.4f mat=%u part=%d group=%d bone=%d tag=%d",
-                    ms,handle,bay,east,hx,hy,hz,(unsigned)rd8(hit+72),part,group,bone,tag);
-    }
-    return;
-unavailable:
-    PASS953_LOG("shelter_pane ms=%u state=unavailable",ms);
-    return;
+    const float ends[8]={x,y,z,0,x2,y2,z2,0};
+    c->esp=line;
+    c->ecx=hit;
+    push32(c,0x0165DB4Du);
+    L_00E57C10(c);
+    if (c->esp!=line) goto failed;
+    memcpy(GTA4_PTR(line),ends,sizeof ends);
+    c->ecx=world;
+    push32(c,0); push32(c,1); push32(c,7); push32(c,UINT32_MAX);
+    push32(c,0x80); push32(c,0); push32(c,hit); push32(c,line);
+    push32(c,0x013E458Fu);
+    L_010C8880(c);
+    if (c->esp!=line) goto failed;
+    if (!c->eax) return 0;
+    if (rd32(hit)!=body) return -2;
+    float f=rdf32(hit+64), hx=rdf32(hit+16), hy=rdf32(hit+20), hz=rdf32(hit+24);
+    if (!(f>=0 && f<=1 && fabsf(hx-(x+f*(x2-x)))<.03f &&
+          fabsf(hy-(y+f*(y2-y)))<.03f && fabsf(hz-(z+f*(z2-z)))<.03f)) return -1;
+    *out=(struct fold_shelter_hit){hx,hy,hz,rd16(hit+0x52),rd8(hit+72),body};
+    return 1;
 failed:
     d->failed=1;
     fold_drive_fail("shelter-stack");
+    return -1;
+}
+
+/* Once per observation, test the centre post and the second bay on
+ * each side. Ending at the middle plane avoids hitting the far wall
+ * through an open entrance. */
+static inline void fold_shelter_glass(struct fold_drive_call *d, uint32_t ms) {
+    if (!d || d->failed || !fold_shelter_seen.object || fold_shelter_seen.probed) return;
+    fold_shelter_seen.probed=1;
+    uint32_t handle=fold_shelter_seen.handle;
+    for (int bay=-1;bay<=1;bay++) for (int east=0;east<=1;east++) {
+        float x=130.8008f, y=895.4729f+bay*1.85f, z=15.10f;
+        struct fold_shelter_hit hit;
+        int result=fold_shelter_ray(d,x+(east ? 1.5f : -1.5f),y,z,x,y,z,&hit);
+        if (result!=1) {
+            PASS953_LOG("shelter_pane ms=%u handle=%u bay=%d east=%d state=%s",ms,handle,bay,east,
+                        result==0 ? "miss" : result==-2 ? "other" : "unavailable");
+            if (result==-1) return;
+            continue;
+        }
+        int group, bone;
+        int tag=fold_shelter_tag(hit.body,hit.part,&group,&bone);
+        PASS953_LOG("shelter_pane ms=%u handle=%u bay=%d east=%d state=hit x=%.4f y=%.4f "
+                    "z=%.4f mat=%u part=%u group=%d bone=%d tag=%d",
+                    ms,handle,bay,east,hit.x,hit.y,hit.z,hit.material,hit.part,group,bone,tag);
+    }
 }
 #endif
