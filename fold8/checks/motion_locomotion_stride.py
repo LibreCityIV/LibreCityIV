@@ -383,7 +383,7 @@ def check(image, dll, memory, n, bind):
     # the first action. Keep the elbow fixed, then yield to the real clip.
     for step in (16, 33, 50):
         memory[MAT:MAT+64] = matrix(0, 0, 0)
-        for move in (0xC43CA0E8, 0xE015DF2B, 0x320C2C27, 0):
+        for move in (0xC43CA0E8, 0xE015DF2B, 0x320C2C27, 0x93EA53DB, 0):
             dll.gta4_stride_guard(0, 0, 0, 0)
             memory[PED+0x398:PED+0x39C] = words(C)
             previous = 0
@@ -409,6 +409,12 @@ def check(image, dll, memory, n, bind):
                 else:
                     memory[PED+0x398:PED+0x39C] = words(0)
                     dll.gta4_stride_approach(PED, 1000+t+step+age, 0)
+                # Builder-c2: a low hit still has weight zero at 2838 ms.
+                # Never drop the wrist for that tick just to lift it again.
+                if move == 0x93EA53DB:
+                    if draw(not age) != (mem[OUT] if age else raw):
+                        raise ValueError("wrong release at the first low hit")
+                    continue
                 result = draw(False if move == 0x320C2C27 or age >= 160 else None)
                 _, _, hand = free_arm(result)
                 if move in (0xC43CA0E8, 0xE015DF2B) and not age and result != raw:
