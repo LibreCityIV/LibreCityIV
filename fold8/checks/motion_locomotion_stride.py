@@ -224,6 +224,7 @@ def receive(image, dll, memory):
     entry = dll.gta4_stride_entry_hit
     entry.restype = ctypes.c_uint32
     push, front, low = 0x34D37BBD, 0x5CE748E1, 0x5F7C662E
+    tough_low_l, hit_low_l = 0x14134882, 0x93EA53DB
     for swing in (push, jab, right):
         if (entry(0, swing, 1, 1) or entry(0, swing, 0, 1) or entry(0, swing, 1, 0)
                 or entry(low, swing, 0, 0) or entry(low, swing, 1, 0)
@@ -232,6 +233,10 @@ def receive(image, dll, memory):
     if (entry(low, right, 1, 1) or entry(low, jab, 1, 1) or entry(0, recoil, 0, 0)
             or entry(0, 0x80FFEF3E, 0, 0) or entry(0, tough_hook_l, 0, 0) or entry(0, upper, 0, 0)):
         raise ValueError("wrong attack at entry")
+    # E1 at 4125: already fighting, although the last hit just ended.
+    if (entry(0, tough_low_l, 1, 1) or entry(0, tough_low_l, 0, 0)
+            or entry(hook_r, tough_low_l, 0, 1)):
+        raise ValueError("low left outside the pre-combat lock")
     trades = []
     for own, other, hp, previous, reactions in (
             (cross, right, (169, 183), (176, 192), (hurt, hurt)),
@@ -243,13 +248,15 @@ def receive(image, dll, memory):
             (0, jab, (193, 200), None, (hit, None)),
             (0, right, (162, 200), None, (hurt, None)),
             (0, push, (200, 200), None, (front, None)),
+            (0, tough_low_l, (192, 200), None, (hit_low_l, None)),  # Builder C2
             (low, push, (192, 189), None, (front, None))):
-        token = trade(own, other, *hp, *previous) if previous else entry(own, other, bool(own), bool(own))
+        locked = bool(own) or other == tough_low_l
+        token = trade(own, other, *hp, *previous) if previous else entry(own, other, bool(own), locked)
         if not token or trade(own, other, *hp, *hp):
             raise ValueError("missed or repeated exchange")
         for actor, state, reaction in zip((player, npc), (stock, reverse), reactions):
             memory[A:A+len(arena)] = state
-            memory[player+0x398:player+0x39C] = words(npc if own else 0)
+            memory[player+0x398:player+0x39C] = words(npc if locked else 0)
             memory[player+0x1F0:player+0x1F4] = floats(hp[0])
             memory[npc+0x1F0:npc+0x1F4] = floats(hp[1])
             memory[result:result+4] = words(reaction or reactions[0])
@@ -264,7 +271,7 @@ def receive(image, dll, memory):
             for who, kind, at, patch in (
                     (C, token, 0, b""), (actor, 0, 0, b""), (actor, token, task+0x1C, words(C)),
                     (actor, token, task+0x44, floats(1. if playback != 1. else 1.2)),
-                    (actor, token, player+0x398, words(0 if own else npc)),
+                    (actor, token, player+0x398, words(0 if locked else npc)),
                     (actor, token, player+0x398, words(C)), (actor, token, actor+0x1F0, floats(99)),
                     (actor, token, actor+0x26C, b"\4"), (actor, token, result, words(0x2A8B556E)),
                     (actor, token, result, words(0xA99E277F)),  # hook-blend profile

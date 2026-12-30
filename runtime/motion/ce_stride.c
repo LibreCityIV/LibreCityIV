@@ -626,6 +626,7 @@ static const uint32_t hit_cross_r = 0x027479cau;
 static const uint32_t hit_hook_l = 0xbfeb0ffbu, hit_hook_r = 0x41b7e5cdu;
 static const uint32_t hit_upper_l = 0xc9a8d740u, hit_upper_r = 0x94a590b3u;
 static const uint32_t hit_shove_front = 0x5ce748e1u, lowblow_r = 0x5f7c662eu;
+static const uint32_t hit_lowblow_l = 0x93ea53dbu;
 
 static int blend_hit(uint32_t task, uint32_t attacker, uint32_t expected) {
     /* Preserve IV's authored speed, including the faster shove and hook. */
@@ -687,6 +688,9 @@ uint32_t gta4_stride_entry_hit(uint32_t own, uint32_t other, int fighting, int l
      * in one tick. Keep the raised guard, even when own is zero. */
     if (!own && !fighting && !lock &&
             (other == shove_tough || other == tough_jab || other == tough_cross_r)) return other;
+    /* Builder C2: LT is down but the player has not entered melee yet.
+     * A gap between reactions in a live fight must keep its stock rate. */
+    if (!own && !fighting && lock && other == 0x14134882u) return hit_lowblow_l;
     return own == lowblow_r && other == shove_tough && fighting && lock ? lowblow_r : 0;
 }
 
@@ -701,7 +705,8 @@ int gta4_stride_trade_start(uint32_t player, uint32_t actor, uint32_t task,
     else if (trade == 0x31f6bfedu) hit = actor == player ? hit_upper_r : hit_hook_r;
     else if (actor == player && trade == lowblow_r) hit = hit_shove_front;
     else if (actor == player && (trade == hit_upper_r || trade == hit_upper_l ||
-                                 trade == hit_cross_r || trade == hit_hook_l)) hit = trade;
+                                 trade == hit_cross_r || trade == hit_hook_l ||
+                                 trade == hit_lowblow_l)) hit = trade;
     else return 0;
     if (!opponent || player == opponent || (actor != player && actor != opponent)) return 0;
     Span span = {0};
@@ -717,7 +722,7 @@ void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags) {
      * reaction or a repeated tick is not a new impact. */
     const int jab = result == 0xc43ca0e8;
     const int opening = jab || result == 0xe015df2bu; /* Block_High_Intro */
-    const int low_hit = result == 0x93ea53dbu; /* Hit_Lowblow_L */
+    const int low_hit = result == hit_lowblow_l;
     uint64_t value = 0;
     flags &= ~GTA4_GUARD_RECEIVE;
     if (!flags || flags & ~(GTA4_GUARD_IMPACT|GTA4_GUARD_SLIP|GTA4_GUARD_ENTRY)) ped = 0;
@@ -738,7 +743,7 @@ void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags) {
             if ((last >> 32) == (walking.skel | ARMS) &&
                     (last & (READY | 3u)) == (READY | OFFHAND)) {
                 /* Hold through the zero-weight entry. Jab and high block
-                 * blend at 8/s. The low hit takes over at 1000/s. */
+                 * blend at 8/s. Yield to the low hit on its first update. */
                 guard.skel = walking.skel;
                 guard.duration = low_hit ? 1 : 125;
                 guard.offhand = READY;
