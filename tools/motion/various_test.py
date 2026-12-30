@@ -42,6 +42,35 @@ class SelectionTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             various.select(self.root, "full")
 
+    def test_complete_profile_is_optional(self):
+        extra = self.root / "supplement"
+        self.assertTrue(various.FILES.keys().isdisjoint(various.INTERIORS))
+        self.assertEqual(len(various.INTERIORS), 3)
+        with patch.dict(various.FILES), patch.dict(various.INTERIORS):
+            for root, table in ((self.root, various.FILES), (extra, various.INTERIORS)):
+                for name in table:
+                    path = root / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    data = name.encode()
+                    path.write_bytes(data)
+                    table[name] = len(data), sha256(data).hexdigest()
+            name, *_ = various.INTERIORS
+            mixed = self.root / name
+            mixed.parent.mkdir(parents=True, exist_ok=True)
+            mixed.write_bytes(b"x" * len(name))
+            sources = various.select_full(self.root, extra)
+            self.assertEqual(len(sources), 30)
+            self.assertEqual(sources[name], extra / name)
+            self.assertEqual(sources[self.name], self.target)
+            self.assertEqual(tuple(sources)[-2:], various.IMAGES)
+            (extra / name).write_bytes(mixed.read_bytes())
+            with self.assertRaisesRegex(ValueError, "SHA-256"):
+                various.select_full(self.root, extra)
+            (extra / name).unlink()
+            with self.assertRaises(ValueError):
+                various.select_full(self.root, extra)
+            self.assertEqual(len(various.select(self.root, "verified")), 27)
+
     def test_swapped(self):
         self.target.write_bytes(b"bush")
         with self.assertRaisesRegex(ValueError, "SHA-256"):
