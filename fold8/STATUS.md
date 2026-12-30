@@ -27,6 +27,25 @@ In [A38](#lab-selected-cost), three 58.31 ms intervals followed two displaced di
 
 Only A38 had the 16.67 → 50 ms pair within ten requests (±0.1 ms) in 183,595 intervals of 36 short histories. None in 163,294 intervals across sz02, sz05, scene01, joint03 and lap01. These include unsuccessful drives for event detection only. Performance replayed the [clock](../tools/android/fold8_clock.h) on the host. A third off-phase report before reset prevented the three shifts in the reconstruction. A real −4.167 ms phase change and 7.5 ms preparation gave a counterexample, changing a 29.167 ms step to 16.667 → 45.833. Keep the existing behavior. Revisit only if the pattern recurs with internal decision timestamps. The inferred submissions preceded Queue by 125–270 µs.
 
+<a id="lab-idle-shared"></a>
+## 30 December 2026 · Short audio and dispatcher wakes frequently end a shared CPU idle interval
+
+Replayed [integrated High](#lab-corelive-road) `r3corelive02` and [layout B](#lab-layout-use) `r3graph02` on the host. Used 5,040 consecutive display intervals (168 s) per recording, clipped with full scheduler coverage on CPU0–5. Intersected the [idle threads](https://perfetto.dev/docs/analysis/sql-tables) on the six CPUs. This is scheduler inactivity. Neither trace recorded hardware idle states.
+
+* Workers 2009, 2016 and DMA were first to run after 51.16/50.85% of these shared intervals. For intervals ≥0.5 ms the shares were 73.42/73.75%. For ≥1 ms the counts were 173/179 and 159/160. Time alone between two shared idle intervals was only 0.131/0.123 ms per display. These threads barely ran on CPU6–7.
+* Erasing their ≤50 µs slices in a model lifted total shared idle only from 7.875/7.578 to 8.031/7.724 ms per display. Time in shared idle spans ≥1 ms increased from 0.036/0.032 to 3.95/3.52 ms. Removing short DMA slices alone gave 0.098/0.094 ms in that class. This optimistic model drops work. Moving wakeups by 50 µs while retaining work had little effect on the separate twenty-thread sleep replay.
+* Keep all three paths. The [dispatcher](#lab-m1-repeat) consumes signals, the [spatial worker](#lab-selected-cost) observes elapsed time and DMA owes the game notifications. Before redesigning a timer, include [hardware idle counters](https://perfetto.dev/docs/data-sources/cpu-freq) in a paired diagnostic. Check whether real sleep depth changes. No energy estimate.
+
+<a id="lab-reclaim-demand"></a>
+## 30 December 2026 · A returned buffer rarely fits the next expensive request
+
+Host replay only, existing [command growth](#lab-pool-chunks), [road profiles](#lab-layout-use) and [interrupted drive](#lab-mini-stop) included. The GPU process counter records a size change. It cannot establish the kind of allocation or whether a buffer is safe to reuse.
+
+* **64 MiB on Render.** In 42 traces the early [64 MiB fall on submit](#lab-block-return) preceded the matching Render rise on 15/15 trips, versus 0/27 without the fall. One rise coincided with a display over 49.9 ms. At frame 4152 in `r3graph02` Render used 39.07 ms of CPU before Present against a typical 12.38 ms. Eight direct reclaims totaled only 0.942 ms. The mapped DXVK pool fits the size. Leave its retention policy alone. In `r3graph01` the comparable rise at 3464 took place in a normal 33.3 ms interval, separate from the 22.81 ms command-thread reclaim.
+* **Retired storage.** On 43 recordings the optimistic pool of naturally retired buffers covered 2/13 costly 128 KiB events and 0/8 at 256 KiB (78.4 of 727.6 ms). Four entries and unbounded capacity gave the same ceiling for immediate reuse under that policy. Only three 256 KiB returns for 2,395 increases. Reset keeps the last buffer. Lending it between slots moved growth back into a busy frame in a host example.
+* **One fresh buffer.** Tested a different lifetime against 48 recordings with 9,256 exact 128/256 KiB increases. For 23 direct reclaims ≥10 ms on dxvk-cs the next same-thread growth came within 10 ms (13 within 1 ms). The next Queue led to a display gap >49.9 ms in 16 cases, accounting for replacements. Checked both clock bounds. Only one event had [origin metadata](#lab-origin). None identifies the internal stream. Starting with one unused 256 KiB block and modelling refill in 50 ms outside the critical path covered 8/8 of that size at **reclaim start**, including five long displays. Starting cold gave 7/8. In `r3mini01` the previous 256 KiB was 3,028 ms earlier, the 128 KiB only 0.22 ms. In all 22 cases with a previous matching growth, moving a stall of the same length there would overlap a real Queue.
+* Try the [independent refill idea](https://android.googlesource.com/kernel/msm/+/b6410c3f75259c0ca2df45a01838d2e46272723e/drivers/staging/android/ion/ion_system_heap.c#668) only for a verified compatible request. Keep at most one ready or pending per device. No shared lock across allocation or work on submit. Check actual ownership, first demand, readiness, extra memory and delays across threads. No measured improvement yet.
+
 <a id="lab-story-return"></a>
 ## 30 December 2026 · Roman got back in, mission evidence ended on the way home
 
