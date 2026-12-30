@@ -61,6 +61,10 @@ def check_mac_tables(files):
     host = Path(__file__).resolve().parents[2] / "host_pc/visual/main.cpp"
     pins = re.findall(r'\{"([\w-]+)",\s*(\d+), (0x[0-9a-f]+)ull\}', host.read_text())
     profiles = {"stock": files[guard.TABLE], **{k: guard.generate(files, k) for k in guard.TABLES}}
+    # A standalone trial can be staged before its host lands. If present,
+    # verify it against the same exact byte count and hash as every pin.
+    for name in guard.PRIVATE.keys() & {p[0] for p in pins}:
+        profiles[name] = guard.generate(files, name)
     if sorted(p[0] for p in pins) != sorted(profiles):
         raise ValueError("unexpected set of Mac melee tables")
     for name, length, expected in pins:
@@ -80,10 +84,27 @@ def check_mac_tables(files):
             raise ValueError("expected only the guard release threshold to change")
 
 
+def check_slip_hook(files):
+    """Keep long and armed dodges on IV's shared counter, including both KOs."""
+    full = rows(guard.generate(files, "full"))
+    trial = rows(guard.generate(files, "contact"))
+    dodge = full["Dodge_L_Res"].copy()
+    strike = full[dodge[34]].copy()
+    dodge[34] = strike[0] = "MotionSlipHook"
+    strike[39] = "hook_L_Res"
+    if "MotionSlipHook" in full or trial != {**full, dodge[0]: dodge, strike[0]: strike}:
+        raise ValueError("unexpected changes outside the ordinary left response")
+    hook = trial[strike[39]]
+    if (hook[27:31:2] != ["L_HAND", "L_FOREARM"] or hook[24] != "0"
+            or trial[hook[34]][8] != "1" or trial["Hit_counter_Left_Act"][28] == hook[0]):
+        raise ValueError("expected contact recoil without the paired damage response")
+
+
 def check(game):
     image = ce_jit.read_image(game / "GTAIV.exe")
     files = roster.loose(game)
     check_mac_tables(files)
+    check_slip_hook(files)
     stock, reply = rows(files[guard.TABLE]), rows(guard.generate(files, "reply"))
     both, full = (rows(guard.generate(files, mode)) for mode in ("both", "full"))
     for side in ("Left", "Right"):
