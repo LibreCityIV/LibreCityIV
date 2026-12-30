@@ -290,6 +290,9 @@ static void check_texture_levels() {
     constexpr uint32_t lr = 4096, rect = 4112;
     auto data = [] { return static_cast<uint8_t *>(GTA4_PTR(rd32(lr + 4))); };
     Owner owner;
+#ifdef GTA4_FOLD_ALPHA
+    fold_alpha::session.start(true);
+#endif
     Texture tex(owner, D3DFMT_DXT5);
     auto t = wrap_new_obj(&tex, GTA4_D3D9_KIND_TEXTURE, 32, 32, D3DFMT_DXT5);
     auto &bytes = tex.top.bytes;
@@ -302,7 +305,20 @@ static void check_texture_levels() {
     assert(!tex.desc_calls && !tex.top.last_flags && data()[0] != bytes[0]);
     std::memset(data(), 0x23, bytes.size());
     assert(!gta4_dxvk_tex_unlock_rect(t, 0));
+#ifdef GTA4_FOLD_ALPHA
+    auto measured = [&]() {
+        fold_alpha::Output y;
+        fold_alpha::session.update([&](auto &a) { a.image(y, &tex, 32, 32, D3DFMT_DXT5, 1); });
+        return y;
+    };
+    const auto first = measured();
+    assert(!first.texture && first.seen == 1 && first.done == 1 &&
+           first.texel == fold_alpha::minimum(bytes.data(), bytes.size(), D3DFMT_DXT5, 32, 32, 128));
+#endif
     assert(!gta4_dxvk_surf_lock_rect(s, lr, 0, D3DLOCK_READONLY));
+#ifdef GTA4_FOLD_ALPHA
+    assert(measured().texture == fold_alpha::OtherWriter && measured().texel == 256);
+#endif
     assert(tex.top.last_flags == D3DLOCK_READONLY && !std::memcmp(data(), bytes.data(), bytes.size()));
     data()[0] = 0;
     assert(!gta4_dxvk_surf_unlock_rect(s) && bytes[0] == 0x23);
@@ -342,6 +358,10 @@ static void check_texture_levels() {
     assert(!gta4_dxvk_tex_get_surface_level(t, 0, &again) && again == s);
     assert(gta4_dxvk_release(again) == 2 && gta4_dxvk_release(t) == 1 && !gta4_dxvk_release(s));
 
+#ifdef GTA4_FOLD_ALPHA
+    assert(measured().texture == fold_alpha::Unknown);
+    fold_alpha::session.start(false);
+#endif
     // A first read via the cached level-zero descriptor has no Pool/Usage.
     Owner system_owner;
     Texture existing(system_owner, D3DFMT_A8R8G8B8);

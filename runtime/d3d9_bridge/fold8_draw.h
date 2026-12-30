@@ -43,6 +43,9 @@ struct Snapshot {
     uint32_t serial;
     uint32_t generation = shader_generation.load(std::memory_order_relaxed);
     uint32_t error = 0;
+#ifdef GTA4_FOLD_ALPHA
+    Signature lighting{};
+#endif
 
     bool check(HRESULT result) {
         if (SUCCEEDED(result)) return true;
@@ -127,6 +130,9 @@ struct Snapshot {
         IDirect3DIndexBuffer9 *ib = nullptr;
         const Signature v = check(dev->GetVertexShader(&vs)) ? shader(vs) : Signature{};
         const Signature p = check(dev->GetPixelShader(&ps)) ? shader(ps) : Signature{};
+#ifdef GTA4_FOLD_ALPHA
+    lighting = p;
+#endif
         const uint32_t layout = check(dev->GetVertexDeclaration(&decl)) ? consume(decl) : 0;
         D3DINDEXBUFFER_DESC d{};
         uint32_t index = 0;
@@ -202,6 +208,14 @@ inline void draw(IDirect3DDevice9 *dev, const char *op, uint32_t hr,
         event("state.missing", uint32_t(D3DERR_INVALIDCALL), {});
         return;
     }
-    draw_detail::Snapshot{dev, frame()}.record();
+    draw_detail::Snapshot snap{dev, frame()};
+    snap.record();
+#ifdef GTA4_FOLD_ALPHA
+    const auto &p = snap.lighting;
+    if (!hr && fold_alpha::session.active() && args.size() == 7 &&
+        !std::strcmp(op, "dev_draw_indexed_primitive") &&
+        fold_alpha::material(p.bytes, (uint64_t(p.hi) << 32) | p.lo))
+        fold_alpha::capture(dev, args.begin());
+#endif
 }
 } // namespace fold_trace

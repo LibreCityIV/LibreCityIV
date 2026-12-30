@@ -15,6 +15,7 @@ def main():
     parser.add_argument("--deps", type=Path, required=True, help="android_deps.sh output/deps")
     parser.add_argument("--control", action="store_true", help="also check the old ownership bug")
     parser.add_argument("--thread", action="store_true", help="Run the same probe under ThreadSanitizer")
+    parser.add_argument("--alpha", action="store_true", help="include FoldInputs alpha observation")
     args = parser.parse_args()
     sanitizer = "thread" if args.thread else "address,undefined"
     dirs = (BRIDGE, BRIDGE / "sal_compat", BRIDGE.parent / "core",
@@ -35,6 +36,8 @@ def main():
             if control.returncode != 42 or "one redundant Release" not in control.stdout:
                 raise SystemExit(f"Unexpected control result ({control.returncode}) {control.stdout}")
             print("Control reproduced one redundant Release", flush=True)
+        if args.alpha:
+            command.append("-DGTA4_FOLD_ALPHA=1")
         subprocess.run([*command, "-DGTA4_FOLD8_CE=1"], check=True)
         run = subprocess.run([binary], check=True, stdout=subprocess.PIPE, text=True, timeout=30)
         print(run.stdout, end="")

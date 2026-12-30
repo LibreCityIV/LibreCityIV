@@ -98,7 +98,13 @@ static_assert(sizeof(D3DBOX) == 24, "D3DBOX layout mismatch");
 static_assert(sizeof(D3DGAMMARAMP) == 1536, "D3DGAMMARAMP layout mismatch");
 
 #ifdef GTA4_FOLD8_CE
+#ifdef __ANDROID__
+#define GTA4_FOLD_ALPHA 1
+#endif
 #include "fold8_trace.h"
+#ifdef GTA4_FOLD_ALPHA
+#include "fold8_alpha_observe.h"
+#endif
 #include "fold8_draw.h"
 #include "fold8_sky.h"
 #if defined(GTA4_PASS953) && defined(__ANDROID__)
@@ -115,6 +121,9 @@ extern "C" void gta4_fold_start(const char *files) {
     if (fold8_post_init_v1) fold8_post_init_v1(files && *files ? gta4_sha256_matches : nullptr);
 #endif
     fold_trace::writer.start(files);
+#ifdef GTA4_FOLD_ALPHA
+    fold_alpha::session.start(fold_alpha::requested(files));
+#endif
     fold_batch::recorder.start(files);
     fold_batch::gpu.start(files);
 }
@@ -1227,6 +1236,9 @@ static LockShadow &get_or_create_shadow_locked(uint32_t guest_obj, uint16_t subr
 // Keep lock buffers local to each interface. Touching a surface also records
 // its level on the texture, so Release of the surface cannot erase its history.
 static bool touch_surface_parent_locked(const ObjEntry &surface) {
+#ifdef GTA4_FOLD_ALPHA
+    fold_alpha::session.update([&](auto &a) { a.invalidate(surface.parent_va); });
+#endif
     auto parent = g_guest_to_obj.find(surface.parent_va);
     if (parent == g_guest_to_obj.end() || !parent->second.allow_first_upload) return false;
     const ObjEntry *created;
@@ -1237,6 +1249,9 @@ static bool touch_surface_parent_locked(const ObjEntry &surface) {
 // Mark before handing the write to DXVK: another thread may lock the level
 // as soon as the driver returns. On failure the next lock just copies more.
 static void note_2d_destination(uint32_t va) {
+#ifdef GTA4_FOLD_ALPHA
+    fold_alpha::session.update([&](auto &a) { a.invalidate(va); });
+#endif
     std::lock_guard<std::recursive_mutex> lk(g_mtx);
     auto it = g_guest_to_obj.find(va);
     if (it == g_guest_to_obj.end()) return;
@@ -1563,6 +1578,12 @@ static void bridge_unlock_2d_commit(uint32_t guest_obj, uint16_t subres_key) {
                 rows           = ls.rows;
                 copy_row_bytes = ls.copy_row_bytes;
                 has_subrect    = ls.has_subrect;
+#ifdef GTA4_FOLD_ALPHA
+                fold_alpha::session.update([&](auto &a) {
+                    a.copy(guest_obj, subres_key, static_cast<const uint8_t *>(GTA4_PTR(shadow_va)),
+                           pitch, rows, ls.shadow_cap, !has_subrect && (!ls.flags || ls.flags == D3DLOCK_NOSYSLOCK));
+                });
+#endif
                 ls.ever_written = true;
                 do_copy        = true;
 #ifndef GTA4_FOLD8_CE
@@ -2302,6 +2323,9 @@ void gta4_dxvk_get_dyn_staging_stats(uint64_t *out_deferred, uint64_t *out_flush
 }
 
 void gta4_dxvk_shutdown(void) {
+#ifdef GTA4_FOLD_ALPHA
+    fold_alpha::session.start(false);
+#endif
 #ifdef GTA4_FOLD8_CE
     fold_trace::writer.close();
     fold_batch::recorder.close();
@@ -3014,6 +3038,9 @@ uint32_t gta4_dxvk_dev_get_creation_parameters(uint32_t dev_va, uint32_t params_
 }
 
 uint32_t gta4_dxvk_dev_reset(uint32_t dev_va, uint32_t pp_va) {
+#ifdef GTA4_FOLD_ALPHA
+    fold_alpha::session.update([](auto &a) { a.clear(); });
+#endif
 #ifdef GTA4_FOLD8_CE
     fold_batch::gpu.reset();
     fold_batch::recorder.update([](auto &c) { c.invalidate(); });
@@ -4010,6 +4037,9 @@ uint32_t gta4_dxvk_tex_get_lod(uint32_t tex_va) {
 }
 
 void gta4_dxvk_tex_generate_mip_sublevels(uint32_t tex_va) {
+#ifdef GTA4_FOLD_ALPHA
+    fold_alpha::session.update([&](auto &a) { a.invalidate(tex_va); });
+#endif
     IDirect3DBaseTexture9 *tex = lookup_as<IDirect3DBaseTexture9>(tex_va);
     if (tex) tex->GenerateMipSubLevels();
 }
@@ -4056,6 +4086,11 @@ uint32_t gta4_dxvk_tex_lock_rect(uint32_t tex_va, uint32_t level, uint32_t lr_va
     }
     const RECT *rect = rect_va ? static_cast<const RECT *>(GTA4_PTR(rect_va)) : nullptr;
     D3DLOCKED_RECT real_lr{};
+#ifdef GTA4_FOLD_ALPHA
+    fold_alpha::session.update([&](auto &a) {
+        a.lock(tex_va, level, !rect && (!flags || flags == D3DLOCK_NOSYSLOCK));
+    });
+#endif
     HRESULT hr = tex->LockRect(level, &real_lr, rect, flags);
     if (FAILED(hr)) return hr_u32(hr);
     uint16_t subres = level_key(level);
@@ -4069,7 +4104,11 @@ uint32_t gta4_dxvk_tex_unlock_rect(uint32_t tex_va, uint32_t level) {
     IDirect3DTexture9 *tex = lookup_as<IDirect3DTexture9>(tex_va);
     if (!tex) return hr_u32(D3D_OK);
     bridge_unlock_2d_commit(tex_va, level_key(level));
-    return hr_u32(tex->UnlockRect(level));
+    const auto hr = hr_u32(tex->UnlockRect(level));
+#ifdef GTA4_FOLD_ALPHA
+    fold_alpha::session.update([&](auto &a) { a.unlock(tex_va, tex, level, hr == 0); });
+#endif
+    return hr;
 }
 
 uint32_t gta4_dxvk_tex_add_dirty_rect(uint32_t tex_va, uint32_t rect_va) {
@@ -4347,6 +4386,11 @@ uint32_t gta4_dxvk_buf_lock(uint32_t buf_va, uint32_t offset, uint32_t size,
                             uint32_t ppdata_va, uint32_t flags) {
 #ifdef GTA4_FOLD8_CE
     fold_batch::resource([&](auto &c) { c.lock(buf_va, !offset && !flags); });
+#ifdef GTA4_FOLD_ALPHA
+    fold_alpha::session.update([&](auto &a) {
+        a.meshes.lock(buf_va, !offset && (!flags || flags == D3DLOCK_NOSYSLOCK));
+    });
+#endif
 #endif
     if (!ppdata_va) return hr_u32(D3DERR_INVALIDCALL);
 
@@ -4664,6 +4708,11 @@ uint32_t gta4_dxvk_buf_unlock(uint32_t buf_va) {
                     fold_batch::resource([&](auto &c) {
                         c.upload(buf_va, GTA4_PTR(s->buf_lock_va), s->buf_linear_size);
                     });
+#ifdef GTA4_FOLD_ALPHA
+                    fold_alpha::session.update([&](auto &a) {
+                        a.meshes.upload(buf_va, GTA4_PTR(s->buf_lock_va), s->buf_linear_size);
+                    });
+#endif
 #endif
                     s->buf_ever_unlocked = 1u;
                 }

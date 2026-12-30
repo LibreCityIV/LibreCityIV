@@ -146,6 +146,10 @@ class Cache {
 
 public:
     Stats stats;
+#ifdef GTA4_FOLD_ALPHA
+    // Borrow for one observation under the caller's cache lock.
+    const Resource *observation(const void *p) { return find(p); }
+#endif
     uint32_t sourceBytes() const { return retained; }
     uint32_t packedBytes() const { return resident; }
     const Packed *finish(bool measure = true) {

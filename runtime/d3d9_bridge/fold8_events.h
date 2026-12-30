@@ -8,6 +8,21 @@ template<typename T> static inline T *lookup_as(uint32_t guest_va);
 namespace fold_events {
 
 inline void registered(uint32_t va, const ObjEntry &e) {
+#ifdef GTA4_FOLD_ALPHA
+    fold_alpha::session.update([&](auto &a) {
+        using fold_batch::Kind;
+        a.retire(va);
+        if (e.usage & D3DUSAGE_DYNAMIC) return;
+        if (e.kind == GTA4_D3D9_KIND_TEXTURE && e.allow_first_upload &&
+            !(e.usage & (D3DUSAGE_AUTOGENMIPMAP | D3DUSAGE_RENDERTARGET | D3DUSAGE_DEPTHSTENCIL)))
+            a.create(va, e.ptr, e.width, e.height, e.format);
+        if (!e.length_bytes) return;
+        if (e.kind == GTA4_D3D9_KIND_VBUFFER)
+            a.meshes.create(va, e.ptr, Kind::Vertex, e.length_bytes);
+        if (e.kind == GTA4_D3D9_KIND_IBUFFER && e.format == D3DFMT_INDEX16)
+            a.meshes.create(va, e.ptr, Kind::Index, e.length_bytes);
+    });
+#endif
     fold_batch::resource([&](auto &cache) {
         using fold_batch::Kind;
         if (e.kind == GTA4_D3D9_KIND_VDECL)
@@ -26,6 +41,9 @@ inline void registered(uint32_t va, const ObjEntry &e) {
 }
 
 inline void retired(uint32_t va, const ObjEntry &e) {
+#ifdef GTA4_FOLD_ALPHA
+    fold_alpha::session.update([&](auto &a) { a.retire(va); });
+#endif
     fold_batch::resource([&](auto &cache) { cache.retire(va); });
     // Release may have destroyed the native object. Only use its opaque identity.
     if (fold_trace::active())
@@ -108,8 +126,12 @@ inline auto invoke(const char *op, Args... args) {
         }
         auto result = fn(args...);
         if constexpr (mode == Ordinary && sizeof...(args) == 1) {
-            if (!std::strcmp(op, "buf_unlock"))
+            if (!std::strcmp(op, "buf_unlock")) {
                 fold_batch::resource([&](auto &cache) { cache.unlock(word(args)..., result == 0); });
+#ifdef GTA4_FOLD_ALPHA
+                fold_alpha::session.update([&](auto &a) { a.meshes.unlock(word(args)..., result == 0); });
+#endif
+            }
         }
         if (sample) observed<mode>(ticket, op, uint32_t(result), args...);
         if (__builtin_expect(fold_trace::active(), 0)) {

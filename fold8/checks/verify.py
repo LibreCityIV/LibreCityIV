@@ -71,6 +71,13 @@ def call(args):
     return subprocess.check_output(args, cwd=HERE, text=True)
 
 
+def check_alpha(tmp):
+    for name in ("alpha_mesh", "alpha_scan", "alpha_draw", "alpha_track"):
+        call(["xcrun", "clang++", "-std=c++20", "-O1", "-fsanitize=address,undefined",
+              "-fno-sanitize-recover=all", name + ".cpp", "-o", tmp / name])
+        print(call([tmp / name]).strip(), flush=True)
+
+
 def check_buffers(tmp):
     for source, signature in [("dxvk_backend.cpp", "HRESULT flush_dyn_slot_spans"),
                               ("dxvk_backend.cpp", "HRESULT flush_pending_dynamic_buffers"),
@@ -197,5 +204,5 @@ if __name__ == "__main__":
         subprocess.run([sys.executable, "-B", HERE / "present_test.py", "--sanitize"], cwd=ROOT, check=True)
         subprocess.run([sys.executable, "-B", HERE / "mesa_loader.py"], cwd=ROOT, check=True)
         with tempfile.TemporaryDirectory(prefix="fold8-qa-") as work:
-            for check in (check_stream, check_vulkan, check_buffers, check_peers, check_fold_runtime):
+            for check in (check_stream, check_vulkan, check_buffers, check_alpha, check_peers, check_fold_runtime):
                 check(Path(work))
