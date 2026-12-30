@@ -50,6 +50,10 @@ static int fold_cab_turn(struct fold_drive_call *d, uint64_t now) {
     /* Require the nose to point both west and towards the live blip.
      * Keep the original deadline. Do not retry on a missed turn. */
     int aligned=x<-.25f && y<0 && facing>=.866f;
+    /* r4save06 handed off facing mostly south (-.439, -.898).
+     * Finish more of the westbound turn under P1 before braking.
+     * Recheck the same condition after the neutral poll. */
+    if (s->story==STORY_WEST) aligned=aligned && x<=-.80f;
     int hold;
     if (!story.held && now>story.turn.start) {
         if (!aligned || s->speed>=.5f) {fold_drive_fail("turn-stop");return 0;}
@@ -64,12 +68,12 @@ static int fold_cab_turn(struct fold_drive_call *d, uint64_t now) {
          * path and speed under RT. If the full sample really repeats,
          * release RT immediately. Never infer reverse travel or a stop
          * from a repeat. Only fresh negative travel can reapply RT. */
-        int repeat=s->story==STORY_STOP && braking &&
+        int repeat=fold_story_stop() && braking &&
             !memcmp(s->pos,s->previous,sizeof(s->pos)) &&
             raw_x==story.turn.brake_x && raw_y==story.turn.brake_y &&
             s->speed==story.turn.brake_speed;
 #if defined(__ANDROID__)
-        if (s->story==STORY_STOP)
+        if (fold_story_stop())
             __android_log_print(ANDROID_LOG_INFO,"FoldDrive",
                 "stop2 ms=%llu frame=%u tick=%u along=%.9g repeat=%d waiting=%d",
                 (unsigned long long)(now-s->start),s->frame,rd32(GVA(0x01B035B4u)),
@@ -83,7 +87,7 @@ static int fold_cab_turn(struct fold_drive_call *d, uint64_t now) {
                 fold_drive_fail("turn-motion");return 0;
             }
             hold=HOLD_BRAKE;
-            if (s->story==STORY_STOP) {
+            if (fold_story_stop()) {
                 story.turn.brake_at=now;
                 story.turn.brake_x=raw_x;
                 story.turn.brake_y=raw_y;

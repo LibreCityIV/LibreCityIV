@@ -20,9 +20,13 @@ enum fold_story_native {
     FD_STORY_STAT = 0x01546380, /* 48994D58 */
 };
 enum { STORY_NEAR=1, STORY_CALL, STORY_RIDE, STORY_DROP, STORY_PICK, STORY_FAST, STORY_WARN,
-       STORY_BACK, STORY_STAT, STORY_DASH, STORY_TURN, STORY_LINE, STORY_SELF, STORY_STOP };
+       STORY_BACK, STORY_STAT, STORY_DASH, STORY_TURN, STORY_LINE, STORY_SELF, STORY_STOP,
+       STORY_WEST };
+static int fold_story_stop(void) {
+    return fd_state.story==STORY_STOP || fd_state.story==STORY_WEST;
+}
 static int fold_story_self(void) {
-    return fd_state.story==STORY_SELF || fd_state.story==STORY_STOP;
+    return fd_state.story==STORY_SELF || fold_story_stop();
 }
 static int fold_story_turn(void) {
     return fd_state.story==STORY_TURN || fd_state.story==STORY_LINE || fold_story_self();
@@ -94,7 +98,8 @@ static int fold_story_marker(int dir, const char *bytes) {
              !memcmp(bytes,"warn2",5) ? STORY_WARN : !memcmp(bytes,"back2",5) ? STORY_BACK :
              !memcmp(bytes,"stat2",5) ? STORY_STAT : !memcmp(bytes,"dash2",5) ? STORY_DASH :
              !memcmp(bytes,"turn2",5) ? STORY_TURN : !memcmp(bytes,"line2",5) ? STORY_LINE :
-             !memcmp(bytes,"self2",5) ? STORY_SELF : !memcmp(bytes,"stop2",5) ? STORY_STOP : 0;
+             !memcmp(bytes,"self2",5) ? STORY_SELF : !memcmp(bytes,"stop2",5) ? STORY_STOP :
+             !memcmp(bytes,"west2",5) ? STORY_WEST : 0;
     if (!mode || !fold_story_lab()) return 0;
     struct stat st;
     const char *conflicts[]={"fold-drive.csv","fold-drive.result","fold-drive.result.tmp",
@@ -528,8 +533,9 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
         if (!fold_story_turn()) story.packet=pad.packet_number;
         else if (!fold_story_packet(&pad)) {fold_drive_fail("story-pad-change");return;}
 #if defined(__ANDROID__)
-        if (s->story==STORY_STOP)
-            __android_log_print(ANDROID_LOG_INFO,"FoldDrive","stop2 request accepted");
+        if (fold_story_stop())
+            __android_log_print(ANDROID_LOG_INFO,"FoldDrive","%s request accepted",
+                                s->story==STORY_WEST ? "west2" : "stop2");
 #endif
         s->start=now;
         s->deadline=now+145000;

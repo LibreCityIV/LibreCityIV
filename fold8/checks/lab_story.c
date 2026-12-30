@@ -68,12 +68,14 @@ enum { STRAIGHT, ARC, WIDE_ARC, WRONG_WAY, NO_AXIS, OBSTACLE, FORWARD, NO_TURN,
        AREA_STALE_THREAD, AREA_SECOND_THREAD, AREA_RIDER, AREA_FOREIGN, AREA_MATRIX,
        AREA_BAD_RESULT, AREA_INCONSISTENT,
        BRAKE_REPEAT, BRAKE_FORWARD, BRAKE_HEIGHT, BRAKE_SPEED, BRAKE_AXIS,
-       WAIT_NOISE, WAIT_FORWARD, WAIT_F10, WAIT_CONTROL, WAIT_FRAME, WAIT_BUSY };
+       WAIT_NOISE, WAIT_FORWARD, WAIT_F10, WAIT_CONTROL, WAIT_FRAME, WAIT_BUSY,
+       WEST_OTHER, WEST_TWO, WEST_DRIFT };
 static unsigned self_test, self_hits, denied;
 static unsigned turn, reverse_polls, brake_polls, neutral_polls;
 static unsigned line_drive, straight_polls, probes;
 static const char *turn_marker(void) {
-    return self_test==STORY_STOP ? "stop2" : self_test ? "self2" : line_drive ? "line2" : "turn2";
+    return self_test==STORY_WEST ? "west2" : self_test==STORY_STOP ? "stop2" :
+           self_test ? "self2" : line_drive ? "line2" : "turn2";
 }
 static float start_x, start_y;
 static float bearing;
@@ -204,8 +206,8 @@ static void observe(const char *line) {
         assert(self_test && !departure && strstr(line,"ms=") && strstr(line,"frame="));
         if (strstr(line,"allow=0")) {
             ++denied;
-            if (turn==AREA_OTHER) assert(strstr(line,"seen=1 count=1 first_self=0"));
-            if (turn==AREA_TWO) assert(strstr(line,"seen=2 count=2 first_self=1"));
+            if (turn==AREA_OTHER || turn==WEST_OTHER) assert(strstr(line,"seen=1 count=1 first_self=0"));
+            if (turn==AREA_TWO || turn==WEST_TWO) assert(strstr(line,"seen=2 count=2 first_self=1"));
             if (turn==AREA_MISS) assert(strstr(line,"seen=0 count=-1"));
             if (turn==AREA_SKIP_SECOND) assert(strstr(line,"seen=1 count=2 first_self=1"));
             if (turn>=AREA_STALE_THREAD && turn<=AREA_BAD_RESULT) assert(strstr(line,"valid=0"));
@@ -313,8 +315,10 @@ void gta4_dispatch_ic_slow(CPU *c,uint32_t va,gta4_ic_slot_t *slot) {
 #endif
 
 static void area_query(CPU *c, uint32_t a, uint32_t ret) {
-    unsigned n=turn==AREA_TWO || turn==AREA_SKIP_SECOND ? 2 : 1;
-    uint32_t first=turn==AREA_OTHER ? AREA_EXTRA : VEHICLE;
+    /* A foreign hit only on the extra west2 arc, after a verified self hit. */
+    int late=sinf(bearing)<-.6f;
+    unsigned n=turn==AREA_TWO || turn==AREA_SKIP_SECOND || (late && turn==WEST_TWO) ? 2 : 1;
+    uint32_t first=turn==AREA_OTHER || (late && turn==WEST_OTHER) ? AREA_EXTRA : VEHICLE;
     /* A synthetic radius, never a claim about the actual taxi bounds. */
     float radius=2.90f;
 #ifdef PROBE_STORY
@@ -513,6 +517,7 @@ void dispatch(CPU *c,uint32_t va) {
         assert(!rd32(a+24) && rd32(a+28)==1 && rd32(a+32)==1 && !rd32(a+36) && !rd32(a+40));
         ++probes;
         if (self_test) {
+            if (self_test==STORY_WEST) assert(sinf(bearing)>-.80f);
             area_query(c,a,ret);
             if (turn==AREA_BAD_RESULT && rd32(ret)) wr32(ret,2);
             if (turn==AREA_INCONSISTENT) wr32(ret,0);
@@ -549,6 +554,12 @@ void dispatch(CPU *c,uint32_t va) {
                 assert(reverse_polls && brake_polls && neutral_polls && !story.held && velocity<.5f);
                 assert(probes==straight_polls+reverse_polls && !!straight_polls==line_drive);
                 assert(sinf(bearing)<-.25f && cosf(bearing)<0 && story.turn.path<=15.f);
+                if (self_test==STORY_WEST) {
+                    assert(sinf(bearing)<=-.80f && story.turn.path>12.f);
+                    if (back==BACK_OK)
+                        printf("west2 handoff x=%.3f y=%.3f path=%.2f probes=%u self=%u\n",
+                               sinf(bearing),cosf(bearing),story.turn.path,probes,self_hits);
+                }
             }
             if (change) assert(now_ms-selected>=5700 && story.warn.approach==31 &&
                                story.warn.successor==rider && story.rider==actor());
@@ -894,6 +905,7 @@ static void reverse_arc(void) {
         if (turn==TURN_EARLY) wr32(FAILED_STAT,4);
     } else if (p.right_trigger) {
         assert(reverse_polls && !p.left_trigger && p.right_trigger==255 && velocity>=.5f);
+        if (self_test==STORY_WEST) assert(sinf(bearing)<=-.80f);
         ++brake_polls;
         if (turn==BRAKE_F10) {
             /* MainActivity clears a physical P1 instead of unplugging it. */
@@ -908,6 +920,7 @@ static void reverse_arc(void) {
         if (brake_polls) {
             ++neutral_polls;
             if (turn==DRIFT) velocity=.75f;
+            if (turn==WEST_DRIFT) bearing=3.14159265f+asinf(.79f);
         }
     }
     wrf32(MATRIX+0x10,turn==NO_AXIS ? NAN : sinf(bearing));
@@ -1244,7 +1257,8 @@ static void attempt(enum trial_story mode, const char *result) {
     assert(f && fputs(mode==APPROACH ? "near2" : turn ? turn_marker() : dash ? "dash2" : back ? "back2" : warning ? "warn2" : fast ? "fast2" : phone ? "pick2" : mode>=DROP ? "drop2" :
                       mode>=RIDE ? "ride2" : "call2",f)>=0 && !fclose(f));
     int repeat=(turn>=BRAKE_REPEAT && turn<=WAIT_BUSY) ||
-               (self_test==STORY_STOP && (turn==ARC || turn==WIDE_ARC));
+               (self_test==STORY_STOP && (turn==ARC || turn==WIDE_ARC)) ||
+               (self_test==STORY_WEST && turn==ARC);
     for (now_ms=300;now_ms<275000 && !fold_trip.done;now_ms+=100) {
         ++frames;
         world();
@@ -1446,7 +1460,7 @@ static void witness(unsigned test, const char *result) {
 }
 
 static void reject(void) {
-    const char *markers[]={"call2","back2","dash2","turn2","line2","self2","stop2"};
+    const char *markers[]={"call2","back2","dash2","turn2","line2","self2","stop2","west2"};
     for (unsigned i=0;i<sizeof(markers)/sizeof(*markers);i++) {
         FILE *f=fopen("fold-drive","w");
         assert(f && fputs(markers[i],f)>=0 && !fclose(f));
@@ -1715,6 +1729,24 @@ int main(void) {
     turn=AREA_MISS;attempt(DROP,"FAIL turn-blocked\n");
     turn=AREA_SKIP_SECOND;attempt(DROP,"FAIL turn-blocked\n");
     turn=ARC;
+    back=BOTH_DROP;attempt(DROP,"FAIL cab-script\n");
+    back=FAILED;attempt(DROP,"FAIL stats-changed\n");
+    back=NO_WIN;attempt(DROP,"FAIL back-no-pass\n");
+    self_test=STORY_WEST;
+    back=BACK_OK;
+    turn=ARC;attempt(DROP,"OK Roman2 passed 253=2 254=3 ");
+    turn=WIDE_ARC;attempt(DROP,"OK Roman2 passed 253=2 254=3 ");
+    turn=LONG_ARC;attempt(DROP,"FAIL turn-motion\n");
+    for (turn=WEST_OTHER;turn<=WEST_TWO;turn++) {
+        attempt(DROP,"FAIL turn-blocked\n");
+        assert(self_hits && denied==1 && !brake_polls);
+    }
+    turn=WEST_DRIFT;attempt(DROP,"FAIL turn-stop\n");
+    turn=AREA_MISS;attempt(DROP,"FAIL turn-blocked\n");
+    turn=TURN_GOAL;attempt(DROP,"FAIL back-changed\n");
+    turn=BRAKE_F10;attempt(DROP,"FAIL story-pad-change\n");
+    turn=WAIT_BUSY;attempt(DROP,"FAIL story-gap\n");
+    turn=WIDE_ARC;
     back=BOTH_DROP;attempt(DROP,"FAIL cab-script\n");
     back=FAILED;attempt(DROP,"FAIL stats-changed\n");
     back=NO_WIN;attempt(DROP,"FAIL back-no-pass\n");
