@@ -20,6 +20,8 @@ Staging changes to the team helper, native comparison tools or Front-Order reade
 | Rain rendering and footstep ripples | `python3 -B fold8/checks/rain_paths_test.py` and `python3 -B fold8/checks/iv_ripple_draw_test.py` |
 | CE files and archive validation | `python3 -B fold8/checks/assets_test.py` and `python3 -B fold8/checks/ce_test.py` |
 | Can we identify four shadow passes? | `python3 -B fold8/checks/scene_passes_test.py` |
+| Can queue state predict the next reader? | Run `python3 -B fold8/checks/rage_lists.py --exe "$CE"` with the local CE executable, pefile and Unicorn. [Limits](../STATUS.md#r4-list-future) |
+| Could a later draw read a particular attachment? | [Graph reader](render_graph.py) with `--nv8 "$NV8" --lifetime DRAW SLOT "$FRAME"`. Use one completed FoldInputs frame, colour slots 0–3 or depth slot 4. A possible reader can outlive the frame. |
 | Can a queued sprite use a fresh copy after Present? | [Front-Order replay](#front-order) and `python3 -B fold8/checks/copy_order_test.py` |
 | Is the frame complete and comparable? | `python3 -B fold8/checks/frame_diff_test.py` |
 | Can core code stay independent? | `python3 -B tools/audit/boundaries.py --check-core` |

@@ -4,6 +4,22 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="r4-list-future"></a>
+## 30 December 2026 · Empty sprite banks do not close a texture lifetime
+
+**Host decision.** Preserve PS11. In the [CE list test](checks/rage_lists.py) from RAGE `7070ef3`, two banks × two DrawScene modes × 13 continuations start with empty banks and the same write. A subsequent request can bind a new version after a scene, or the prior version without that scene, with an invalid scene, before the next write or via a direct viewport call. Reusing the same tick can leave an earlier request active. Camera selection happens at execution. The CPU examples use synthetic state and stubbed GPU operations. [One observed reader](#r4-front-replay) confirms the frame crossing only.
+
+Both banks rejected admission 129 into a ring of 128, yet END extended the prior tail. The scene callback appeared under a G-buffer marker with the expected state and serial. Verify successful admission, publication epoch and command bounds before assigning cost to a phase.
+
+**Coverage.** With the actual program signatures, shifting the synthetic full quad one pixel left 256 of 65,536 pixels unchanged despite the expected primitive count. Rechecked Graphics `f514575` in `09c03c6` on ten archived High frames from r4gate08–12 and 16. Eight resolved two additional full-size depth views each, two remained unsupported at a texture lock. In frame 2582 after draw 2960, the [lifetime reader](checks/render_graph.py) counted 37 later draws, 14 active slots with another known parent and 12 active slots of unknown identity. Reacquisition proves a parent through its actual getter. A native token alone cannot do so. Last use, complete coverage and the next frame remain open.
+
+<a id="r4-call-scope"></a>
+## 30 December 2026 · Separate the whole contact search from visibility preparation
+
+Recounted the [six 251 Hz High profiles](#lab-surface-data) against matching libraries, excluding reported unwind errors. Of 17,059 samples in `01199040`, 7,011 included `01153270`, 3,629 included `011A8E40` and 6,419 included neither. No overlap or child outside this parent. The two children represented 60.2–63.8% of the parent across runs and an estimated 1.24–1.52 ms per display. Compare their joint share and absolute cost, the remaining parent and the whole process on the [two trained USE builds](#lab-lift-use). Preserve display tails and check for changed stack coverage or inlining.
+
+In the same profiles `01476CA0` had 27,642 samples. Only 3,705 included the mask `01475E40` (about 0.482 ms per display), 2,062 with `01475CB0`, 897 with `01475D70` and 746 with neither. Checked direct calls in both signed USE builds. The paths through `01479400` and `01479260` each reached the separate 320-byte mask body, with a call to each 644-byte helper. These stacks leave repetition and sharing between visibility phases unproven.
+
 <a id="lab-return-self"></a>
 ## 30 December 2026 · The rear probe detected the taxi itself
 
