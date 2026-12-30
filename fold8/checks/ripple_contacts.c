@@ -2,6 +2,7 @@
  * particle allocation, rendering and replay, leaving IV to build the stack. */
 #include "cpu.h"
 #include "iv_ripples.h"
+#include "iv_street_splash.h"
 #include "ce_ripple_edge.h"
 #include "ripple_trial.h"
 #include <assert.h>
@@ -20,6 +21,7 @@ static uint32_t emitter = 0x30000;
 #ifdef GTA4_PASS953
 _Thread_local RippleTrial gta4_ripple_trial;
 static int preview, dry_sole, stock_wheels;
+static float passing_speed, road_wet;
 RippleBounds gta4_ce_ripple_edge(CPU *c,uint32_t now,float x,float y,float z,float sx,float sy) {
     assert(!enabled && c==&cpu && now==123 && x==-4 && y==22 && z==3);
     assert(sx==-.75f && sy==0);
@@ -55,6 +57,11 @@ void L_00E057C0(CPU *c) { c->eax = 0x31000; c->esp += 4; }
 void gta4_dispatch_ic_slow(CPU *c, uint32_t target, gta4_ic_slot_t *slot) {
     (void)target; (void)slot;
     c->eax = rd32(c->esp + 4);
+#ifdef GTA4_PASS953
+    if (rd32(c->esp) == 0x015E45DF || rd32(c->esp) == 0x015E4C77) {
+        wrf32(c->eax, 0); wrf32(c->eax+4, passing_speed); wrf32(c->eax+8, 0);
+    }
+#endif
     c->esp += 8;
 }
 #define STUB(name, bytes) void name(CPU *c) { c->esp += 4 + bytes; }
@@ -82,6 +89,12 @@ static void run(void (*caller)(CPU *), uint32_t hash, int expected) {
     wr32(RULE + (foot ? 0x64 : args == 7 ? 0x3c : 0x2c), hash);
     cpu.esp = 0x10000;
     for (unsigned i = 4; i < args; ++i) push32(&cpu, 0);
+#ifdef GTA4_PASS953
+    if (!foot) {
+        wrf32(cpu.esp, 1);
+        wrf32(cpu.esp+4, road_wet);
+    }
+#endif
     push32(&cpu, foot ? FOOT : RULE);
     push32(&cpu, puddle ? hash : foot ? 5 : 0);
     push32(&cpu, foot ? (puddle ? WATER : RULE) : CAR);
@@ -92,6 +105,54 @@ static void run(void (*caller)(CPU *), uint32_t hash, int expected) {
     int native_fx = !puddle || rd32(WATER + 0x64);
     assert(cpu.esp == 0x10000 && recorded == (native_fx && emitter) && contacts == expected);
 }
+
+#ifdef GTA4_PASS953
+enum { ROAD = 0xE82A4583u, WATER_FX = 0xB6D8885Au };
+
+static int passing(uint32_t car, uint32_t effect, float x, float z, uint32_t poll) {
+    assert(!gta4_street_splash(car, 120, x, 22, z));
+    /* Repeated wheel updates during one frame must collapse to one hit. */
+    for (unsigned i = 0; i < 2; ++i)
+        run(effect == WATER_FX ? L_015E4830 : L_015E41D0, effect, 0);
+    if (!poll) assert(!gta4_street_splash(0, 125, 0, 0, 0));
+    int hit = gta4_street_splash(car, poll ? poll : 140, x, 22, z);
+    assert(!gta4_street_splash(car, 150, x, 22, z));
+    gta4_street_splash(0, 0, 0, 0, 0);
+    return hit;
+}
+
+static void witness(void) {
+    wrf32(0x1978790, 1.f/12); wrf32(0x19787a4, 1.f/8);
+    wr32(0x1978fa0, 0x80000000);
+    /* Body centre at x=6.2, wheel at 7, near pavement at 8.5. */
+    wrf32(0x2a030, 6.2f); wrf32(0x2a034, 22);
+    wrf32(WHEEL+0xc8, 1); wrf32(WHEEL+0x114, 10);
+    passing_speed = 10; road_wet = 1;
+    assert(passing(CAR, ROAD, 8.5f, 4, 140));
+    assert(!passing(CAR+256, ROAD, 8.5f, 4, 140));
+    assert(!passing(CAR, ROAD, 6, 4, 140));
+    assert(!passing(CAR, ROAD, 10, 4, 140));
+    assert(!passing(CAR, ROAD, 8.5f, 7, 140));
+    assert(!passing(CAR, ROAD, 8.5f, 4, 244)); /* expired */
+    assert(!passing(CAR, ROAD, 8.5f, 4, 0));   /* cancelled */
+    assert(!passing(CAR, 0x4F03554F, 8.5f, 4, 140));
+    assert(!passing(CAR, 0x3F751CDB, 8.5f, 4, 140));
+    wr8(0x01B6923C, 1);
+    assert(!passing(CAR, ROAD, 8.5f, 4, 140));
+    wr8(0x01B6923C, 0);
+    passing_speed = 1;
+    assert(!passing(CAR, ROAD, 8.5f, 4, 140));
+    passing_speed = -8;
+    road_wet = .1f;
+    assert(!passing(CAR, ROAD, 8.5f, 4, 140));
+    road_wet = 1;
+    assert(passing(CAR, ROAD, 8.5f, 4, 140));
+    for (unsigned m = 96; m <= 98; m++) {
+        wr32(WHEEL+0xd8, m);
+        assert(passing(CAR, WATER_FX, 8.5f, 4, 140) == (m != 98));
+    }
+}
+#endif
 
 int main(void) {
     g_gta4_mem_base = calloc(1, 0x2200000);
@@ -197,6 +258,7 @@ int main(void) {
     run(L_015E4830, 0xE82A4583, 0);
 #ifdef GTA4_PASS953
     assert(stock_wheels == 5 && preview == 2);
+    witness();
 #endif
     wrf32(WHEEL + 0x90, NAN);
     run(L_015E4830, 0xB6D8885A, 0);
