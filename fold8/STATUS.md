@@ -76,6 +76,16 @@ Across four cascades, 35,820 of 39,266 submissions and 11,966,721 of 14,318,319 
 
 Summing vertex count × stride per draw gives 19.4–32.4 MB on the roads and 54.7–58.6 MB at dusk, against 5.65–9.55 and 17.81–19.09 MB at 12 bytes per position. Counting each within-frame buffer pair, declaration, stride and size tuple once gives 1.83–2.59 and 5.47–5.77 MB of XYZ before remapping. These are nominal spans. Buffer generations, actual referenced positions, declaration types, fetch traffic and time saved are still unknown. Count exact bytes beside the existing conservative [shadow observations](#lab-mask-light) in two costly views. Reject misses and unknown layouts. A permanent second mesh cache needs evidence of reuse, bounded memory and a gain after setup and invalidation.
 
+<a id="lab-turn-replay"></a>
+## 30 December 2026 · Compare the turn separately and retain the original lighting path
+
+Replay of [three completed or stopped drives](#lab-repeat-high), [both road traces](#lab-road-passes) and earlier High captures. No new phone work.
+
+* **Peak vs average.** Benchmarks found 12.51/12.50 GPU Mcycles per Present in the two High windows containing the third Y=124 crossing, 11.67/11.79 on the fourth. At reduced resolution the third came at +740.55 s, before the earlier scene's dusk transition. The two High crossings came after +820 s. Stops lasted 10.4/5.3/0 s for High/low/High. The fourth approaches differed by up to 44% in draws. Keep both visits for stress testing. Compare resolutions only on matched motion and light. The crossing alone cannot establish equal work.
+* **Memory.** Performance confirmed +30.45 MiB swap near +291 s in `r3low21`, before charging. A further +17.99 MiB and 628 major faults near +332 s coincided with changing power and background load. Core reconstructed both 50 ms display intervals in polling windows starting at +137.6 and +474.2 s, outside that spike. Conversely the hot `r3low04` window near +811 s had 11.02 Mcycles and zero major faults. Check [upload copies](#lab-surface-data) for memory headroom and hitches. Do not expect this to explain the peak.
+* **Daylight.** Graphics identified the expensive group as PS1 through the draw before PS20. Eight road frames contained 83–107 commands including local lights, sky and 20–21 water draws. Stencil belonged to a different target. In [four older road captures](evidence/post-frames.csv) the candidate black albedo and zero material red covered 10.45% of pixels, 9.94% in full 8×8 groups using the saved planes. 9.90% of the image already fit whole groups at depth 1. The red zero mask changed for 21,469 pixels in one frame between MRT and tone, none under black albedo. These snapshots cannot prove the intervening shader inputs or finite arithmetic. Do not add a branch for this footprint. Keep the range check separate.
+* **Render.** Runtime found 1,965 of 4,844 sampled `00DB6180` stacks in `r3corelive02` already inside DXVK. Removing a repeated index binding with 14 free queue words changed when the draw was sent. A guarded alternative grew 1,648 → 3,136 bytes and changed 719 → 684 instructions on an empty queue but 738 → 768 at that boundary. Keep current submission semantics.
+
 <a id="lab-ret-esp"></a>
 ## 30 December 2026 · Commit ESP before a caller can touch guest memory again
 
