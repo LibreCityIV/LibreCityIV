@@ -29,22 +29,34 @@ int gta4_pass953_wet(uint32_t vehicle, float x, float y, float z);
 static pthread_mutex_t splash_lock = PTHREAD_MUTEX_INITIALIZER;
 static uint32_t watched;
 static struct {
-    uint32_t armed, hit;
-    float x, y, z;
-    int pending;
+    uint32_t armed, observed;
+    float x, y, z, target[3];
+    int pending, anticipate, warned;
 } splash;
 
-int gta4_street_splash(uint32_t vehicle, uint32_t ms, float x, float y, float z) {
+int gta4_street_pass(uint32_t vehicle, uint32_t ms, float x, float y, float z, float glance[3]) {
     if (!isfinite(x) || !isfinite(y) || !isfinite(z)) vehicle = 0;
     pthread_mutex_lock(&splash_lock);
-    int hit = vehicle && vehicle == __atomic_load_n(&watched, __ATOMIC_RELAXED) &&
-              splash.pending && ms - splash.hit <= 120;
+    int same = vehicle && vehicle == __atomic_load_n(&watched, __ATOMIC_RELAXED);
+    int event = same && ms - splash.observed <= 120 ? splash.pending : 0;
+    if (!same) splash.warned = 0;
+    if (event == GTA4_STREET_APPROACH) {
+        if (glance) {
+            memcpy(glance, splash.target, sizeof(splash.target));
+            splash.warned = 1;
+        } else event = 0;
+    }
+    splash.anticipate = glance && !splash.warned;
     splash.pending = 0;
     splash.armed = ms;
     splash.x = x; splash.y = y; splash.z = z;
-    __atomic_store_n(&watched, hit ? 0 : vehicle, __ATOMIC_RELEASE);
+    __atomic_store_n(&watched, event == GTA4_STREET_SPLASH ? 0 : vehicle, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&splash_lock);
-    return hit;
+    return event;
+}
+
+int gta4_street_splash(uint32_t vehicle, uint32_t ms, float x, float y, float z) {
+    return gta4_street_pass(vehicle, ms, x, y, z, NULL);
 }
 
 static void near_splash(CPU *c, uint32_t matrix, uint32_t effect) {
@@ -58,7 +70,8 @@ static void near_splash(CPU *c, uint32_t matrix, uint32_t effect) {
     /* Replay carries normalized speed, load/friction and local wetness.
      * A slowly rolling tyre can produce the same event as a fast pass. */
     float speed = rdf32(c->esp+0x14), wet = rdf32(c->esp+0x1c);
-    if (!(speed <= 1 && speed * (effect == WHEEL_DISP_HARD_W ? 12 : 8) >= 5 &&
+    float mps = speed * (effect == WHEEL_DISP_HARD_W ? 12 : 8);
+    if (!(speed <= 1 && mps >= 5 &&
           wet >= .25f && wet <= 1 && rdf32(c->esp+0x18) > 0)) return;
     uint32_t body = rd32(car+0x20), ms = rd32(GVA(0x01B035B4u));
     if (!body) return;
@@ -66,15 +79,37 @@ static void near_splash(CPU *c, uint32_t matrix, uint32_t effect) {
     /* A sliding tyre rotates the emitter toward its travel direction.
      * The car's right axis still separates the two pavements. */
     float ax = rdf32(body), ay = rdf32(body+4);
-    float side = ax*(x-rdf32(body+0x30)) + ay*(y-rdf32(body+0x34));
+    float wx = x-rdf32(body+0x30), wy = y-rdf32(body+0x34);
+    float side = ax*wx + ay*wy;
 
     pthread_mutex_lock(&splash_lock);
     float dx = splash.x-x, dy = splash.y-y, dz = splash.z-z;
     if (car == __atomic_load_n(&watched, __ATOMIC_RELAXED) && ms-splash.armed <= 120 &&
-        dx*dx + dy*dy <= 2.2f*2.2f && fabsf(dz) <= 1.4f &&
-        fabsf(side) > .25f && side*(ax*dx + ay*dy) > 0) {
-        splash.hit = ms;
-        splash.pending = 1;
+        fabsf(dz) <= 1.4f && fabsf(side) > .25f && side*(ax*dx + ay*dy) > 0) {
+        if (dx*dx + dy*dy <= 2.2f*2.2f) {
+            splash.observed = ms;
+            splash.pending = GTA4_STREET_SPLASH;
+        } else if (splash.anticipate && !splash.pending) {
+            /* The car overtakes from behind. Give IV's head turn 300 ms
+             * to blend in. CE points the friction effect backwards. */
+            float sign = effect == WHEEL_DISP_HARD_W ? 1 : -1;
+            float vx = sign*rdf32(matrix+0x10), vy = sign*rdf32(matrix+0x14);
+            float along = dx*vx + dy*vy;
+            float left = fmaxf(0, along - .30f*mps);
+            float rx = dx-along*vx, ry = dy-along*vy;
+            /* Leading wheel only. Reject tracks that cross the walker
+             * or miss the near side of the original contact radius. */
+            if (wx*vx + wy*vy > .25f && along > 0 && side*(ax*rx + ay*ry) > 0 &&
+                left*left + rx*rx + ry*ry <= 2.2f*2.2f) {
+                /* One walking stride ahead on the wet track, low on
+                 * the passing door rather than up at the driver. */
+                splash.target[0] = x + (along+1)*vx;
+                splash.target[1] = y + (along+1)*vy;
+                splash.target[2] = z + .35f;
+                splash.observed = ms;
+                splash.pending = GTA4_STREET_APPROACH;
+            }
+        }
     }
     pthread_mutex_unlock(&splash_lock);
 }

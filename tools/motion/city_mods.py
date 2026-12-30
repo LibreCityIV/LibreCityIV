@@ -28,13 +28,16 @@ INDICES = {
 LAYERS = ("vanilla", "enhanced", "experimental", "remake")
 SETTINGS = "plugins/GTAIV.EFLC.FusionFix.cfg"
 # One byte in a private copy of FF2. Pin the resulting IV + VF index too.
-# FXAA is the cheaper FF alternative to the SMAA setting in profile 1.
+# Inverse controls remove one enabled FF2 setting. Keep Bloom on.
 EFFECTS = {
     "smaa": ("Antialiasing", "2", "4a9908e41384c5aaeafdaa3b39481a6198ec4b8675cb16a15fb3044e21b9ddf9"),
     "fxaa": ("Antialiasing", "1", "1df3e9301a065943df4ad9209e82eafb78ecbf24611838dd8286eb0e523e13ca"),
     "fog": ("VolumetricFog", "1", "caec2a469bdae511a6fd7bb2bad0b45a05753a7e876e204d990cd28e306b5bd5"),
     "sun": ("SunShafts", "1", "a1e3b433fa0f278e2d63fedcff69f0c6a3e5f76d27821fc960e32a13afc8b2c5"),
     "ao": ("AmbientOcclusion", "1", "3554e2a9fd2e1147ff8b1a727bc5a900d9442f5a8550bb68e95a94f2f10a2386"),
+    "notone": ("ToneMapping", "0", "5621664311605f068c8b3cd96af3b647f57f6e8e79684383eb28c07568249bb2"),
+    "sharp": ("ShadowFilter", "0", "c3d77288475120eaa3ec8ecd40df6f765d725186cada1ce1a2982afe8afb7d9d"),
+    "chss": ("ShadowFilter", "2", "e98629f7a6e93c33c0c0feb57b4c2b72a8273b6948a6917ae5d08d2d617e2629"),
 }
 
 
@@ -77,9 +80,10 @@ def check_profile(pack, effect=None):
 
 def single_effect(raw, effect):
     key, value, _ = EFFECTS[effect]
-    pattern = rb"(?m)^(%s=[ ]*)0(?=\r?$)" % key.encode("ascii")
+    original = b"1" if key in ("ToneMapping", "ShadowFilter") else b"0"
+    pattern = rb"(?m)^(%s=[ ]*)%s(?=\r?$)" % (key.encode("ascii"), original)
     changed, count = re.subn(pattern, lambda m: m[1]+value.encode("ascii"), raw)
-    require(count == 1, "expected exactly one disabled FF2 setting")
+    require(count == 1, "expected exactly one original FF2 setting")
     return changed
 
 
@@ -202,13 +206,23 @@ def check_renderer(log, opened, effect=None):
     samples = [dict(pair.split("=", 1) for pair in line.split("[FF512] ", 1)[1].split() if "=" in pair)
                for line in log.splitlines() if "[FF512] post=" in line]
     require(samples and all(row.get("failed") == "0" for row in samples), "FF post pass failed or not measured")
-    # These settings are common to FF2 and all single-effect comparisons.
-    # Initial camera state during loading differs from the street.
-    require(any(int(row["post"]) > 1 and int(row["depth"]) > 1 and
-                math.isfinite(float(row["clip"])) and float(row["clip"]) > 0 and
-                math.isfinite(float(row["ratio"])) and float(row["ratio"]) > 1 and
-                all(float(row[k]) == 1 for k in ("tone", "unclamp", "filter", "tree"))
-                for row in samples), "no verified FF lighting constants on the device")
+    # c217.zw are linked in FF. c218.xy alone cannot distinguish
+    # sharp from CHSS when the game shadow quality is below Very High.
+    # Ignore the frontend but reject stale settings at the last sample.
+    last = samples[-1]
+    tone = int(effect != "notone")
+    sharp = effect in ("sharp", "chss")
+    require(int(last["post"]) > 1 and int(last["depth"]) > 1 and
+            math.isfinite(float(last["clip"])) and float(last["clip"]) > 0 and
+            math.isfinite(float(last["ratio"])) and float(last["ratio"]) > 1 and
+            float(last["tone"]) == tone and float(last["softness"]) == (1.5 if sharp else 3) and
+            all(float(last[k]) == 1 for k in ("unclamp", "filter", "tree")),
+            "no verified FF lighting constants on the device")
+    if sharp or not tone or any(k in last for k in ("no_shift", "bias", "chss")):
+        require(float(last.get("no_shift", "nan")) == tone and
+                float(last.get("bias", "nan")) == (5 if sharp else 8) and
+                float(last.get("chss", "nan")) == int(effect == "chss"),
+                "FF tone or shadow constants do not match the selected variant")
     if effect or "volume" in samples[-1]:
         require(effect is None or effect in EFFECTS, "unknown FF setting")
         # A late sample must show actual pass executions, including a depth
@@ -219,7 +233,6 @@ def check_renderer(log, opened, effect=None):
         expected = {"AA": {"smaa": 2, "fxaa": 1}.get(effect, 0), "AO": int(effect == "ao"),
                     "fog": int(effect == "fog"), "shafts": int(effect == "sun")}
         require(all(values.get(k) == str(v) for k, v in expected.items()), "FF setup differs from pack")
-        last = samples[-1]
         require(int(last["post"]) > 1 and int(last["depth"]) > 1 and
                 float(last.get("volume", "nan")) == expected["fog"], "wrong FF fog switch on device")
         for field, switch in (("aa", "AA"), ("ao", "AO"), ("rays", "shafts")):
@@ -286,7 +299,7 @@ def main():
     parser.add_argument("--supplement", type=Path, help="unmodified VF 2.5 interior tables under update/")
     parser.add_argument("--tier", choices=("data", "shaders"), default="data")
     parser.add_argument("--provider", choices=("both", "ff", "vf", "iv27"), default="both")
-    parser.add_argument("--effect", choices=EFFECTS, help="restore just one FF effect in a new private pack")
+    parser.add_argument("--effect", choices=EFFECTS, help="change one FF setting in a new private pack")
     parser.add_argument("--verify", action="store_true", help="rehash an existing pack without writing")
     a = parser.parse_args()
     try:

@@ -130,7 +130,10 @@ void __wrap_L_0147FBF0(CPU *c) {
     if (!reflection_mode) goto report_reflection;
 #endif
     pthread_mutex_lock(&surface_lock);
-    if (mission_active() || !(wet >= 0 && wet <= 1 && strength > 0 && strength <= 1)
+    /* FADE ends with IV's wet pass. Carrying its history across a dry
+     * preset change would bring the old storm back on the next shower. */
+    if (mission_active() || (reflection_mode == GTA4_WET_FADE && wet <= .1f)
+            || !(wet >= 0 && wet <= 1 && strength > 0 && strength <= 1)
             || *out != (double)(wet * strength)) {
         surface.valid = 0;
     } else {
@@ -138,8 +141,7 @@ void __wrap_L_0147FBF0(CPU *c) {
         if (reflection_mode == GTA4_WET_FADE) {
             /* A bright residual would pop when IV switches the pass off.
              * Fade only the extra light over the last .4 -> .1 of rain. */
-            if (wet <= .1f) level = wet;
-            else if (wet < .4f) {
+            if (wet < .4f) {
                 float t = (wet - .1f) / .3f;
                 level = wet + (level - wet) * (t*t*(3 - 2*t));
             }

@@ -57,11 +57,12 @@ static bool ff_intercept_quad(IDirect3DDevice9 *dev) {
             const auto ps = frame + 1; // indexed relative to c209, depth
             fprintf(stderr, "[FF512] post=%u depth=%u failed=%u clip=%.6g ratio=%.6g "
                     "tone=%.6g softness=%.6g unclamp=%.6g filter=%.6g tree=%.6g night=%.6g "
-                    "volume=%.6g density=%.6g sunlight=%.6g sky=%u rays=%u aa=%u ao=%u deferred=%u\n",
+                    "volume=%.6g density=%.6g sunlight=%.6g sky=%u rays=%u aa=%u ao=%u deferred=%u "
+                    "no_shift=%.6g bias=%.6g chss=%.6g\n",
                     ff::post.draws, ff::post.copies, ff::post.failed, ps[0][3], ps[0][2], ps[8][2],
                     ps[9][0], ps[11][2], ps[12][0], ps[14][0], ps[14][3],
                     ps[1][1], ps[2][0], frame[0][0], ff::post.skies, ff::post.rays, ff::post.aa,
-                    ff::post.ambient, ff::post.ao.deferred);
+                    ff::post.ambient, ff::post.ao.deferred, ps[8][3], ps[9][1], ps[9][2]);
         }
     }
     return handled;
