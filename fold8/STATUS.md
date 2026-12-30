@@ -76,6 +76,13 @@ Across four cascades, 35,820 of 39,266 submissions and 11,966,721 of 14,318,319 
 
 Summing vertex count × stride per draw gives 19.4–32.4 MB on the roads and 54.7–58.6 MB at dusk, against 5.65–9.55 and 17.81–19.09 MB at 12 bytes per position. Counting each within-frame buffer pair, declaration, stride and size tuple once gives 1.83–2.59 and 5.47–5.77 MB of XYZ before remapping. These are nominal spans. Buffer generations, actual referenced positions, declaration types, fetch traffic and time saved are still unknown. Count exact bytes beside the existing conservative [shadow observations](#lab-mask-light) in two costly views. Reject misses and unknown layouts. A permanent second mesh cache needs evidence of reuse, bounded memory and a gain after setup and invalidation.
 
+<a id="lab-weight-compare"></a>
+## 30 December 2026 · Restore the CE unordered weight comparison
+
+Merged Runtime `6505561` in `0d1c348` after reproducing the original failure through the registered override. For [the issue identified upstream](https://github.com/haha2345/gta4-recomp/pull/9), a NaN sum or remaining budget sets the original COMISS flags for JBE. The native `<=` missed that case. Use `!(sum > remaining)` and leave ordinary arithmetic in its original order. The CE blend node allows 32 weights in total. The valid inputs checked do not justify another storage or dispatch mechanism.
+
+Runtime compared the original CE path to a separate Release ARM64 build with profile use, four rounding modes and both output values and write order. Mismatches fell from 2,048 to zero in 9,724 synthetic cases and from 12 to zero in 24 checks through the caller chain. Core's new registry probe failed on the previous source and passed with the change, including TSan. 74 quick checks, 767/770 extended and the native suite passed. Three private cases skipped. No phone run contains this change yet. Occurrence during play is unknown. Defer [short-list specialization](https://github.com/haha2345/gta4-recomp/pull/10) given the fraction of total work and the caller's dependence on mutable data.
+
 <a id="lab-power-channels"></a>
 ## 30 December 2026 · Direct power accounting on this Fold8
 
