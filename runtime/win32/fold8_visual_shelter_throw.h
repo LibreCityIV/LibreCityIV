@@ -217,16 +217,36 @@ static inline int fold_dukes_test(struct fold_drive_call *d, uint32_t ms, uint32
         }
         if (!fold_drive_vacant(d,x,y,site->z,1.8f,.75f)) return -1;
         fold_shelter_parts(ms,"test_before");
-        if (!fold_sign_spawn(d,p,hit.x+side*.50f,y,z-.035f)) return -1;
+        if (!fold_sign_spawn(d,p,hit.x+side*.50f,y,z-.035f)) {
+            /* Recheck only the private handle. Never retry CREATE. */
+            int owned=!d->failed && fold_sign_owned(d,p);
+            int body=owned ? !!FD(SIGN_BODY,p->handle) : -1;
+            PASS953_LOG("dukes_test ms=%u event=spawn_failed handle=%u object=%d "
+                        "owned=%d body=%d failed=%d",ms,p->handle,!!p->object,owned,body,d->failed);
+            return -1;
+        }
         fold_sign_unpin(d,p->handle);
+        if (d->failed) {
+            PASS953_LOG("dukes_test ms=%u event=unpin_failed handle=%u",ms,p->handle);
+            return -1;
+        }
         FD(SIGN_RECORD,p->handle,1);
-        if (d->failed || !fold_trip_readable(p->object,0x16c) ||
-            rd8(p->object+0x150) || fold_shelter_contact(p->object,obj)!=0) return -1;
+        int valid=fold_sign_object(p->handle)==p->object && fold_trip_readable(p->object,0x16c);
+        int recording=valid ? !!(rd8(p->object+0x118)&0x10) : -1;
+        int count=valid ? rd8(p->object+0x150) : -1;
+        if (d->failed || recording!=1 || count!=0) {
+            PASS953_LOG("dukes_test ms=%u event=record_failed handle=%u bit10=%d n=%d "
+                        "failed=%d",ms,p->handle,recording,count,d->failed);
+            return -1;
+        }
         /* IDE length .215 m, centre .035 above origin. Aim for the
          * same height over ~.39 m of free travel at either speed. */
         float speed=mode==4 ? 3.f : 6.f;
         FD(SIGN_VELOCITY,p->handle,FD_F(-side*speed),FD_F(0.f),FD_F(1.92f/speed));
-        if (d->failed) return -1;
+        if (d->failed) {
+            PASS953_LOG("dukes_test ms=%u event=velocity_failed handle=%u",ms,p->handle);
+            return -1;
+        }
         PASS953_LOG("dukes_test ms=%u event=launch speed=%.1f east=%d bay=-1 "
                     "part=%u tag=6512 x=%.4f",ms,speed,east,hit.part,hit.x);
         s->began=s->last=ms;
