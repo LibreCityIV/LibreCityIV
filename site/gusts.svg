@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="540" height="196" viewBox="0 0 540 196" role="img" aria-labelledby="name">
+<title id="name">Local wind shifts rain between street lamps</title>
+<defs>
+ <linearGradient id="sky" x2="0" y2="1">
+  <stop stop-color="#132237"/><stop offset=".58" stop-color="#39506a"/><stop offset="1" stop-color="#bb7964"/>
+ </linearGradient>
+ <radialGradient id="lamp"><stop stop-color="#ffce87" stop-opacity=".85"/><stop offset="1" stop-color="#ff9f45" stop-opacity="0"/></radialGradient>
+ <linearGradient id="beam" x2="0" y2="1"><stop stop-color="#ffbd6d" stop-opacity=".47"/><stop offset="1" stop-color="#ffbd6d" stop-opacity="0"/></linearGradient>
+ <pattern id="rooms" width="28" height="18" patternUnits="userSpaceOnUse"><path fill="#edb07b" d="M1 1h6v4H1zM10 1h5v4h-5zM19 11h5v3h-5z"/></pattern>
+ <pattern id="drops" width="56" height="64" patternUnits="userSpaceOnUse">
+  <path d="M5 5v15m15 17v21m15-56v7m9 10v17m-11 9v8m-23-23v5m42 10v18" stroke="#bae1f7" stroke-width="1.2"/>
+ </pattern>
+ <linearGradient id="edge"><stop stop-color="white"/><stop offset=".23" stop-color="white"/><stop offset=".39"/><stop offset=".76"/><stop offset=".95" stop-color="white"/></linearGradient>
+ <mask id="outer"><path fill="url(#edge)" d="M0 0h540v196H0z"/></mask>
+ <g id="post">
+  <path d="M0 182V57Q0 41 16 41h29" fill="none" stroke="#0a1823" stroke-width="5"/>
+  <path fill="url(#beam)" d="M29 43h19l43 135H-16z"/>
+  <circle cx="39" cy="43" r="44" fill="url(#lamp)"/><path d="M24 43h29l-4-7H29z" fill="#19222b"/>
+  <path d="M26 43h24" stroke="#fff1ce" stroke-width="3"/>
+ </g>
+</defs>
+<path fill="url(#sky)" d="M0 0h540v196H0z"/>
+<path fill="#22364c" d="M0 129h73V88h69v20h13V65h26V50h6V36h3v14h5v15h13v47h37V94h29v32h49V67h20V50h38v38h20V37h40v74h77v60H0Z"/>
+<path fill="url(#rooms)" opacity=".45" d="M88 94h48v54H88zM161 72h42v61h-42zM330 78h51v59h-51zM406 45h32v66h-32z"/>
+<path fill="#111f2e" d="M0 32h55v60h31v49h59v-21h52v29h49v-10h74v-31h63v27h41v-21h34V74h42V20h40v176H0Z"/>
+<path fill="url(#rooms)" opacity=".58" d="M0 46h50v83H0zM148 124h42v30h-42zM326 119h49v23h-49zM462 80h37v64h-37zM507 28h33v97h-33z"/>
+<path d="M0 0h540v183H0z" fill="url(#drops)" mask="url(#outer)" opacity=".39"/>
+<use href="#post" x="68"/><use href="#post" transform="translate(464 2) scale(-1 1)"/>
+<g fill="url(#drops)">
+ <path d="M66 0h67v168H66z" transform="skewX(8)" opacity=".37"/>
+ <path d="M123 -4h42v170h-42z" transform="skewX(21)" opacity=".49"/>
+ <path d="M174 -4h170v170H174z" transform="skewX(34)" opacity=".7"/>
+ <path d="M348 0h48v158h-48z" transform="skewX(14)" opacity=".48"/>
+ <path d="M391 0h57v158h-57z" transform="skewX(7)" opacity=".52"/>
+</g>
+<g fill="none" stroke="#84eacb" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+ <path d="M155 76c55-3 74-46 138-42l-12-7m12 7-10 10M192 88c50-13 72-54 161-20l-7-11m7 11-13 4M231 96c56-18 60-10 100 0s53 4 67-8"/>
+</g>
+<path d="M0 161h540v35H0z" fill="#14202d"/>
+<path d="M0 164h540m-498 14h122m237-3h102" stroke="#6993ab" opacity=".55"/>
+<path d="M17 169h148m-79 4h53m-92 10h126m-89 6h27m280-22h77m-66 5h64m-84 9h70m-23 6h39" stroke="#ffa959" opacity=".74" stroke-width="2"/>
+<path d="M210 172h93m6 11h30M180 190h162" stroke="#48607d"/>
+</svg>

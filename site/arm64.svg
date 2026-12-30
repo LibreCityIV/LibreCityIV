@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="540" height="164" viewBox="0 0 540 164" role="img" aria-labelledby="cpu">
+  <title id="cpu">CPU time in milliseconds per displayed frame, two pairs of drives</title>
+  <rect width="540" height="164" fill="#17283c" rx="12"/>
+  <g font-family="system-ui,sans-serif" font-weight="650">
+    <g fill="#cfdeef" font-size="18"><text x="24" y="33">ARM64  /  CPU</text><text x="514" y="33" text-anchor="end">ms</text></g>
+    <path d="M24 43H516" stroke="#384d63"/>
+    <g fill="#91a8c1">
+      <rect x="24" y="59" width="294.20" height="11" rx="3"/>
+      <rect x="24" y="113" width="291.24" height="11" rx="3"/>
+    </g>
+    <g fill="#6bdebc">
+      <rect x="24" y="76" width="263.24" height="11" rx="3"/>
+      <rect x="24" y="130" width="266.28" height="11" rx="3"/>
+    </g>
+    <g font-size="22" text-anchor="end" fill="#cfdeef">
+      <text x="516" y="81">73.55 → <tspan fill="#6bdebc">65.81</tspan></text>
+      <text x="516" y="135">72.81 → <tspan fill="#6bdebc">66.57</tspan></text>
+    </g>
+  </g>
+</svg>

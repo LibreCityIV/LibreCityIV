@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="540" height="164" viewBox="0 0 540 164" role="img" aria-labelledby="ps12">
+  <title id="ps12">Texture samples in one PS12 pass, from 25 to 3</title>
+  <rect width="540" height="164" fill="#17283c" rx="12"/>
+  <defs>
+    <pattern id="samples" x="24" width="16" height="16" patternUnits="userSpaceOnUse">
+      <rect width="12" height="16" rx="3" fill="#91a8c1"/>
+    </pattern>
+  </defs>
+  <g font-family="system-ui,sans-serif" font-weight="650">
+    <g font-size="18" fill="#cfdeef"><text x="24" y="33">PS12  /  GPU</text></g>
+    <path d="M24 43H516" stroke="#384d63"/>
+    <rect x="24" y="64" width="400" height="16" fill="url(#samples)"/>
+    <g fill="#6bdebc">
+      <rect x="24" y="118" width="12" height="16" rx="3"/>
+      <rect x="40" y="118" width="12" height="16" rx="3"/>
+      <rect x="56" y="118" width="12" height="16" rx="3"/>
+    </g>
+    <g font-size="28" text-anchor="end">
+      <text x="516" y="82" fill="#cfdeef">25</text>
+      <text x="516" y="136" fill="#6bdebc">3</text>
+    </g>
+  </g>
+</svg>

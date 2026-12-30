@@ -1,4 +1,6 @@
 """Run the public checks from a fresh clone. No network, compiler or game required."""
+import csv
+from html import escape
 import json
 from pathlib import Path
 import re
@@ -9,12 +11,51 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def check_overviews(*, sync=False):
+    """Keep the two short milestone summaries on Pages in sync with their READMEs."""
+    for source, target in (("README.md", "site/index.html"), ("docs/ru.md", "site/ru.html")):
+        text = (ROOT / source).read_text(encoding="utf-8")
+        page = ROOT / target
+        original = page.read_text(encoding="utf-8")
+        updated = original
+        for section in ("weather", "progress", "lab", "mods", "roadmap"):
+            anchor = f'<a id="{section}"></a>'
+            if anchor not in text:
+                sys.exit(f"Missing {section} in {source}")
+            summary = text.split(anchor, 1)[1].split('<a id="', 1)[0]
+            pattern = (r"^\| \*\*(.+?)\*\* \| (.+) \|$" if section == "roadmap"
+                       else r"^- \*\*(.+?)\*\* — (.+)$")
+            rows = re.findall(pattern, summary, re.M)
+            begin = updated.index(f'id="{section}"')
+            end = updated.index("</section>", begin)
+            block = updated[begin:end]
+            marker = r"<h3>[^<]+</h3><p>[^<]+</p>"
+            if not rows or len(rows) != len(re.findall(marker, block)):
+                sys.exit(f"Check the {section} entries in {source} and {target}")
+            if section == "mods":
+                intro = re.search(r"^## .+\n\n([^\n]+)\n\n- ", summary, re.M)
+                if not intro or not re.search(r"</h2>\s*<p>[^<]+</p>", block):
+                    sys.exit(f"Missing community mod introduction in {source} or {target}")
+                block = re.sub(r"(</h2>\s*<p>)[^<]+", lambda m: m[1] + escape(intro[1]), block, count=1)
+            items = iter(f"<h3>{escape(title)}</h3><p>{escape(body[0].upper() + body[1:])}</p>"
+                         for title, body in rows)
+            updated = updated[:begin] + re.sub(marker, lambda _: next(items), block) + updated[end:]
+        if original != updated:
+            if not sync:
+                sys.exit(f"Refresh {target} from {source}: python3 -B tools/check.py --sync-overview")
+            page.write_text(updated, encoding="utf-8")
+
+
 def check_public_links(tracked):
     # The catalog and Pages use absolute GitHub URLs. Check them against this clone.
     manifest = json.loads((ROOT / ".recomp.json").read_text(encoding="utf-8"))
-    html = (ROOT / "site/index.html").read_text(encoding="utf-8")
     links = [row["url"] for row in manifest["links"]]
-    links.extend(re.findall(r'(?:href|src)="([^"]+)"', html))
+    for name in sorted(tracked):
+        if not (name.startswith("site/") and name.endswith(".html")):
+            continue
+        page = ROOT / name
+        for url in re.findall(r'(?:href|src)="([^"]+)"', page.read_text(encoding="utf-8")):
+            links.append(page.name + url if url.startswith("#") else url)
     base = "https://github.com/LibreCityIV/LibreCityIV/blob/main/"
     for url in links:
         if url.startswith(base):
@@ -39,11 +80,29 @@ def check_site_charts(tracked):
             except ET.ParseError as error:
                 sys.exit(f"Invalid XML in {name}: {error}")
 
+    # The chart groups the two control bars, then the two ordered bars.
+    with (ROOT / "fold8/evidence/ordered-cpu.csv").open(encoding="utf-8") as file:
+        times = {row["run"]: float(row["process_cpu_ms_per_interval"])
+                 for row in csv.DictReader(file)}
+    cpu = images["site/arm64.svg"]
+    bars = [float(node.get("width")) for node in cpu.findall(".//{*}g/{*}rect")]
+    expected = [times[name] for name in ("quality01", "quality02", "ordered01", "ordered02")]
+    if bars != [round(ms * 4, 2) for ms in expected]:
+        sys.exit("Check the CPU bars against ordered-cpu.csv")
+    labels = ["".join(node.itertext()) for node in cpu.findall(".//{*}text")]
+    for before, after in zip(expected[:2], expected[2:]):
+        if f"{before:.2f} → {after:.2f}" not in labels:
+            sys.exit("Check the CPU chart labels against ordered-cpu.csv")
+        reduction = f"{100 * (1 - after / before):.1f}%"
+        for name, value in (("README.md", reduction), ("docs/ru.md", reduction.replace(".", ","))):
+            if value not in (ROOT / name).read_text(encoding="utf-8"):
+                sys.exit(f"Check the paired CPU reduction in {name}")
+
     evidence = (ROOT / "fold8/evidence/README.md").read_text(encoding="utf-8")
     rows = re.findall(r"^\| \[(long0[1-4])\][^|]*\| ([\d,.]+) s \|", evidence, re.M)
     if [run for run, _ in rows] != ["long01", "long02", "long03", "long04"]:
         sys.exit("Expected four measured drives in fold8/evidence/README.md")
-    page = (ROOT / "site/index.html").read_text(encoding="utf-8")
+    page = (ROOT / "site/results.html").read_text(encoding="utf-8")
     timers = re.findall(r'aria-controls="(long0[1-4])".*?--seconds:([\d.]+)".*?<b>(\d+:\d+)</b>', page)
     expected = []
     for run, value in rows:
@@ -138,6 +197,7 @@ def run(folder, *args):
 
 
 if __name__ == "__main__":
+    check_overviews(sync=sys.argv[1:] == ["--sync-overview"])
     check_tree()
     run("tools/audit", "boundaries.py", "--check-core")
     run("fold8/checks", "-m", "unittest", "cadence_test", "iv_save_test", "batch_perf_test",

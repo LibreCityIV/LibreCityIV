@@ -1,6 +1,6 @@
 # Mods and optional effects
 
-The [current IV campaign tests](../../RECOMP-PLAN.md#first) leave these switches off. Mod compatibility and new effects are deferred. [Motion & Physics](../evidence/motion.md) is a separate study on Mac.
+The [current IV campaign tests](../../RECOMP-PLAN.md#first) leave these switches off. The [earlier ARM64 mod builds](#community) used a separate configuration. [Motion & Physics](../evidence/motion.md) is a separate study on Mac.
 
 ## Two experiments in the Android launcher
 
@@ -17,6 +17,31 @@ These are built into the [launcher](../../android/app/src/main/java/com/gta4reco
 python3 -B fold8/checks/rain_paths_test.py
 python3 -B fold8/checks/iv_ripple_draw_test.py
 ```
+
+<a id="community"></a>
+## Community mods in earlier Android builds
+
+The ARM64 builds before LibreCity IV used native adapters for selected mod functions and mounted data archives in a defined order. The original authors created the effects and fixes. Our work covered the ARM64 integration, resource loading, conflicts between packs and rendering fixes on Android. The current source tree does not ship these packages.
+
+| Community project | What we verified in the base game |
+| --- | --- |
+| [FusionFix 5.1.2](https://github.com/ThirteenAG/GTAIV.EFLC.FusionFix/releases/tag/v5.1.2) · ThirteenAG, Fusion Team and contributors | Ran CHSS soft shadows, SMAA, fog, sun shafts and ambient occlusion. Tested scene depth for ambient occlusion separately. Only selected functions were ported. |
+| [Various Fixes 2.5](https://github.com/valentyn-l/GTAIV.EFLC.Various.Fixes/releases/tag/verified_2.5) · Attramet and contributors | The game opened all 30 shared and IV-specific files. We verified all 11 original edits in three merged object definitions alongside 23 interior edits. |
+
+In two Android runs the game also opened these community archives. The checks covered loading and archive order. Individual replacements still need a scene-by-scene check.
+
+| Project | Contribution |
+| --- | --- |
+| [Project Glass](https://www.nexusmods.com/gta4/mods/845) · DayL | Reflections in shopfronts and glass doors |
+| [More Visible Interiors](https://www.nexusmods.com/gta4/mods/910) · Attramet | Interior details visible through windows |
+| [Better Tree LODs](https://gillian-guide.github.io/drag-and-drop-archive/) · nidzo | Closer match between trees and distant silhouettes |
+| [Restored Graffiti](https://gtaforums.com/topic/1005785-restored-graffiti/) and [Restored Vegetation](https://gtaforums.com/topic/984591-restored-trees-position/) · Attramet | Missing wall art and plant placements |
+
+The game also opened archives labelled `ClothingPropsFix`, `RayShirt` and `StatueLOD`. Their exact releases and authors are unconfirmed.
+
+[Community credits](https://gillian-guide.github.io/drag-and-drop-archive/) · [Our rendering changes](../../CHANGELOG.md#early)
+
+The footstep ripples above use IV’s original lighting shader. The earlier FusionFix shader pack replaces that shader, so these results come from different configurations.
 
 ## Choosing the default set
 

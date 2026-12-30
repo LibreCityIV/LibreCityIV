@@ -41,7 +41,7 @@ nav a:hover,.actions a:not(.primary):hover {color:var(--gold)}
 .label,h3,.axis,fieldset b,fieldset label span:first-of-type,dt {font-family:var(--mono)}
 .label,h3 {font-weight:600;text-transform:uppercase;letter-spacing:.1em;color:var(--gold);font-size:14px;line-height:1.5;margin:0 0 18px}
 .actions {margin-top:30px}
-.primary {background:var(--gold);color:var(--ink);border-radius:6px;padding:13px 20px;font-weight:720}
+.actions .primary {background:var(--gold);color:var(--ink);border-radius:6px;padding:13px 20px;font-weight:720}
 .primary:hover {background:#ffe0a9;color:var(--ink)}
 .notice {border-block:1px solid var(--rule);background:var(--panel);color:var(--light);padding:16px 0;font-size:15px}
 .notice a {margin-left:7px;white-space:nowrap}
@@ -130,7 +130,7 @@ footer {padding:26px 0 42px;color:var(--muted);font-size:14px;gap:12px 25px;flex
   .drives,.research,.comparison {grid-template-columns:1fr}
   .comparison {gap:18px}
   .drives {margin-top:25px}
-  nav a:first-child,nav a:nth-child(2) {display:none}
+  nav a:not([lang]):not(.source) {display:none}
   .intro {width:auto;padding:39px 0 0}
   h1 {font-size:clamp(56px,12vw,80px)}
   .intro p:not(.label) {max-width:45ch;margin-top:15px}
@@ -163,7 +163,7 @@ footer {padding:26px 0 42px;color:var(--muted);font-size:14px;gap:12px 25px;flex
   figure {padding:21px 16px}
   figure small {font-size:12px}
   .actions {margin-top:20px;gap:16px;font-size:14px}
-  .primary {padding:12px 15px}
+  .actions .primary {padding:12px 15px}
   .art {width:127%;margin:-5px 0 0 -21%}
   .chapter {padding-block:38px}
   dt {font-size:13px}
@@ -176,4 +176,51 @@ footer {padding:26px 0 42px;color:var(--muted);font-size:14px;gap:12px 25px;flex
   dd {font-size:15px}
   .graphics table {font-size:12px}
   thead th {font-size:11px}
+}
+
+/* Project overview */
+.overview .intro {padding-block:clamp(34px,4vw,55px)}
+.overview .chapter {padding-block:clamp(32px,3.8vw,52px)}
+.overview h2 {font-size:clamp(30px,3.2vw,43px)}
+.highlights,.route,.weather,.trials {display:grid;grid-template-columns:repeat(3,1fr);margin:30px 0 0;list-style:none;padding:0}
+.highlights {row-gap:30px}
+.weather {grid-template-columns:repeat(2,minmax(0,1fr));gap:26px}
+.weather img {width:100%;border-radius:11px;margin-bottom:16px}
+.overview .weather p {max-width:52ch}
+.switches {display:inline-block;font-size:15px;margin-top:18px}
+.overview #mods > p {max-width:76ch;margin:16px 0 0;text-wrap:pretty}
+.trials {gap:24px}
+.trials li {border-left:2px solid var(--rule);padding-inline:18px 6px}
+.overview .trials h3 {color:var(--gold);font-size:20px}
+.highlights li {display:flex;gap:16px;padding-right:24px}
+.highlights svg {flex:none;color:var(--mint);stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.highlights h3,.weather h3,.trials h3 {color:var(--paper);font:700 23px/1.3 system-ui,sans-serif;letter-spacing:-.03em;text-transform:none;margin:0}
+.highlights p,.route p,.weather p,.trials p {font-size:16px;line-height:1.48;margin-top:7px;max-width:34ch;text-wrap:pretty}
+.route li {position:relative;padding:23px 26px 0 0}
+.route li::before,.route li::after {position:absolute;content:""}
+.route li::before {left:0;top:0;width:11px;height:11px;border:2px solid #72879d;border-radius:50%}
+.route li:not(:last-child)::after {top:7px;left:15px;right:0;height:2px;background:var(--rule)}
+.route li:first-child::before {background:var(--gold);border-color:var(--gold);box-shadow:0 0 0 5px #ffb3651f}
+.route li:first-child::after {background:linear-gradient(to right,var(--gold),var(--rule))}
+.route h3 {margin:0;color:var(--muted)}
+.route li:first-child h3 {color:var(--gold)}
+.overview footer span {width:100%}
+@media(max-width:980px) {
+  .overview nav a[href="#progress"],.overview nav a[href="#roadmap"] {display:none}
+  .highlights li {gap:10px;padding-right:12px}
+  .highlights svg {width:26px}
+}
+@media(max-width:770px) {
+  .overview .intro {padding-bottom:0}
+  .highlights,.route,.weather,.trials {grid-template-columns:1fr;margin-top:23px}
+  .highlights,.trials {gap:21px}
+  .weather img {margin-bottom:10px}
+  .highlights li {gap:16px;padding:0}
+  .highlights h3,.weather h3,.trials h3 {font-size:21px}
+  .highlights p,.route p,.weather p,.trials p {max-width:none;margin-top:3px}
+  .route li {padding:0 0 22px 33px}
+  .route li:last-child {padding-bottom:0}
+  .route li::before {top:3px;left:4px}
+  .route li:not(:last-child)::after {top:18px;left:10px;bottom:-3px;height:auto;width:2px}
+  .route li:first-child::after {background:linear-gradient(var(--gold),var(--rule))}
 }

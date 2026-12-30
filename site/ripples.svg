@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="540" height="196" viewBox="0 0 540 196" role="img" aria-labelledby="name">
+<title id="name">Ripples spread from a wet footstep up to the edge of a puddle</title>
+<defs>
+ <linearGradient id="road" x2=".6" y2=".6"><stop stop-color="#314155"/><stop offset="1" stop-color="#192837"/></linearGradient>
+ <linearGradient id="water" x2=".24" y2="1"><stop stop-color="#486381"/><stop offset=".38" stop-color="#344b64"/><stop offset="1" stop-color="#112437"/></linearGradient>
+ <linearGradient id="stone" x2=".4" y2=".92"><stop stop-color="#586679"/><stop offset="1" stop-color="#354153"/></linearGradient>
+ <linearGradient id="light" x2="0" y2="1"><stop stop-color="#ffd18d" stop-opacity=".12"/><stop offset=".53" stop-color="#ffd195"/><stop offset="1" stop-color="#fc9350" stop-opacity=".05"/></linearGradient>
+ <pattern id="fleck" width="47" height="31" patternUnits="userSpaceOnUse"><path d="M2 5h4m19 5h6M10 20h3m23 6h6" stroke="#7392a1" opacity=".26"/></pattern>
+ <clipPath id="pool"><path d="M0 83 332 37l66-9 12 38-42 6 34 8-7 11 50 21-7 10-73 7-54 24-105 8-26 13-65-5-51 9-64-4z"/></clipPath>
+ <g id="shoe">
+  <path d="M-12-12c-1-12 25-16 27 1l-2 17c0 3-4 5-7 8H-8q-8-7-4-26m5 31H6l1 10q0 6-7 6t-7-5Z"/>
+  <path d="M-8-8H9m-17 6H9M-7 5H8m-12 19h8" stroke="#1b3746" stroke-width="2.5"/>
+ </g>
+</defs>
+<path fill="url(#road)" d="M0 0h540v196H0z"/><path fill="url(#fleck)" d="M0 0h540v196H0z"/>
+<g clip-path="url(#pool)">
+ <path fill="url(#water)" d="M0 0h540v196H0z"/>
+ <path d="M0 84l279-45-21 94-30-4-12 35h-47l13-55-41 4-23 48-38-4 10-41-34 7-4 52H0zM332 28l-13 70 73-3 22-78Z" fill="#152235" opacity=".74"/>
+ <path d="M93 57 74 188h35l11-136h-8l-1 35h-8l6-33ZM346 20l-21 135h26l14-143Z" fill="url(#light)"/>
+ <path d="M12 109h105m-76 6h59m-31 7h66m148-41h103m-79 8h125m-127 36h80m-231 30h136" fill="none" stroke="#a3d8e7" opacity=".42"/>
+ <path d="M69 94h58m-52 10h34m186-29h87m-52 7h32M68 142h65" stroke="#ffbb74" stroke-width="2"/>
+ <g fill="none" stroke="#82f0d7" transform="rotate(-7 237 88)">
+  <ellipse cx="237" cy="88" rx="163" ry="57" opacity=".45" stroke-width="1.5"/>
+  <ellipse cx="237" cy="88" rx="125" ry="43" opacity=".8" stroke-width="2"/>
+  <ellipse cx="237" cy="88" rx="85" ry="30" stroke-width="2.4"/>
+  <ellipse cx="237" cy="88" rx="49" ry="17" stroke-width="2.7"/>
+ </g>
+</g>
+<path fill="#122130" d="M0 0h540v22L0 101z"/>
+<path fill="url(#stone)" d="M0 0h540v8L0 85z"/>
+<path d="M0 84 540 7" stroke="#95acb7" stroke-width="2"/>
+<path d="M0 63 439 0M33 0l44 73v15M182 0l35 53v16M321 0l25 35v15M456 0l13 17v15" fill="none" stroke="#122130" stroke-width="3"/>
+<path d="M82 77 210 58M227 56l95-14m42-5 67-9M8 87l46-6" stroke="#50627a" stroke-width="2"/>
+<use href="#shoe" transform="translate(105 27) rotate(72) scale(.93 .98)" fill="#122331" opacity=".64"/>
+<use href="#shoe" transform="translate(239 87) rotate(73) scale(.91 .98)" fill="#9cefd8"/>
+<use href="#shoe" transform="translate(430 50) rotate(66)" fill="#101e2c"/>
+<path d="M216 64l-7-11m20 6-1-8m33 15 9-10" stroke="#baf8ed" stroke-width="2" stroke-linecap="round"/>
+</svg>

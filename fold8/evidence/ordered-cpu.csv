@@ -1,0 +1,5 @@
+run,build,texture_quality,window_s,distance_m,display_intervals,process_cpu_ms_per_interval
+quality01,control,High,170,826,5098,73.55
+ordered01,ordered,High,170,727,5101,65.81
+ordered02,ordered,High,170,1126,5101,66.57
+quality02,control,High,170,939,5100,72.81

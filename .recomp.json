@@ -23,7 +23,7 @@
   ],
   "links": [
     {
-      "label": "Interactive results",
+      "label": "Project overview and roadmap",
       "url": "https://librecityiv.github.io/LibreCityIV/"
     },
     {
@@ -53,5 +53,5 @@
     "Compare repeat drives on one build",
     "Check Android package reproducibility"
   ],
-  "notes": "The opening mission runs on Android. A 21-minute drive on one device with Low textures averaged 29.999 FPS. Of 37,229 display intervals, 33 exceeded 49.9 ms and the longest was 149.68 ms. The current build targets gamepads and uses Turnip for Adreno A8xx. Requires your own PC copy. No public APK."
+  "notes": "Bundled Turnip for Adreno A8xx with persistent shader caches. Optional rain gusts and footstep ripples in puddles. Requires your own PC copy. No public APK yet."
 }

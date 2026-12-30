@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LibreCity IV · GTA IV на Android</title>
+<meta name="description" content="Нативный порт для телефонов и планшетов. Перекомпилируем код ПК-версии под ARM64. Графику Direct3D 9 выводим через Vulkan с помощью DXVK.">
+<link rel="canonical" href="https://librecityiv.github.io/LibreCityIV/ru.html">
+<link rel="alternate" hreflang="en" href="index.html">
+<meta property="og:url" content="https://librecityiv.github.io/LibreCityIV/ru.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="LibreCity IV · GTA IV на Android">
+<meta property="og:description" content="Нативный порт для телефонов и планшетов. Перекомпилируем код ПК-версии под ARM64. Графику Direct3D 9 выводим через Vulkan с помощью DXVK.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="city.css">
+</head>
+<body id="top" class="overview">
+<header class="wrap">
+ <a class="brand" href="#top"><img src="icon.svg" width="36" height="36" alt=""><span><em>Libre</em>City IV</span></a>
+ <nav aria-label="Проект">
+  <a href="#progress">Движок</a>
+  <a href="#lab">Оптимизации</a>
+  <a href="#mods">Моды</a>
+  <a href="#roadmap">Дорожная карта</a>
+  <a lang="en" href="index.html">English</a>
+  <a class="source" href="https://github.com/LibreCityIV/LibreCityIV">GitHub ↗</a>
+ </nav>
+</header>
+<main>
+ <section class="hero">
+  <div class="wrap">
+   <div class="intro">
+    <p class="label">В разработке &nbsp; / &nbsp; ARM64</p>
+    <h1>GTA IV<br>на <em>Android</em></h1>
+    <p>Нативный порт для телефонов и планшетов. Перекомпилируем код ПК-версии под ARM64. Графику Direct3D 9 выводим через Vulkan с помощью DXVK.</p>
+    <div class="actions">
+     <a class="primary" href="#weather">Особенности ↓</a>
+     <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/CHANGELOG.md#ru">Что изменилось ↗</a>
+    </div>
+   </div>
+   <img class="art" src="harbor.svg" alt="" width="1100" height="600">
+  </div>
+ </section>
+ <div class="notice"><div class="wrap">
+  <b>Публичного APK пока нет.</b>
+  Тестовая сборка рассчитана на Adreno A8xx. Нужна своя копия PC Complete Edition 1.2.0.59.
+  <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/docs/build.md#android-target">Сборка ↗</a>
+ </div></div>
+ <section class="wrap chapter" id="weather">
+  <h2>Эффекты погоды</h2>
+  <ul class="weather">
+    <li><img src="gusts.svg" width="540" height="196" alt=""><h3>Порывы ветра</h3><p>Ветер отклоняет струи дождя на отдельных участках улицы.</p></li>
+    <li><img src="ripples.svg" width="540" height="196" alt=""><h3>Рябь от шагов</h3><p>Круги расходятся от места касания стопы с водой, учитывают уклон и край лужи.</p></li>
+  </ul>
+  <a class="switches" href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/mods/README.md">Оба эффекта можно включить по отдельности ↗</a>
+ </section>
+ <section class="wrap chapter" id="progress">
+  <h2>Что изменили в движке</h2>
+  <ul class="highlights">
+    <li>
+     <svg viewBox="0 0 32 32" width="32" height="32" focusable="false" aria-hidden="true"><path d="M16 2 2 10l14 8 14-8zM3 16l13 8 13-8M3 22l13 8 13-8"/></svg>
+     <div><h3>Vulkan</h3><p>Встроили Turnip. Кэши шейдеров Mesa и DXVK сохраняются между запусками.</p></div>
+    </li>
+    <li>
+     <svg viewBox="0 0 32 32" width="32" height="32" focusable="false" aria-hidden="true"><rect x="4" y="12" width="23" height="15" rx="3"/><path d="M3 8a14 14 0 0 1 22-2m-5 1h6V1M8 18v3"/></svg>
+     <div><h3>Вывод кадра</h3><p>Перенесли поворот кадра в финальный проход Vulkan. При возврате в игру снова запрашиваем 60 Гц.</p></div>
+    </li>
+    <li>
+     <svg viewBox="0 0 32 32" width="32" height="32" focusable="false" aria-hidden="true"><path d="M3 10 16 3l13 7v13l-13 7L3 23zM3 10l13 7 13-7M16 17v13M3 16l13 7 13-7"/></svg>
+     <div><h3>Материалы</h3><p>Исправили ошибку, из-за которой настройки глубины одного материала влияли на следующий.</p></div>
+    </li>
+    <li>
+     <svg viewBox="0 0 32 32" width="32" height="32" focusable="false" aria-hidden="true"><path d="M5 24a6 6 0 0 1 0-11h1a10 10 0 0 1 19-1 6 6 0 0 1 2 11M16 12v17m-6-6 6 6 6-6"/></svg>
+     <div><h3>Подгрузка мира</h3><p>Заменили опрос каждые 10 мс сигналом о готовности данных. Устранили взаимную блокировку запросов к игровому миру.</p></div>
+    </li>
+    <li>
+     <svg viewBox="0 0 32 32" width="32" height="32" focusable="false" aria-hidden="true"><path d="M2 26 10 5l8 21M5 19h10M29 26V6h-4a5 5 0 0 0 0 10h4m-4 0-5 10"/></svg>
+     <div><h3>Текст</h3><p>Расширили таблицу обработки символов с 512 до 2 344 записей, включая кириллицу.</p></div>
+    </li>
+    <li>
+     <svg viewBox="0 0 32 32" width="32" height="32" focusable="false" aria-hidden="true"><path d="M3 14v4m5-9v14m5-19v24m6-17v10m5-14v18m5-12v6"/></svg>
+     <div><h3>Звук</h3><p>Повторная команда воспроизведения больше не перематывает звук в начало.</p></div>
+    </li>
+  </ul>
+ </section>
+ <section class="wrap chapter" id="lab">
+  <h2>Оптимизации в тестовых сборках Android</h2>
+  <ul class="weather">
+    <li><img src="arm64.svg" width="540" height="164" alt="Время CPU на показанный кадр в двух парах заездов, мс. С 73,55 до 65,81 и с 72,81 до 66,57"><h3>Код ARM64</h3><p>Сократили обращения к памяти при работе с регистрами x86. В двух парах заездов затраты CPU на показанный кадр снизились на 10,5% и 8,6%.</p></li>
+    <li><img src="ps12.svg" width="540" height="164" alt="Один проход постобработки, с 25 до 3 выборок текстуры"><h3>Постобработка</h3><p>В одном проходе оставили 3 выборки текстуры из 25. На шести кадрах днём и дождливой ночью результат совпал пиксель в пиксель.</p></li>
+  </ul>
+  <a class="switches" href="https://github.com/LibreCityIV/LibreCityIV/blob/main/CHANGELOG.md#ru">Все изменения и условия замеров ↗</a>
+ </section>
+ <section class="wrap chapter" id="mods">
+  <h2>Моды сообщества на Android</h2>
+  <p>Для ранних тестовых сборок адаптировали сторонние моды под ARM64. Исправили ночные тени, убрали тёмную полосу на кузове машины и пятна на окнах Lombank.</p>
+  <ul class="trials">
+    <li><h3>FusionFix 5.1.2</h3><p>Запустили мягкие тени CHSS, сглаживание SMAA, объёмный туман, солнечные лучи и контактное затенение.</p></li>
+    <li><h3>Various Fixes 2.5</h3><p>Игра загрузила все 30 файлов исправлений для основной GTA IV. В трёх файлах объединили правки карты и интерьеров.</p></li>
+    <li><h3>Детали города</h3><p>Подключили Project Glass и More Visible Interiors для витрин и интерьеров, Better Tree LODs для деревьев вдали.</p></li>
+  </ul>
+  <a class="switches" href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/mods/README.md#community">Авторы модов и что проверили в игре ↗</a>
+ </section>
+ <section class="wrap chapter" id="roadmap">
+  <h2>Дорожная карта</h2>
+  <ol class="route">
+    <li><h3>Сейчас</h3><p>Сократить задержки отрисовки и нагрев при долгой игре.</p></li>
+    <li><h3>Дальше</h3><p>Добиться стабильной работы с текстурами High в длинных поездках.</p></li>
+    <li><h3>Затем</h3><p>Расширить поддержку мобильных GPU и драйверов Vulkan.</p></li>
+  </ol>
+ </section>
+</main>
+<footer class="wrap">
+ <a href="results.html">Результаты тестов ↗</a>
+ <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/RECOMP-PLAN.md#milestones">Полный план ↗</a>
+ <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/evidence/motion.md">Анимация и физика ↗</a>
+ <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/CONTRIBUTING.md">Как помочь ↗</a>
+ <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/notices/README.md">Авторы и лицензии ↗</a>
+ <span>Независимый проект. Не связан с Rockstar Games и Take-Two.</span>
+</footer>
+</body>
+</html>

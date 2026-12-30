@@ -4,6 +4,10 @@ A useful contribution can be a failed command, a regression test, a better expla
 
 The [current milestone](RECOMP-PLAN.md#first) compares sustained performance in the original campaign. Use the [M1 control](fold8/STATUS.md#lab-control) to judge new results. Check [open pull requests](https://github.com/LibreCityIV/LibreCityIV/pulls) and the existing tests before starting a change.
 
+## Project updates
+
+Put short, player-facing changes in [the changelog](CHANGELOG.md). Keep measurements in the [test log](fold8/STATUS.md). When a milestone changes, edit the feature list and roadmap in [English](README.md) and [Russian](docs/ru.md), then run `python3 -B tools/check.py --sync-overview` to refresh both homepages.
+
 ## Try one thing
 
 Run from the root of a Git clone with Python 3.10+ on macOS or Linux. The first command works without a phone, compiler, extra packages or game files.
