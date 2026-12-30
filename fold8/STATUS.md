@@ -4,6 +4,13 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-separate-train"></a>
+## 30 December 2026 · A separate profile for the storage assumption
+
+Fold8 USB Lab, `r3sep01`, Runtime `d93dd0f` on [the integrated baseline](#lab-mix-heat). APK SHA-256 `cae43980990022490d9795dd0cc58019552c1c5e184b74b36e542fda0561aae8`. Main IV, High, Clip Capture off, PS12, Turnip, 60 Hz, reserve, absolute sleep, copied single slot. The opt-in `precise-separate` trial tells [Clang](https://clang.llvm.org/docs/LanguageExtensions.html#builtin-assume-separate-storage) that the CE CPU object and guest memory are distinct allocations. Checked [Main](../runtime/composition/guest_runtime.cpp), [worker dispatch](../runtime/win32/kernel32_shim.c) and the [mapped window](../runtime/core/mem.c). No change to the default lift.
+
+**Training only.** One uninterrupted 190 s drive, 938.91 m. In 5,100 display intervals, 30 FPS, p99 33.333 ms, one 50 ms interval, no replacements or failed Presents. The instrumented binary cost 72.25 ms of process CPU per display. Live SKIN 36.2 °C at startup, peak 42.3 °C and status 2. Underrun count steady at seven in the log. Clean exit, protected installs and copied profile verified. Host matched the LLVM raw profile to this GEN build, 10,084,200 bytes. Compare only the corresponding USE build against the current trained control and recheck off the training route before promotion.
+
 <a id="lab-returned-pool"></a>
 ## 30 December 2026 · Large allocations on returned command buffers
 
