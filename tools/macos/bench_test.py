@@ -133,6 +133,34 @@ class BenchTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             duel.city_result(events, "along", "sign", 3)
 
+    def test_puddle_keeps_the_road_stock_and_checks_the_same_player_step(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        lines = [
+            "weather gusts=0 reflections=0", "ripple_start enabled=1", "getup_start enabled=0",
+            "city_light hour=21 minute=49 weather=4", "street ms=11 camera=game across=0",
+            "city_start ms=55 name=puddle mode=1 across=0",
+            "puddle_start ms=55 site=21 material=97 host_frame=2",
+            "ripple_contact ms=399 wheel=0 player=1 material=97 active=1 result=created host_frame=12",
+            "ripple_submit ms=432 subject=3 player=1 total=1 vertices=6",
+            "puddle_end ms=15080 site=21 material=97 crossed=1 host_frame=450",
+            "city_end ms=15080 t=15025 applied=0"]
+        events = scenes.iv_trial.parse("IvTrial: "+s for s in lines)
+        def result():
+            return duel.city_result(events, "along", "puddle", 1)["foot"]
+        self.assertTrue(result()["observed"])
+        for kind, change in (("puddle_end", dict(crossed="0")), ("puddle_start", dict(site="22")),
+                             ("ripple_submit", dict(vertices="12")), ("weather", dict(reflections="1")),
+                             ("weather", dict(gusts="1")), ("ripple_start", dict(enabled="0"))):
+            with patch.dict(events[kind][0], change), self.assertRaises(ValueError):
+                result()
+        events["ripple_submit"].clear()
+        self.assertFalse(result()["observed"])
+        events["city_start"][0]["mode"]="0"
+        events["ripple_start"][0]["enabled"]="0"
+        events["ripple_contact"][0].update(active="0",result="off")
+        self.assertTrue(duel.city_result(events, "along", "puddle", 0)["foot"]["observed"])
+
     def test_shelter_side_requires_the_same_live_instance(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
             import duel

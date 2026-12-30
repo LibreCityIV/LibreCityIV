@@ -696,6 +696,15 @@ static void fold_pass953_step(struct fold_drive_call *d, uint64_t now, const flo
         p=stand;
         hour=21;
     }
+    if (pass953.actors && route && !strcmp(route,"puddle") &&
+        getenv("GTA4_MAC_DUEL") && getenv("GTA4_MAC_STREET")) {
+        const struct dock_lane *lane=&dock_lanes[0];
+        stand[0]=lane->x;
+        stand[1]=lane->y-4.2f;
+        stand[2]=lane->z+.98f;
+        p=stand;
+        hour=21;
+    }
     int shelter=pass953.actors && route && !strcmp(route,"shelter") &&
                 getenv("GTA4_MAC_DUEL") && getenv("GTA4_MAC_STREET");
     if (shelter) {

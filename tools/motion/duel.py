@@ -197,8 +197,9 @@ def input_hooks(symbols, mode, adaptive):
 
 OPPONENTS = {"factory": "M_M_FACTORY_01", "bouncer": "M_Y_BOUNCER_01", "builder": "M_Y_CONSTRUCT_01"}
 CITY_LIMITS = {"stride": 31, "sign": 4, "rain": 127, "shelter": 1, "dukes": 16,
-               "crossing": 47, "avenue": 39}
-WET_STREETS = ("rain", "crossing", "avenue")
+               "crossing": 47, "avenue": 39, "puddle": 1}
+RAIN_ACTORS = ("rain", "crossing")
+WET_STREETS = (*RAIN_ACTORS, "avenue", "puddle")
 
 
 def dukes_body(rows, first, last):
@@ -307,7 +308,11 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False):
         light, = events["city_light"]
         expected = ("17", "49", "1") if sunset else ("21" if rain else "14", "49", "4")
         bench.require((light["hour"], light["minute"], light["weather"]) == expected, "wrong city light")
-    if rain:
+    if name == "puddle":
+        bench.require(not hands_on and not sunset and street == "along" and mode in (0,1),
+                      "record the puddle walk along the lane")
+        iv_trial.startup(events, "ripples" if mode else "stock")
+    elif rain:
         weather, = events["weather"]
         ripple, = events["ripple_start"]
         motion, = events["getup_start"]
@@ -316,7 +321,7 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False):
                       "rain profile mismatch")
     else:
         iv_trial.startup(events, "stock")
-    if rain and name != "avenue":
+    if name in RAIN_ACTORS:
         ready, = events["rain_ready"]
         drive, = events["rain_drive"]
         bench.require(ready["ms"] < drive["ms"] and ready["car"] == "39da2754" and
@@ -344,6 +349,14 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False):
     bench.require((name in ("stride", "crossing", "avenue") and mode) or not moves, "unexpected skin changes")
     summary = dict(elapsed_ms=duration, palettes=moves, sign_contacts=len(events.get("sign_touch", [])),
                    detached=bool(events.get("sign_release")), departed=bool(events.get("sign_departed")))
+    if name == "puddle":
+        from scenes import water
+        left, = events["puddle_start"]
+        right, = events["puddle_end"]
+        bench.require(left["site"] == "21" and left["ms"] == start["ms"] and right["ms"] == end["ms"]
+                      and not events.get("rain_ready") and not events.get("rain_drive"),
+                      "unexpected puddle lane or actors")
+        summary["foot"] = water(events, left, right, "ripples" if mode else "stock", True)
     if name == "shelter":
         entry, = events["shelter_visit"]
         leave, = events["shelter_leave"]
@@ -520,7 +533,7 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False):
         summary.update(vehicle_contacts=len(impacts),
                        sign_offset_m=round(math.dist(xy(board_path[0]), xy(board_path[-1])), 3),
                        sign_up=float(board_path[-1]["up"]))
-    if rain and name != "avenue":
+    if name in RAIN_ACTORS:
         hits = events.get("rain_splash", [])
         approach = events.get("rain_glance", [])
         passage = events["rain_pass"]
@@ -699,6 +712,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         else:
             bench.require(mode == "stock" and not (dodge or same_sample or left_only), "use stock melee")
         bench.require(all(" T ___wrap_"+h+"\n" in symbols for h in CITY), "build --duel --city")
+        bench.require(drill != "puddle" or (not hands_on and street == "along"),
+                      "puddle requires a recorded walk along the lane")
         bench.require(drill != "dukes" or not city_mode & 1 or hands_on, "use --hands-on for the loose brick")
         bench.require(drill != "dukes" or city_mode <= 3 or (city_mode in (4,8,16) and not hands_on),
                       "Dukes 4, 8 and 16 only support separate recorded tests")
