@@ -4,6 +4,23 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-high-combined"></a>
+## 30 December 2026 · The combined CPU package reached 44 °C at 17:17
+
+Fold8 Lab3 `r4gate49`, IV CE High 2040×1540. Same [C as the short roads](#lab-integrated-road) `a9c835d`, APK SHA-256 `445fbf310acdbefe978f4fa82c0e73c873f71268188c8c1227ef8060dd9fa5a2`. Trained K, mixer and WVP, Turnip, PS12, R32, Z24, navigation, reserve, absolute timing, profiler and `lap21`. Both fast clear counters reached 122,880. No draw or CPU trace. The first cooling check at 30.4 °C preceded staging. Launch guard 30.6, motion 33.4, then 39.1/40.7/42.5 °C at 5/10/15 minutes. All 102 sparse supply samples gave USB alone and status 4. They establish neither continuous supply nor energy.
+
+**Prediction first.** Compared with both [third turns](#r4-late-turn), the same 10/12 locations matched through window 513 (+877.109 s). Missed 568–569, longest common stretch seven. With 5% work tolerance the two matches covered different sets of six windows each. Core and Performance independently recorded no comparable forecast before analyzing the exit. The early input reproduced exactly in the full record. Comparing first moving windows at goals 4 and 5, earlier peak rises including stops were +0.77/+0.65/+0.60 °C against the preceding six windows. The fourth approach had already risen 1.18 °C by the stop. This last value is partial.
+
+| Actual displays | Seconds | Intervals | FPS | Gaps over 49.9 ms | GPU Mcycles / display | Render CPU ms / display |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| All 608 windows | 1,033.57 | 31,007 | 30.00 | 2 | 7.665 | 11.913 |
+| Full windows from 300 s | 737.80 | 22,134 | 30.00 | 1 | 7.839 | 12.610 |
+| From +841.4 s to stop | 197.20 | 5,916 | 30.00 | 0 | 8.630 | 13.883 |
+
+Both long intervals were on goal 2, 50.000 and 66.621 ms. Both request and reported readiness followed the nominal slot. No replacement. The 101 complete process blocks through window 606 covered 30,906 intervals, 159,064 ticks and 51.467 ms per display. No process estimate for the remaining 101 intervals. Windows 595–600 on the fourth approach to goal 4 averaged 4,673 draws per Present, 11.06 GPU Mcycles, 16.53 Render and 68.59 process CPU ms per display. Both CPU ceilings were low on the last 99 windows. Peak RSS 2,088 MiB, swap ≤14.64 MiB. All 547 DMA reports had queue depth 7–10, underruns stayed at seven, no out-of-order, deadlock or AL error. The longest drive poll gap was 269 ms.
+
+**Failed sustained test.** Live SKIN first reached 44.0 °C at +1,037.15 s, status 2. The stricter host guard ended the trial. F10 closed the guest cleanly, slots unchanged, isolated settings restored and lease released. After cooling to 34.9 °C the separate preflight confirmed the APK, four settings, profile and slots, previous installations, system configuration and reference 150. No completed route or temperature plateau. No matched A/C thermal claim. Keep corrected RET as control. Change the workload before another long C attempt.
+
 <a id="r4-warm-display"></a>
 ## 30 December 2026 · Compare the first and last complete warm visits
 
