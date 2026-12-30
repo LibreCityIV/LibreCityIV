@@ -39,7 +39,7 @@ class PassTest(unittest.TestCase):
 
     def test_select(self):
         def case(mode, cost):
-            return dict(mode=mode, start=38, shader="cse", apk="a", rows=[
+            return dict(mode=mode, start=38, skin_source="live", shader="cse", apk="a", rows=[
                 dict(section=s, gpu_mcycles_per_display=cost, p99_ms=40, target_pct=96,
                      over_49_9_ms=0) for s in ("all", "first_half", "second_half")])
         a = case("default", 7)
@@ -50,7 +50,7 @@ class PassTest(unittest.TestCase):
             c = case("profiled", 5)
             c["rows"][2][key] = value
             self.assertEqual(gpu_select.select([a, c]), "default")
-        for c in [a, dict(b, start=41), dict(b, apk="b"), dict(b, shader="center")]:
+        for c in [a, dict(b, start=41), dict(b, skin_source="skin"), dict(b, apk="b"), dict(b, shader="center")]:
             with self.assertRaises(ValueError):
                 gpu_select.select([a, c])
 

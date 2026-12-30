@@ -56,7 +56,8 @@ def training(root, post=False):
             info["session_status_max"] >= 3 or info["session_peak_c"] >= 45):
         raise ValueError("incomplete or hot run")
     return dict(apk=identity(root), shader=shader, mode=mode,
-                start=info["window_first_c"], rows=list(road.analyze(root, False)))
+                start=info["window_first_c"], skin_source=info["skin_source"],
+                rows=list(road.analyze(root, False)))
 
 
 def select(runs):
@@ -69,7 +70,7 @@ def select(runs):
     best = base
     for run in runs:
         if (run["apk"] != base["apk"] or run["shader"] != base["shader"] or
-                abs(run["start"]-base["start"]) > 1 or
+                run["skin_source"] != base["skin_source"] or abs(run["start"]-base["start"]) > 1 or
                 [r["section"] for r in run["rows"]] != ["all", "first_half", "second_half"]):
             raise ValueError("incomparable controls")
         improved = True

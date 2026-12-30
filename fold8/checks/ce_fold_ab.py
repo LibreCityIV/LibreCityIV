@@ -5,6 +5,8 @@ Optional Winlator controls use the direct X++ layer and the same graphics
 words. They lack native F10 and process CPU data, so those cells stay empty.
 --prefix N is diagnostic only. Never assign whole-run CPU or heat to a prefix.
 Task CPU is expressed in occupied cores over each pair of /proc snapshots.
+Temperature endpoints use the current SKIN reading when recorded. Peaks
+retain the hotter of the guard and live readings, even outside the window.
 """
 import argparse
 import csv
@@ -79,24 +81,39 @@ def cpu(root, first, last):
 
 
 def thermal(root, seconds):
+    # Older captures have only the guard value, which can retain a cached
+    # high temperature long after the phone has cooled.
+    data = []
     with (root / "heat.csv").open() as file:
-        data = [(float(r["t"]), int(r["status"]), float(r["skin"])) for r in csv.DictReader(file)]
-    if not data or any(not math.isfinite(t) or s < 0 or not 0 < c < 100 for t, s, c in data):
+        rows = csv.DictReader(file)
+        fields = rows.fieldnames or []
+        if not {"t", "status", "skin"} <= set(fields) or len(set(fields)) != len(fields):
+            raise ValueError("invalid thermal columns")
+        source = "live" if "live" in fields else "skin"
+        for r in rows:
+            if None in r or None in r.values():
+                raise ValueError("incomplete thermal sample")
+            t, level = float(r["t"]), int(r["status"])
+            guard, current = float(r["skin"]), float(r[source])
+            if not math.isfinite(t) or level < 0 or not (0 < guard < 100 and 0 < current < 100):
+                raise ValueError("invalid thermal samples")
+            data.append((t, level, current, max(guard, current)))
+    if not data:
         raise ValueError("invalid thermal samples")
     if any(b[0] <= a[0] for a, b in zip(data, data[1:])):
         raise ValueError("non-increasing thermal clock")
-    summary = dict(launch_skin_c=data[0][2], session_peak_c=max(c for _, _, c in data),
-                   session_status_max=max(s for _, s, _ in data), window_first_c=None,
+    summary = dict(skin_source=source, launch_skin_c=data[0][2], session_peak_c=max(x[3] for x in data),
+                   session_status_max=max(x[1] for x in data), window_first_c=None,
                    window_last_c=None, window_peak_c=None, window_status_max=None)
     span = root / "sample-span.txt"
     if seconds is not None and span.exists():
         t0, t1 = map(float, span.read_text().split())
-        part = [(t, s, c) for t, s, c in data if t0 <= t <= t1]
+        part = [x for x in data if t0 <= x[0] <= t1]
         if (not -.2 <= t1-t0-seconds <= 2 or not part or part[0][0]-t0 > 3 or
                 t1-part[-1][0] > 3 or any(b[0]-a[0] > 4 for a, b in zip(part, part[1:]))):
             raise ValueError("thermal trace does not cover the measurement")
         summary.update(window_first_c=part[0][2], window_last_c=part[-1][2],
-                       window_peak_c=max(c for _, _, c in part), window_status_max=max(s for _, s, _ in part))
+                       window_peak_c=max(x[3] for x in part), window_status_max=max(x[1] for x in part))
     return summary
 
 

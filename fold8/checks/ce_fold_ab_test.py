@@ -55,6 +55,7 @@ class NativeAB(unittest.TestCase):
         row = ab.analyze(self.root)
         self.assertEqual(row["windows"], 42)
         self.assertEqual(row["max_ms"], 500)
+        self.assertEqual(row["skin_source"], "skin")
         self.assertEqual(row["session_peak_c"], 42.5)
         self.assertEqual(row["window_peak_c"], 38.98)
         self.assertEqual(row["window_status_max"], 1)
@@ -62,6 +63,20 @@ class NativeAB(unittest.TestCase):
         self.assertAlmostEqual(row["app_cores"], 3)
         self.assertAlmostEqual(row["main_cores"], .5)
         self.assertAlmostEqual(row["render_cores"], .25)
+
+    def test_current_endpoints_and_guard_peaks(self):
+        (self.root/"sample-span.txt").write_text("2 4")
+        (self.root/"heat.csv").write_text(
+            "t,status,skin,live\n0,0,37.9,31.8\n2,0,37.9,35.6\n3,1,39,39.2\n4,0,38,37.8\n5,2,45,43\n")
+        self.assertEqual(ab.thermal(self.root, 2), dict(
+            skin_source="live", launch_skin_c=31.8, session_peak_c=45, session_status_max=2,
+            window_first_c=35.6, window_last_c=37.8, window_peak_c=39.2, window_status_max=1))
+
+    def test_incomplete_live_series_cannot_fall_back_to_cached(self):
+        for sample in ("2,0,39", "2,0,39,", "2,0,39,nan", "2,0,inf,38", "2,0,39,0"):
+            with self.subTest(sample=sample), self.assertRaises(ValueError):
+                (self.root/"heat.csv").write_text("t,status,skin,live\n1,0,39,38\n"+sample+"\n")
+                ab.thermal(self.root, None)
 
     def test_reject_reused_tid_or_misaligned_cpu(self):
         path = self.root/"tasks-after.txt"

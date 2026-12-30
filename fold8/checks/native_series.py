@@ -171,6 +171,7 @@ def compare(runs, plan, full):
     series.validate(runs, diagnostic=True)  # Existing chronology and settings checks only.
     for a, b in zip(runs, runs[1:]):
         check(a.span[1] < b.span[0] and a.span[2]+190 <= b.span[2], "overlapping_sessions")
+    check(len({r.heat["skin_source"] for r in runs}) == 1, "temperature_source")
     for key in ("launch_skin_c", "window_first_c"):
         samples = [run.heat[key] for run in runs]
         check(max(samples)-min(samples) <= 1, "initial_temperature")

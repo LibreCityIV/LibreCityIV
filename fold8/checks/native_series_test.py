@@ -130,6 +130,23 @@ class NativeTest(unittest.TestCase):
         self.assertNotIn("private", out.getvalue())
         self.assertNotIn("sha256", out.getvalue())
 
+    def test_equal_cached_temperatures_do_not_match_different_starts(self):
+        plan = example(self.folder, "none", "AA")
+
+        def capture(folder, live):
+            (folder/"heat.csv").write_text("t,status,skin,live\n" +
+                "".join(f"{i},1,39,{live}\n" for i in range(230)))
+            edit(folder)
+
+        capture(self.a, 34.8)
+        self.assertEqual(audit(plan)["reason"], "temperature_source")
+        capture(self.b, 31.0)
+        self.assertEqual(audit(plan)["reason"], "initial_temperature")
+        capture(self.b, 35.8)
+        self.assertEqual(audit(plan)["status"], "eligible")
+        capture(self.b, 45)
+        self.assertEqual(audit(plan)["status"], "rejected")
+
     def test_thermal_and_scene_contract(self):
         path = example(self.folder, "none", "AA")
         self.assertEqual(audit(path)["status"], "eligible")

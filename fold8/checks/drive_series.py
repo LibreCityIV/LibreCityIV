@@ -149,7 +149,7 @@ def metrics(run, selected):
             cost["long"] != pooled["over_49_9_ms"] or sum(counts.values()) != cost["long"]):
         raise InvalidSeries("window and display counts disagree")
     return dict(platform="Winlator" if run.win else "ARM64", build_sha256=run.build,
-                **{k: run.heat[k] for k in ("launch_skin_c", "session_peak_c", "session_status_max",
+                **{k: run.heat[k] for k in ("skin_source", "launch_skin_c", "session_peak_c", "session_status_max",
                                            "window_first_c", "window_last_c", "window_peak_c")},
                 **{k: pooled[k] for k in ("pairs", "speed_mps", "seconds", "n", "fps", "gpu_mhz",
                                            "gpu_pct", "cpu_pct", "over_49_9_ms", "over_66_5_ms")},
