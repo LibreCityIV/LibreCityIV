@@ -1,5 +1,5 @@
-/* CE wet rule -> displacement -> actual matrix and parameter setters.
- * Redirect 00F97490, 00F97870 and 012F0310 in chunk 161 only. */
+/* CE wet rule -> displacement or friction -> matrix and parameter setters.
+ * Redirect 00F97490, 00F97870 and 012F0310 in chunks 161 and 205 only. */
 #include "cpu.h"
 #include "iv_wheel_spray.h"
 #include <assert.h>
@@ -13,16 +13,17 @@ uint8_t *g_gta4_mem_base;
 uint32_t g_image_delta;
 static CPU cpu;
 enum { CAR=0x24000, WHEEL=0x26000, RULE=0x28000, BODY=0x2a000, FX=0x30000 };
-static const uint32_t hard_wet = 0xE82A4583u;
+static const uint32_t hard_wet = 0xE82A4583u, water = 0xB6D8885Au;
 static int requested, played, recorded, live;
 static float velocity;
 
 void gta4_dispatch_ic_slow(CPU *c, uint32_t target, gta4_ic_slot_t *slot) {
     (void)target; (void)slot;
     if (rd32(c->esp) == 0x0145FF55) {
+        assert(rd32(c->esp+4) == rd32(WHEEL+0xd8));
         c->eax = 0x33000; /* wet material group */
     } else {
-        assert(rd32(c->esp) == 0x015E45DF);
+        assert(rd32(c->esp) == 0x015E45DF || rd32(c->esp) == 0x015E4C77);
         c->eax = rd32(c->esp + 4);
         wrf32(c->eax, 0); wrf32(c->eax+4, velocity); wrf32(c->eax+8, 0);
     }
@@ -34,7 +35,6 @@ void L_015E0630(CPU *c) {
     c->eax = RULE;
     c->esp += 12;
 }
-void L_015E4830(CPU *c) { (void)c; assert(0); }
 void L_01430380(CPU *c) {
     ++requested;
     wr8(rd32(c->esp + 12), !live);
@@ -44,8 +44,14 @@ void L_01430380(CPU *c) {
 void L_00FE96B0(CPU *c) {
     uint32_t name = rd32(c->esp + 4);
     if (name == 0x1870F64) { c->eax = 0; c->esp += 8; return; }
-    assert(name == 0x185A83C || name == 0x185A844 || name == 0x185A848);
-    c->eax = name == 0x185A83C ? 0 : name == 0x185A844 ? 1 : 2;
+    /* gta_core.wpfl binds wet + speed for hard displacement and
+     * friction + speed for water. The setter ignores missing names. */
+    switch (name) {
+        case 0x185A81C: case 0x185A844: c->eax = 0; break;
+        case 0x185A834: case 0x185A848: c->eax = 1; break;
+        case 0x185A828: case 0x185A82C: case 0x185A83C: c->eax = UINT32_MAX; break;
+        default: assert(0);
+    }
     c->esp += 8;
 }
 void L_00E057C0(CPU *c) { c->eax = 0x31000; c->esp += 4; }
@@ -55,7 +61,7 @@ void L_015A9220(CPU *c) { c->esp += 4; }
 void L_015A9920(CPU *c) { c->esp += 4; }
 void wheel_play(CPU *c) { ++played; c->esp += 4; }
 void wheel_record(CPU *c) {
-    assert(rd32(c->esp + 4) == rd32(RULE + 0x3c));
+    assert(rd32(c->esp + 4) == rd32(RULE + (rd32(c->esp) == 0x015E481B ? 0x3c : 0x2c)));
     assert(rd32(c->esp + 8) == CAR);
     ++recorded;
     c->esp += 4;
@@ -68,25 +74,53 @@ static Matrix run(int on, float x, float speed, float wet, uint32_t hash) {
     velocity = speed;
     wrf32(WHEEL + 0x90, 32 + x);
     wrf32(WHEEL + 0x114, speed);
-    wr32(RULE + 0x3c, hash);
+    wr32(RULE + 0x3c, hash == water ? 0 : hash);
+    wr32(RULE + 0x2c, hash == water ? hash : 0);
     cpu.ecx = WHEEL;
     cpu.esp = 0x10000;
     push32(&cpu, 0); push32(&cpu, 0); push32(&cpu, 0);
     wrf32(cpu.esp, wet);
     push32(&cpu, CAR); push32(&cpu, 0);
     L_0145FEE0(&cpu);
-    int active = wet >= .6f && fabsf(speed) > .1f;
+    int active = wet >= .6f && fabsf(speed) > .1f && (hash != water || rdf32(WHEEL+0x130) > .1f);
     assert(cpu.esp == 0x10000 && requested == active && recorded == active);
     assert(played == (active && !live));
     live = active;
     if (active) {
-        assert(fabs(rdf32(FX+0x1a4) - fminf(1, (fabsf(speed)-.1f)/9.9f)) < 1e-5f);
-        assert(fabs(rdf32(FX+0x1a8) - (wet-.6f)/.4f) < 1e-5f);
-        assert(fabs(rdf32(FX+0x1ac) - fminf(1, fabsf(speed)/12)) < 1e-5f);
+        float control = hash == water ? (rdf32(WHEEL+0x130)-.1f)/7.9f : (wet-.6f)/.4f;
+        assert(fabs(rdf32(FX+0x1a4) - control) < 1e-5f);
+        assert(fabs(rdf32(FX+0x1a8) - fminf(1, fabsf(speed)/(hash == water ? 8 : 12))) < 1e-5f);
     }
     Matrix result;
     memcpy(&result, GTA4_PTR(FX + 0x120), sizeof(result));
     return result;
+}
+
+static void puddle(void) {
+    wrf32(0x19787a4, 1.f/8);
+    wrf32(RULE+0x20, .1f); wrf32(RULE+0x28, 1.f/7.9f);
+    wrf32(WHEEL+0x130, 4.f);
+    for (int side = -1; side <= 1; side += 2) {
+        for (int dir = -1; dir <= 1; dir += 2) {
+            float x = side*.8f, speed = dir*8.f;
+            wr32(WHEEL+0xd8, 0x120061);
+            Matrix stock = run(0, x, speed, 1, water);
+            Matrix surge = run(1, x, speed, 1, water);
+            assert(stock.axis[1][1] == -dir && stock.axis[2][2] == 1);
+            assert(side*surge.axis[1][0] > .55f && side*surge.axis[2][0] > .45f);
+            assert(!memcmp(stock.point, surge.point, sizeof(surge.point)));
+            wr32(WHEEL+0xd8, 96);
+            Matrix pothole = run(1, x, speed, 1, water);
+            assert(!memcmp(&surge, &pothole, sizeof(surge)));
+            wr32(WHEEL+0xd8, 98);
+            Matrix open = run(1, x, speed, 1, water);
+            assert(!memcmp(&stock, &open, sizeof(stock)));
+        }
+    }
+    wr32(WHEEL+0xd8, 97);
+    wrf32(WHEEL+0x130, 0);
+    run(1, .8f, 10, 1, water);
+    wr32(WHEEL+0xd8, 8);
 }
 
 /* Model the ambient caller's stack at the wind setter. The moving
@@ -123,7 +157,21 @@ static void two_vents(void) {
     wrf32(WHEEL+0x94, 0);
     run(0, .75f, 2, 1, hard_wet);
     assert(steam(0, -.25f) == .5f);
+    /* The WATER group has only friction FX. Pass within 13 cm of
+     * the vent with deflection off, as on a straight 10 m/s pass. */
+    wrf32(WHEEL+0x130, 4.f);
+    wr32(WHEEL+0xd8, 98);
+    run(0, .88f, 10, 1, water);
+    assert(steam(0, -.25f) == .5f);
+    wr32(WHEEL+0xd8, 97);
+    run(0, .88f, 2.5f, 1, water);
+    assert(steam(0, -.25f) == .5f);
+    run(0, .88f, 10, 1, water);
+    assert(steam(0, -.25f) > .9f);
     gta4_street_wake_start(0);
+    run(1, .88f, 10, 1, water);
+    assert(steam(0, -.25f) == .5f);
+    wr32(WHEEL+0xd8, 8);
     run(0, .75f, 10, 1, hard_wet);
     assert(steam(0, -.25f) == .5f);
 }
@@ -140,7 +188,7 @@ int main(void) {
     for (int i = 0; i < 3; i++) wrf32(BODY+i*20, 1);
     wrf32(BODY+0x30, 32); /* Both wheel contacts have positive world X. */
     wrf32(WHEEL+0x94, 1.3f); wrf32(WHEEL+0x98, -.25f);
-    wrf32(WHEEL+0xc8, 1); wrf32(WHEEL+0x160, 1);
+    wrf32(WHEEL+0xc8, 1); wr32(WHEEL+0xd8, 8); wrf32(WHEEL+0x160, 1);
     wrf32(RULE+0x30, .1f); wrf32(RULE+0x38, 1.f/9.9f);
     for (int side = -1; side <= 1; side += 2) {
         for (int dir = -1; dir <= 1; dir += 2) {
@@ -173,7 +221,8 @@ int main(void) {
     }
     run(1, .8f, 10, .5f, hard_wet);
     run(1, .8f, 0, 1, hard_wet);
+    puddle();
     two_vents();
     free(g_gta4_mem_base);
-    puts("IV wheel spray: mirrored spray, unchanged contacts and IV controls");
+    puts("IV wheel spray: road, puddle, open water and passing two vents");
 }

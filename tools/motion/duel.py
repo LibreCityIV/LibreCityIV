@@ -13,7 +13,7 @@ import guard
 import roster
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "macos"))
 import bench
-from ce_hooks import DODGE, DUEL
+from ce_hooks import CITY, DODGE, DUEL
 from fragment_survey import model_id
 import iv_trial
 
@@ -195,6 +195,25 @@ def input_hooks(symbols, mode, adaptive):
 
 
 OPPONENTS = {"factory": "M_M_FACTORY_01", "bouncer": "M_Y_BOUNCER_01", "builder": "M_Y_CONSTRUCT_01"}
+CITY_LIMITS = {"stride": 15, "sign": 4}
+
+
+def city_result(events, street, name, mode):
+    iv_trial.startup(events, "stock")
+    camera, = events["street"]
+    start, = events["city_start"]
+    end, = events["city_end"]
+    across = str(int(street == "across"))
+    bench.require(camera["camera"] == "game" and camera["across"] == across and
+                  start["across"] == across and start["name"] == name and start["mode"] == str(mode)
+                  and camera["ms"] <= start["ms"] < end["ms"] and not events.get("duel_spawn"),
+                  "wrong street take")
+    duration = end["ms"]-start["ms"]
+    bench.require(duration == int(end["t"]) and duration >= 15000, "incomplete street take")
+    moves = int(end["applied"])
+    bench.require((name == "stride" and mode) or not moves, "unexpected skin changes")
+    return dict(elapsed_ms=duration, palettes=moves, sign_contacts=len(events.get("sign_touch", [])),
+                detached=bool(events.get("sign_release")))
 
 
 def check_view(events, street, opponent):
@@ -245,7 +264,7 @@ def player_preview(paths, out, size, street, opponent):
 
 
 def run(config, host, out, trial, drill, after_block=False, profile=None, *, adaptive=False,
-        street=None, opponent="factory", wave=False, left_only=False):
+        street=None, opponent="factory", wave=False, left_only=False, city_mode=None):
     bench.require("GTA4_MAC_MANUAL" not in os.environ, "unset GTA4_MAC_MANUAL")
     bench.require(not out.is_symlink(), "use a new directory")
     out = out.resolve()
@@ -263,8 +282,18 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     bench.require(street in (None, "along", "across") and opponent in OPPONENTS,
                   "unknown street take")
     bench.require(drill != "play" or (street and not wave), "use --input play with --street and no --wave")
+    city = drill in CITY_LIMITS
+    if city:
+        bench.require(street and mode == "stock" and not (dodge or same_sample or left_only)
+                      and opponent == "factory" and (street == "along" or drill == "stride")
+                      and city_mode is not None and 0 <= city_mode <= CITY_LIMITS[drill],
+                      "use --street with stock melee and an explicit street mode")
+        bench.require(all(" T ___wrap_"+h+"\n" in symbols for h in CITY), "build --duel --city")
+    else:
+        bench.require(city_mode is None, "unexpected street mode")
     bench.require(not any(k in os.environ for k in ("GTA4_MAC_STREET", "GTA4_MAC_WAVE",
-                                                   "GTA4_MAC_LEFT_ONLY", "GTA4_MAC_DUEL_OPPONENT")),
+                                                   "GTA4_MAC_LEFT_ONLY", "GTA4_MAC_DUEL_OPPONENT",
+                                                   "GTA4_MAC_CITY", "GTA4_MAC_CITY_MODE")),
                   "choose street options on the command line")
     table = guard.generate(roster.loose(paths["game"]), mode) if mode != "stock" else None
     recipe = bench.stage(paths,out,"getup","A")
@@ -275,12 +304,16 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     inputs = bench.signature(paths,recipe,None,size)
     inputs.update(mode=mode,dodge=dodge,same_sample=same_sample,drill=drill)
     inputs.update(street=street, opponent=opponent, wave=wave, left_only=left_only)
+    if city:
+        inputs["city_mode"] = city_mode
     if same_sample:
         inputs["reply_timing"] = "adaptive" if adaptive else "initial"
     meta = dict(status="started", inputs=inputs)
     bench.write(out/"duel.json", meta)
     environment = {"GTA4_MAC_DUEL": mode, "GTA4_MAC_DUEL_INPUT": drill}
     environment["GTA4_MAC_DUEL_OPPONENT"] = opponent
+    if city:
+        environment.update(GTA4_MAC_CITY=drill, GTA4_MAC_CITY_MODE=str(city_mode))
     if street:
         environment["GTA4_MAC_STREET"] = street
     if wave:
@@ -299,8 +332,14 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         bench.record(paths,out,size,325,False)
         frames = bench.recorded_frames(out, inputs["size"])
         events = iv_trial.parse((out/"main.log").read_text(errors="replace").splitlines())
-        summary = summarize(events, *guard.options(mode))
-        check_view(events, street, opponent)
+        if city:
+            summary = city_result(events, street, drill, city_mode)
+            first = int(events["city_start"][0]["host_frame"])
+            last = int(events["city_end"][0]["host_frame"])
+        else:
+            summary = summarize(events, *guard.options(mode))
+            check_view(events, street, opponent)
+            first, last = (int(events["duel"][i]["host_frame"]) for i in (0,-1))
         if wave:
             bench.require((out/"scene.wav").is_file() and (out/"scene.wav").stat().st_size > 192000,
                           "missing game mix")
@@ -310,9 +349,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
             summary["reply_grants"] = events["duel_reply"]
             bench.require(all(r.get("adaptive", "0") == str(int(adaptive)) for r in events["duel_reply"]),
                           "wrong live reply timing")
-        first, last = (int(events["duel"][i]["host_frame"]) for i in (0,-1))
         captured = [r[0] for r in frames if first <= r[0] <= last]
-        bench.require(first <= last and captured == list(range(first,last+1)), "incomplete fight recording")
+        bench.require(first <= last and captured == list(range(first,last+1)), "incomplete street recording")
         meta.update(status="recorded", frames=len(frames), observed=summary)
         return summary
     except KeyboardInterrupt:
@@ -340,7 +378,8 @@ if __name__ == "__main__":
     p.add_argument("--profile", choices=["stock", *guard.TABLES], help="one table, replaces --guard/--after-block")
     p.add_argument("--input", choices=("early", "close", "counter", "read", "read-jab",
                                        "read-right", "reply", "release", "release-y", "feint", "exchange",
-                                       "play"), default="close", help="play gives control to the player in a visible window")
+                                       "play", *CITY_LIMITS), default="close", help="play gives control to the player in a visible window")
+    p.add_argument("--city-mode", type=int, help="stride bits 1 stop, 2 curb, 4 turn, 8 breathing. Sign 0 off, 1 fixed, 2 mounted, 3 free, 4 miss")
     p.add_argument("--street", choices=("along", "across"), help="IV camera and normal targeting at 960 x 540")
     p.add_argument("--opponent", choices=OPPONENTS, default="factory")
     p.add_argument("--wave", action="store_true", help="save the game's OpenAL mix in the private take")
@@ -350,7 +389,8 @@ if __name__ == "__main__":
     try:
         observed = run(json.loads(args.config.read_text()), args.host, args.out,
                        args.guard, args.input, args.after_block, args.profile, adaptive=args.adaptive,
-                       street=args.street, opponent=args.opponent, wave=args.wave, left_only=args.left_only)
+                       street=args.street, opponent=args.opponent, wave=args.wave, left_only=args.left_only,
+                       city_mode=args.city_mode)
         print(json.dumps(observed, indent=2))
     except (OSError, ValueError, RuntimeError, KeyError, TypeError, IndexError, subprocess.SubprocessError) as error:
         p.error(str(error))
