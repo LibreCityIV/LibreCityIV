@@ -4,6 +4,16 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="r4-host"></a>
+## 30 December 2026 · R4 host checks that change the next comparison
+
+Independent host review from `00e5e2d`. These checks do not qualify a phone build.
+
+* **Lighting.** In the `f61444c` D3D9 mock, alternating atlas values 0 and 1 and receiver depth 0.5 forced all twelve comparisons. Map and HDR both matched and reported `verified=1` with 260,100 usable cells, yet zero of 3,141,600 pixels could use the shortcut. A busy comparison can also bypass the path without increasing the rejection count. Verify actual shortcut use separately from output equality. Exercise the second-stage failure and failed target restoration. Count invalid runs. Confirm the installed Lab variant actually activates PS12 and both clears. Time stock, on and absent-marker control without readback.
+* **List identity.** On an earlier lift, all 42,780 RTTI slots and 73 direct edges for 19 functions were checked against CE. The generator revision differed. The output manifest matched, full lift qualification did not. The execution record is at guest TLS +0x8C8, distinct from producer +0x8CC. Check executing state 3, kind +8, sequence +0x10 against context +0x20, bank and start marker. Water reaches 0146C280 through 0126DBF0 and a general callback at 014699C0. A full ring of 128 records could reuse the previous tail if enqueue fails. Real reach is unknown. Sample [all Draw variants](../runtime/d3d9_bridge/fold8_events.h) before forwarding. Treat a missing or inconsistent record as unclassified and preserve the original operation.
+* **Uploads.** A synthetic DXT5 pair of 256² and 128² levels avoided 81,920 bytes of repeated transfer with a synchronous copy at guest 00DCADA2 to a mock locked destination. Six comparisons covered repeat access, pitch, discard, incomplete fill and lock failure. Keep the game's source and [level alias behavior](#lab-surface-data). Require a matching live full lock, address, pitch and size. Test [real bridge lifetime](checks/dxvk_lifetime.cpp) before attributing savings to DXVK or the device.
+* **Attribution.** (0.548 + 0.812) / (7.483 − 5.620) explains [73% of the difference](#lab-road-passes) in the twelve matched pairs. In a [prior comparison](#lab-lit) active time moved only 25.19 → 25.14 ms. Clock changes alone nearly reproduce the cycle estimate. Check active time at overlapping frequencies as a diagnostic alongside natural clocks, actual displays, heat and charging state. Keep unmatched windows in the session record.
+
 <a id="host-constants"></a>
 ## 30 December 2026 · Cost ceiling on repeated shader constants
 
