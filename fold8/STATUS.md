@@ -27,6 +27,15 @@ In [A38](#lab-selected-cost), three 58.31 ms intervals followed two displaced di
 
 Only A38 had the 16.67 → 50 ms pair within ten requests (±0.1 ms) in 183,595 intervals of 36 short histories. None in 163,294 intervals across sz02, sz05, scene01, joint03 and lap01. These include unsuccessful drives for event detection only. Performance replayed the [clock](../tools/android/fold8_clock.h) on the host. A third off-phase report before reset prevented the three shifts in the reconstruction. A real −4.167 ms phase change and 7.5 ms preparation gave a counterexample, changing a 29.167 ms step to 16.667 → 45.833. Keep the existing behavior. Revisit only if the pattern recurs with internal decision timestamps. The inferred submissions preceded Queue by 125–270 µs.
 
+<a id="lab-mini-layout"></a>
+## 30 December 2026 · The layout transition repeats, the road comparison lost coverage
+
+Fold8 USB Lab `r3copy01`, private `cdb6144`, SHA-256 `487111f31e83b700a30e4d1e4783c6c47d2d525ef2feb521013cccf3bfca4000`. Main IV, High, Clip Capture off, [same profiling](#lab-observe-lite) and regular Turnip. 74 quick, 764/767 extended tests with three private skips, native and 15 shader tests passed. Host sanitizers covered 20,400 decisions and 75 refusals. Distinguished the [layout transition](#lab-mini-stop) without suppressing DXVK tracking. Diagnostic only. Later consumption could still expose a stale image.
+
+* **Road.** Live start 32.1 °C, peak 39.2, status 0. 801.97 m, 5,100 display intervals, 30.00 FPS, p99 33.33 ms, max 41.67 ms. Mixed route averaged 49.49 process CPU ms and estimated 7.496 GPU Mcycles per display. The audio underrun counter rose from 1 to 2 about 11 s after the display window, after tracing ended. Cause and audibility unknown. Clean exit, slot, settings, older Lab and reference 150 checked.
+* Restores logged through 3,072. No separate observed image read or D3D9 consumer. The comparison failed its coverage check after exit. Only 18 block starts. Block 4 took 1,784 Presents for 255 eligible composites. Two intact ABBA groups gave −8.81% and −0.91% estimated GPU cycles. Mean clock fell 305.7 → 287.7 MHz while GPU active time rose 0.82%, CPU 2.54%, draws 2.07% and states 4.03%. Exclude from selection.
+* Four earlier road frames enabled scissor with the exact full 256² rectangle. Test this case only, retaining the rest of the guards. Require consecutive eligibility and reverse order before judging cost. Preserve both PHOTO and scripted front-buffer sprites.
+
 <a id="lab-mini-stop"></a>
 ## 30 December 2026 · A layout dependency blocked the test, owner activity ended it
 
