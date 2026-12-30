@@ -4,6 +4,48 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-return-west"></a>
+## 30 December 2026 · IV counted a second mission and wrote a fresh autosave
+
+Fold8 USB Lab3 High 2040×1540. `0171f52`, Scenarios `7952542` on [the brake test](#lab-return-stop), APK SHA-256 `7297a41c6465577c4a563e22dbcff26e35b5f9677cdf1228ce42dcded20f342e`. One ordinary P1 reverse arc, now requiring the car's forward X component ≤ −0.80 before braking and after neutral. Same 15 m, 10 s, rear checks, brake limits and stock 24/2 task. No writes to mission state. The first attempt `r4save07` failed `cab-stalled` before reaching the changed step. The outward taxi traveled 12.76 m in 78.1 s with the last 72.6 s inside 0.1 m. Frames continued. No fresh save. Peak SKIN 39.2 °C, status 0. Kept the failure and repeated once from the same template to reach the new step.
+
+In `r4save08` the arc took 5.233 s and 13.51 m over 57 observations. Peak speed 3.46 m/s. Of 45 rear checks, 39 were clear and six found only the same taxi. Eleven brake observations included one repeated pose with RT released and one waiting poll. Neutral handoff at 0.35 m/s facing (−0.862, −0.506). The sampled task stayed at type 4 for the first 20 m. Closing 5 m toward the depot took 8.100 s with minimum observed separation 6.4 m, compared with 10.667 s and 4.5 m previously. Across the next common street section the observed gap grew from 32.3 to 74.8 m. Maneuvers 29–31 occurred later. This single pursuit cannot establish reliability or attribute the difference solely to the turn.
+
+In 946 return polls the taxi covered 746.34 m. The game reached the depot, showed a pass at cleanup and returned control. Stat 253 advanced from 1 to 2 with 254 unchanged at 0. A previously empty slot acquired a stable two-mission save and the copied one-mission save stayed identical. The initial host check incorrectly required zero steering throughout the mission after entry. Offline replay of all 4,584 rows required full left only on each matching approved probe, zero steering otherwise, neutral before handoff and every existing outcome and slot check. Fifteen negative controls failed as expected. Peak SKIN 41.0 °C, status 1. Both tests exited cleanly and restored the isolated template, settings and reference 150.
+
+**Cold attempts.** Each launch copied only the new save into a separate Lab profile. In `r4save09` the apartment door and radar returned after both menu selections and loading. The bright arc fraction was 0.45 on all 30 subsequent screen samples. The original apartment detector required >0.80. This is a HUD measurement, not a health value. In `r4save10` the two menu selections and the same scene were present, but no loading screen was classified. Both reached the route deadline before the read-only request. No progression credit. Peak SKIN 38.0 and 38.7 °C, both status 0. Clean exits, identical slots and verified restoration.
+
+**Cold confirmation.** For the same save only, require both IV selections, a recognized loading frame and three consecutive apartment views with partial arc, radar, scene, door and frame checks. Used the road reader's 250 ms post-selection wait with the original two-second waits after Enter. This accepted the archived view from 09 and rejected the missing transition in 10, eight other launches and 30 perturbed cases. No change to normal route entry. In `r4save11` loading was observed at 32.0 s and the third matching view at 43.3 s. The read-only `stat2` returned 11 samples over 1,033 ms with 253=2, 254=0, one live player in control, no mission, cut or waiting for collision. No steering or movement input. Identical cold profile and single slot before and after the clean exit. Peak live SKIN 35.6 °C, status 0. Restored settings, slots, profile and reference 150. This confirms one new save and independent load on the story build. Repeat on the intended build before promotion. It does not settle the earlier cab stall, sustained performance, player audio or later missions.
+
+<a id="r4-water-history"></a>
+## 30 December 2026 · Water reads the previous frame’s texture
+
+Core regrouped all 10,199 [driver frames](#lab-road-passes) by consecutive attachment count and size. The two 1024² targets together exactly reproduce the earlier draw and duration totals for every frame. In 25 High and 35 smaller frames at least one of the three targets had split submissions. Average driver time times the mean busy clock of its window, in estimated Mcycles per Present, includes waits. Target identity across these separate recordings follows shape and order.
+
+| Target | High draws | High / 1224 | Share of High pass estimate |
+| --- | --- | --- | --- |
+| 1024², two attachments | 22–152 | 0.246 / 0.249 | 3.36% |
+| 1024², one attachment | 1 | 0.134 / 0.135 | 1.84% |
+| 512², two attachments | 107–212 | 0.193 / 0.184 | 2.63% |
+
+Eight complete [FoldInputs graphs](checks/render_graph.py) from High `r4gate08/10/11/12/16` agreed with a second resource-generation walk. Two more had an unmodelled texture lock and were excluded. All 273 linked consumers of pass 19 used `water.fxc` pixel sampler 1 in pass 28. Pass 20 used `waterTex.fxc` for two triangles each time with no confirmed same-frame reader. Pass 21 had 230 other links. Each frame had 611–964 unresolved sampler uses.
+
+RAGE reproduced the missing history on the isolated Mac. Across three 154-frame wheel records and 1,273 transition intervals, list 16 wrote one texture while reading the previous texture at slot 0. List 15 used that previous texture alongside the fresh reflection of list 17. The two textures swapped on the next frame. List 37 also read the prior 512² result before its replacement. The 157 matched publications in one wheel recording included changes from 86 to 3 and from 3 to 77 in the counters around the camera transition. The queue alone did not determine the next geometry call in the CE checks. These are potential reads, with no pixel coverage guarantee. Keep all three targets. Reopen for proven demand across the swap or a cheaper equivalent producer.
+
+<a id="lab-shadow-span"></a>
+## 30 December 2026 · A third and a quarter of shadow triangles in two private replicas
+
+Fold8 USB Lab3 High 2040×1540. `1192560`, Graphics `c3b28a9` on `63faa27`, APK SHA-256 `8a215d636f470061c79d00b1d704bfad1e26bf15ad5f95a80058a9da32e5a395`. Same trained archive and driver as [the previous replica](#lab-xyz-proof), PS12, Turnip, reserve, navigation, absolute sleep, profiler and original live draws. Both clear shortcuts off. In the first attempt `r4gate47` the activity check stopped preparation after installation and before staging settings. No launch or observation. The reservation ended. Confirmed the signed package, unchanged profile, slot, four settings, both protections and reference 150 before using the same installation.
+
+In `r4gate48`, two requests by driving distance captured frames 4,345 and 4,745. The proof requires the referenced index and stride-36 position data. Unknown inputs use the original call. A conservative box over referenced vertices can exclude the entire call by a shared external XY halfspace. The replica uses groups of 32 triangles, skipping whole calls or trimming only leading and trailing groups. Interior gaps remain. Box is a subset of skipped, not an additional reduction.
+
+| Distance | Eligible draws / all | Eligible triangles / all | Box calls / triangles | Skipped calls / triangles | Trimmed calls / triangles removed |
+| --- | --- | --- | --- | --- | --- |
+| 308.87 m | 1169 / 1888 | 538201 / 961740 | 467 / 265629 | 487 / 284333 | 83 / 38452 |
+| 398.23 m | 1044 / 1739 | 398162 / 745000 | 348 / 150779 | 355 / 159454 | 92 / 23301 |
+
+Two readers agreed. All eight passes matched R32F, depth, stencil and reduced atlas with variation checks and all four stripes. Box alone identifies 27.62% and 20.24% of all triangles. Actual removal in the replica was 33.56% and 24.53%. Retained data reached 61,161,508 and 67,584,400 bytes with no refusal. These are diagnostic copies. Check cheaper bounds over the full declared prefix in the real DXVK generation before considering timing. Live SKIN 29.6 → 38.4 °C, status 0. DMA queue 8–10 with no change in counters. Clean exit, settings, slots and 150 restored.
+
 <a id="r4-cascade-lists"></a>
 ## 30 December 2026 · A model bound can exclude a caster with triangles inside
 
