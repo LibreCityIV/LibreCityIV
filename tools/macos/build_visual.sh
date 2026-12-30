@@ -11,7 +11,6 @@ import json
 import os
 from pathlib import Path
 import platform
-import re
 import shutil
 import subprocess
 import sys
@@ -19,8 +18,11 @@ import tempfile
 
 script = Path(sys.argv[1]).resolve()
 tools, repo = script.parent, script.parents[2]
+sys.path.insert(0, str(tools))
+from ce_hooks import visual_hooks
 p = argparse.ArgumentParser(prog=script.name, description="Build Mac Visual offline from local inputs.")
 p.add_argument("--out", type=Path, required=True, help="dedicated external build directory")
+p.add_argument("--visibility", action="store_true", help="Mac-only CE visibility observation hooks")
 inputs = p.add_mutually_exclusive_group(required=True)
 inputs.add_argument("--lift", type=Path, help="complete CE translation from fold8/checks/lift.py")
 inputs.add_argument("--archive", type=Path, help="Mach-O archive with sibling lifted.json")
@@ -90,9 +92,8 @@ def check_archive(archive):
     proof = archive.with_name("lifted.json")
     require(archive.parent, [archive.name, proof.name])
     data = json.loads(proof.read_text())
-    hooks = re.findall(r"--wrap=(L_[0-9A-F]{8})",
-                       (repo / "android/app/src/main/cpp/CMakeLists.txt").read_text())
-    if (len(set(hooks)) != 10 or set(data.get("hooks", {})) != set(hooks)
+    hooks = visual_hooks(repo, a.visibility)
+    if (set(data.get("hooks", {})) != set(hooks)
             or data.get("archive") != sha(archive) or data.get("opt") not in ("0", "1")):
         p.error("CE archive or hook inventory does not match lifted.json")
     run("xcrun", "lipo", archive, "-verify_arch", "arm64")
@@ -163,7 +164,7 @@ try:
         sys.exit(0)
     if a.lift:
         run(sys.executable, "-B", tools / "lift.py", "--lift", a.lift.resolve(), "--out", out / "lift",
-            "--opt", a.opt or "1", "--jobs", jobs)
+            "--opt", a.opt or "1", "--jobs", jobs, *(["--visibility"] if a.visibility else []))
         archive = out / "lift/libgta4lifted.a"
         archive_hash = check_archive(archive)
     binary = out / "build"
@@ -173,6 +174,7 @@ try:
     if host.exists() and (not stamp.exists() or json.loads(stamp.read_text()) != [key, sha(host)]):
         host.unlink()  # Force relinking after an archive replacement preserving old timestamps.
     build(repo, binary, "mac_visual", "-DGTA4_MAC_VISUAL=ON", f"-DGTA4_LIFTED_ARCHIVE={archive}",
+          "-DGTA4_MAC_VISIBILITY=" + ("ON" if a.visibility else "OFF"),
           f"-DGTA4_DEPS_MAC_DIR={deps_dir}", f"-DGTA4_BREW_PREFIX={prefix}")
     if sha(archive) != archive_hash:
         p.error("CE archive changed during link")

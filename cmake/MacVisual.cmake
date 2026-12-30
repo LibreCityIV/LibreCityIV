@@ -26,10 +26,15 @@ target_include_directories(visual_runtime PUBLIC "${deps}/dxvk/include/dxvk" "${
     "${GTA4_BREW_PREFIX}/include/SDL2")
 enable_language(OBJCXX)
 add_executable(mac_visual host_pc/visual/main.cpp host_pc/visual/capture.cpp host_pc/visual/panel.mm)
+option(GTA4_MAC_VISIBILITY "Observe CE visibility preparation on the technical Mac host" OFF)
+if(GTA4_MAC_VISIBILITY)
+    target_sources(mac_visual PRIVATE host_pc/visual/visibility.c)
+    target_compile_definitions(mac_visual PRIVATE GTA4_MAC_VISIBILITY=1)
+endif()
 set_source_files_properties(host_pc/visual/panel.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 target_link_directories(mac_visual PRIVATE "${GTA4_BREW_PREFIX}/lib")
 target_link_libraries(mac_visual PRIVATE visual_runtime "${GTA4_LIFTED_ARCHIVE}"
     "${deps}/dxvk/lib/libdxvk_d3d9.dylib" "${deps}/openal/lib/libopenal.a" "${deps}/zlib-ng/lib/libz.a"
     SDL2 avformat avcodec swresample swscale avutil "-framework Foundation" "-framework QuartzCore" "-framework AppKit")
 target_link_options(mac_visual PRIVATE "-Wl,-u,_gta4_wire_subsystem_hooks")
-set_target_properties(mac_visual PROPERTIES BUILD_RPATH "${deps}/dxvk/lib")
+set_target_properties(mac_visual PROPERTIES BUILD_RPATH "${deps}/dxvk/lib;${GTA4_BREW_PREFIX}/lib")
