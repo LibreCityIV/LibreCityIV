@@ -240,19 +240,37 @@ def layer_inputs(layer, pack, changes):
     return verify(pack) if pack is not None else None
 
 
-def check_renderer(log, opened, effect=None):
+def check_renderer(log, opened, effect=None, *, scene_hour=None, high_shadows=False):
     root = "update/common/shaders/win32_30/"
     require({root+"gpuptfx_update.fxc", root+"gta_rmptfx_gpurender.fxc",
              root+"deferred_lighting.fxc"} <= set(opened), "FF lighting or rain FXC was not opened")
     require("[FF512] episode=0 shaders=1 " in log and "[FF512] pre-alpha R32F " in log
             and "[FF512] CE post " in log, "FusionFix did not reach the post pass")
-    samples = [dict(pair.split("=", 1) for pair in line.split("[FF512] ", 1)[1].split() if "=" in pair)
-               for line in log.splitlines() if "[FF512] post=" in line]
+    def post_rows(text):
+        return [dict(pair.split("=", 1) for pair in line.split("[FF512] ", 1)[1].split() if "=" in pair)
+                for line in text.splitlines() if "[FF512] post=" in line]
+
+    samples = post_rows(log)
     require(samples and all(row.get("failed") == "0" for row in samples), "FF post pass failed or not measured")
     # c217.zw are linked in FF. c218.xy alone cannot distinguish
     # sharp from CHSS when the game shadow quality is below Very High.
-    # Ignore the frontend but reject stale settings at the last sample.
+    # A final frame after city_end can already use the restored world clock.
+    # Keep errors from the whole process but measure the active scene only.
+    _, city, tail = log.partition("IvTrial: city_start ")
+    if city:
+        active, ended, _ = tail.partition("IvTrial: city_end ")
+        samples = post_rows(active)
+        require(ended and samples, "missing FF samples during city scene")
     last = samples[-1]
+    for row in samples if city else [last]:
+        if scene_hour is not None or "clock" in row:
+            require(row.get("clock") == str(int(scene_hour is not None)), "wrong FF weather clock")
+            if scene_hour is not None:
+                require(row.get("scene_h") == str(scene_hour) and row.get("scene_m") == "49"
+                        and 0 <= int(row.get("base_h", -1)) < 24 and 0 <= int(row.get("base_m", -1)) < 60,
+                        "wrong FF scene time")
+        if high_shadows:
+            require(row.get("shadows") == "4", "CE did not enable Very High shadows")
     gamma = [dict(pair.split("=", 1) for pair in line.split("[FF512] ", 1)[1].split() if "=" in pair)
              for line in log.splitlines() if "[FF512] xenon=" in line]
     require(bool(gamma) == (effect == "xenon"), "unexpected or missing FF Xenon pass")
@@ -322,7 +340,9 @@ def selection(log, name):
     return result
 
 
-def receipt(log, pack):
+def receipt(log, pack, *, scene_hour=None, high_shadows=False):
+    require(not (scene_hour is not None or high_shadows) or (pack and pack["tier"] == "shaders"),
+            "FF controls require a shader pack")
     lines = [line.partition("[FoldPack] ")[2] for line in log.splitlines() if "[FoldPack] " in line]
     if not pack:
         require(not lines and "[FF512]" not in log, "unexpected mod access in a stock-content take")
@@ -334,7 +354,7 @@ def receipt(log, pack):
     missing = set(registered) - set(opened)
     require(not missing, f"IMG files not opened: {sorted(missing)}")
     if pack["tier"] == "shaders":
-        check_renderer(log, opened, pack.get("effect"))
+        check_renderer(log, opened, pack.get("effect"), scene_hour=scene_hour, high_shadows=high_shadows)
     else:
         require("[FF512]" not in log and not any(p.lower().endswith(".fxc") for p in opened),
                 "unexpected FF renderer in data-only take")

@@ -176,7 +176,16 @@ int main(int argc, char **argv) try {
             gta4_win32_set_exe_path("C:\\GTAIV\\GTAIV.exe");
             gta4_trilogy_set_episode(GTA4_EPISODE_IV);
             char cmd[512];
-            snprintf(cmd, sizeof cmd, "\"C:\\GTAIV\\GTAIV.exe\" -rglLanguage=ru-RU -width %d -height %d -windowed --episode=iv",width,height);
+            const char *quality = "";
+#ifdef GTA4_MAC_FF512
+            // CE selects the render targets and shader settings. Scope the
+            // argument to one private trial, without writing SETTINGS.CFG.
+            if (const char *high = getenv("GTA4_MAC_FF_HIGH_SHADOWS")) {
+                if (!trial || !getenv("GTA4_MAC_STREET") || strcmp(high,"1")) return false;
+                quality = " -shadowquality 4";
+            }
+#endif
+            snprintf(cmd, sizeof cmd, "\"C:\\GTAIV\\GTAIV.exe\" -rglLanguage=ru-RU -width %d -height %d -windowed --episode=iv%s",width,height,quality);
             gta4_win32_set_command_line(cmd);
             return true;
         };

@@ -476,7 +476,7 @@ def player_preview(paths, out, size, street, opponent, guard_motion=0, *, city=N
 def run(config, host, out, trial, drill, after_block=False, profile=None, *, adaptive=False,
         street=None, opponent="factory", wave=False, left_only=False, city_mode=None,
         hold_lock=False, guard_motion=0, layer=None, mod_pack=None, watch=None, sunset=False,
-        hands_on=False, run_in=False):
+        hands_on=False, run_in=False, scene_clock=False, high_shadows=False):
     bench.require("GTA4_MAC_MANUAL" not in os.environ, "unset GTA4_MAC_MANUAL")
     bench.require(not out.is_symlink(), "use a new directory")
     out = out.resolve()
@@ -527,7 +527,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
                                                    "GTA4_MAC_LEFT_ONLY", "GTA4_MAC_DUEL_OPPONENT",
                                                    "GTA4_MAC_CITY", "GTA4_MAC_CITY_MODE",
                                                    "GTA4_MAC_HOLD_LOCK", "GTA4_MAC_GUARD_MOTION",
-                                                   "GTA4_MAC_SUNSET", "GTA4_MAC_RUN_IN", "FOLD_MOD_WATCH")),
+                                                   "GTA4_MAC_SUNSET", "GTA4_MAC_RUN_IN", "FOLD_MOD_WATCH",
+                                                   "GTA4_MAC_FF_SCENE_CLOCK", "GTA4_MAC_FF_HIGH_SHADOWS")),
                   "choose street options on the command line")
     if watch is not None:
         city_mods.watch_name(watch)
@@ -543,6 +544,10 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         bench.require(" T ___wrap_"+IMG_LIST+"\n" in symbols, "build --duel --city --mods")
     bench.require((" T _ff_start\n" in symbols) == bool(pack and pack["tier"] == "shaders"),
                   "shader pack and --ff512 host must be selected together")
+    bench.require(not (scene_clock or high_shadows) or (city and pack and pack["tier"] == "shaders"),
+                  "select a city scene with an FF shader pack")
+    hour = 17 if sunset else 21 if drill in ("rain", "crossing") else 14
+    settings = dict(scene_hour=hour if scene_clock else None, high_shadows=high_shadows)
     if drill in ("rain", "crossing") and pack and pack["tier"] == "shaders":
         bench.require(not city_mode & 16, "extended wet pass and ripples are only verified on IV shaders")
     table = guard.generate(roster.loose(paths["game"]), mode) if mode != "stock" else None
@@ -561,6 +566,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         inputs["city_mode"] = city_mode
         inputs["sunset"] = sunset
         inputs["hands_on"] = hands_on
+        inputs.update(settings)
     if watch:
         inputs["member"] = watch
     if same_sample:
@@ -574,6 +580,10 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         environment["FOLD_MOD_WATCH"] = watch
     if sunset:
         environment["GTA4_MAC_SUNSET"] = "1"
+    if high_shadows:
+        environment["GTA4_MAC_FF_HIGH_SHADOWS"] = "1"
+    if scene_clock:
+        environment["GTA4_MAC_FF_SCENE_CLOCK"] = "1"
     environment["GTA4_MAC_DUEL_OPPONENT"] = opponent
     if hold_lock:
         environment["GTA4_MAC_HOLD_LOCK"] = "1"
@@ -598,14 +608,14 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
             result = player_preview(paths,out,size,street,opponent,guard_motion,
                                     city=drill if city else None, mode=city_mode, sunset=sunset, run_in=run_in)
             if layer and result["status"] == "played":
-                meta["opened"] = city_mods.receipt((out/"main.log").read_text(errors="replace"), pack)
+                meta["opened"] = city_mods.receipt((out/"main.log").read_text(errors="replace"), pack, **settings)
             meta.update(result)
             return result
         bench.record(paths,out,size,325,False)
         frames = bench.recorded_frames(out, inputs["size"])
         log = (out/"main.log").read_text(errors="replace")
         if layer:
-            meta["opened"] = city_mods.receipt(log, pack)
+            meta["opened"] = city_mods.receipt(log, pack, **settings)
         if watch:
             meta["member"] = city_mods.selection(log, watch)
         events = iv_trial.parse(log.splitlines())
@@ -656,6 +666,8 @@ if __name__ == "__main__":
     p.add_argument("--mod-pack", type=Path, help="verified city_mods.py pack for Enhanced or Remake")
     p.add_argument("--watch-member", help="observe one CE archive member at both ends of a city take")
     p.add_argument("--sunset", action="store_true", help="sunny 17:49 control for a dry street")
+    p.add_argument("--scene-clock", action="store_true", help="use CE forced time for FF weather too")
+    p.add_argument("--high-shadows", action="store_true", help="request and verify CE Very High shadows")
     p.add_argument("--hands-on", action="store_true", help="control the player for a minute in a city scene")
     p.add_argument("--guard", action="store_true")
     p.add_argument("--after-block", action="store_true", help="enable player replies in the action table")
@@ -685,7 +697,8 @@ if __name__ == "__main__":
                        street=args.street, opponent=args.opponent, wave=args.wave, left_only=args.left_only,
                        city_mode=args.city_mode, hold_lock=args.hold_lock, guard_motion=args.guard_motion,
                        layer=args.layer, mod_pack=args.mod_pack, watch=args.watch_member, sunset=args.sunset,
-                       hands_on=args.hands_on, run_in=args.run_in)
+                       hands_on=args.hands_on, run_in=args.run_in, scene_clock=args.scene_clock,
+                       high_shadows=args.high_shadows)
         print(json.dumps(observed, indent=2))
     except (OSError, ValueError, RuntimeError, KeyError, TypeError, IndexError, subprocess.SubprocessError) as error:
         p.error(str(error))
