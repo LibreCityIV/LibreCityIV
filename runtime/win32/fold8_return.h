@@ -1,7 +1,10 @@
 #pragma once
 enum { FOLD_DASH_CRUISE=24 };
 
-/* turn2 and line2. The first street runs back to the west. Both original
+static int fold_cab_space(struct fold_drive_call *d, uint64_t now, uint32_t v,
+                          uint32_t matrix, float x, float y);
+
+/* turn2, line2 and self2. The first street runs back to the west. Both original
  * departures drove away from the destination before turning. Try one
  * low-speed reverse arc with P1 while the driver still has control.
  * The ordinary return task, if issued, gets no further steering input. */
@@ -63,7 +66,7 @@ static int fold_cab_turn(struct fold_drive_call *d, uint64_t now) {
     } else {
         /* Same occupancy query as FoldDrive, a car length behind us.
          * This cannot guarantee clearance of the entire swept volume. */
-        if (!fold_drive_vacant(d,s->pos[0]-5*x,s->pos[1]-5*y,s->pos[2],1.f,1.f)) {
+        if (!fold_cab_space(d,now,v,m,s->pos[0]-5*x,s->pos[1]-5*y)) {
             fold_drive_fail("turn-blocked");return 0;
         }
         /* In r4save03 the rear probe hit after 3.67 m of the arc. On

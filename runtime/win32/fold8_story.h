@@ -20,9 +20,9 @@ enum fold_story_native {
     FD_STORY_STAT = 0x01546380, /* 48994D58 */
 };
 enum { STORY_NEAR=1, STORY_CALL, STORY_RIDE, STORY_DROP, STORY_PICK, STORY_FAST, STORY_WARN,
-       STORY_BACK, STORY_STAT, STORY_DASH, STORY_TURN, STORY_LINE };
+       STORY_BACK, STORY_STAT, STORY_DASH, STORY_TURN, STORY_LINE, STORY_SELF };
 static int fold_story_turn(void) {
-    return fd_state.story==STORY_TURN || fd_state.story==STORY_LINE;
+    return fd_state.story==STORY_TURN || fd_state.story==STORY_LINE || fd_state.story==STORY_SELF;
 }
 static int fold_story_dash(void) {
     return fd_state.story==STORY_DASH || fold_story_turn();
@@ -89,7 +89,8 @@ static int fold_story_marker(int dir, const char *bytes) {
              !memcmp(bytes,"pick2",5) ? STORY_PICK : !memcmp(bytes,"fast2",5) ? STORY_FAST :
              !memcmp(bytes,"warn2",5) ? STORY_WARN : !memcmp(bytes,"back2",5) ? STORY_BACK :
              !memcmp(bytes,"stat2",5) ? STORY_STAT : !memcmp(bytes,"dash2",5) ? STORY_DASH :
-             !memcmp(bytes,"turn2",5) ? STORY_TURN : !memcmp(bytes,"line2",5) ? STORY_LINE : 0;
+             !memcmp(bytes,"turn2",5) ? STORY_TURN : !memcmp(bytes,"line2",5) ? STORY_LINE :
+             !memcmp(bytes,"self2",5) ? STORY_SELF : 0;
     if (!mode || !fold_story_lab()) return 0;
     struct stat st;
     const char *conflicts[]={"fold-drive.csv","fold-drive.result","fold-drive.result.tmp",
