@@ -59,6 +59,7 @@ enum { ORIGINAL, BACK_OK, HIDDEN, WRONG_OWNER, FAR_AWAY, EARLY_WIN, LOST_CONTROL
        FLAG_ONLY, COUNT_ONLY, BOTH_DROP, FAIL_STAT, REUSED_CAR, FOREIGN_CREW, BAD_STATS,
        EMPTY_DRIVER, OWNER_CHANGE, MULTIPLE };
 static unsigned back, departure, reached;
+static unsigned dash, accepted, limited, missed;
 enum { SAME, RECYCLED, RECREATED, ENTERING, ENTER_LINKED, OLD_LIVE, TWO_ROMANS, NO_WALK,
        NO_HANDOFF, FOREIGN_RETURN, STAYS_LOCKED, SECOND_SWAP, OFFSITE, IN_VEHICLE,
        FOREIGN_LINK, ALREADY_SEATED, NEW_AT_SEAT, CHANGED_CAB };
@@ -69,7 +70,7 @@ static const float destination[]={824,-249,15};
 enum { NOT_COLD, COLD, FIRST_SLOT, STAT_CHANGE, ACTIVE_ROMAN, NO_CONTROL, DEAD };
 static unsigned cold;
 enum { WILLARD=0x505, SEDAN=VEHICLE+0x1400, FIRST=0x420000, SECOND=0x421000,
-       PHONE_SCRIPT=0x422000, PHONE_THREAD=0x422100, DICT=0x423000 };
+       PHONE_SCRIPT=0x422000, PHONE_THREAD=0x422100, DICT=0x423000, RETURN_TASK=0x41d000 };
 
 #ifdef PROBE_STORY
 #include "../../runtime/core/lifted_registers.h"
@@ -93,7 +94,33 @@ void L_014CED00(CPU *c) {
     c->eax=path!=UNSAFE;
     GTA4_RET_CDECL_VOID(c);
 }
+/* Exercise the actual return handler and task constructors. Stub the
+ * allocation, scheduler and search for the active drive task. */
+void L_0136C750(CPU *c) {GTA4_RET_CDECL(c,1);}
+void L_00E29940(CPU *c) {GTA4_RET_CDECL(c,RETURN_TASK);}
+void L_012DBD60(CPU *c) {
+    assert(GTA4_ARG(c,0)==HANDLE && GTA4_ARG(c,1)==RETURN_TASK && GTA4_ARG(c,2)==0xf);
+    wr32(BRAIN+0x44,RETURN_TASK);
+    GTA4_RET_CDECL_VOID(c);
+}
+void L_00E2C170(CPU *c) {
+    assert(GTA4_ARG(c,0)==0x2d4);
+    GTA4_RET_THISCALL(c,1,rd32(BRAIN+0x44));
+}
 #include "story_generated.h"
+
+static void check_return_task(CPU *c) {
+    CPU tmp=*c;
+    memset(GTA4_PTR(RETURN_TASK),0,0x100);
+    L_01549100(&tmp);
+    assert(tmp.esp==c->esp+4 && rd32(BRAIN+0x44)==RETURN_TASK);
+    push32(&tmp,VEHICLE);push32(&tmp,0x0efffffe);L_014BB0C0(&tmp);
+    assert(tmp.esp==c->esp && tmp.eax==RETURN_TASK+0x14);
+    tmp.ecx=VEHICLE+0xe48;
+    push32(&tmp,tmp.eax);push32(&tmp,0x0efffffe);L_01487560(&tmp);
+    assert(rd8(VEHICLE+0xe6e)==4 && rd8(VEHICLE+0xe6f)==(dash ? 24 : 18) &&
+           rd8(VEHICLE+0xe70)==2);
+}
 
 /* Run the real CE predicates on tagged pool entries without inserting
  * extra native invocations into the drive. */
@@ -135,8 +162,21 @@ int gta4_dispatch_register_override(uint32_t va, gta4_lifted_fn fn) {
 }
 
 static void observe(const char *line) {
-    assert(back && !cold && fd_state.story==STORY_BACK);
+    assert(back && !cold && fd_state.story==(dash ? STORY_DASH : STORY_BACK));
     assert(strlen(line)<sizeof(last));
+    if (!strncmp(line,"dash2 ",6)) {
+        unsigned long long ms;
+        assert(dash && sscanf(line,"dash2 ms=%llu",&ms)==1);
+        /* A transition can flush a cached earlier sample. */
+        int sent=departure && first+ms>departure;
+        assert(strstr(line,sent ? "requested=24 " : "requested=-1 "));
+        if (!sent || strstr(line,"edge=cleanup") || strstr(line,"edge=depot"))
+            assert(strstr(line,"kind=-1 cruise=-1 mode=-1"));
+        if (strstr(line,"kind=4 cruise=24 mode=2")) ++accepted;
+        else if (strstr(line,"kind=4 cruise=6 mode=2")) ++limited;
+        else {assert(strstr(line,"kind=-1 cruise=-1 mode=-1"));++missed;}
+        return;
+    }
     assert(strstr(line,"hook=1"));
     if (strstr(line,"edge=cleanup")) {
         assert(!*cleanup);
@@ -340,10 +380,18 @@ void dispatch(CPU *c,uint32_t va) {
             if (change) assert(now_ms-selected>=5700 && story.warn.approach==31 &&
                                story.warn.successor==rider && story.rider==actor());
             assert(!memcmp(GTA4_PTR(a+8),destination,12));
-            assert(rdf32(a+20)==18 && !rd32(a+24) && rd32(a+32)==2 && rdf32(a+36)==3 && !rd32(a+40));
-            departure=now_ms;wr16(BRAIN+0x2ec,0xf);wr32(BRAIN+0x44,0x41d000);break;
+            assert(rdf32(a+20)==(dash ? 24 : 18) && !rd32(a+24) && rd32(a+32)==2 &&
+                   rdf32(a+36)==3 && !rd32(a+40));
+#ifdef PROBE_STORY
+            check_return_task(c);
+#else
+            wr32(BRAIN+0x44,RETURN_TASK);
+            wr8(VEHICLE+0xe6e,4);wr8(VEHICLE+0xe6f,dash ? 24 : 18);wr8(VEHICLE+0xe70,2);
+#endif
+            departure=now_ms;wr16(BRAIN+0x2ec,0xf);break;
         }
         assert(rdf32(a+8)==1271 && rdf32(a+12)==101 && rdf32(a+16)==36);
+        assert(rdf32(a+20)==10 && !rd32(a+24) && rd32(a+32)==1 && rdf32(a+36)==4 && !rd32(a+40));
         tasks=now_ms;wr16(BRAIN+0x2ec,0xf);wr32(BRAIN+0x44,0x41c000);break;
 #ifdef PROBE_STORY
     case FD_STORY_STAT: L_01546380(c);return;
@@ -639,10 +687,12 @@ static void returning(void) {
         if (back==EARLY_WIN) wr32(PASSED_STAT,2);
     }
     if (!departure) return;
+    if (dash && now_ms-departure==1500) wr8(VEHICLE+0xe6f,6);
+    if (dash && now_ms-departure==1600) wr8(VEHICLE+0xe6f,24);
     if (back>=FLAG_ONLY) {
         memcpy(GTA4_PTR(MATRIX+0x30),car,12);
         memcpy(GTA4_PTR(SEDAN+0x130),car,12);
-        wrf32(SEDAN+0x130,car[0]+12);
+        wrf32(SEDAN+0x130,car[0]+(dash ? 2.8f : 12.f));
     }
     if (now_ms-departure>=3000) {
         if (change==SECOND_SWAP && rider==0x2109) {
@@ -653,7 +703,17 @@ static void returning(void) {
         if (back==WENT_DARK) wr32(BLIP+0x4c,1);
         if (back==MID_WIN) wr32(PASSED_STAT,2);
         if (back>=FLAG_ONLY) {
-            if (back==BOTH_DROP) cleanup_event();
+            if (back==BOTH_DROP) {
+                if (dash) {
+                    /* Observed failure ordering. The owner is still live
+                     * after the task and entity registrations disappear. */
+                    wr32(FAILED_STAT,4);
+                    wr8(PED+0x210,1);wr32(PED+0xa74,2);
+                    wr32(BRAIN+0x44,0);
+                    memset(GTA4_PTR(LIST),0,4+256*44);
+                }
+                cleanup_event();
+            }
             flag=back==COUNT_ONLY;
             instances=back!=COUNT_ONLY && back!=BOTH_DROP;
             if (back==FAIL_STAT) {
@@ -677,8 +737,8 @@ static void returning(void) {
     }
     float left=fold_drive_distance(car,destination);
     if (left>3.f) {
-        velocity=15;
-        for (int i=0;i<3;i++) car[i]+=1.5f*(destination[i]-car[i])/left;
+        velocity=dash ? 24 : 15;
+        for (int i=0;i<3;i++) car[i]+=.1f*velocity*(destination[i]-car[i])/left;
         return;
     }
     if (!reached) reached=now_ms;
@@ -812,8 +872,10 @@ static void check_stop(void) {
     assert(sscanf(last,"back2 observe ms=%llu frame=%u",&ms,&frame)==2);
     assert(ms==departure+3000-first && ms-prev==100 && frame==frames && frame==before+1);
     assert(strstr(prior,"edge=none flag=1 count=1 cut=0 state=1 marked=1"));
-    assert(strstr(prior,"task=1 valid=63 owned=59 dead=0 drivers=20 passengers=40 crew=both gap_dm=120"));
-    assert(strstr(last,back==FAIL_STAT ? "253=1 254=4 base254=3 delta=failed task=1" :
+    assert(strstr(prior,"task=1 valid=63 owned=59 dead=0 drivers=20 passengers=40 crew=both "));
+    assert(strstr(prior,dash ? "gap_dm=28 " : "gap_dm=120 "));
+    assert(strstr(last,dash && back==BOTH_DROP ? "253=1 254=4 base254=3 delta=failed task=0" :
+                       back==FAIL_STAT ? "253=1 254=4 base254=3 delta=failed task=1" :
                        back==BAD_STATS ? "253=1 254=-1 base254=3 delta=unknown task=1" :
                        "253=1 254=3 base254=3 delta=unknown task=1"));
     if (back==COUNT_ONLY || back==BOTH_DROP) assert(strstr(last,"owned=0") && strstr(last,"crew=unknown gap_dm=-1"));
@@ -823,7 +885,8 @@ static void check_stop(void) {
     if (back==EMPTY_DRIVER) assert(strstr(last,"drivers=4 passengers=56 crew=unknown"));
     if (back==BOTH_DROP) {
         assert(strstr(cleanup,"edge=cleanup flag=1 count=1 cut=-1 state=1 marked=1"));
-        assert(strstr(cleanup,"delta=unknown task=1") && strstr(cleanup,"crew=both gap_dm=120"));
+        assert(strstr(cleanup,dash ? "delta=failed task=0 valid=63 owned=0 dead=4 " : "delta=unknown task=1"));
+        assert(strstr(cleanup,dash ? "crew=unknown gap_dm=-1 no_brain=0" : "crew=both gap_dm=120 no_brain=0"));
     }
     if (back==FLAG_ONLY) assert(strstr(last,"dead=0 drivers=20 passengers=40 crew=both gap_dm=120"));
 }
@@ -841,6 +904,8 @@ static void attempt(enum trial_story mode, const char *result) {
     answered=tap=0;
     departure=reached=0;
     reports=pending=won=calls=0;
+    accepted=limited=missed=0;
+    wr8(PED+0x210,0);wr32(PED+0xa74,0);
     *last=*prior=*cleanup=0;
     wr32(PASSED_STAT,1);wr32(FAILED_STAT,3);
     if (warning) {
@@ -864,7 +929,7 @@ static void attempt(enum trial_story mode, const char *result) {
     memcpy(at,home,sizeof(home));
     unlink("fold-drive.csv");unlink("fold-drive.result");
     FILE *f=fopen("fold-drive","w");
-    assert(f && fputs(mode==APPROACH ? "near2" : back ? "back2" : warning ? "warn2" : fast ? "fast2" : phone ? "pick2" : mode>=DROP ? "drop2" :
+    assert(f && fputs(mode==APPROACH ? "near2" : dash ? "dash2" : back ? "back2" : warning ? "warn2" : fast ? "fast2" : phone ? "pick2" : mode>=DROP ? "drop2" :
                       mode>=RIDE ? "ride2" : "call2",f)>=0 && !fclose(f));
     for (now_ms=300;now_ms<275000 && !fold_trip.done;now_ms+=100) {
         ++frames;
@@ -925,6 +990,8 @@ static void attempt(enum trial_story mode, const char *result) {
     if (strncmp(result,line,strlen(result))) fprintf(stderr,"trial %d expected %s got %s",mode,result,line);
     assert(!strncmp(result,line,strlen(result)));
     if (!back) assert(!reports);
+    if (dash && departure && back!=LOST_CONTROL) assert(accepted && limited && missed);
+    if (!dash) assert(!accepted && !limited && !missed);
     if (back>=FLAG_ONLY) check_stop();
     if (back==NEW_TASK) assert(strstr(last,"task=0 "));
     if (back==BACK_OK && change<=ENTER_LINKED) assert(pending && won);
@@ -932,7 +999,7 @@ static void attempt(enum trial_story mode, const char *result) {
     if (back==FAILED) assert(pending && !won && strstr(last,"delta=failed"));
     unsigned long observations=strtoul(line+strlen(result),NULL,10);
     if (mode>=RIDE) {
-        printf("%s trial %d %s",back ? "back2" : warning ? "warn2" : fast ? "fast2" : phone ? "pick2" : mode>=DROP ? "drop2" : "ride2",
+        printf("%s trial %d %s",dash ? "dash2" : back ? "back2" : warning ? "warn2" : fast ? "fast2" : phone ? "pick2" : mode>=DROP ? "drop2" : "ride2",
                back ? back : warning ? warning : fast ? fast : phone ? phone : mode,line);
         if (warning) assert(presses==(warning==TRAFFIC_ONLY || warning==EMPTY_SEATS || warning==CAR_JUMP ? 0 :
                                     warning==HUD_ONLY || warning==UP_GAP || warning==STALE_MENU ||
@@ -1048,11 +1115,14 @@ static void witness(unsigned test, const char *result) {
 }
 
 static void reject(void) {
-    FILE *f=fopen("fold-drive","w");
-    assert(f && fputs("call2",f)>=0 && !fclose(f));
-    int dir=open(".",O_RDONLY|O_DIRECTORY);
-    assert(dir>=0 && !fold_drive_open(dir,0) && !access("fold-drive",F_OK) && !close(dir));
-    assert(!unlink("fold-drive"));
+    const char *markers[]={"call2","back2","dash2"};
+    for (unsigned i=0;i<3;i++) {
+        FILE *f=fopen("fold-drive","w");
+        assert(f && fputs(markers[i],f)>=0 && !fclose(f));
+        int dir=open(".",O_RDONLY|O_DIRECTORY);
+        assert(dir>=0 && !fold_drive_open(dir,0) && !access("fold-drive",F_OK) && !close(dir));
+        assert(!unlink("fold-drive"));
+    }
 }
 
 int main(void) {
@@ -1221,6 +1291,18 @@ int main(void) {
                      back==MULTIPLE ? "FAIL story-unexpected\n" : "FAIL cab-script\n");
     }
     wr32(PHONE_THREAD+8,45);
+    dash=1;
+    back=BACK_OK;change=ENTER_LINKED;attempt(DROP,"OK Roman2 passed 253=2 254=3 ");
+    change=OLD_LIVE;attempt(DROP,"FAIL cab-swap\n");
+    change=SAME;
+    back=WRONG_OWNER;attempt(DROP,"FAIL back-no-goal\n");
+    back=EARLY_WIN;attempt(DROP,"FAIL back-early\n");
+    back=NEW_TASK;attempt(DROP,"FAIL cab-task\n");
+    back=FAILED;attempt(DROP,"FAIL stats-changed\n");
+    back=NO_WIN;attempt(DROP,"FAIL back-no-pass\n");
+    back=BOTH_DROP;attempt(DROP,"FAIL cab-script\n");
+    dash=0;
+    back=BACK_OK;attempt(DROP,"OK Roman2 passed 253=2 254=3 ");
 #ifdef PROBE_STORY
     check_life();
 #endif

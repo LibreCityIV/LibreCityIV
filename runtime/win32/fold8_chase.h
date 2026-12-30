@@ -71,6 +71,14 @@ static void fold_chase_crew(struct fold_chase_sample *q) {
         if (driver) q->drivers|=bit;
         else q->passengers|=bit;
     }
+    /* CE 014BB0C0 can select task+14h. 01487560 copies fields 26..28h
+     * into the vehicle record at +E48h. Only sample a live, tagged taxi
+     * with the player driving. Cruise and road speed can diverge. */
+    if (fd_state.story==STORY_DASH && q->task==1 && (q->drivers&4) && !(q->dead&(1|4))) {
+        q->kind=rd8(p[0]+0xe6e);
+        q->cruise=rd8(p[0]+0xe6f);
+        q->mode=rd8(p[0]+0xe70);
+    }
     if ((q->owned&3)!=3) return;
     float pos[2][3];
     for (int i=0;i<2;i++) {
@@ -81,6 +89,14 @@ static void fold_chase_crew(struct fold_chase_sample *q) {
             if (!isfinite(pos[i][j]) || fabsf(pos[i][j])>10000.f) return;
     }
     q->gap_dm=(int)(10.f*fold_drive_distance(pos[0],pos[1])+.5f);
+}
+
+static void fold_chase_emit(const char *line) {
+#if defined(__ANDROID__)
+    __android_log_print(ANDROID_LOG_INFO,"FoldDrive","%s",line);
+#elif defined(FOLD_CHASE_TEST)
+    FOLD_CHASE_TEST(line);
+#endif
 }
 
 /* A delta describes the counters only. A shutdown can precede their update
@@ -105,16 +121,21 @@ static void fold_chase_log(const struct fold_chase_sample *q, int cleanup) {
         q->drivers,q->passengers,pair ? "both" : "unknown",q->gap_dm,q->no_brain,
         gta4_dispatch_lookup(GVA(0x01511B90u))==fold_chase_cleanup);
     if (n<=0 || n>=(int)sizeof(line)) return;
-#if defined(__ANDROID__)
-    __android_log_print(ANDROID_LOG_INFO,"FoldDrive","%s",line);
-#elif defined(FOLD_CHASE_TEST)
-    FOLD_CHASE_TEST(line);
-#endif
+    fold_chase_emit(line);
+    /* Keep the established back2 observation schema for the same reader. */
+    if (fd_state.story==STORY_DASH) {
+        n=snprintf(line,sizeof(line),
+            "dash2 ms=%llu frame=%u edge=%s requested=%d kind=%d cruise=%d mode=%d",
+            (unsigned long long)q->ms,q->frame,edge,q->phase>=BACK_DRIVE ? FOLD_DASH_CRUISE : -1,
+            q->kind,q->cruise,q->mode);
+        if (n>0 && n<(int)sizeof(line)) fold_chase_emit(line);
+    }
     if (!cleanup) story.chase.logged=q->ms;
 }
 
 static void fold_chase_sample(struct fold_chase_sample *q) {
     q->passed=q->failed=q->task=q->gap_dm=-1;
+    q->kind=q->cruise=q->mode=-1;
     /* CE 01546380 -> 01546920 -> 01386460 for integer stats 253 and 254. */
     uint32_t stats=GVA(0x01C479C8u);
     if (fold_trip_readable(stats,8)) {
@@ -139,7 +160,7 @@ static void fold_chase_observe(uint64_t now, uint32_t flag, uint32_t instances, 
         q.passed!=p->passed || q.failed!=p->failed || q.task!=p->task ||
         q.valid!=p->valid || q.owned!=p->owned || q.dead!=p->dead ||
         q.drivers!=p->drivers || q.passengers!=p->passengers || q.no_brain!=p->no_brain ||
-        q.owner_changed!=p->owner_changed;
+        q.owner_changed!=p->owner_changed || q.kind!=p->kind || q.cruise!=p->cruise || q.mode!=p->mode;
     /* Preserve the immediately preceding sample if cleanup removed the crew. */
     if (changed && p->ms>story.chase.logged) fold_chase_log(p,0);
     if (changed || q.ms-story.chase.logged>=1000) fold_chase_log(&q,0);
@@ -178,7 +199,7 @@ static void fold_chase_cleanup(CPU *c) {
     int saved=errno;
     if (!gta4_win32_is_shutting_down() && c==gta4_tls_get_current_cpu() &&
         c->fs_base>=GTA4_TIB_BASE && c->fs_base<GTA4_TIB_END &&
-        FS_RD32(c,GTA4_TIB_OFF_TID)==1 && fd_state.story==STORY_BACK &&
+        FS_RD32(c,GTA4_TIB_OFF_TID)==1 && fold_story_returning() &&
         story.phase>=RETURNED && story.phase<=DEPOT && !fold_trip.busy)
         fold_chase_before(c->ecx);
     errno=saved;
