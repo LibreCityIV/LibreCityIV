@@ -627,6 +627,17 @@ class BenchTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 duel.city_result({**events, **bad}, "along", "avenue", 39)
 
+    def test_street_dimensions_keep_the_original_control_and_aspect(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        self.assertEqual(duel.view_size(None,None), (640,360))
+        self.assertEqual(duel.view_size("across",None), (960,540))
+        for width,height in ((960,540),(1280,720),(1600,900),(1920,1080)):
+            self.assertEqual(duel.view_size("along",height), (width,height))
+        for street,height in ((None,720),("across",0),("along",768)):
+            with self.assertRaises(ValueError):
+                duel.view_size(street,height)
+
     def test_parked_car_needs_a_real_seat_drive_stop_and_exit(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
             import duel
