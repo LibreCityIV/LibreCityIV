@@ -5,10 +5,14 @@
 #include "../core/cpu.h"
 
 void __real_L_00F97490(CPU *);
-static int enabled, street_gusts, wake;
+static int enabled, street_gusts, wake, plume;
 
 void gta4_wheel_spray_start(int on) {
     enabled = on;
+}
+
+void gta4_wheel_plume_start(int on) {
+    plume = on;
 }
 
 void gta4_street_gust_start(int on) {
@@ -76,7 +80,7 @@ static void pass_vent(uint32_t wheel, float speed, float wet, float scale) {
     }
 }
 
-enum { FX_UNCHANGED, FX_ROAD, FX_PUDDLE, FX_MIST, FX_DEBRIS, FX_STEAM, FX_LITTER, FX_VENT, FX_WAKE, FX_GROUPS };
+enum { FX_UNCHANGED, FX_ROAD, FX_PUDDLE, FX_MIST, FX_DEBRIS, FX_STEAM, FX_LITTER, FX_VENT, FX_WAKE, FX_PLUME, FX_GROUPS };
 
 #ifdef GTA4_MAC_CITY
 #include "../host/fold8_trial.h"
@@ -107,9 +111,9 @@ void gta4_street_fx_report(unsigned ms) {
         n[i] = __atomic_load_n(changes+i, __ATOMIC_RELAXED);
     /* Steam includes vents. Wake counts vents affected by a tyre. */
     unsigned vents = n[FX_VENT]+n[FX_WAKE];
-    GTA4_TRIAL_LOG("city_fx ms=%u road=%u puddle=%u mist=%u debris=%u steam=%u litter=%u wake=%u vent=%u",
+    GTA4_TRIAL_LOG("city_fx ms=%u road=%u puddle=%u mist=%u debris=%u steam=%u litter=%u wake=%u vent=%u plume=%u",
                    ms, n[FX_ROAD], n[FX_PUDDLE], n[FX_MIST], n[FX_DEBRIS],
-                   n[FX_STEAM]+vents, n[FX_LITTER], n[FX_WAKE], vents);
+                   n[FX_STEAM]+vents, n[FX_LITTER], n[FX_WAKE], vents, n[FX_PLUME]);
 }
 #endif
 
@@ -201,6 +205,26 @@ static void deflect(uint32_t matrix, float speed, float wet, int puddle) {
 #endif
 }
 
+/* On creation IV sets scale at 015E4754..479F after the speed setter.
+ * Only resize an already running hard-road effect. Keep IV's speed
+ * and wet curves. Separate entry/exit speeds prevent flicker. */
+static void size_plume(CPU *c, float speed, float wet, int mission) {
+    if (rd8(c->esp+0x1b)) return; /* new instance, 015E46F1 */
+    float radius = rdf32(c->edi+8);
+    if (!(radius > 0 && radius <= .5f && rdf32(c->edi+0x160) > 0)) return;
+    float large = fminf(1, radius * 2.5f);
+    float current = rdf32(c->ecx+0x1ec);
+    if (current != radius && current != large) return; /* custom or damaged */
+    int fast = speed * 12 >= (current == large ? 5 : 7);
+    float target = !mission && fast && speed <= 1 && wet >= .5f && wet <= 1 ? large : radius;
+    if (target != current) {
+        wrf32(c->ecx+0x1ec, target);
+#ifdef GTA4_MAC_CITY
+        if (counting()) changed(FX_PLUME);
+#endif
+    }
+}
+
 /* 0145FD10 -> 015E41D0 or 015E4830 -> "speed". Both callers have
  * already established contact and a live emitter. Water shares an
  * event name with puddles, so also check the material used at 0145FF4A. */
@@ -221,14 +245,15 @@ void __wrap_L_00F97490(CPU *c) {
 #else
     (void)group;
 #endif
-    uint32_t pc = (enabled || wake) ? rd32(c->esp) : 0;
+    uint32_t pc = (enabled || wake || plume) ? rd32(c->esp) : 0;
     if (pc == 0x015E463Au &&
         rd32(c->ebp + 4) == 0x0145FE44u && rd8(c->ebp + 0x20) &&
-        rd32(rd32(c->ebp + 0x14) + 0x3c) == 0xE82A4583u && /* wheel_disp_hard_w */
-        !rd8(GVA(0x01B6923Cu))) {
+        rd32(rd32(c->ebp + 0x14) + 0x3c) == 0xE82A4583u) { /* wheel_disp_hard_w */
         float speed = rdf32(c->esp + 8), wet = rdf32(c->ebp + 0x1c);
-        if (wake) pass_vent(c->edi, speed, wet, 12);
-        if (enabled) deflect(c->ecx + 0x120, speed, wet, 0);
+        int mission = rd8(GVA(0x01B6923Cu));
+        if (plume) size_plume(c, speed, wet, mission);
+        if (!mission && wake) pass_vent(c->edi, speed, wet, 12);
+        if (!mission && enabled) deflect(c->ecx + 0x120, speed, wet, 0);
     } else if (pc == 0x015E4CD2u &&
                rd32(c->ebp + 4) == 0x0145FDBCu && rd8(c->ebp + 0x24) &&
                rd32(rd32(c->ebp + 0x14) + 0x2c) == 0xB6D8885Au && /* wheel_friction_water */
