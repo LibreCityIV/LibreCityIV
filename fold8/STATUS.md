@@ -4,6 +4,24 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-pixel-cost"></a>
+## 30 December 2026 · Cost of guest resolution on the ordinary road
+
+Fold8 USB Lab, `a37114d5`, APK `98ba48efc97589d37b6a90827828e2d49506f665ad46cb050446ec474839edc1`. Same integrated `f3511c3` code, driver and PS12. Only a Lab marker changes the guest width and height at launch. IV High, Clip Capture off, Turnip, Legacy, reserve, absolute sleep, 60 Hz. The surface stayed 2040×1540. **Diagnostic only.** At 1632×1232 IV renders 36% fewer pixels, including its HUD. This changes image quality.
+
+`r3pxshot01` stopped before launch. The test settings folder had four files, including a backup and two data files. Staged verified read-only copies of all four and restored the original directory on close. `02` stopped because the first device was still 2040×1540. IV changed the size in its next main swap-chain reset. `03` did not launch during the post-exit idle check. `04` verified the second reset, 778/778 four-target draws and viewports with matching INTZ, HDR, full-screen PS12, final target and PPM at 1632×1232, no source or destination rectangle at Present. The final radar viewport was smaller. High cascades remained at 2048². No game assets or personal data in Git.
+
+Two fresh IV launches with the same copied slot and 170 s of Perfetto and display history inside each 190 s drive. No image captures in timed runs. A started at 33.1 °C and moved at 35.3 °C. B started at 33.7 °C and moved at 35.9 °C.
+
+| Trial | Guest | Route m / moving s | Display intervals | Max ms | GPU Mcycles / display | GPU active ms / display | Busy MHz | SKIN at 175 s |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| A `r3pxdrive01` | 2040×1540 | 925 / 130.1 | 5,101 | 33.334 | 8.195 | 25.54 | 320.8 | 39.6 °C |
+| B `r3pxdrive02` | 1632×1232 | 938 / 148.0 | 5,100 | 33.334 | 7.182 | 25.03 | 286.9 | 39.0 °C |
+
+At 100–600 m, 28 moving pairs with the same goal, 10 m, 3 m/s and 10° tolerances gave 8.397 → 7.295 Mcycles per display (−13.1%), process CPU 53.04 → 52.04 ms and estimated 87.26 → 86.55 Mcycles. Aligning by Present number gave 29 pairs, all lower for GPU, 8.407 → 7.295–7.297 across the one-frame choices. Within 5% on draws, state requests and constants, 23 pairs remained, 8.417 → 7.319. Only one pair matched CPU and GPU clocks within 5%. The device spent 76.1 → 10.7 GPU-active seconds at 342 MHz and 49.4 → 116.0 at 282 MHz across the full windows.
+
+This clears the exploratory target of one GPU Mcycle per display under natural frequency control. One order, different traffic and no energy counter. Pixel count alone cannot predict joules, latency or long-session temperature. Keep the original size. Check early termination of the lighting shader and avoid unnecessary [High shadow work](#lab-high-cascades). Both drives held 30 FPS with flat DMA underrun counts, complete Presents, clean exit and identical restored files. Verified old Lab, trial and reference 150.
+
 <a id="lab-high-cascades"></a>
 ## 30 December 2026 · Four High shadow cascades account for 787 of 848 extra draws
 
