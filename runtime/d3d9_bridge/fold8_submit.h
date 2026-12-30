@@ -6,6 +6,7 @@
 #define GTA4_FOLD_BOX 1
 #include "fold8_pack_proof.h"
 #include "fold8_pace.h"
+#include "fold8_shadow_meter.h"
 #endif
 #include "fold8_shadow_timer.h"
 #include <optional>
@@ -104,6 +105,9 @@ class Submitter {
 #ifdef GTA4_FOLD_BOX
     box::Counts boxes;
     bool placebo = false;
+    box::Meter::Mode meter = box::Meter::Mode::Invalid;
+    box::Trial::Arm currentArm = box::Trial::Stock;
+    uint64_t lastProcess = 0;
     uint64_t changed = 0, observed = 0, expectedCS = 0;
 #endif
 #endif
@@ -255,7 +259,8 @@ class Submitter {
         };
 #ifdef GTA4_FOLD_BOX
         log = writer("draw", "frame,ordinal,arm,placebo,hr,errors,passes,draws,indexed,total,program,layout,"
-                     "ready,triangles,outside,culled,skipped,scanned,cold,capped,cut,foreign,missed,cascades_cpu_ns\n");
+                     "ready,triangles,outside,culled,skipped,scanned,cold,capped,cut,foreign,missed,cascades_cpu_ns,"
+                     "mono_before_ns,boot_ns,process_ns,mono_after_ns\n");
 #else
         log = writer("draw", "frame,ordinal,b,hr,errors,passes,draws,indexed,selected,stride36,ready,bound,"
                      "triangles,vertices,uploads,bytes,grown,capped,evicted,resident,peak,held,high,refused,"
@@ -269,11 +274,17 @@ class Submitter {
     void presentPace(uint32_t n, uint32_t hr, uint32_t count, bool called) {
         if (measuring) {
 #ifdef GTA4_FOLD_BOX
-            using T = box::Trial;
-            const auto arm = T::arm(elapsed);
+            using T = box::Meter;
+            const auto arm = currentArm;
+            T::Point point;
+            if ((elapsed+1) % 3 == 0) {
+                point = T::sample();
+                if (!point.valid(lastProcess)) fail("box_process_clock");
+                lastProcess = point.process;
+            }
             const auto &a = boxes;
             expectedCS += a.sentEmpty;
-            if (elapsed >= T::warm && arm == T::Observe) observed += a.outside;
+            if (elapsed < T::warm && arm == T::Observe) observed += a.outside;
             if (elapsed >= T::warm) changed += a.sentEmpty;
             const bool validSpan = window && window->started == pass && window->ended == pass &&
                 (missed ? pass < 4 : pass == 4 && cpu.reads == 2 && window->ns);
@@ -282,11 +293,13 @@ class Submitter {
                 ((placebo || arm == T::Stock) && (a.ready || a.scanned)) ||
                 sampleThread != std::this_thread::get_id() || cut > pass || foreign > cut ||
                 (elapsed + 1 == T::total && !placebo && (!changed || !observed))) fail("box_frame");
-            if (std::fprintf(log, "%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%llu\n",
+            if (std::fprintf(log, "%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%llu,%llu,%llu,%llu,%llu\n",
                              n,elapsed,unsigned(arm),unsigned(placebo),hr,errors,pass,count,a.indexed,a.total,
                              a.program,a.layout,a.ready,a.triangles,a.outside,a.culled,a.sentEmpty,a.scanned,
                              a.cold,a.capped,cut,foreign,missed,
-                             (unsigned long long)(!missed && window ? window->ns : 0)) < 0) fail("box_log");
+                             (unsigned long long)(!missed && window ? window->ns : 0),
+                             (unsigned long long)point.before, (unsigned long long)point.boot,
+                             (unsigned long long)point.process, (unsigned long long)point.after) < 0) fail("box_log");
             boxes = {};
             if (++elapsed == T::total || broken) {
                 measuring = false;
@@ -332,9 +345,10 @@ class Submitter {
             __android_log_print(ANDROID_LOG_INFO, "FoldPace", "first frame=%u", n+1);
         }
 #ifdef GTA4_FOLD_BOX
+        currentArm = measuring ? box::Meter::arm(elapsed, meter) : box::Trial::Stock;
         // Never wait on the CS thread. A successful timing run also needs
         // this terminal receipt, which can arrive on a later Present.
-        if (elapsed == box::Trial::total && !broken && expectedCS != UINT64_MAX &&
+        if (elapsed == box::Meter::total && !broken && expectedCS != UINT64_MAX &&
             fold8_box_removed_v1() == expectedCS) {
             __android_log_print(ANDROID_LOG_INFO, "FoldBox", "csComplete=1 postWarm=%llu",
                                 (unsigned long long)changed);
@@ -459,7 +473,7 @@ public:
         if (value.ends_with('\n')) value.remove_suffix(1);
 #ifdef GTA4_FOLD_PACK_PROOF
 #ifdef GTA4_FOLD_BOX
-        if (value == "boxcheck" || value == "box36" || value == "boxaa36") {
+        if (value == "boxcheck" || box::Meter::parse(value) != box::Meter::Mode::Invalid) {
             if (!fold8_box_v1 || !fold8_box_removed_v1) return;
 #else
         if (value == "pack36" || value == "pace36") {
@@ -473,7 +487,8 @@ public:
             request = std::string(root) + "/fold-measure";
 #ifdef GTA4_FOLD_BOX
             if (value != "boxcheck") {
-                placebo = value == "boxaa36";
+                meter = box::Meter::parse(value);
+                placebo = meter == box::Meter::Mode::Same;
 #else
             if (value == "pace36") {
 #endif
@@ -481,7 +496,8 @@ public:
                 mode = Mode::Pace36;
                 active.store(true, std::memory_order_release);
 #ifdef GTA4_FOLD_BOX
-                __android_log_print(ANDROID_LOG_INFO, "FoldBox", "armed placebo=%u", unsigned(placebo));
+                __android_log_print(ANDROID_LOG_INFO, "FoldBox", "armed placebo=%u reverse=%u span=%u",
+                                    unsigned(placebo), unsigned(meter == box::Meter::Mode::Reverse), box::Meter::span);
 #else
                 __android_log_print(ANDROID_LOG_INFO, "FoldPace", "armed mode=pace36");
 #endif
@@ -579,7 +595,9 @@ public:
         cut = foreign = missed = notices = 0;
 #ifdef GTA4_FOLD_BOX
         boxes = {};
-        changed = observed = expectedCS = 0;
+        changed = observed = expectedCS = lastProcess = 0;
+        meter = box::Meter::Mode::Invalid;
+        currentArm = box::Trial::Stock;
         placebo = false;
 #endif
 #endif
@@ -917,7 +935,7 @@ public:
 #ifdef GTA4_FOLD_BOX
             ++boxes.indexed;
             boxes.total += t;
-            const auto arm = box::Trial::arm(elapsed);
+            const auto arm = currentArm;
             auto *clock = timer.clockFor(frame);
             const bool eligible = !placebo && arm != box::Trial::Stock && clock &&
                 type == D3DPT_TRIANGLELIST && !base && !min && !start && v && t;
