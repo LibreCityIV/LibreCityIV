@@ -4,6 +4,53 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-return-self"></a>
+## 30 December 2026 · The rear probe detected the taxi itself
+
+Fold8 USB Lab3 High `r4save05`, `b918430` with `0feba72` and a marker receipt, APK SHA-256 `fe1ad530bef0f6a4a6393f63d0809ec83670c8b86e1ed874a9d7f59e8b0b2c5d`. Same archived campaign build inputs as [line2](#lab-return-line). `self2` returned to the [short arc](#lab-return-arc). The stock query ran once per rear check. It reported 33 clear and three occupied. On all three hits the observed callback and CE counter agreed on exactly one object, the current live taxi. Unknown identity or another object still stops the maneuver. This identifies the three hits in this run only.
+
+39 decisions over 3.909 s, 10.05 m, peak 3.28 m/s. At the brake the nose pointed toward the destination. The last two decisions were 10 ms apart with identical reported direction (−0.364, −0.931), path and speed 2.80 m/s. `turn-motion` stopped the script before the return task. Seven observer pairs, no proof of a mission outcome or progress. Check motion between consecutive decisions while braking. Keep the input timeouts, an actual stop, neutral and the cold save test. Peak SKIN 40.1 °C, status 1. F10, isolated slots, profile and settings verified. Revert to `turn2` to block on every occupied probe.
+
+<a id="lab-lift-use"></a>
+## 30 December 2026 · Two independently trained builds corrected the inlined return
+
+Fold8 USB Lab3 High 2040×1540. Trained [ordered returns](#lab-ret-esp) alone and together with [contact K](#lab-contact-chain), using the same offline Turnip, PS12, R32, Z24, navigation, reserve, absolute sleep, profiler and road. Each GEN kept its own training identity, one completed raw profile and its own USE archive at O2. Verified the manifest, dependencies, exact archive inputs and packaged libraries. Crossed training inputs were rejected.
+
+| Attempt | Code | GEN APK SHA-256 | Outcome |
+| --- | --- | --- | --- |
+| r4gate30, 31 | `1c07e57` | `ad00cefb235b748d4a4493a0f8c7af0144159bc26578aea09931ca39d9a60ac8` | First launch withheld at 33.5 °C. Next initial observation 32.5 → peak 40.7 °C |
+| r4gate32, 33 | `41baab0` | `b1d943bd7b0260be11dc3feeca87cbecbc08dd7eaf136249d0c0de1f5e75606d` | First launch withheld at 33.2 °C. Next initial observation 32.7 → peak 40.8 °C |
+
+Both initial attempts stopped after installation at the 33 °C training start check. No guest or profile. Verified restoration before the fresh attempts. Both completed roads had peak status 1 and 124 DMA reports with stable underrun counts, clean F10 and matched profile, slots and configuration. Preserved reference 150.
+
+| GEN · 100 central windows | Present / displays | FPS | p99 / max ms | >49.9 ms | Process / Render ms per display |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 31 | 5100 / 5100 | 30.000 | 37.5 / 41.67 | 0 | 67.47 / 12.64 |
+| 33 | 5099 / 5097 | 29.988 | 37.5 / 108.16 | 3 | 67.21 / 12.42 |
+
+In 33 the long gaps occurred in windows 54, 59 and 88 (91.56, 58.31 and 108.16 ms). Present starts around each gap stayed within 41.89 ms of one another. Keep the displayed misses in the record. The cause is unresolved. These instrumented runs trained the builds. Compare uninstrumented USE separately.
+
+**Host replay of signed USE.** `1c07e57` APK SHA-256 `9ab3f446dddda817207191254ffedc2cafed20ba8e2e0d37f5e6021cb74474f1`, `41baab0` APK SHA-256 `c3420808407385832f9a216b4142dbe06f58d88b56220ddb49edb0284d351c7c`. Checked the actual packaged text. The [mixer control](#lab-mixer-live) still exposed the eight-byte error at three of 19 guest accesses. Both fresh USE builds fixed all three there and matched all 346 accesses in six longer cases. In the broader test, 254 inputs and 171,164 ordered guest accesses per build agreed on address, width and ESP. The [SSE reference](checks/ce_sse_reference.py) resolved 17 special-value differences per build. Both agreed across 131 geometry cases, including guest writes and final state. In emulation K reduced executed instructions from 184,048 to 133,928 for support and from 409,676 to 374,103 for the other geometry. No claim about time or heat from instruction counts. The corrected separate build is the fallback for K.
+
+<a id="r4-prefix-heat"></a>
+## 30 December 2026 · A flat temperature trace can hide a previous rise
+
+On the two [matched late turns](#r4-late-turn), use only data through the next six moving windows of relief (about +984.21 s). Subtract their highest live SKIN from the 44 °C trial boundary. Then subtract the largest observed rise on the three approaches to goal 4. Each rise uses the mean of the six preceding windows as baseline and includes the stop up to goal 5.
+
+| High | Available °C | Rises °C | Margin using 3 / 6 / 12 baseline windows °C | Both CPU caps low during turn and relief |
+| --- | ---: | ---: | ---: | ---: |
+| First | 2.2 | 0.50 / 0.47 / 2.15 | +0.10 / +0.05 / −0.02 | 0/12 |
+| Second | 0.9 | 0.62 / 0.70 / 1.43 | −0.43 / −0.53 / −0.65 | 12/12 |
+
+Independent recomputation from the 1,152 windows through this point agreed. Count both CPU ceilings at or below 1555.2 and 1497.6 MHz at both boundaries. This persisted for 101/101 windows from the third approach to goal 4 in High 2. Moving temperature changed by just −0.004 °C comparing the first and last minute of the preceding 180 s. Earlier visits alone would suggest +0.20 °C remaining. Neither run establishes reserve. No fresh power-source observation in the 12 windows of either run.
+
+Retrospective check with known outcomes. On a new High, match the trajectory, workload, starting temperature and power state. Record this prediction before inspecting the next heavy entry and full exit. A nonpositive margin across all three baselines or continuous deep caps argues against reserve. A positive estimate leaves the question open. Keep the same guards, complete run and separate scene.
+
+<a id="r4-front-replay"></a>
+## 30 December 2026 · The queue witness survives the frame boundary
+
+Replayed [both archived observations](#lab-front-order) with the [host reader](checks/README.md#front-order) at `2d066ce`. Matched all four exported file digests, 301 and 678 target writes, zero and one confirmed sprite submission. Retained 19 trailing queue boundaries in each solely for pairing. The request at frame 1303 preceded completion of the copy in queue 832 by 29.070313 ms and draw submission in frame 1304 by 29.218646 ms. A later request can also use an earlier version without another scene write in the synthetic control. A missing request in the current frame cannot establish that the copy is dead. Keep the write until a later full replacement before any possible reader can be proved.
+
 <a id="lab-wvp-road"></a>
 ## 30 December 2026 · The paired WVP setter reduced local elapsed time in both orders
 
