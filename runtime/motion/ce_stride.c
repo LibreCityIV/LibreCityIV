@@ -597,10 +597,11 @@ int gta4_stride_receive(uint32_t player, uint32_t actor, uint32_t result,
 static const uint32_t hit_cross_r = 0x027479cau;
 static const uint32_t hit_hook_l = 0xbfeb0ffbu, hit_hook_r = 0x41b7e5cdu;
 static const uint32_t hit_upper_l = 0xc9a8d740u, hit_upper_r = 0x94a590b3u;
+static const uint32_t hit_shove_front = 0x5ce748e1u, lowblow_r = 0x5f7c662eu;
 
 static int blend_hit(uint32_t task, uint32_t attacker, uint32_t expected) {
-    /* Hit_Hook_R plays at 1.2 in IV. Preserve its authored speed. */
-    const float playback = expected == hit_hook_r ? 1.2f : 1.f;
+    /* Preserve IV's authored speed, including the faster shove and hook. */
+    const float playback = expected == hit_shove_front ? 1.25f : expected == hit_hook_r ? 1.2f : 1.f;
     if (!range_ok(task, 0x50, GTA4_PROT_RW) || rd32(task) != GVA(0x0186a96cu)
             || rd32(task+0x1c) != attacker || !rd8(task+0x21) || rd32(task+0x24)
             || rd32(task+0x34) == UINT32_MAX || rd32(task+0x38) == UINT32_MAX
@@ -653,18 +654,30 @@ uint32_t gta4_stride_trade(uint32_t own, uint32_t other, unsigned h, unsigned k,
     return 0;
 }
 
+uint32_t gta4_stride_shove(uint32_t own, uint32_t other, int fighting, int lock) {
+    /* Shove_Tough causes no HP loss. Before the new task, the player's
+     * hands are down at rest or during a low right. Keep the raised guard. */
+    if (other != 0x34d37bbdu) return 0;
+    if (!own && !fighting && !lock) return hit_shove_front;
+    return own == lowblow_r && fighting && lock ? lowblow_r : 0;
+}
+
 int gta4_stride_trade_start(uint32_t player, uint32_t actor, uint32_t task,
                             uint32_t opponent, uint32_t trade) {
     uint32_t hit;
     if (trade == 0x9c896fefu) hit = hit_cross_r;
     else if (trade == 0x31f6bfedu) hit = actor == player ? hit_upper_r : hit_hook_r;
+    else if (actor == player && (trade == hit_shove_front || trade == lowblow_r)) hit = hit_shove_front;
     else if (actor == player && (trade == hit_upper_r || trade == hit_upper_l ||
                                  trade == hit_cross_r || trade == hit_hook_l)) hit = trade;
     else return 0;
-    if (player == opponent || (actor != player && actor != opponent)) return 0;
+    if (!opponent || player == opponent || (actor != player && actor != opponent)) return 0;
+    /* Only the idle shove starts outside lock-on. Its attacker must
+     * still match the active opponent in the new task at +1c. */
+    const uint32_t target = trade == hit_shove_front ? 0 : opponent;
     Span span = {0};
     return readable(&span, player, 0x39c) && rd8(player+0x219)
-        && rd32(player+0x398) == opponent && !(rd8(player+0x26c)&4) && rdf32(player+0x1f0) > 99.f
+        && rd32(player+0x398) == target && !(rd8(player+0x26c)&4) && rdf32(player+0x1f0) > 99.f
         && readable(&span, opponent, 0x270) && !rd8(opponent+0x219)
         && !(rd8(opponent+0x26c)&4) && rdf32(opponent+0x1f0) > 99.f
         && blend_hit(task, actor == player ? opponent : player, hit);

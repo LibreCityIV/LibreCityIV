@@ -55,6 +55,10 @@ int gta4_stride_jab_target(uint32_t player, uint32_t actor, uint32_t task,
  * Clear it on exit, a gap or a change of target. */
 uint32_t gta4_stride_trade(uint32_t own, uint32_t other, unsigned h, unsigned k,
                            unsigned previous_h, unsigned previous_k);
+/* Separate opt-in before a shove. Sample while the same nearby unarmed
+ * opponent is fighting, even before the player enters combat. Pass the
+ * player's melee and target flags. Use trade_start only on the next tick. */
+uint32_t gta4_stride_shove(uint32_t own, uint32_t other, int fighting, int lock);
 int gta4_stride_trade_start(uint32_t player, uint32_t actor, uint32_t task,
                             uint32_t opponent, uint32_t trade);
 
