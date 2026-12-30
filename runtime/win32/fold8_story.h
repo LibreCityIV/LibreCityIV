@@ -2,7 +2,8 @@
 /* One unmodified base IV mission entrance. No script launch or checkpoint.
  * The current player walks to the east side of the depot on IV's navmesh.
  * Only near2 withholds P1 for the last few metres. Taxi trials
- * continue past the observed intro. fast2 and warn2 request a normal P1 skip. */
+ * continue past the observed intro. Replays from fast2 request a normal P1
+ * skip. stat2 only samples a loaded game, without connecting a controller. */
 #include "../input/sdl_rp6_input.h"
 
 enum fold_story_native {
@@ -15,12 +16,14 @@ enum fold_story_native {
     FD_STORY_SKIPPED = 0x0151AC50, /* 18F01E80 */
     FD_STORY_PHONE = 0x0135BE20, /* 698F6172 */
     FD_STORY_LINE = 0x0135BBE0, /* 0DE30821 */
+    FD_STORY_STAT = 0x01546380, /* 48994D58 */
 };
-enum { STORY_NEAR=1, STORY_CALL, STORY_RIDE, STORY_DROP, STORY_PICK, STORY_FAST, STORY_WARN };
+enum { STORY_NEAR=1, STORY_CALL, STORY_RIDE, STORY_DROP, STORY_PICK, STORY_FAST, STORY_WARN,
+       STORY_BACK, STORY_STAT };
 enum { HOME, WALK, EAST, STICK, WAIT_INTRO, CAB_CUT, CAB_FIND, CAB_BOARD,
        CAB_PAIR, CAB_DRIVE, CAB_MOVED, CAB_STOP, CAB_LEFT, RING, ANSWER, TALK, ENDED,
        LOOKOUT, APPROACHING, PARKED, PHONE_UP, PHONE_MENU, PHONE_BOOK, PHONE_SELECT,
-       DIAL, REPLY, REJOIN, RETURNED };
+       DIAL, REPLY, REJOIN, RETURNED, BACK_DRIVE, BACK_MOVED, DEPOT, STATS };
 enum { HOLD_STICK=1, HOLD_A, HOLD_UP };
 enum { SKIP_WAIT, SKIP_SENT, SKIP_OBSERVED, SKIP_UNCONFIRMED };
 static struct fold_story {
@@ -33,6 +36,9 @@ static struct fold_story {
     unsigned leg, final_leg, inspected, other_target;
     int button, skip;
     unsigned line, lines, voices;
+    float depot[3];
+    uint32_t failed;
+    char outcome[56];
     struct {
         uint32_t car, ped[2], handle[2], screen, render, tick, seen;
         float distance, previous[3];
@@ -44,7 +50,8 @@ static int fold_story_marker(int dir, const char *bytes) {
     int mode=!memcmp(bytes,"near2",5) ? STORY_NEAR : !memcmp(bytes,"call2",5) ? STORY_CALL :
              !memcmp(bytes,"ride2",5) ? STORY_RIDE : !memcmp(bytes,"drop2",5) ? STORY_DROP :
              !memcmp(bytes,"pick2",5) ? STORY_PICK : !memcmp(bytes,"fast2",5) ? STORY_FAST :
-             !memcmp(bytes,"warn2",5) ? STORY_WARN : 0;
+             !memcmp(bytes,"warn2",5) ? STORY_WARN : !memcmp(bytes,"back2",5) ? STORY_BACK :
+             !memcmp(bytes,"stat2",5) ? STORY_STAT : 0;
     const char *path=getenv("GTA4_FOLD_FILES");
     static const char suffix[]="/com.gta4recomp.fold8.lab3/files";
     size_t n=path ? strlen(path) : 0;
@@ -255,10 +262,16 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
     static const char *const names[]={"home","walk","east","stick","intro",
                                      "cinema","taxi","board","pair","drive","moved","arrive","onfoot",
                                      "ring","answer","talk","ended","lookout","willard","parked",
-                                     "phone-up","menu","book","select","dial","reply","wait-return","return"};
+                                     "phone-up","menu","book","select","dial","reply","wait-return","return",
+                                     "back","driving-back","depot","stats"};
+    if (s->story==STORY_STAT) story.phase=STATS;
     s->next=now+100;
     if (now>=s->deadline) {
-        fold_drive_fail(story.phase>=LOOKOUT ? fold_warn_timeout() :
+        fold_drive_fail(story.phase==STATS ? "stats-timeout" :
+                        story.phase==DEPOT ? "back-no-pass" :
+                        story.phase==RETURNED ? "back-no-goal" :
+                        story.phase>=BACK_DRIVE ? "back-stalled" :
+                        story.phase>=LOOKOUT ? fold_warn_timeout() :
                         story.phase==CAB_FIND ? "cab-unmarked" :
                         story.phase==CAB_BOARD ? "cab-not-seated" :
                         story.phase==CAB_PAIR ? "cab-no-goal" :
@@ -277,7 +290,7 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
     }
     gta4_xinput_state_t pad={0};
     int connected=gta4_sdl_get_xinput_state(0,&pad);
-    if (s->start && (!connected || pad.packet_number!=story.packet)) {
+    if (s->start && story.phase!=STATS && (!connected || pad.packet_number!=story.packet)) {
         fold_drive_fail("story-pad-change");return;
     }
     if (pad.buttons!=fold_story_buttons() || pad.left_trigger ||
@@ -299,7 +312,10 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
     }
     int control=-1;
     const char *skip_note=NULL;
-    if (story.phase>=CAB_CUT) {
+    if (story.phase==DEPOT || story.phase==STATS) {
+        control=fold_story_outcome(d,now,mission,count,playing);
+        if (s->error) return;
+    } else if (story.phase>=CAB_CUT) {
         if (!mission || count!=1) {fold_drive_fail("cab-script");return;}
         /* One edge during the first confirmed intro. 0151AE60 reads
          * the game's skip latch. A quick fade alone proves nothing. */
@@ -361,7 +377,8 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
         if (story.phase!=before && story.phase>=CAB_BOARD)
             __android_log_print(ANDROID_LOG_INFO,"FoldDrive",
                 "%s %s owner=%u car=%u roman=%u goal=%u speed=%.2f boarding=%u",
-                s->story==STORY_WARN ? "warn2" : s->story==STORY_FAST ? "fast2" : s->story==STORY_PICK ? "pick2" :
+                s->story==STORY_BACK ? "back2" : s->story==STORY_WARN ? "warn2" :
+                s->story==STORY_FAST ? "fast2" : s->story==STORY_PICK ? "pick2" :
                 s->story==STORY_DROP ? "drop2" : "ride2",names[story.phase],
                 story.owner,s->car,story.roman,s->goal,s->speed,story.boarding);
 #endif
@@ -386,6 +403,12 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
     if (story.phase==HOME) {
         if (fold_drive_distance(s->pos,home)>3.f) {fold_drive_fail("story-not-home");return;}
         if (!control || !FD0(IS_INTERIOR_SCENE) || FD(IS_CHAR_WAITING_FOR_WORLD_COLLISION,s->ped)) return;
+        if (s->story==STORY_BACK) {
+            story.failed=FD(STORY_STAT,254);
+            if (FD(STORY_STAT,253)!=1 || story.failed>INT32_MAX || d->failed) {
+                fold_drive_fail("back-baseline");return;
+            }
+        }
         if (!connected) {
             gta4_input_inject_pad_motion(0,(const float[6]){0},0,0,-1);
             story.added=1;
@@ -456,6 +479,7 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
         if (control!=1 || distance<.55f) {
             fold_story_neutral();
             if (fold_drive_distance(s->pos,depot)>5.f) {fold_drive_fail("story-distant");return;}
+            if (s->story==STORY_BACK) memcpy(story.depot,s->pos,12);
             story.phase=WAIT_INTRO;
             s->deadline=now+40000;
         } else if (distance<13.f) fold_story_push(d,dx,dy);
@@ -491,7 +515,7 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
     if (d->failed) return;
     s->sample=now;
     memcpy(s->previous,s->pos,12);
-    if (story.held || release || story.phase==WAIT_INTRO || story.phase>=ANSWER) {
+    if (story.held || release || story.phase==WAIT_INTRO || (story.phase>=ANSWER && story.phase!=STATS)) {
         if (!gta4_sdl_get_xinput_state(0,&pad) || pad.packet_number!=story.packet ||
             pad.buttons!=fold_story_buttons() ||
             !!(pad.thumb_lx || pad.thumb_ly)!=(story.held==HOLD_STICK)) {
@@ -501,7 +525,8 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
     /* A cutscene can take ownership of the player. Never report the last
      * walk position as a fresh observation during the intro. */
     char line[180], pos[64]=",,";
-    if (control>=0) snprintf(pos,sizeof(pos),"%.3f,%.3f,%.3f",s->pos[0],s->pos[1],s->pos[2]);
+    if (control>=0 && story.phase!=STATS)
+        snprintf(pos,sizeof(pos),"%.3f,%.3f,%.3f",s->pos[0],s->pos[1],s->pos[2]);
     int n=snprintf(line,sizeof(line),"%s,%llu,%u,%s,%d,%u,%u,%u,%d,%d\n",
                    skip_note ? skip_note : gap ? "load-gap" : renewed ? "renew" : names[story.phase],
                    (unsigned long long)(now-s->start),s->frame,
