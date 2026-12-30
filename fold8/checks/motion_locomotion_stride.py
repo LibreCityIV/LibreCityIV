@@ -46,6 +46,10 @@ def pose(image, n, bind, width=.4, reach=0., lean=0., both_low=False):
         mem[SKEL+0x24] = words(BANK+16)
         mem[BANK+20] = words(BANK+32)
         mem[BANK+32] = floats(0, 0, .5, 0)*n
+    return submit(image, mem, n)
+
+
+def submit(image, mem, n):
     # The bind-pose path needs room for CE's temporary matrix array.
     def stack(cpu, pc, size, data):
         if pc == 0xDE93E0:
@@ -61,7 +65,8 @@ def native(work):
     lib = work / "stride.so"
     link = "-dynamiclib" if sys.platform == "darwin" else "-shared"
     subprocess.run(["clang", "-O2", "-Wall", "-Wextra", "-Werror", "-fPIC", link,
-                    "-DGTA4_STRIDE_PROPS", "-I", ROOT / "runtime/core", ROOT / "runtime/motion/ce_stride.c",
+                    "-DGTA4_STRIDE_PROPS", "-DGTA4_MAC_CITY", "-DGTA4_MAC_DUEL_PROBE",
+                    "-I", ROOT / "runtime/core", ROOT / "runtime/motion/ce_stride.c",
                     "-x", "c", "-", "-o", lib], check=True, input=b"""
 #include "mem.h"
 uint8_t *g_gta4_mem_base;
@@ -83,6 +88,75 @@ void props(uint32_t sp) {
     memory = ctypes.create_string_buffer(DATA+0x100000)
     ctypes.c_void_p.in_dll(dll, "g_gta4_mem_base").value = ctypes.addressof(memory)
     return dll, memory
+
+
+def sleeves(image, dll, memory, n):
+    # Compare against a second CE submission with intact auxiliary bones.
+    # Use different bind transforms on wrist, foretwist and upper arm roll.
+    def rx(deg, elbow=False):
+        c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+        if elbow:  # forearm bent 90 degrees about Z
+            return (0, 1, 0), (-c, 0, s), (s, 0, c)
+        return (1, 0, 0), (0, c, s), (0, -s, c)
+
+    def rig(broken):
+        m = pose(image, n, True)
+        tags = dict(struct.iter_unpack("<HH", m[F]))
+        tags.update({0x4C0: 13, 0x4C7: 14, 0x38A1: 15, 0x39A1: 16, 0x3DF1: 17, 0x3E01: 18})
+        m[F] = b"".join(struct.pack("<HH", *item) for item in sorted(tags.items()))
+        m[C+0x1C] = words(14, F, len(tags))
+        world, bind, parents = map(bytearray, (m[WORLD], m[J], m[I]))
+        for side, arm in enumerate((10, 7)):
+            clav, twist, roll = 13+side, 15+side, 17+side
+            for child, parent in ((arm, clav), (twist, arm), (roll, clav)):
+                struct.pack_into("<I", parents, 4*child, parent)
+            sign = (-1, 1)[side]
+            reset = side in broken
+            for index, value in (
+                    (arm, matrix(12, 5, 4, rx(20*sign))),
+                    (arm+1, matrix(12.3, 5, 4, rx(0, True))),
+                    (arm+2, matrix(12.3, 5.26, 4, rx(60*sign, True))),
+                    (twist, matrix(12.3, 5, 4, rx(0) if reset else rx(-15*sign, True))),
+                    (roll, matrix(12, 5.016 if reset else 5, 4, rx(0 if reset else 15*sign)))):
+                world[64*index:64*(index+1)] = value
+            for index, deg in ((arm+2, -90*sign), (twist, 6), (roll, -11)):
+                bind[64*index:64*(index+1)] = matrix(.1, -.2, .3, rx(deg))
+        m[WORLD], m[J], m[I] = map(bytes, (world, bind, parents))
+        return submit(image, m, n)
+
+    def draw(m, change=False):
+        for p, data in m.items():
+            memory[p:p+len(data)] = data
+        before = memory[DATA:DATA+0x100000]
+        dll.draw(OUT, SP)
+        after = memory[DATA:DATA+0x100000]
+        lo, hi = OUT-DATA+32+48*15, OUT-DATA+32+48*19
+        if not change:
+            assert before == after
+            return
+        assert before[:lo] == after[:lo] and before[hi:] == after[hi:]
+        for i in range(15, 19):
+            p = 32+48*i
+            expected = struct.unpack_from("<12f", intact[OUT], p)
+            seen = struct.unpack_from("<12f", after, OUT-DATA+p)
+            assert math.dist(expected, seen) < .00001, (i, expected, seen)
+            assert seen != struct.unpack_from("<12f", m[OUT], p)
+
+    intact, bad = rig(()), rig((0, 1))
+    dll.gta4_stride_sleeve(0, 0)
+    draw(bad)
+    dll.gta4_stride_sleeve(PED, 1234)
+    draw(bad, True)
+    draw(intact)
+    for side in (0, 1):
+        draw(rig((side,)))
+    for p, value in ((SP, 0x016F92BD), (SP+4, SKEL+256), (SP+8, 0), (SP+12, 0),
+                     (I+4*16, 0), (C+4, 0), (C+0x14, 81), (C+0x24, n+1),
+                     (WORLD+64*16, 0x40000000), (OUT+32+48*18, 0x7FC00000)):
+        draw({**bad, p: words(value)})
+    dll.gta4_stride_sleeve(0, 0)
+    draw(bad)
+    print(n, "sleeve reset matches intact CE, isolated arms and unrelated submissions unchanged")
 
 
 def breaths(image, gait, step):
@@ -1319,5 +1393,6 @@ if __name__ == "__main__":
         dll, memory = native(Path(work))
         receive(image, dll, memory)
         for n in (80, 90):
+            sleeves(image, dll, memory, n)
             for bind in (False, True):
                 check(image, dll, memory, n, bind)
