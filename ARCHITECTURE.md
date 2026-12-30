@@ -1,9 +1,12 @@
 # Where to work
 
-Read the [project plan](RECOMP-PLAN.md) and [project log](fold8/STATUS.md) first.
+Read the [current decision](RECOMP-PLAN.md#first) and follow its evidence links into the [log](fold8/STATUS.md). Use `python3 -B tools/team.py brief <anchor>` to read one section.
 
 | Question | Start here | Check |
 | --- | --- | --- |
+| Which game phase issued a draw? | [CE inputs](fold8/checks/ce_cfg.py), [RTTI](fold8/checks/visual_targets.py), [attachment groups](fold8/checks/scene_passes.py), [consumers](fold8/checks/render_graph.py) | Check [list kind and generation](RECOMP-PLAN.md#rage) at execution. Keep ambiguous draws |
+| Where does recurring GPU work come from? | [Frame inputs](runtime/d3d9_bridge/fold8_inputs.h), [submission](runtime/d3d9_bridge/fold8_submit.h), [shader variants](fold8/checks/gpu_shader.py) | Separate output parity from uninstrumented timing, then check the [full route](RECOMP-PLAN.md#sustained) |
+| Are the two scenes comparable? | [Route](fold8/checks/lab_laps.md), [impact](fold8/checks/lab_impact.md), [display mapping](fold8/checks/sf_frames.py) | Compare event, position, camera, light, traffic, clock limits and actual displays |
 | How can I change the rain? | [Gusts](runtime/weather/rain_gusts.h), [footsteps](runtime/weather/ripple_contacts.c), [controls](android/app/src/main/java/com/gta4recomp/MainActivity.kt) | Check wet and dry ground in the [same scene](RECOMP-PLAN.md#wet-street) |
 | What happens after a fall? | [Motion probes](runtime/motion/), [recovery logic](runtime/motion/iv_getup.c) | Keep the original animation and timing as the control |
 | Is the input supported? | [CE contract](fold8/ce.json), [input validation](fold8/checks/ce.py) | Compare the hash and image layout before attempting a build |

@@ -205,9 +205,32 @@ def status(folder):
     return int(bool(warnings))
 
 
+def brief(anchors, revision):
+    """Read only the requested sections, optionally from a single pinned Core commit."""
+    commit = (git(ROOT, "rev-parse", "--verify", "--end-of-options", revision + "^{commit}")
+              if revision is not None else None)
+    selected = list(dict.fromkeys(anchors or ("first", "team")))
+    sections = {}
+    for name in ("RECOMP-PLAN.md", "fold8/STATUS.md"):
+        doc = (git(ROOT, "show", f"{commit}:{name}") if commit
+               else (ROOT / name).read_text(encoding="utf-8"))
+        parts = re.split(r'^<a id="([^"\n]+)"></a>\s*$', doc, flags=re.MULTILINE)
+        for key, body in zip(parts[1::2], parts[2::2]):
+            if key in selected:
+                require(key not in sections, f"Ambiguous section: {key}")
+                sections[key] = f"{name}#{key}\n{body.strip()}"
+    missing = [key for key in selected if key not in sections]
+    require(not missing, "Unknown section: " + ", ".join(missing))
+    print(commit or f"Working tree at {git(ROOT, 'rev-parse', '--short', 'HEAD')}")
+    print("\n\n".join(sections[key] for key in selected))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
+    view = commands.add_parser("brief", help="read plan and log sections by anchor")
+    view.add_argument("anchors", nargs="*", help="default: first team")
+    view.add_argument("--at", help="read a committed revision without switching branches")
     init = commands.add_parser("start", help="preview a new round from clean HEAD")
     init.add_argument("folder", type=Path)
     init.add_argument("--agents", choices=TEAM_SIZES, type=int, default=4)
@@ -221,7 +244,9 @@ def main():
     try:
         require(not any(k in os.environ for k in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE",
                                                    "GIT_COMMON_DIR")), "Use a normal Git environment")
-        if args.action == "note":
+        if args.action == "brief":
+            brief(args.anchors, args.at)
+        elif args.action == "note":
             note(args.text, args.submit)
         else:
             folder = args.folder.expanduser()

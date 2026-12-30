@@ -43,6 +43,26 @@ class TeamTest(unittest.TestCase):
         self.git(path, "commit", "-qm", "change")
         return self.git(path, "rev-parse", "HEAD")
 
+    def test_brief_sections_from_one_revision(self):
+        log = self.src / "fold8"
+        log.mkdir()
+        self.change(self.src, "RECOMP-PLAN.md",
+                    '<a id="team"></a>\nroles\n<a id="first"></a>\nobjective\n')
+        sha = self.change(self.src, "fold8/STATUS.md",
+                          '<a id="trial"></a>\nresult\n<a id="other"></a>\nextra\n')
+        self.change(self.src, "fold8/STATUS.md", '<a id="trial"></a>\nrevised\n')
+        start = self.cli(self.src, "brief")
+        self.assertLess(start.index("objective"), start.index("roles"))
+        self.assertNotIn("revised", start)
+        self.assertIn("revised", self.cli(self.src, "brief", "trial"))
+        excerpt = self.cli(self.src, "brief", "--at", sha, "trial", "trial", "first")
+        self.assertEqual(excerpt.count("result"), 1)
+        self.assertNotIn("extra", excerpt)
+        self.assertNotIn("revised", excerpt)
+        self.assertIn("Unknown section", self.cli(self.src, "brief", "missing", code=2))
+        (log / "STATUS.md").write_text('<a id="first"></a>\nwrong\n')
+        self.assertIn("Ambiguous", self.cli(self.src, "brief", code=2))
+
     def test_preview_and_start_guards(self):
         self.cli(self.src, "start", self.team)
         self.assertFalse(self.team.exists())
