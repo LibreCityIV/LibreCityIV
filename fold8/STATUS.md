@@ -11,6 +11,15 @@ The [timed control](#lab-lit-cost) skipped 403,741,100 of 564,081,797 submitted 
 
 Mac ARM64 only. Compared a range test and four-register NEON masks to the original mirror. State, valid and dirty bits and counters matched in 6,000 ASan/UBSan examples including aliases. With about 71% of registers unchanged, four-register calls with scattered changes took 5.40 ns for NEON and 5.31 ns for a range test against 4.25 ns for the original. Sixteen-register calls with whole-range repeats favored NEON at 8.98 vs 14.45 ns. Synthetic inputs do not establish the distribution on the phone. Keep the existing setter until the workload justifies bypassing an entire update or specializing long ranges.
 
+<a id="lab-gather-cost"></a>
+## 30 December 2026 · Single gather does not beat the route control
+
+Fold8 USB Lab `r3trace33`, `b8cb6cb`, APK SHA-256 `c3327c1cdb779434b0105732b78872024f4a394abb1d42efd1711b00803f61c9`. Main IV, 2040×1540 High, 60 Hz layer, PS12, Turnip, R32, known stencil, navigation wake, reserve, absolute sleep, Clip Capture off, copied slot. Use [the validated gather](#lab-gather-proof) only in B, without readback. Host 72 quick, 760/763 extended with three private skips, native and 16 targeted checks passed.
+
+* **Failed startup assertion.** Both shader initializations reported ready. At the first R32 clear the state check rejected a zero scale and used the original. This was 8.93 s before block 0 in A. The post-run validator required only ready messages and failed. Keep the failure. The first-warning log is rate limited. Independently counted all 23 subsequent 255-frame blocks. All 5,865 frames had four eligible reductions. Each B block used 1,020 gathers, each A block zero. The measurement below is limited to complete, validated interior intervals.
+* **Cost.** Four full A–B–B–A groups, 1,632 display intervals per arm, 150 ms minimum margin. Estimated GPU Mcycles per display 7.501 → 7.370 (−1.75%), active ms 25.309 → 25.353, mean draws 3,132 → 3,048. Individual changes −6.32%, −3.19%, −0.34%, +3.26%. Placing the same boundaries on the four earlier fixed-mode drives gave −2.85%, −1.55%, −3.81%, −1.58%. Even CPU ms fell 1.87% with the different scene mix. Keep the original four samples. Revisit only with evidence of a bottleneck in the reduction or a different way to remove the pass.
+* **Whole visit.** 939.54 m, 5,100 intervals at 30.00 FPS. p99 37.5 ms, maximum 41.67 ms, zero repeats, no interval over 49.9 ms. SKIN live start 35.5 °C, peak guard 40.6 °C, max status 1. Clean F10, slot and settings unchanged. Trial, prior Lab and reference 150 verified.
+
 <a id="lab-sun-match"></a>
 ## 30 December 2026 · Reused pool identities and matching shadow submissions
 
