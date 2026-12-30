@@ -57,7 +57,7 @@ typedef struct {
     float dx, dy, speed, lean_x, lean_y;
     int flags;
     uint32_t level_ms;
-    float fx, fy;
+    float fx, fy, rest;
     Spring bank;
 } Stride;
 
@@ -92,6 +92,25 @@ static void down_step(Stride *s, Vec delta, float length, float speed) {
     s->stop_ms = s->ms;
 }
 
+/* CE advances the player's breath clock in 0137E220, before requesting
+ * PLAYER_BREATH and the cold-air effect. Let the same voice slots as
+ * 0130F260 take priority. Neither the clock nor any audio is changed. */
+static float exhale(Stride *s, float speed, uint32_t dt) {
+    uint32_t ped = s->ped, voice = ped+0x570;
+    float clock = rdf32(ped+0xb20), period = rdf32(ped+0xb24);
+    if (!(period > .9f && period < 1.9f && clock >= 0 && clock <= period)) {
+        s->rest = 0;
+        return 0;
+    }
+    int quiet = !rd32(voice+0xb0) && !rd32(voice+0xb4) && !rd32(voice+0x60)
+             && !rd32(voice+0x64) && !rd32(voice+0x94) && !rd32(voice+0x98);
+    s->rest = speed < .45f && quiet ? fminf(1, s->rest+dt*.003f)
+                                    : fmaxf(0, s->rest-dt*.009f);
+    float t = clock/period;
+    float pulse = 4.f*t*(1.f-t);
+    return .085f*(1.9f-period)*s->rest*pulse*pulse;
+}
+
 /* Preserve the direction at the start of braking. A new stick direction
  * must not rotate the remaining motion into the next stride. */
 static uint64_t advance(Stride *s, Vec delta, uint32_t dt, float length, uint32_t mat) {
@@ -112,44 +131,52 @@ static uint64_t advance(Stride *s, Vec delta, uint32_t dt, float length, uint32_
         s->speed = 0;
     }
     if (s->flags & GTA4_STRIDE_CURB) down_step(s, delta, length, speed);
-    float roll = 0;
-    if (s->flags & GTA4_STRIDE_TURN) {
+    float roll = 0, breath = 0;
+    if (s->flags & (GTA4_STRIDE_TURN|GTA4_STRIDE_BREATH)) {
         /* Use change of heading, not changes of foot position. A gait
          * oscillation or an external push on a straight path is not a turn. */
         Vec f = point(mat+16);
         float norm = hypotf(f.x, f.y);
         if (norm > .96f && norm < 1.01f) {
             float x = f.x/norm, y = f.y/norm;
-            float seconds = dt*.001f;
-            float lateral = speed*(s->fy*x-s->fx*y)/seconds;
-            if (speed < 1.f || s->fx*x+s->fy*y < .85f) lateral = 0;
-            float magnitude = fminf(.16f, .022f*fmaxf(0, fabsf(lateral)-.8f));
-            float target = copysignf(magnitude, lateral);
-            roll = settle(&s->bank, target, seconds, expf(-16.f*seconds));
+            if (s->flags & GTA4_STRIDE_TURN) {
+                float seconds = dt*.001f;
+                float lateral = speed*(s->fy*x-s->fx*y)/seconds;
+                if (speed < 1.f || s->fx*x+s->fy*y < .85f) lateral = 0;
+                float magnitude = fminf(.16f, .022f*fmaxf(0, fabsf(lateral)-.8f));
+                float target = copysignf(magnitude, lateral);
+                roll = settle(&s->bank, target, seconds, expf(-16.f*seconds));
+            }
+            if (s->flags & GTA4_STRIDE_BREATH) breath = exhale(s, speed, dt);
             s->fx = x;
             s->fy = y;
         } else {
-            s->fx = s->fy = 0;
+            s->fx = s->fy = s->rest = 0;
             s->bank = (Spring){0};
         }
     }
     /* Critically damped response to braking. Peak at 120 ms.
      * Re-acceleration fades the residual without steering IV. */
     const uint32_t age = s->ms + dt - s->stop_ms;
-    if (age >= 720 || (!s->lean_x && !s->lean_y))
-        return roll ? pack(s->skel, TURN, s->fy*roll, -s->fx*roll) : 0;
-    if (speed >= 2.f) {
-        const float fade = expf(-.018f*dt);
-        s->lean_x *= fade;
-        s->lean_y *= fade;
+    float x = 0, y = 0;
+    if (age < 720 && (s->lean_x || s->lean_y)) {
+        if (speed >= 2.f) {
+            const float fade = expf(-.018f*dt);
+            s->lean_x *= fade;
+            s->lean_y *= fade;
+        }
+        float t = age/120.f;
+        float scale = t*expf(1.f-t);
+        x = s->lean_x*scale;
+        y = s->lean_y*scale;
     }
-    float t = age/120.f;
-    float scale = t*expf(1.f-t);
-    float x = s->lean_x*scale, y = s->lean_y*scale;
     /* Share the range with the existing stop or step response. */
-    float remaining = fmaxf(0, 1.f-hypotf(x,y)/.17f);
-    return pack(s->skel, (s->flags & GTA4_STRIDE_TURN) ? TURN : NORMAL,
-                x+remaining*s->fy*roll, y-remaining*s->fx*roll);
+    if (roll || breath) {
+        float remaining = fmaxf(0, 1.f-hypotf(x,y)/.17f);
+        x += remaining*(s->fy*roll+s->fx*breath);
+        y += remaining*(s->fy*breath-s->fx*roll);
+    }
+    return pack(s->skel, (s->flags & GTA4_STRIDE_TURN) ? TURN : NORMAL, x, y);
 }
 
 typedef struct {
@@ -181,8 +208,8 @@ void gta4_stride_sample(uint32_t ped, uint32_t ms, int flags) {
     seated = (Seat){0};
     uint64_t value = 0;
     uint32_t skel = 0, mat = 0;
-    if (flags && !(flags & ~(GTA4_STRIDE_STOP|GTA4_STRIDE_CURB|GTA4_STRIDE_TURN))
-            && range_ok(ped, flags & GTA4_STRIDE_CURB ? 0xd20 : 0x7b8, GTA4_PROT_READ)
+    if (flags && !(flags & ~(GTA4_STRIDE_STOP|GTA4_STRIDE_CURB|GTA4_STRIDE_TURN|GTA4_STRIDE_BREATH))
+            && range_ok(ped, flags & GTA4_STRIDE_CURB ? 0xd20 : 0xb28, GTA4_PROT_READ)
             && rd8(ped+0x219) && rdf32(ped+0x1f0) > 0) {
         mat = rd32(ped+0x20);
         skel = render_skeleton(ped);

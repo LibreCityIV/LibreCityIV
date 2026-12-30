@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 
-from unicorn.x86_const import UC_X86_REG_ESP
+from unicorn.x86_const import UC_X86_REG_ECX, UC_X86_REG_EIP, UC_X86_REG_ESP
 
 import ce_jit
 from ce_cases import RETURN
@@ -71,6 +71,30 @@ void draw(uint32_t dst, uint32_t sp) {
     memory = ctypes.create_string_buffer(DATA+0x100000)
     ctypes.c_void_p.in_dll(dll, "g_gta4_mem_base").value = ctypes.addressof(memory)
     return dll, memory
+
+
+def breaths(image, gait, step):
+    """Six seconds moving, six at rest. IV owns the timer, audio and weather are off."""
+    clock = []
+    frames = round(6000/step)
+
+    def tick(cpu, pc, size, data):
+        if pc == 0x137E444:  # Frame complete. Re-enter with the same caller.
+            clock.append(bytes(cpu.mem_read(PED+0xB20, 8)))
+            if len(clock) == frames:
+                cpu.mem_write(PED+0xB80, words(1))
+            if len(clock) < 2*frames:
+                cpu.reg_write(UC_X86_REG_ECX, PED)
+                cpu.reg_write(UC_X86_REG_EIP, 0x137E220)
+
+    mem = {PED: words(0x182BBCC), PED+0x78: words(C), PED+0xB20: floats(0, 4),
+           PED+0xB80: words(gait), 0x1B035BC: floats(.001*step),
+           0x1B87060: words(1), 0x1B04790: words(0), 0x1F789E4: floats(15)}
+    case = dict(va=0x137E220, args=[], name="clock", ecx=PED, mem=mem, out=[])
+    reference(case, image, instruction_hook=tick)
+    if len(clock) != 2*frames:
+        raise ValueError("unexpected breath timer update")
+    return clock[frames:]
 
 
 def check(image, dll, memory, n, bind):
@@ -163,6 +187,34 @@ def check(image, dll, memory, n, bind):
         draw(actual == SKEL)
     memory[PED+0x7B4:PED+0x7B8] = words(0)
     print("CPlayerPed direct, fragment, redirected and unavailable skin passed")
+
+    memory[MAT:MAT+64] = matrix(0, 0, 0)
+    for step in (16, 33, 50):
+        for gait in (2, 3, 4):
+            clock = breaths(image, gait, step)
+            for block in (("none", "speech", "walk") if gait == 4 else ("none",)):
+                dll.gta4_stride_sample(0, 0, 0)
+                peaks = []
+                previous = 0
+                for i, state in enumerate(clock):
+                    ms = i*step
+                    speaking = ms > 1000 and block == "speech"
+                    walk = max(0, ms-1000)*.0015 if block == "walk" else 0
+                    memory[MAT:MAT+64] = matrix(0, walk, 0)
+                    memory[PED+0x5D0:PED+0x5D4] = words(speaking)
+                    memory[PED+0xB20:PED+0xB28] = state
+                    dll.gta4_stride_sample(PED, ms, 8)
+                    t, period = struct.unpack("<ff", state)
+                    if previous < .5 <= t/period and ms > 300:
+                        result = draw(gait == 4 and not speaking and not walk)
+                        peaks.append(struct.unpack_from("<f", result, 32+48*7+28)[0])
+                    previous = t/period
+                draw(False)
+                if gait == 4 and block == "none":
+                    if not (len(peaks) == 4 and .029 > peaks[0] > peaks[1] > peaks[2] > peaks[3] > 0):
+                        raise ValueError(f"unexpected recovery {peaks}")
+                    print("exhale", step, "ms arm origin mm", [round(d*1000, 1) for d in peaks])
+    memory[PED+0x5D0:PED+0x5D4] = words(0)
 
     for step in (16, 33, 50):
         for flags in (0, 4, 5):
