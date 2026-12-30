@@ -27,6 +27,15 @@ In [A38](#lab-selected-cost), three 58.31 ms intervals followed two displaced di
 
 Only A38 had the 16.67 → 50 ms pair within ten requests (±0.1 ms) in 183,595 intervals of 36 short histories. None in 163,294 intervals across sz02, sz05, scene01, joint03 and lap01. These include unsuccessful drives for event detection only. Performance replayed the [clock](../tools/android/fold8_clock.h) on the host. A third off-phase report before reset prevented the three shifts in the reconstruction. A real −4.167 ms phase change and 7.5 ms preparation gave a counterexample, changing a 29.167 ms step to 16.667 → 45.833. Keep the existing behavior. Revisit only if the pattern recurs with internal decision timestamps. The inferred submissions preceded Queue by 125–270 µs.
 
+<a id="lab-corelive-heat"></a>
+## 30 December 2026 · The combined build still reaches the thermal stop near goal 4 on the fourth visit
+
+Fold8 USB Lab `r3corelive03`, [unchanged APK and High controls](#lab-corelive-road), [host-driven checks](#lab-observe-lite), no scheduler trace or CPU sampling. **Incomplete at 17:57.** 6.647 km by 1,077.167 s. Live SKIN 33.1 °C in the first app sample, 35.6 at motion. Level 2 at +793.65 s. The first policy ceiling reached 1,555.2 MHz at +802.3 s. Triggered the early 44 °C stop on the approach to goal 4. Peak through shutdown 44.3 °C, status 2. Keep the guard.
+
+* 630 continuous windows, 32,130 displayed intervals in 1,071 s, 30.000 FPS. p99 37.50 ms, seven over 49.9 ms, max 58.32 ms, no replacements. Warm section from the 1,785.6 MHz ceiling 22,695 intervals, seven over 49.9 (0.31/1,000). Three over 49.9 in the last 8,211 after reaching 1,555.2. All three navigation waits (0.09, 0.70, 4.52 ms) overlapped 33.33 ms displays. No failed Present or increase in audio underruns.
+* Across the run 54.13 process CPU ms and an estimated 7.79 GPU Mcycles per display. In +750–903 and +903–1,076 s the mean draw counts were close (3,643 and 3,647). Render CPU 13.75 → 14.30 ms, process 56.67 → 59.29 ms. GPU 8.16 → 8.89 Mcycles, active for 25.49 → 25.85 ms at 320 → 344 MHz. These are different views and traffic. Both 10.2 s spans over 10 Mcycles were near the same signal and departure for goal 4, also expensive in [the previous attempt](#lab-sz-second). Compare the actual views and workload. Frequency-weighted activity cannot identify energy or a particular shader.
+* Peak sampled process RSS 2,088 MiB, last 2,080. Both independent clears reached the 126,976 milestone. No completed route result. Verified orderly F10 and guest stop, original slot set, exact High/off settings in the copied profile, protected installations and reference 150. The lighter observer has not established a sustained pass.
+
 <a id="lab-gmem-sun"></a>
 ## 30 December 2026 · Tile rendering alone made the sunset shadow pass more expensive
 
