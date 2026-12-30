@@ -156,7 +156,9 @@ static unsigned street_wind(CPU *c) {
     uint32_t now = rd32(GVA(0x01B035B4u));
     if (street_gusts) {
         float crest = gta4_gust_gain(now - lag);
-        float strength = 1 + (crest - .5f) * fminf(1, 2*rain);
+        /* Across the eight slots the crest averages .2. Keep the mean
+         * wind from IV before clipping, with the same 1.5x peak. */
+        float strength = 1 + (.625f*crest - .125f) * fminf(1, 2*rain);
         wind = fminf(1, wind * strength);
     }
     /* World position supplied to IV's wind grid at 016B3F49. The
