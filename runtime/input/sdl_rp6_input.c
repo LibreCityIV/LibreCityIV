@@ -2411,8 +2411,8 @@ static void read_raw_pad_inputs(int pad_idx, int16_t *lx, int16_t *ly,
             if (ip->pov_active)     *pov = ip->pov;
 #if defined(GTA4_FOLD8_CE)
             if (!pad_idx && lab_motion && lab_serial == g_xinput_packet_seq[0]) {
-                *lx = lab_motion == GTA4_LAB_BRAKE ? 0 : -32767;
-                *lt = lab_motion == GTA4_LAB_REVERSE_LEFT ? 32767 : 0;
+                *lx = lab_motion == GTA4_LAB_REVERSE_LEFT || lab_motion == GTA4_LAB_COAST_LEFT ? -32767 : 0;
+                *lt = lab_motion == GTA4_LAB_REVERSE_LEFT || lab_motion == GTA4_LAB_REVERSE ? 32767 : 0;
                 *rt = lab_motion == GTA4_LAB_BRAKE ? 32767 : 0;
             }
 #endif

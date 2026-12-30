@@ -20,9 +20,12 @@ enum fold_story_native {
     FD_STORY_STAT = 0x01546380, /* 48994D58 */
 };
 enum { STORY_NEAR=1, STORY_CALL, STORY_RIDE, STORY_DROP, STORY_PICK, STORY_FAST, STORY_WARN,
-       STORY_BACK, STORY_STAT, STORY_DASH, STORY_TURN };
+       STORY_BACK, STORY_STAT, STORY_DASH, STORY_TURN, STORY_LINE };
+static int fold_story_turn(void) {
+    return fd_state.story==STORY_TURN || fd_state.story==STORY_LINE;
+}
 static int fold_story_dash(void) {
-    return fd_state.story==STORY_DASH || fd_state.story==STORY_TURN;
+    return fd_state.story==STORY_DASH || fold_story_turn();
 }
 static int fold_story_returning(void) {
     return fd_state.story==STORY_BACK || fold_story_dash();
@@ -31,7 +34,8 @@ enum { HOME, WALK, EAST, STICK, WAIT_INTRO, CAB_CUT, CAB_FIND, CAB_BOARD,
        CAB_PAIR, CAB_DRIVE, CAB_MOVED, CAB_STOP, CAB_LEFT, RING, ANSWER, TALK, ENDED,
        LOOKOUT, APPROACHING, PARKED, PHONE_UP, PHONE_MENU, PHONE_BOOK, PHONE_SELECT,
        DIAL, REPLY, REJOIN, RETURNED, BACK_DRIVE, BACK_MOVED, DEPOT, STATS };
-enum { HOLD_STICK=1, HOLD_A, HOLD_UP, HOLD_REVERSE, HOLD_COAST, HOLD_BRAKE };
+enum { HOLD_STICK=1, HOLD_A, HOLD_UP, HOLD_REVERSE, HOLD_COAST, HOLD_BRAKE,
+       HOLD_STRAIGHT, HOLD_ROLL };
 enum { SKIP_WAIT, SKIP_SENT, SKIP_OBSERVED, SKIP_UNCONFIRMED };
 struct fold_chase_sample {
     uint64_t ms;
@@ -85,7 +89,7 @@ static int fold_story_marker(int dir, const char *bytes) {
              !memcmp(bytes,"pick2",5) ? STORY_PICK : !memcmp(bytes,"fast2",5) ? STORY_FAST :
              !memcmp(bytes,"warn2",5) ? STORY_WARN : !memcmp(bytes,"back2",5) ? STORY_BACK :
              !memcmp(bytes,"stat2",5) ? STORY_STAT : !memcmp(bytes,"dash2",5) ? STORY_DASH :
-             !memcmp(bytes,"turn2",5) ? STORY_TURN : 0;
+             !memcmp(bytes,"turn2",5) ? STORY_TURN : !memcmp(bytes,"line2",5) ? STORY_LINE : 0;
     if (!mode || !fold_story_lab()) return 0;
     struct stat st;
     const char *conflicts[]={"fold-drive.csv","fold-drive.result","fold-drive.result.tmp",
@@ -104,13 +108,17 @@ static void fold_story_press_a(void) {
 
 static unsigned fold_story_hold_limit(void) {
     if (story.held==HOLD_BRAKE) return 150;
-    if (story.held==HOLD_REVERSE || story.held==HOLD_COAST) return 250;
+    if (story.held>=HOLD_REVERSE) return 250;
     return 500;
 }
 
 static int fold_story_packet(const gta4_xinput_state_t *p) {
     return p->packet_number==(uint32_t)story.packet &&
-           (fd_state.story!=STORY_TURN || gta4_input_p1_serial()==story.packet);
+           (!fold_story_turn() || gta4_input_p1_serial()==story.packet);
+}
+
+static int fold_story_lt(void) {
+    return story.held==HOLD_REVERSE || story.held==HOLD_STRAIGHT;
 }
 
 static int fold_story_pad(const gta4_xinput_state_t *p, int after) {
@@ -124,7 +132,7 @@ static int fold_story_pad(const gta4_xinput_state_t *p, int after) {
     }
     int steer=story.held==HOLD_REVERSE || story.held==HOLD_COAST;
     return !p->thumb_rx && !p->thumb_ry && !p->thumb_ly &&
-           p->left_trigger==(story.held==HOLD_REVERSE ? 255 : 0) &&
+           p->left_trigger==(fold_story_lt() ? 255 : 0) &&
            p->right_trigger==(story.held==HOLD_BRAKE ? 255 : 0) &&
            p->thumb_lx==(steer ? -32767 : 0);
 }
@@ -146,7 +154,7 @@ static void fold_story_neutral(void) {
 static void fold_story_reset(void) {
     fold_story_neutral();
     if (story.added) {
-        if (fd_state.story==STORY_TURN) gta4_input_lab_p1_connected(story.packet,0);
+        if (fold_story_turn()) gta4_input_lab_p1_connected(story.packet,0);
         else gta4_input_set_pad_connected(0,0);
     }
     story=(struct fold_story){0};
@@ -369,7 +377,7 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
         fold_drive_fail("story-gap");return;
     }
     gta4_xinput_state_t pad={0};
-    if (!s->start && s->story==STORY_TURN) story.packet=gta4_input_p1_serial();
+    if (!s->start && fold_story_turn()) story.packet=gta4_input_p1_serial();
     int connected=gta4_sdl_get_xinput_state(0,&pad);
     if (s->start && story.phase!=STATS && (!connected || !fold_story_packet(&pad))) {
         fold_drive_fail("story-pad-change");return;
@@ -492,7 +500,7 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
             }
         }
         if (!connected) {
-            if (s->story==STORY_TURN) {
+            if (fold_story_turn()) {
                 if (!gta4_input_lab_p1_connected(story.packet,1)) {
                     fold_drive_fail("story-pad-change");return;
                 }
@@ -501,7 +509,7 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
             story.added=1;
             if (!gta4_sdl_get_xinput_state(0,&pad)) {fold_drive_fail("story-pad");return;}
         }
-        if (s->story!=STORY_TURN) story.packet=pad.packet_number;
+        if (!fold_story_turn()) story.packet=pad.packet_number;
         else if (!fold_story_packet(&pad)) {fold_drive_fail("story-pad-change");return;}
         s->start=now;
         s->deadline=now+145000;

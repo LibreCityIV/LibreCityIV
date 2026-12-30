@@ -48,9 +48,9 @@ static void check_lab_motion(void) {
             gta4_input_lab_p1(before,action) || gta4_input_lab_p1_connected(before,0)) abort();
         uint64_t current=gta4_input_p1_serial();
         if (!gta4_input_lab_p1(current,action) || !gta4_sdl_get_xinput_state(0,&p) ||
-            p.left_trigger!=(action==GTA4_LAB_REVERSE_LEFT ? 255 : 0) ||
+            p.left_trigger!=((action==GTA4_LAB_REVERSE_LEFT || action==GTA4_LAB_REVERSE) ? 255 : 0) ||
             p.right_trigger!=(action==GTA4_LAB_BRAKE ? 255 : 0) ||
-            p.thumb_lx!=(action==GTA4_LAB_BRAKE ? 0 : -32767)) abort();
+            p.thumb_lx!=((action==GTA4_LAB_REVERSE_LEFT || action==GTA4_LAB_COAST_LEFT) ? -32767 : 0)) abort();
         gta4_input_inject_pad_button(0,0,1);
         if (gta4_input_lab_p1(current+1,GTA4_LAB_NEUTRAL) ||
             !gta4_sdl_get_xinput_state(0,&p) || !p.buttons || p.thumb_lx ||
