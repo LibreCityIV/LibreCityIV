@@ -1399,6 +1399,11 @@ substitute for missing phase metadata or a new phone trace.
 * The first dry contact could suppress a later wet one on a diagonal edge. Repeated the counterexample before/after `05730a9` with both foot orders on 65,536 shapes. After the fix 60,416 admit both, 1,280 only wet-first, zero only dry-first and 3,840 neither, with nine probes. Lifted CE contact and render checks passed with and without PASS953. Historical `water5` and `water6` differ by up to 12.8 cm at the compared points and by activated feet. Do not rank the two from the images. Keep the recorded bone height and ripple center separate.
 * Next, assess normal camera fights and wet traffic before spending more time on special cases. No phone use, production table change or Core checkout change.
 
+## 30 December 2026 UTC · remove the optional module dependency from pack preparation
+
+* Checking the private combination with Core `5fee1cb` found a real clean-room audit failure in our Xenon pack builder. It read the published FF 5.1.2 module from a release ZIP as data, and the audit also disallows naming the plugin as an input dependency. Removed that input and the PE parser from the builder. No edits to the audit. For this optional pass supply `--xenon-ps` with the local standalone 852-byte program instead. FF №2 needs no extra input. Earlier ready-to-play packs are unchanged.
+* Ten pack tests passed, including wrong length, wrong bytes and symlink. Recreated the 168-entry selection with the local verified IV and VF inputs. It matches the earlier Xenon index byte for byte, SHA-256 `e96ada99b9a6c2e46df986b402802f8c2a902671a44cf25f916cc67dd7eec2fd`. Full pack verification passed. Clean-room audit now reports zero violations.
+
 ## 30 December 2026 UTC · two shop-window groups in a live FF and VF scene
 
 * Mac only. `--input dukes --city-mode 16 --display-glass --layer remake --watch-member bm_busstop5.wft --sunset --scene-clock`. Accept only the live Dukes model, centre post, right and left tags, their original 100/5250 settings and absence of cached damage. Change the initial shared model settings once before pickup. Other instances of this model in that process may share them. No edits to game files, global scale, current strength, contact, velocity, controller timing or removal. Use a fresh process for every comparison.
