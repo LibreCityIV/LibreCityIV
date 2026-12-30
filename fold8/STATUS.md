@@ -4,6 +4,15 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-story-retry"></a>
+## 30 December 2026 · Resuming a partial IV route to Roman
+
+Fold8 USB Lab, `ab69558` (`8c5eec7` + `178e86c` onto [the first walk](#lab-story-walk)), APK `01e3d462355d74582c4d0412852d757bcbaae3ed47693f631484ea44513d8f21`. Same IV High, Clip Capture off, PS12, Turnip, 60 Hz, reserve, absolute sleep, fresh processes, copied manual slot, no IVPilot or physical pad. Adopted the idea of staged checks in [crmntt's second-mission test](https://github.com/crmntt/gta-iv-coop/blob/main/tools/roman2-test.sh#L236). The [IV navigation task](https://wiki.gtaconnected.com/Client/Natives/IV/All) and script state come from the installed game. The check never writes mission state. Up to four navigation renewals after a net gain of 12 m toward the same checkpoint and a 6 s lull. The 12 s stuck limit and total timeout remain in force. Host checks passed including 72 portable checks, 754 of 757 extended tests (three skips), native checks and real CE handlers in a simulated approach with three renewals.
+
+`r3ride01`, **failed control**. A different path reached (883.207, −405.305, 16.833) after 134.06 m, net 94.99 m from the same home. The game reported task status 1 at 41.634 s. Reissuing the same target after a 92.82 m gain did not move the character. 160.79 m still to go. 460 rows through 47.533 s, maximum gap 175 ms. Control stayed on, Roman2, mission and cutscene indicators off. The guard ended the test with `story-stuck`. No credit for withholding the trigger. Did not start the positive arms. Prefer a different approach to the garage over extending the timeout.
+
+Live SKIN 30.8 to 36.0 °C, status 0. Clean guest exit, identical profile, protected installations and reference 150 unchanged. In a separate review of [the cold load](#lab-replay-save), matching three substrings could accept a negated success message. Rechecked the actual image with the entire IV prompt on one frame. It passed, nine incomplete or negative controls failed. The new slot still held one completed mission.
+
 <a id="lab-early-exit"></a>
 ## 30 December 2026 · Bound a stuck exit during the CE startup sequence
 
