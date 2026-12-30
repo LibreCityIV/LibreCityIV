@@ -25,6 +25,11 @@
 namespace fs = std::filesystem;
 extern "C" void visual_open_controls(void);
 extern "C" void gta4_fold_start(const char *);
+#ifdef GTA4_MAC_MODS
+extern "C" int gta4_win32_start_modpack(const char *, int);
+extern "C" int gta4_win32_modpack_active();
+extern "C" int gta4_win32_modpack_fusion();
+#endif
 #ifdef GTA4_MAC_REPLY
 extern "C" void gta4_mac_reply_timing(int);
 #endif
@@ -173,6 +178,19 @@ int main(int argc, char **argv) try {
         hooks.startServices = []{ return true; };
         hooks.load = [&](gta4_pe_info_t &pe) {
             if (gta4_pe_load_from_memory(data.data(), data.size(), &pe)) return -1;
+            if (const char *pack = getenv("GTA4_MAC_MODS")) {
+#ifdef GTA4_MAC_MODS
+                if (!trial || !getenv("GTA4_MAC_STREET") || *pack != '/' ||
+                    gta4_win32_start_modpack(pack, 0) || !gta4_win32_modpack_active() ||
+                    gta4_win32_modpack_fusion()) {
+                    fprintf(stderr, "MacVisual expected a private IV data pack\n");
+                    return -1;
+                }
+#else
+                fprintf(stderr, "MacVisual needs --mods for a pack\n");
+                return -1;
+#endif
+            }
             auto has = [&](const char *name) { return fs::is_regular_file(files / name); };
             unsigned rain = 0;
 #ifdef GTA4_MAC_CITY
