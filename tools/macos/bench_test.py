@@ -52,6 +52,14 @@ class BenchTest(unittest.TestCase):
         for change in (dict(duel_guard=[]), dict(duel_target=[]), dict(duel_target=[dict(held="0")])):
             with self.assertRaises(ValueError):
                 duel.check_view({**events, **change}, "along", "factory", True, 3)
+        spawn = dict(events["duel_spawn"][0], run_in="1", guard="7", hold="0")
+        changes = dict(duel_spawn=[spawn], duel_guard=[dict(approach="1"), dict(approach="0")])
+        duel.check_view({**events, **changes}, "along", "factory", guard_motion=7, run_in=True)
+        with self.assertRaises(ValueError):
+            duel.check_view({**events, **changes}, "along", "factory", guard_motion=7)
+        changes["duel_guard"].reverse()
+        with self.assertRaisesRegex(ValueError, "repeated approach"):
+            duel.check_view({**events, **changes}, "along", "factory", guard_motion=7, run_in=True)
 
     def test_street_activity_needs_real_start_end_and_matched_mode(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
@@ -178,7 +186,7 @@ class BenchTest(unittest.TestCase):
         events["duel"].extend(dict(ms=i+80,moves=m+",00000000",hp="99,99",block="0")
                               for i,m in enumerate(("c43ca0e8","e015df2b","9c896fef","00000000","e015df2b")))
         for mode, count in (("full",1195), ("full-control",1195), ("guard",1191),
-                            ("contact",1196), ("early-cover",1196)):
+                            ("contact",1196), ("early-cover",1196), ("hook-blend",1196)):
             events["duel_spawn"][0]["rules"]=str(count)
             report=duel.summarize(events,*duel.guard.options(mode),contact=mode in duel.guard.SLIP_HOOK)
             self.assertEqual(report["straight_to_guard_ms"], [81])

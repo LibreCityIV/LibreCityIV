@@ -253,13 +253,17 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False):
     return summary
 
 
-def check_view(events, street, opponent, hold_lock=False, guard_motion=0):
+def check_view(events, street, opponent, hold_lock=False, guard_motion=0, run_in=False):
     """Reject an old host or a camera fallback before comparing the two takes."""
     spawn, = events["duel_spawn"]
     bench.require(spawn.get("hold", "0") == str(int(hold_lock)) and
+                  spawn.get("run_in", "0") == str(int(run_in)) and
                   spawn.get("guard", "0") == str(guard_motion), "wrong street combat options")
     if guard_motion:
         bench.require(events.get("duel_guard"), "no live guard observations")
+        approach = [int(g.get("approach", "0")) for g in events["duel_guard"]]
+        bench.require(all(a in (0, 1) for a in approach) and approach == sorted(approach, reverse=True) and
+                      (guard_motion & 4 or not any(approach)), "unexpected repeated approach")
     if hold_lock and events.get("duel_fall"):
         targets = events.get("duel_target", [])
         bench.require(len(targets) == len(events["duel_fall"]) and
@@ -278,7 +282,8 @@ def check_view(events, street, opponent, hold_lock=False, guard_motion=0):
         bench.require(not views, "unexpected gameplay camera")
 
 
-def player_preview(paths, out, size, street, opponent, guard_motion=0, *, city=None, mode=None, sunset=False):
+def player_preview(paths, out, size, street, opponent, guard_motion=0, *, city=None, mode=None, sunset=False,
+                   run_in=False):
     """Keep SDL input. No video, mix recording or scheduled player actions."""
     env = dict(os.environ, GTA4_MAC_WATCH="1")
     for k in ("GTA4_MAC_FD", "DXVK_CONFIG", "DXVK_CONFIG_FILE", "DXVK_HUD", "DXVK_FILTER_DEVICE_NAME"):
@@ -305,7 +310,7 @@ def player_preview(paths, out, size, street, opponent, guard_motion=0, *, city=N
     if city:
         return dict(status="played", observed=city_result(events, street, city, mode,
                                                          hands_on=True, sunset=sunset))
-    check_view(events, street, opponent, guard_motion=guard_motion)
+    check_view(events, street, opponent, guard_motion=guard_motion, run_in=run_in)
     bench.require(len(events["duel_play"]) == 1 and not events["duel_key"],
                   "expected the player to control the fight")
     return dict(status="played", sampled_presses=len(events["duel_press"]))
@@ -314,7 +319,7 @@ def player_preview(paths, out, size, street, opponent, guard_motion=0, *, city=N
 def run(config, host, out, trial, drill, after_block=False, profile=None, *, adaptive=False,
         street=None, opponent="factory", wave=False, left_only=False, city_mode=None,
         hold_lock=False, guard_motion=0, layer=None, mod_pack=None, watch=None, sunset=False,
-        hands_on=False):
+        hands_on=False, run_in=False):
     bench.require("GTA4_MAC_MANUAL" not in os.environ, "unset GTA4_MAC_MANUAL")
     bench.require(not out.is_symlink(), "use a new directory")
     out = out.resolve()
@@ -332,13 +337,15 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     bench.require(street in (None, "along", "across") and opponent in OPPONENTS,
                   "unknown street take")
     bench.require(drill != "play" or (street and not wave), "use --input play with --street and no --wave")
+    bench.require(not run_in or drill == "play", "use --run-in only with --input play")
     city = drill in CITY_LIMITS
     bench.require(not hands_on or (city and street and not wave and not watch),
                   "use --hands-on only on a street without --wave or --watch-member")
     bench.require(not sunset or drill in ("sign", "stride"), "use --sunset for a dry sign or stride take")
     bench.require(not hold_lock or (street and drill != "play" and not city),
                   "hold LT only in a scripted street fight")
-    bench.require(not guard_motion or (guard_motion in (1, 2, 3) and street and not city and
+    bench.require(not guard_motion or (guard_motion in range(1,8) and street and not city and
+                  (not guard_motion & 4 or " T _gta4_stride_approach\n" in symbols) and
                   all(" T ___wrap_"+h+"\n" in symbols for h in CITY) and
                   " T _gta4_stride_guard\n" in symbols), "use a --duel --city host for guard motion")
     if city:
@@ -353,7 +360,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
                                                    "GTA4_MAC_LEFT_ONLY", "GTA4_MAC_DUEL_OPPONENT",
                                                    "GTA4_MAC_CITY", "GTA4_MAC_CITY_MODE",
                                                    "GTA4_MAC_HOLD_LOCK", "GTA4_MAC_GUARD_MOTION",
-                                                   "GTA4_MAC_SUNSET", "FOLD_MOD_WATCH")),
+                                                   "GTA4_MAC_SUNSET", "GTA4_MAC_RUN_IN", "FOLD_MOD_WATCH")),
                   "choose street options on the command line")
     if watch is not None:
         city_mods.watch_name(watch)
@@ -380,7 +387,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     inputs = bench.signature(paths,recipe,None,size)
     inputs.update(mode=mode,dodge=dodge,same_sample=same_sample,drill=drill)
     inputs.update(street=street, opponent=opponent, wave=wave, left_only=left_only)
-    inputs.update(hold_lock=hold_lock, guard_motion=guard_motion)
+    inputs.update(hold_lock=hold_lock, guard_motion=guard_motion, run_in=run_in)
     if layer:
         inputs.update(layer=layer, pack=pack)
     if city:
@@ -405,6 +412,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         environment["GTA4_MAC_HOLD_LOCK"] = "1"
     if guard_motion:
         environment["GTA4_MAC_GUARD_MOTION"] = str(guard_motion)
+    if run_in:
+        environment["GTA4_MAC_RUN_IN"] = "1"
     if city:
         environment.update(GTA4_MAC_CITY=drill, GTA4_MAC_CITY_MODE=str(city_mode))
     if street:
@@ -420,7 +429,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         os.environ.update(environment)
         if drill == "play" or hands_on:
             result = player_preview(paths,out,size,street,opponent,guard_motion,
-                                    city=drill if city else None, mode=city_mode, sunset=sunset)
+                                    city=drill if city else None, mode=city_mode, sunset=sunset, run_in=run_in)
             if layer and result["status"] == "played":
                 meta["opened"] = city_mods.receipt((out/"main.log").read_text(errors="replace"), pack)
             meta.update(result)
@@ -483,7 +492,7 @@ if __name__ == "__main__":
     p.add_argument("--hands-on", action="store_true", help="control the player for a minute in a city scene")
     p.add_argument("--guard", action="store_true")
     p.add_argument("--after-block", action="store_true", help="enable player replies in the action table")
-    p.add_argument("--profile", choices=["stock", *guard.TABLES, "contact", "early-cover"],
+    p.add_argument("--profile", choices=["stock", *guard.TABLES, "contact", "early-cover", "hook-blend"],
                    help="one table, replaces --guard/--after-block")
     p.add_argument("--input", choices=("early", "close", "counter", "read", "read-jab",
                                        "read-right", "reply", "release", "release-y", "feint", "exchange",
@@ -496,8 +505,9 @@ if __name__ == "__main__":
     p.add_argument("--wave", action="store_true", help="save the game's OpenAL mix in the private take")
     p.add_argument("--left-only", action="store_true", help="keep stock physics for the right KO B")
     p.add_argument("--hold-lock", action="store_true", help="keep the scripted LT down during the fall")
-    p.add_argument("--guard-motion", type=int, choices=(0, 1, 2, 3), default=0,
-                   help="street guard recoil (1), dodge lean (2), or both (3)")
+    p.add_argument("--run-in", action="store_true", help="start a playable duel 5.2 metres apart")
+    p.add_argument("--guard-motion", type=int, choices=range(8), default=0,
+                   help="street guard recoil (1), dodge lean (2), approach (4) or their sum")
     p.add_argument("--adaptive", action="store_true", help="use recent intervals in the Mac reply trial")
     args = p.parse_args()
     try:
@@ -506,7 +516,7 @@ if __name__ == "__main__":
                        street=args.street, opponent=args.opponent, wave=args.wave, left_only=args.left_only,
                        city_mode=args.city_mode, hold_lock=args.hold_lock, guard_motion=args.guard_motion,
                        layer=args.layer, mod_pack=args.mod_pack, watch=args.watch_member, sunset=args.sunset,
-                       hands_on=args.hands_on)
+                       hands_on=args.hands_on, run_in=args.run_in)
         print(json.dumps(observed, indent=2))
     except (OSError, ValueError, RuntimeError, KeyError, TypeError, IndexError, subprocess.SubprocessError) as error:
         p.error(str(error))
