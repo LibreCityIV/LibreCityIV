@@ -25,7 +25,7 @@ def invocations(values):
                              "fewer" if b < a else "more" if b > a else "equal"))
 
 
-def summarize(log, *, host=False):
+def summarize(log, *, host=False, mesh=False):
     lines = iter(log.replace("\r\n", "\n").removesuffix("\n").split("\n"))
     line = next(lines)
     if re.fullmatch(r"Turnip A8xx HAL: [^\r\n]+", line):
@@ -36,6 +36,8 @@ def summarize(log, *, host=False):
     w, h, depth, stats, on_host = map(int, header.groups())
     if (w, h) not in ((127, 73), (2040, 1540)):
         raise ValueError("unsupported extent")
+    if mesh and (w, h) != (2040, 1540):
+        raise ValueError("indexed mesh requires High")
     if on_host and not host:
         raise ValueError("host results require --host")
     if not on_host and not stats:
@@ -58,6 +60,8 @@ def summarize(log, *, host=False):
             raise ValueError(f"invalid differences for {scene} {query} mask={mask}")
         if query == "samples":
             expected = 3*pixels if scene in ("visible", "tie") else pixels
+            if scene == "reverse":
+                expected += pixels//2
             if scene == "fade" and mask == "0":
                 expected = 0
             if value != expected:
@@ -66,9 +70,11 @@ def summarize(log, *, host=False):
             raise ValueError(f"invalid fragment count for {scene} mask={mask}")
         return value
 
-    for scene in ("visible", "tie", "blocked", "split", "fade"):
+    scenes = (("bare", "remote", "nearby", "paired", "reverse", "fade") if mesh else
+              ("visible", "tie", "blocked", "split", "fade"))
+    for scene in scenes:
         samples[scene] = [trial(scene, "samples", mask) for mask in "001"]
-        if stats and scene != "fade":
+        if stats and scene not in ("reverse", "fade"):
             fs[scene] = invocations([trial(scene, "fs", mask) for mask in "0110"])
     if next(lines, "") != "PASS" or list(lines) not in ([], ["RC=0"]):
         raise ValueError("expected PASS and at most one final RC=0")
@@ -80,9 +86,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", nargs="?", type=Path, help="stdout file (default stdin)")
     parser.add_argument("--host", action="store_true", help="allow host results without device evidence")
+    parser.add_argument("--mesh", action="store_true", help="require indexed High scene and reverse witness")
     args = parser.parse_args()
     try:
         print(json.dumps(summarize(args.path.read_text() if args.path else sys.stdin.read(),
-                                   host=args.host)))
+                                   host=args.host, mesh=args.mesh)))
     except (OSError, ValueError) as error:
         parser.error(str(error))

@@ -3,6 +3,8 @@
 python3 -B fold8/checks/ps3_scene.py OUT --dxvk DXVK --nv8 NV8
 ANDROID_NDK_HOME points at NDK r28c. --host builds for a local Vulkan ICD.
 --jni builds libfoldscene.so for one guarded Lab3 call after runDriverInit().
+--mesh replaces the four High controls with the indexed locality experiment.
+Smoke retains the original geometry. Use ps3_scene_report.py --mesh for High.
 Only the standalone Android executable uses the private HAL launcher.
 Never publish the binary.
 """
@@ -30,12 +32,31 @@ layout(location=6) out vec4 binormal;
 layout(location=9) centroid out vec4 color;
 void main() {
     vec2 p = vec2(gl_VertexIndex==1 ? 2 : 0, gl_VertexIndex==2 ? 2 : 0);
+#ifdef MESH
+    float z=depth, t=phase;
+    // Indices 0..2 are reserved for the smoke and fade controls.
+    if (gl_VertexIndex>=3) {
+        int i=gl_VertexIndex-3, cell=i/4;
+        bool behind=cell>=102*70;
+        ivec2 tile=ivec2(cell%102, (cell/102)%70);
+        p=vec2(tile+ivec2(i&1,(i>>1)&1))/vec2(102,70);
+        z=behind ? 0.75 : ((tile.x+tile.y)&1)==0 ? 0.25 : 0.5;
+        t=behind ? 0.25 : z*0.25;
+    }
+    gl_Position=vec4(2.0*p-1.0,z,1.0);
+    uv=vec4(p*vec2(4,3)+t,0,1);
+#else
     gl_Position=vec4(2.0*p-1.0,depth,1.0);
     uv=vec4(p*vec2(4,3)+phase,0,1);
+#endif
     normal=vec4(0,0,1,0);
     tangent=vec4(1,0,0,0);
     binormal=vec4(0,1,0,0);
+#ifdef MESH
+    color=vec4(0.25+t,0.5,0.75,1.0);
+#else
     color=vec4(0.25+phase,0.5,0.75,1.0);
+#endif
 }
 """
 
@@ -135,7 +156,7 @@ def candidate(data):
     return bytes(result)
 
 
-def build(out, dxvk, nv8, host=False, jni=False):
+def build(out, dxvk, nv8, host=False, jni=False, mesh=False):
     if jni and (host or out.name != "libfoldscene.so"):
         raise ValueError("JNI requires an Android libfoldscene.so output")
     if out.resolve().is_relative_to(HERE.parents[1]) or out.exists() or out.is_symlink():
@@ -153,7 +174,9 @@ def build(out, dxvk, nv8, host=False, jni=False):
         (tmp/"shader").write_bytes(code)
         subprocess.run([exe, "--spv", tmp/"fs.spv", tmp/"shader"], check=True, stdout=subprocess.DEVNULL)
         fs = (tmp/"fs.spv").read_bytes()
-        vs = subprocess.check_output([tools/"glslc", "--target-env=vulkan1.3", "-O", "-fshader-stage=vert", "-", "-o", "-"], input=VS)
+        vs = subprocess.check_output([tools/"glslc", "--target-env=vulkan1.3", "-O",
+                                      *(["-DMESH"] if mesh else []),
+                                      "-fshader-stage=vert", "-", "-o", "-"], input=VS)
         text = subprocess.check_output([tools/"spirv-dis", tmp/"fs.spv"], text=True)
         if (re.findall(r" Binding (\d+)", text) != list("0123456") or "PushConstant" in text
                 or text.count("OpImageSample") != 6 or "OpDecorate %commonState SpecId 0" not in text
@@ -169,6 +192,8 @@ def build(out, dxvk, nv8, host=False, jni=False):
         fragcoord.hal_dispatch(source, tmp, printer="sceneLog")
         cc = ndk/"toolchains/llvm/prebuilt/darwin-x86_64/bin/aarch64-linux-android29-clang++"
         flags = ["-DHOST_ICD", "-I", dxvk/"include/vulkan/include"] if host else []
+        if mesh:
+            flags.append("-DFOLD_SCENE_MESH")
         if jni:
             exports = tmp/"exports.map"
             exports.write_text("{ global: Java_com_gta4recomp_FoldScene_run; local: *; };\n")
@@ -193,6 +218,7 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--host", action="store_true")
     mode.add_argument("--jni", action="store_true")
+    parser.add_argument("--mesh", action="store_true")
     args = parser.parse_args()
     os.umask(0o077)
-    build(args.out, args.dxvk, args.nv8, args.host, args.jni)
+    build(args.out, args.dxvk, args.nv8, args.host, args.jni, args.mesh)

@@ -51,6 +51,33 @@ constexpr auto depthLayout=VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
 constexpr U reference[]={1,8,0};
 constexpr U bytes[]={4,4,4,2,4,1};
 
+// A 20x22 pixel cell contains two triangles. The four index lists share
+// the same 7,140 front cells. Except for the bare baseline, add a hidden
+// layer on every second cell. Only index order changes between the three
+// overlap cases. Draw boundaries, shader inputs and all six outputs agree.
+namespace grid {
+constexpr U cols=102, rows=70, cells=cols*rows, behind=cells/2;
+constexpr U group[]={0,cells,20,2};
+constexpr U pitch=6*(cells+behind);
+constexpr U start=2048; // beyond all five mip uploads
+constexpr U capacity=start+4*pitch*sizeof(uint16_t);
+static_assert(3+8*cells<=65536 && cells%20==0);
+
+static void fill(uint16_t *out,U span) {
+    U n=0;
+    auto quad=[&](U cell){
+        constexpr U corner[]={0,1,2,2,1,3};
+        for (U v:corner) out[n++]=uint16_t(3+4*cell+v);
+    };
+    U step=span?span:cells;
+    for (U base=0;base<cells;base+=step) {
+        for (U i=0;i<step;i++) quad(base+i);
+        for (U i=0;i<span;i+=2) quad(cells+base+i);
+    }
+    REQUIRE(n==(span?pitch:6*cells));
+}
+}
+
 static int hasKill(const char *text, bool assembly) {
     constexpr char word[]="abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789";
     while (*text) {
@@ -95,6 +122,11 @@ static int runScene(bool smoke,const char *driverPath) {
     auto vkCreateInstance=hal->create;
 #endif
     const U w=smoke?127:2040,h=smoke?73:1540,n=w*h;
+#ifdef FOLD_SCENE_MESH
+    const bool mesh=!smoke;
+#else
+    constexpr bool mesh=false;
+#endif
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
     app.apiVersion=VK_API_VERSION_1_3;
     VkInstanceCreateInfo ii{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
@@ -207,7 +239,7 @@ static int runScene(bool smoke,const char *driverPath) {
     img[5]=image(bc,16,16,5,color,VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT);
     // One coherent allocation. The uniform block, indices and mip upload
     // are disjoint from all six readback planes, including the two aspects.
-    U offset[6],total=4096;
+    U offset[6],total=mesh?(grid::capacity+255)&~255u:4096;
     for (U i=0;i<6;i++) { offset[i]=total; total=(total+n*bytes[i]+255)&~255u; }
     VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
     bi.size=total; bi.usage=VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT|VK_BUFFER_USAGE_INDEX_BUFFER_BIT|
@@ -227,6 +259,11 @@ static int runScene(bool smoke,const char *driverPath) {
     uint16_t indices[3]={0,1,2};
     memcpy(data,c,sizeof(c));
     memcpy(data+256,indices,sizeof(indices));
+    if (mesh) {
+        REQUIRE(w==20*grid::cols && h==22*grid::rows);
+        for (U i=0;i<4;i++)
+            grid::fill(reinterpret_cast<uint16_t*>(data+grid::start)+i*grid::pitch,grid::group[i]);
+    }
     VkBufferImageCopy mips[5]{};
     for (U level=0;level<5;level++) {
         U size=16>>level,blocks=(size+3)/4;
@@ -459,19 +496,36 @@ static int runScene(bool smoke,const char *driverPath) {
     ri.pDepthAttachment=ri.pStencilAttachment=targets+4;
     constexpr auto write=VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT|VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
     constexpr auto access=write|VK_ACCESS_COLOR_ATTACHMENT_READ_BIT|VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
-    enum Scene : U { Visible, Tie, Blocked, Split, Fade };
-    const char *names[]={"visible","tie","blocked","split","fade"};
+    enum Scene : U { Visible, Tie, Blocked, Split, Reverse, Fade };
+    const char *names[]={"visible","tie","blocked","split",nullptr,"fade"};
+    const char *gridNames[]={"bare","remote","nearby","paired","reverse","fade"};
     auto trial=[&](U scene,bool fs,U mask,bool save) {
+        bool indexedGrid=mesh && scene!=Fade;
         begin();
         for (U i=0;i<5;i++) barrier(i,VK_IMAGE_LAYOUT_UNDEFINED,targets[i].imageLayout,0,access);
         vkCmdResetQueryPool(cmd,query[fs],0,1);
         vkCmdBeginRendering(cmd,&ri);
         vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,pipelines[mask]);
         vkCmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,layout,0,1,&set,0,nullptr);
-        vkCmdBindIndexBuffer(cmd,buffer,256,VK_INDEX_TYPE_UINT16);
+        vkCmdBindIndexBuffer(cmd,buffer,indexedGrid?grid::start:256,VK_INDEX_TYPE_UINT16);
         // Keep the visibility proof and the FS count in separate submissions.
         vkCmdBeginQuery(cmd,query[fs],0,fs?0:VK_QUERY_CONTROL_PRECISE_BIT);
-        for (U i=0;i<3;i++) {
+        if (indexedGrid) {
+            vkCmdSetScissor(cmd,0,1,&ri.renderArea);
+            vkCmdSetStencilReference(cmd,VK_STENCIL_FACE_FRONT_AND_BACK,0);
+            float layer[]={0,0};
+            vkCmdPushConstants(cmd,layout,VK_SHADER_STAGE_VERTEX_BIT,0,sizeof(layer),layer);
+            if (scene==Reverse) {
+                // Replay the remote list back layer first. All 1.5 screens
+                // must pass, yet the final image must still match bare A.
+                vkCmdDrawIndexed(cmd,6*grid::behind,1,grid::pitch+6*grid::cells,0,0);
+                vkCmdDrawIndexed(cmd,6*grid::cells,1,grid::pitch,0,0);
+            } else {
+                U count=grid::group[scene]?grid::pitch/grid::rows:6*grid::cols;
+                for (U i=0;i<grid::rows;i++)
+                    vkCmdDrawIndexed(cmd,count,1,scene*grid::pitch+i*count,0,0);
+            }
+        } else for (U i=0;i<3;i++) {
             U width=scene==Split && i<2?w*(2+i)/4:w;
             VkRect2D rect{{0,0},{width,h}};
             vkCmdSetScissor(cmd,0,1,&rect);
@@ -499,7 +553,9 @@ static int runScene(bool smoke,const char *driverPath) {
         CHECK(vkGetQueryPoolResults(dev,query[fs],0,1,sizeof(value),&value,sizeof(value),VK_QUERY_RESULT_64_BIT));
         const bool killed=scene==Fade && !mask;
         const bool negative=scene==Fade && mask;
-        U expected=killed?0:(scene==Visible || scene==Tie?3*n:n);
+        U expected=killed?0:n;
+        if (scene==Reverse) expected+=n/2;
+        if (!mesh && (scene==Visible || scene==Tie)) expected=3*n;
         U diff[6]{};
         // Check the winning layer independently of the pair. Ignore only the
         // undefined X8 of a D24 transfer. D32, half and color compare all bits.
@@ -508,7 +564,8 @@ static int runScene(bool smoke,const char *driverPath) {
             U x=j%w;
             U front=scene==Visible || scene==Tie ? 2 : scene==Split ? (x<w/2?0:x<3*w/4?1:2) : 0;
             U quarter=killed?4:scene==Tie?2:scene==Split?front+1:1;
-            badStencil+=data[offset[5]+j]!=(killed?90:reference[front]);
+            if (indexedGrid) quarter=1+((x/20+(j/w)/22)&1);
+            badStencil+=data[offset[5]+j]!=(killed?90:indexedGrid?0:reference[front]);
             auto *z=data+offset[4]+4*j;
             if (d24) {
                 z[3]=0;
@@ -530,22 +587,24 @@ static int runScene(bool smoke,const char *driverPath) {
             }
         }
         sceneLog(stdout,"trial scene=%s query=%s mask=%u value=%llu diffs=%u,%u,%u,%u,%u,%u\n",
-               names[scene],fs?"fs":"samples",mask,(unsigned long long)value,
+               mesh?gridNames[scene]:names[scene],fs?"fs":"samples",mask,(unsigned long long)value,
                diff[0],diff[1],diff[2],diff[3],diff[4],diff[5]);
         REQUIRE(!badDepth && !badStencil);
         REQUIRE(fs?value>0:value==expected);
         for (U different:diff) REQUIRE(negative?different>0:different==0);
     };
     for (U scene=Visible;scene<=Fade;scene++) {
+        if (scene==Reverse && !mesh) continue;
         if (scene==Fade) {
             // Deliberately break the opaque proof in this private scene.
             c[0][0]=0;
             memcpy(data,c,sizeof(c));
         }
-        trial(scene,false,0,true);
+        // Compare every grid order with the same bare A image.
+        trial(scene,false,0,!mesh || scene==Visible || scene==Fade);
         trial(scene,false,0,false);
         trial(scene,false,1,false);
-        if (stats && scene!=Fade) {
+        if (stats && scene<Reverse) {
             const U order[]={0,1,1,0};
             for (U mask:order) trial(scene,true,mask,false);
         }

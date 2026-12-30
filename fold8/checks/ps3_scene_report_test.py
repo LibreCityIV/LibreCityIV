@@ -10,22 +10,40 @@ ZERO = "0,0,0,0,0,0"
 CHANGED = "1,2,3,4,5,6"
 
 
-def report(w=127, h=73, depth=24, stats=1, host=0, fs=(200, 150, 150, 200)):
+def report(w=127, h=73, depth=24, stats=1, host=0, fs=(200, 150, 150, 200), mesh=False):
     n = w*h
     lines = [f"scene width={w} height={h} depth={depth} stats={stats} host={host}"]
     if not host:
         lines += ["code mask=0 nir=1 ir3=1 tag=1", "code mask=1 nir=0 ir3=0 tag=0"]
-    for scene, count in (("visible", 3*n), ("tie", 3*n), ("blocked", n), ("split", n), ("fade", 0)):
+    scenes = (("visible", 3*n), ("tie", 3*n), ("blocked", n), ("split", n), ("fade", 0))
+    if mesh:
+        scenes = (("bare", n), ("remote", n), ("nearby", n), ("paired", n),
+                  ("reverse", n+n//2), ("fade", 0))
+    for scene, count in scenes:
         for mask, value in ((0, count), (0, count), (1, count or n)):
             diffs = CHANGED if not count and mask else ZERO
             lines.append(f"trial scene={scene} query=samples mask={mask} value={value} diffs={diffs}")
-        if stats and count:
+        if stats and count and scene != "reverse":
             for mask, value in zip((0, 1, 1, 0), fs):
                 lines.append(f"trial scene={scene} query=fs mask={mask} value={value} diffs={ZERO}")
     return "\n".join(lines + ["PASS", ""])
 
 
 class SceneReport(unittest.TestCase):
+    def test_mesh_witness_and_geometry(self):
+        raw = report(2040, 1540, mesh=True)
+        result = summarize(raw, mesh=True)
+        self.assertEqual(list(result["fs"]), ["bare", "remote", "nearby", "paired"])
+        self.assertEqual(result["samples"]["reverse"], [4712400]*3)
+        with self.assertRaises(ValueError):
+            summarize(raw)
+        for bad in (report(2040, 1540), report(mesh=True), raw.replace("4712400", "3141600"),
+                    raw.replace("3141600", "4712400"), raw.replace("remote", "paired"),
+                    raw.replace("nearby", "remote"), raw.replace("reverse", "fade"),
+                    raw.replace("diffs="+ZERO, "diffs=0,0,0,0,1,0", 1)):
+            with self.assertRaises(ValueError):
+                summarize(bad, mesh=True)
+
     def test_isolated_material_instruction(self):
         words = [0x07230203, 0, 0, 0, 0]
         for cond in ([0x50000 | 190, 1, 2, 5, 6], [0x40000 | 168, 1, 2, 8]):
