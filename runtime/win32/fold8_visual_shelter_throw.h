@@ -71,11 +71,14 @@ static int fold_shelter_offer(struct fold_drive_call *d, uint32_t ms,
     if (holder) {
         if (!s->carried && holder==fd_state.ped) fold_shelter_parts(ms,"held");
         s->carried=holder==fd_state.ped;
+        s->departed=0;
         s->carried_ms=ms;
     } else if (s->carried) {
+        if (!s->departed) fold_shelter_parts(ms,"released");
+        s->departed=1;
         if (ms-s->carried_ms>1500) s->carried=0;
         else if (edge) {
-            s->carried=0;
+            s->carried=s->departed=0;
             fold_shelter_parts(ms,"contact");
             return 2;
         }
@@ -134,9 +137,13 @@ static inline int fold_dukes_step(struct fold_drive_call *d, uint32_t ms, uint32
     }
     int result=fold_shelter_offer(d,ms,x,y,ground_z);
     if (result==2) fold_sign.impact=ms;
-    if (result>0 && fold_sign.impact && ms-fold_sign.impact>=250) {
-        fold_sign.impact=0;
-        fold_shelter_parts(ms,"after");
+    /* A dropped brick and an unrecorded impact both need a control
+     * sample. Neither qualifies as a confirmed contact. */
+    int after=fold_sign.impact && ms-fold_sign.impact>=250;
+    if (result>0 && (after || (fold_sign.departed && !fold_sign.carried))) {
+        if (after) fold_sign.impact=0;
+        else fold_sign.departed=0;
+        fold_shelter_parts(ms,after ? "after" : "unconfirmed");
         fold_shelter_seen.probed=0;
         fold_shelter_glass(d,ms);
     }
