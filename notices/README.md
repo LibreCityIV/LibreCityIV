@@ -6,6 +6,6 @@ The [MIT license](../LICENSE) covers original LibreCity IV contributions. Parts 
 
 The x86 lifter uses [pcrecomp](https://github.com/sp00nznet/pcrecomp). Android integrations include changes for [DXVK](dxvk.txt), [libadrenotools](libadrenotools.txt) and [liblinkernsbypass](liblinkernsbypass.txt). [Native dependency versions](../fold8/checks/android_sources.txt) and [Kotlin tools](../fold8/checks/apk_jars.txt) are pinned separately. These components retain their own terms.
 
-The [community credits](../fold8/mods/README.md#community) list the authors of FusionFix, Various Fixes and other mods tested in earlier Android builds. Each project retains its own terms.
+The [community credits](../fold8/mods/README.md#community) list the authors of FusionFix, Various Fixes and other mods tested in earlier Android builds. The [Builder catalog](../builder/MODS.md) lists the sources for the current desktop workflow. Each project retains its own terms.
 
 Game files, generated game code and third-party mod packages are excluded. Supply your own compatible PC Complete Edition for a private build.

@@ -12,13 +12,13 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def check_overviews(*, sync=False):
-    """Keep the two short milestone summaries on Pages in sync with their READMEs."""
+    """Keep both project overviews on Pages in sync with their READMEs."""
     for source, target in (("README.md", "site/index.html"), ("docs/ru.md", "site/ru.html")):
         text = (ROOT / source).read_text(encoding="utf-8")
         page = ROOT / target
         original = page.read_text(encoding="utf-8")
         updated = original
-        for section in ("weather", "progress", "lab", "mods", "roadmap"):
+        for section in ("builder", "progress", "lab", "weather", "mods", "roadmap"):
             anchor = f'<a id="{section}"></a>'
             if anchor not in text:
                 sys.exit(f"Missing {section} in {source}")
@@ -28,7 +28,10 @@ def check_overviews(*, sync=False):
             rows = re.findall(pattern, summary, re.M)
             begin = updated.index(f'id="{section}"')
             end = updated.index("</section>", begin)
-            block = updated[begin:end]
+            heading = re.search(r"^## (.+)$", summary, re.M)
+            if not heading:
+                sys.exit(f"Missing {section} heading in {source}")
+            block = re.sub(r"(<h2>)[^<]+", lambda m: m[1] + escape(heading[1]), updated[begin:end], count=1)
             marker = r"<h3>[^<]+</h3><p>[^<]+</p>"
             if not rows or len(rows) != len(re.findall(marker, block)):
                 sys.exit(f"Check the {section} entries in {source} and {target}")
@@ -112,6 +115,14 @@ def check_site_charts(tracked):
     if [(run, float(duration), time) for run, duration, time in timers] != expected:
         sys.exit("Interactive drive times disagree with fold8/evidence/README.md")
     log = (ROOT / "fold8/STATUS.md").read_text(encoding="utf-8")
+    resume = log.split('<a id="lab-resume-dma"></a>')[-1].split('<a id=', 1)[0]
+    times = re.findall(r"^\| 0[3-6] [AB] \| [^|]+\| [^|]+\| [^|]+\| ([0-9.]+) \|", resume, re.M)
+    chart = images["site/resume.svg"]
+    bars = sorted(chart.findall(".//{*}g/{*}rect"), key=lambda bar: int(bar.get("y")))
+    values = [float(bar.get("width")) for bar in bars]
+    if (len(times) != 4 or values != [float(t) * 2 for t in times]
+            or times != [node.text for node in chart.findall(".//{*}text")][-4:]):
+        sys.exit("Check the fullscreen resume bars and labels against the Android log")
     section = log.split('<a id="lab-21"></a>')[-1].split('<a id=', 1)[0]
     sample = re.search(r"^\| [\d,.]+ s \| ([\d.]+) \| [\d,]+ \| ([\d.]+) / [^|]+\| [^|]+\| ([\d.]+) \|", section, re.M)
     if not sample:

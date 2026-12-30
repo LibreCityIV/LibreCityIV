@@ -2,6 +2,8 @@
 
 **Developer workflow on Apple Silicon.** The [quick checks](../CONTRIBUTING.md) work without these tools. This recipe describes the local build path. The current public tree still needs an independent end-to-end build and play test. Use paths without spaces, outside the clone, and keep the output private.
 
+For the desktop app, see [LibreCity IV Builder for macOS and Windows](../builder/README.md). The steps below build the Android app directly from source.
+
 <a id="android-target"></a>
 ## Android target and current driver
 

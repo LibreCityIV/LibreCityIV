@@ -24,6 +24,7 @@ if (["#pacing", "#drives", "#graphics", "#gpu", "#motion"].includes(location.has
 <header class="wrap">
  <a class="brand" href="#top"><img src="icon.svg" width="36" height="36" alt=""><span><em>Libre</em>City IV</span></a>
  <nav aria-label="Project">
+  <a href="#builder">Builder</a>
   <a href="#progress">Engine</a>
   <a href="#lab">Optimizations</a>
   <a href="#mods">Mods</a>
@@ -40,7 +41,7 @@ if (["#pacing", "#drives", "#graphics", "#gpu", "#motion"].includes(location.has
     <h1>GTA IV<br>on <em>Android</em></h1>
     <p>A native port for phones and tablets. PC code is recompiled for ARM64. DXVK translates Direct3D 9 to Vulkan.</p>
     <div class="actions">
-     <a class="primary" href="#weather">Features ↓</a>
+     <a class="primary" href="#builder">How to build ↓</a>
      <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/CHANGELOG.md">What’s new ↗</a>
     </div>
    </div>
@@ -48,28 +49,32 @@ if (["#pacing", "#drives", "#graphics", "#gpu", "#motion"].includes(location.has
   </div>
  </section>
  <div class="notice"><div class="wrap">
-  <b>No public APK yet.</b>
-  The test build requires your own PC Complete Edition 1.2.0.59 and uses Turnip for Adreno A8xx.
-  <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/docs/build.md#android-target">Build guide ↗</a>
+  <b>Source code only.</b>
+  Requires GTA IV PC Complete Edition 1.2.0.59. Tested with Turnip on Adreno A8xx.
+  <a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/docs/build.md#android-target">Compatibility ↗</a>
  </div></div>
- <section class="wrap chapter" id="weather">
-  <h2>Optional weather effects</h2>
-  <ul class="weather">
-    <li><img src="gusts.svg" width="540" height="196" alt=""><h3>Local gusts</h3><p>Wind changes the direction of rain in one part of a street at a time.</p></li>
-    <li><img src="ripples.svg" width="540" height="196" alt=""><h3>Footstep ripples</h3><p>Rings start where a foot touches water and follow the slope and edge of the puddle.</p></li>
-  </ul>
-  <a class="switches" href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/mods/README.md">Enable either effect in the launcher ↗</a>
+ <section class="wrap chapter" id="builder">
+  <h2>LibreCity IV Builder</h2>
+  <div class="build-flow">
+   <img src="builder.svg" width="600" height="222" alt="GTA IV folder, mod selection and a signed APK">
+   <ol>
+    <li><h3>Game folder</h3><p>Select your GTA IV folder on macOS (Apple Silicon) or Windows x64. Builder checks the version of GTAIV.exe.</p></li>
+    <li><h3>Mods</h3><p>Choose from 19 mods in the catalog edition or build without mods. Some downloads require a browser.</p></li>
+    <li><h3>APK</h3><p>Builder compiles and signs the app on your computer. Transfer your game files to the Android device separately.</p></li>
+   </ol>
+  </div>
+  <div class="links"><a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/builder/README.md#prepare">Build the desktop app ↗</a><a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/builder/MODS.md">Mod catalog and credits ↗</a></div>
  </section>
  <section class="wrap chapter" id="progress">
   <h2>Engine changes</h2>
   <ul class="highlights">
     <li>
      <svg viewBox="0 0 32 32" width="32" height="32" focusable="false" aria-hidden="true"><path d="M16 2 2 10l14 8 14-8zM3 16l13 8 13-8M3 22l13 8 13-8"/></svg>
-     <div><h3>Vulkan</h3><p>Bundled Turnip and enabled persistent Mesa and DXVK shader caches.</p></div>
+     <div><h3>Vulkan</h3><p>Bundled Turnip and enabled persistent Mesa and DXVK shader caches. The final pass handles screen rotation.</p></div>
     </li>
     <li>
-     <svg viewBox="0 0 32 32" width="32" height="32" focusable="false" aria-hidden="true"><rect x="4" y="12" width="23" height="15" rx="3"/><path d="M3 8a14 14 0 0 1 22-2m-5 1h6V1M8 18v3"/></svg>
-     <div><h3>Frame delivery</h3><p>Moved screen rotation into the final Vulkan pass and added a fresh 60 Hz request when the game resumes.</p></div>
+     <svg viewBox="0 0 32 32" width="32" height="32" focusable="false" aria-hidden="true"><rect x="6" y="6" width="20" height="20" rx="3"/><path d="M11 2v4m5-4v4m5-4v4M11 26v4m5-4v4m5-4v4M2 11h4m-4 5h4m-4 5h4m20-10h4m-4 5h4m-4 5h4M11 12h10m-10 4h10m-10 4h10"/></svg>
+     <div><h3>ARM64 NEON</h3><p>NEON compares four shader registers at a time. D3D9 tracks the changed ranges to skip redundant work.</p></div>
     </li>
     <li>
      <svg viewBox="0 0 32 32" width="32" height="32" focusable="false" aria-hidden="true"><path d="M3 10 16 3l13 7v13l-13 7L3 23zM3 10l13 7 13-7M16 17v13M3 16l13 7 13-7"/></svg>
@@ -85,33 +90,41 @@ if (["#pacing", "#drives", "#graphics", "#gpu", "#motion"].includes(location.has
     </li>
     <li>
      <svg viewBox="0 0 32 32" width="32" height="32" focusable="false" aria-hidden="true"><path d="M3 14v4m5-9v14m5-19v24m6-17v10m5-14v18m5-12v6"/></svg>
-     <div><h3>Audio</h3><p>Fixed a rewind when the game requests playback of a sound already playing.</p></div>
+     <div><h3>Fullscreen resume</h3><p>Moved audio restart to a background thread so the first fullscreen frame appears sooner after leaving the menu.</p></div>
     </li>
   </ul>
  </section>
  <section class="wrap chapter" id="lab">
-  <h2>Optimizations in Android test builds</h2>
+  <h2>Android benchmarks</h2>
   <ul class="weather">
     <li><img src="arm64.svg" width="540" height="164" alt="CPU time per displayed frame in two pairs of drives, down from 73.55 to 65.81 ms and from 72.81 to 66.57 ms"><h3>ARM64 code</h3><p>Reduced memory traffic for x86 registers. CPU time per displayed frame fell by 10.5% and 8.6% in two pairs of drives.</p></li>
     <li><img src="ps12.svg" width="540" height="164" alt="One post-processing pass went from 25 texture samples to 3"><h3>Post-processing</h3><p>Cut texture samples from 25 to 3 in one pass. Its output matched pixel for pixel in six frames across daylight and rainy night scenes.</p></li>
   </ul>
-  <a class="switches" href="https://github.com/LibreCityIV/LibreCityIV/blob/main/CHANGELOG.md">All changes and test conditions ↗</a>
+  <div class="links"><a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/CHANGELOG.md">All changes and test conditions ↗</a><a href="results.html#resume">Fullscreen resume ↗</a></div>
+ </section>
+ <section class="wrap chapter" id="weather">
+  <h2>Optional weather effects</h2>
+  <ul class="weather">
+    <li><img src="gusts.svg" width="540" height="196" alt=""><h3>Local gusts</h3><p>Wind changes the direction of rain in one part of a street at a time.</p></li>
+    <li><img src="ripples.svg" width="540" height="196" alt=""><h3>Footstep ripples</h3><p>Ripple placement accounts for foot contact, the slope of the ground and the edge of the puddle.</p></li>
+  </ul>
+  <a class="switches" href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/mods/README.md">Enable either effect in the launcher ↗</a>
  </section>
  <section class="wrap chapter" id="mods">
-  <h2>Community mods on Android</h2>
-  <p>We adapted third-party mods for ARM64 in earlier test builds. We fixed night shadows, a dark stripe across the car body and blotches on Lombank windows.</p>
+  <h2>Community mods</h2>
+  <p>Builder verifies the selected mod files and packages them in the APK. On first launch the app installs them separately from the original GTA IV files.</p>
   <ul class="trials">
-    <li><h3>FusionFix 5.1.2</h3><p>Ran CHSS soft shadows, SMAA, volumetric fog, sun shafts and ambient occlusion.</p></li>
-    <li><h3>Various Fixes 2.5</h3><p>The game loaded all 30 files for the base game. We merged map and interior fixes in three shared files.</p></li>
-    <li><h3>City details</h3><p>Loaded Project Glass and More Visible Interiors for storefronts and interiors, and Better Tree LODs for distant trees.</p></li>
+    <li><h3>FusionFix 5.1.2</h3><p>Includes the shared archive of models, textures and animations. Builder leaves out the ASI plugin and shaders.</p></li>
+    <li><h3>Various Fixes 2.5</h3><p>Fixes map geometry, collisions and object placement while keeping the original pedestrian reaction distances.</p></li>
+    <li><h3>City details</h3><p>Select Project Glass for storefronts, More Visible Interiors for rooms behind windows and Better Tree LODs for distant trees.</p></li>
   </ul>
-  <a class="switches" href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/mods/README.md#community">Mod credits and in-game checks ↗</a>
+  <div class="links"><a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/builder/MODS.md">Mod catalog and credits ↗</a><a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/mods/README.md#community">FusionFix effects and rendering fixes in earlier builds ↗</a></div>
  </section>
  <section class="wrap chapter" id="roadmap">
   <h2>Roadmap</h2>
   <ol class="route">
-    <li><h3>Now</h3><p>Reduce rendering stalls and heat during long sessions.</p></li>
-    <li><h3>Next</h3><p>Keep High textures running smoothly on longer drives.</p></li>
+    <li><h3>Now</h3><p>Reduce CPU load and heat on long drives.</p></li>
+    <li><h3>Next</h3><p>Reduce stalls while streaming the city with High textures.</p></li>
     <li><h3>Later</h3><p>Support more mobile GPUs and Vulkan drivers.</p></li>
   </ol>
  </section>

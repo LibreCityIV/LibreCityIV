@@ -224,3 +224,22 @@ footer {padding:26px 0 42px;color:var(--muted);font-size:14px;gap:12px 25px;flex
   .route li:not(:last-child)::after {top:18px;left:10px;bottom:-3px;height:auto;width:2px}
   .route li:first-child::after {background:linear-gradient(var(--gold),var(--rule))}
 }
+
+/* The Builder diagram and the three steps share the same reading order. */
+.build-flow {display:grid;grid-template-columns:1.04fr 1fr;gap:4%;align-items:center;margin-top:24px}
+.build-flow img {width:100%}
+.build-flow ol {margin:0;padding:0;list-style:none;counter-reset:step}
+.build-flow li {position:relative;padding-left:34px;counter-increment:step;line-height:1.47;font-size:16px;text-wrap:pretty}
+.build-flow li+li {margin-top:13px}
+.build-flow li::before {position:absolute;left:0;top:.2em;content:counter(step,decimal-leading-zero);color:var(--mint);font:600 15px var(--mono)}
+.build-flow h3,.build-flow p {display:inline;margin:0;font:inherit;letter-spacing:normal;text-transform:none}
+.build-flow h3 {color:var(--paper);font-weight:720}
+.build-flow h3::after {content:" · ";color:var(--muted)}
+.links {display:flex;flex-wrap:wrap;gap:8px 26px;margin-top:18px;font-size:15px}
+@media(max-width:1110px) {
+  .overview nav a[href="#roadmap"] {display:none}
+}
+@media(max-width:870px) {
+  .build-flow {grid-template-columns:1fr;gap:21px}
+  .build-flow img {max-width:600px}
+}

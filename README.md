@@ -4,56 +4,67 @@
 
 LibreCity IV is a native port of GTA IV for Android phones and tablets. We recompile the PC game's x86 code for ARM64 and translate Direct3D 9 to Vulkan through DXVK.
 
-**No public APK yet.** The test build targets Adreno A8xx and requires your own copy of PC Complete Edition 1.2.0.59.
+**Source code only.** The APK and desktop Builder are not distributed as binaries. You need your own copy of GTA IV PC Complete Edition 1.2.0.59. The test configuration uses Turnip for Adreno A8xx.
 
 [По-русски](docs/ru.md) · [Website](https://librecityiv.github.io/LibreCityIV/) · [What's new](CHANGELOG.md) · [Compatibility and build guide](docs/build.md#android-target)
+
+<a id="builder"></a>
+## LibreCity IV Builder
+
+- **Game folder** — select your GTA IV folder on macOS (Apple Silicon) or Windows x64. Builder checks the version of GTAIV.exe.
+- **Mods** — choose from 19 mods in the catalog edition or build without mods. Some downloads require a browser.
+- **APK** — Builder compiles and signs the app on your computer. Transfer your game files to the Android device separately.
+
+[Builder source and setup](builder/README.md) · [Mod catalog and credits](builder/MODS.md)
+
+<a id="progress"></a>
+## Engine changes
+
+- **Vulkan** — bundled Turnip and enabled persistent Mesa and DXVK shader caches. The final pass handles screen rotation.
+- **ARM64 NEON** — NEON compares four shader registers at a time. D3D9 tracks the changed ranges to skip redundant work.
+- **Materials** — fixed depth writes carrying over between materials.
+- **World streaming** — replaced a 10 ms polling loop with a data-ready signal. Fixed a deadlock between overlapping world queries.
+- **Text** — extended character table handling from 512 to all 2,344 entries, including Cyrillic.
+- **Fullscreen resume** — moved audio restart to a background thread so the first fullscreen frame appears sooner after leaving the menu.
+
+<a id="lab"></a>
+## Android benchmarks
+
+<img src="site/arm64.svg" width="49%" alt="CPU time per displayed frame in two pairs of drives, down from 73.55 to 65.81 ms and from 72.81 to 66.57 ms"> <img src="site/ps12.svg" width="49%" alt="One post-processing pass went from 25 texture samples to 3">
+
+- **ARM64 code** — reduced memory traffic for x86 registers. CPU time per displayed frame fell by 10.5% and 8.6% in two pairs of drives.
+- **Post-processing** — cut texture samples from 25 to 3 in one pass. Its output matched pixel for pixel in six frames across daylight and rainy night scenes.
+
+[Test conditions](CHANGELOG.md#lab) · [Fullscreen resume timings](https://librecityiv.github.io/LibreCityIV/results.html#resume)
 
 <a id="weather"></a>
 ## Optional weather effects
 
 <img src="site/gusts.svg" width="49%" alt="A gust bends rain across part of a street"> <img src="site/ripples.svg" width="49%" alt="Ripples spread from a footstep in a puddle beside a curb">
 
-- **Local gusts** — Wind changes the direction of rain in one part of a street at a time.
-- **Footstep ripples** — Rings start where a foot touches water and follow the slope and edge of the puddle.
-
-<a id="progress"></a>
-## Engine changes
-
-- **Vulkan** — Bundled Turnip and enabled persistent Mesa and DXVK shader caches.
-- **Frame delivery** — Moved screen rotation into the final Vulkan pass and added a fresh 60 Hz request when the game resumes.
-- **Materials** — Fixed depth writes carrying over between materials.
-- **World streaming** — Replaced a 10 ms polling loop with a data-ready signal. Fixed a deadlock between overlapping world queries.
-- **Text** — Extended character table handling from 512 to all 2,344 entries, including Cyrillic.
-- **Audio** — Fixed a rewind when the game requests playback of a sound already playing.
-
-<a id="lab"></a>
-## Optimizations in Android test builds
-
-<img src="site/arm64.svg" width="49%" alt="CPU time per displayed frame in two pairs of drives, down from 73.55 to 65.81 ms and from 72.81 to 66.57 ms"> <img src="site/ps12.svg" width="49%" alt="One post-processing pass went from 25 texture samples to 3">
-
-- **ARM64 code** — Reduced memory traffic for x86 registers. CPU time per displayed frame fell by 10.5% and 8.6% in two pairs of drives.
-- **Post-processing** — Cut texture samples from 25 to 3 in one pass. Its output matched pixel for pixel in six frames across daylight and rainy night scenes.
-
-[All changes and test conditions](CHANGELOG.md)
+- **Local gusts** — wind changes the direction of rain in one part of a street at a time.
+- **Footstep ripples** — ripple placement accounts for foot contact, the slope of the ground and the edge of the puddle.
 
 <a id="mods"></a>
-## Community mods on Android
+## Community mods
 
-We adapted third-party mods for ARM64 in earlier test builds. We fixed night shadows, a dark stripe across the car body and blotches on Lombank windows.
+Builder verifies the selected mod files and packages them in the APK. On first launch the app installs them separately from the original GTA IV files.
 
-- **FusionFix 5.1.2** — Ran CHSS soft shadows, SMAA, volumetric fog, sun shafts and ambient occlusion.
-- **Various Fixes 2.5** — The game loaded all 30 files for the base game. We merged map and interior fixes in three shared files.
-- **City details** — Loaded Project Glass and More Visible Interiors for storefronts and interiors, and Better Tree LODs for distant trees.
+- **FusionFix 5.1.2** — includes the shared archive of models, textures and animations. Builder leaves out the ASI plugin and shaders.
+- **Various Fixes 2.5** — fixes map geometry, collisions and object placement while keeping the original pedestrian reaction distances.
+- **City details** — select Project Glass for storefronts, More Visible Interiors for rooms behind windows and Better Tree LODs for distant trees.
 
-[Mod credits and in-game checks](fold8/mods/README.md#community)
+Earlier Android builds also ran FusionFix’s CHSS soft shadows, SMAA, volumetric fog, sun shafts and ambient occlusion. We fixed night shadows, a dark stripe on car bodies and blotches on Lombank windows.
+
+[Mod credits and Android tests](fold8/mods/README.md#community)
 
 <a id="roadmap"></a>
 ## Roadmap
 
 | Stage | Goal |
 | --- | --- |
-| **Now** | Reduce rendering stalls and heat during long sessions. |
-| **Next** | Keep High textures running smoothly on longer drives. |
+| **Now** | Reduce CPU load and heat on long drives. |
+| **Next** | Reduce stalls while streaming the city with High textures. |
 | **Later** | Support more mobile GPUs and Vulkan drivers. |
 
 [Full plan](RECOMP-PLAN.md#milestones) · [Test results](fold8/evidence/README.md) · [Weather effects](fold8/mods/README.md) · [Architecture](ARCHITECTURE.md) · [Contribute](CONTRIBUTING.md)

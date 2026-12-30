@@ -24,7 +24,20 @@
  </nav>
 </header>
 <main>
- <div class="notice"><div class="wrap"><b>Android test archive · 26 December 2026</b> <a href="index.html">Project overview ↗</a></div></div>
+ <div class="notice"><div class="wrap"><b>Android test archive · December 2026</b> <a href="index.html">Project overview ↗</a></div></div>
+
+ <section class="wrap chapter" id="resume">
+  <div class="label">Android &nbsp; / &nbsp; Audio and display</div>
+  <h2>Faster return from the menu</h2>
+  <div class="comparison">
+   <img src="resume.svg" width="600" height="254" alt="Time to the first fullscreen frame, in order. Original 168.98 ms, updated 54.88 and 52.05 ms, original 169.60 ms.">
+   <div>
+    <p>The game used to wait for the audio output to reopen. Moving that work off the UI thread brought the first fullscreen frame forward by about <b>115 ms</b>.</p>
+    <p>Four returns to the same scene on one device. The timer starts at native resume and ends when the fullscreen frame reaches the display. Audio latency was not measured.</p>
+    <p><a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/STATUS.md#lab-resume-dma">Paired tests and conditions ↗</a></p>
+   </div>
+  </div>
+ </section>
 
  <section class="wrap chapter" id="pacing">
   <div class="label">Frame pacing &nbsp; / &nbsp; 8.27 km &nbsp; / &nbsp; 21 min</div>
@@ -124,7 +137,8 @@
   <div class="label"><span>Lab</span> Motion &amp; physics &nbsp; / &nbsp; Mac</div>
   <h2>Foot placement at a curb</h2>
   <p>In a Mac simulation the same ankle position could leave a foot resting on the curb or on the pavement, depending on which side the step started from.</p>
-  <p><a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/evidence/motion.md">Foot placement and collisions ↗</a></p>
+  <p>New Mac tests cover the lean when stopping after a run, the transition to a fighting stance and tyre spray as a car slows down on wet pavement.</p>
+  <div class="links"><a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/fold8/evidence/motion.md">Foot placement and collisions ↗</a><a href="https://github.com/LibreCityIV/LibreCityIV/blob/main/CHANGELOG.md">Motion Lab updates ↗</a></div>
  </section>
 
  <section class="wrap chapter help">
