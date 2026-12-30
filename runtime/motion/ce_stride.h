@@ -10,6 +10,7 @@ extern "C" {
  * and selected effects during free movement on foot with no weapon.
  * Pass flags=0 at scene exit or whenever another task takes over. */
 enum {
+    /* CURB + TURN also carries uphill running effort into the shoulders. */
     GTA4_STRIDE_STOP = 1, GTA4_STRIDE_CURB = 2, GTA4_STRIDE_TURN = 4,
     GTA4_STRIDE_BREATH = 8,
     GTA4_STRIDE_ARMS = 16  /* Running start and STOP with empty hands. */

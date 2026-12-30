@@ -101,8 +101,23 @@ typedef struct {
     uint32_t level_ms, step_ms;
     float step_x, step_y;
     float fx, fy, rest, ready;
-    Spring bank;
+    Spring bank, climb;
 } Stride;
+
+/* During a sustained uphill run the root rises and both CE foot sweeps
+ * report the same grade. A single high step or a cross slope is different. */
+static float uphill(const Stride *s, Vec delta, float length, float speed, float x, float y) {
+    if (!(speed >= 2.6f && delta.z > .02f*length && delta.z < .22f*length &&
+            x*delta.x+y*delta.y > .9f*length)) return 0;
+    uint32_t ik = s->ped+0xbb0, gait = rd32(s->ped+0xb80);
+    if ((gait != 3 && gait != 4) || rd32(ik+0x40) != s->ped ||
+            (rd32(ik+0x30)&12) || !(rdf32(ik+0x120) > .5f)) return 0;
+    Vec left = point(ik+0x100), right = point(ik+0x110);
+    if (!(left.z > .97f && right.z > .97f)) return 0;
+    float l = -left.x*x-left.y*y, r = -right.x*x-right.y*y;
+    if (!(fabsf(l-r) < .035f && l > .04f && r > .04f && l < .22f && r < .22f)) return 0;
+    return fminf(.12f, (l+r-.08f)*.9f);
+}
 
 /* 0137B5B8 -> 016277C0 -> 0162B4E0 updates the two foot offsets
  * and pelvis together. Only respond to a new one-sided descent. */
@@ -250,7 +265,7 @@ static uint64_t advance(Stride *s, Vec delta, uint32_t dt, float length, uint32_
         if (s->flags & GTA4_STRIDE_STOP) brake(s, delta, length, speed, dt);
         if (s->flags & GTA4_STRIDE_CURB) down_step(s, delta, length, speed);
     }
-    float roll = 0, breath = 0;
+    float roll = 0, breath = 0, climb = 0;
     if (s->flags & (GTA4_STRIDE_TURN|GTA4_STRIDE_BREATH)) {
         /* Use change of heading, not changes of foot position. A gait
          * oscillation or an external push on a straight path is not a turn. */
@@ -259,19 +274,28 @@ static uint64_t advance(Stride *s, Vec delta, uint32_t dt, float length, uint32_
         if (norm > .96f && norm < 1.01f) {
             float x = f.x/norm, y = f.y/norm;
             if (s->flags & GTA4_STRIDE_TURN) {
-                float seconds = dt*.001f;
+                float seconds = dt*.001f, decay = expf(-16.f*seconds);
                 float lateral = speed*(s->fy*x-s->fx*y)/seconds;
                 if (locked || speed < 1.f || s->fx*x+s->fy*y < .85f) lateral = 0;
                 float magnitude = fminf(.16f, .022f*fmaxf(0, fabsf(lateral)-.8f));
                 float target = copysignf(magnitude, lateral);
-                roll = settle(&s->bank, target, seconds, expf(-16.f*seconds));
+                roll = settle(&s->bank, target, seconds, decay);
+                /* Share the bank's limit throughout braking. Switching
+                 * pose limits as the climb settles causes a second nod. */
+                if (s->flags & GTA4_STRIDE_CURB) {
+                    float slope = locked ? 0 : uphill(s, delta, length, speed, x, y);
+                    if (slope || s->climb.angle) {
+                        climb = settle(&s->climb, slope, seconds, decay);
+                        if (!slope && climb < .001f) s->climb = (Spring){0};
+                    }
+                }
             }
             if (s->flags & GTA4_STRIDE_BREATH) breath = exhale(s, !locked && speed < .45f, dt);
             s->fx = x;
             s->fy = y;
         } else {
             s->fx = s->fy = s->rest = 0;
-            s->bank = (Spring){0};
+            s->bank = s->climb = (Spring){0};
         }
     }
     /* Critically damped response to braking. Peak at 120 ms.
@@ -307,10 +331,11 @@ static uint64_t advance(Stride *s, Vec delta, uint32_t dt, float length, uint32_
         s->brace = 0;
     }
     /* Share the range with the existing stop or step response. */
-    if (roll || breath) {
+    if (roll || breath || climb) {
         float remaining = fmaxf(0, 1.f-hypotf(x,y)/.17f);
-        x += remaining*(s->fy*roll+s->fx*breath);
-        y += remaining*(s->fy*breath-s->fx*roll);
+        float forward = fmaxf(breath, climb*(1.f-fabsf(roll)/.16f));
+        x += remaining*(s->fy*roll+s->fx*forward);
+        y += remaining*(s->fy*forward-s->fx*roll);
     }
     int mode = (s->flags & GTA4_STRIDE_TURN) ? TURN : NORMAL;
     /* With LT held IV can leave both hands by the thighs for seconds.
