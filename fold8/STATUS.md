@@ -76,6 +76,14 @@ Across four cascades, 35,820 of 39,266 submissions and 11,966,721 of 14,318,319 
 
 Summing vertex count × stride per draw gives 19.4–32.4 MB on the roads and 54.7–58.6 MB at dusk, against 5.65–9.55 and 17.81–19.09 MB at 12 bytes per position. Counting each within-frame buffer pair, declaration, stride and size tuple once gives 1.83–2.59 and 5.47–5.77 MB of XYZ before remapping. These are nominal spans. Buffer generations, actual referenced positions, declaration types, fetch traffic and time saved are still unknown. Count exact bytes beside the existing conservative [shadow observations](#lab-mask-light) in two costly views. Reject misses and unknown layouts. A permanent second mesh cache needs evidence of reuse, bounded memory and a gain after setup and invalidation.
 
+<a id="lab-contact-chain"></a>
+## 30 December 2026 · Keep guest registers live over a complete support search
+
+**Host only.** An opt-in private lift `afe0088` (`precise-contact`) shares registers across five direct helpers in `01153270` and 37 in `011A8E40`. It reuses solved flags, short straight-line leaf eligibility, ordered memory and [post-return ESP](#lab-ret-esp). Retain the standalone entry points, guest return slots, register spills and argument aliases. Compared with corrected `precise-separate` just these two functions changed out of 47,333. No new native replacement. A second eligible caller, saved registers, RET 4, callback invalidation, unwind, short exit and live carry passed at -O1 and -O2.
+
+* NDK ARM64 -O2, no training. Across 254 cases, 171,164 ordered guest accesses matched x86 on address, width, direction and ESP. Excludes the assumed-valid return slot read. The usual exceptional SSE cases needed the existing reference correction. No remaining result differences. On 131 geometry cases all observed writes, scratch, terminal state and ESP also matched the corrected control. Dynamic instructions 597,083→509,135, guest accesses 146,199 both, native stack operations 15,181→45,429. Full contacts −8.03%, initialized searches −10.06%. Support stack frame 288→832 bytes.
+* Runtime executed the ARM64 bodies natively on M5 Pro, 102 synthetic inputs at varied alignments and orders. Full search median −20.86% and −19.98% in two series, faster in 1,187/1,188 paired measurements. The earlier assembled prototype was within 0.15%, with 892 more bytes of code. The old 1.66–1.84% inclusive support share suggests a few tenths of one percent of process CPU if the gain transfers. No measured improvement on Fold8. Compare on the next lift retraining, including native stack traffic, a collision and unrelated work. Keep identical guest semantics or fall back to the corrected separate control.
+
 <a id="lab-shadow-range"></a>
 ## 30 December 2026 · Can an exact depth range answer all twelve shadow comparisons?
 
