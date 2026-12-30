@@ -12,8 +12,10 @@ static float height, lip=.93f;
 static uint32_t handle;
 struct fold_drive_call { uint32_t ctx; int failed; };
 enum { OBJECT=0x20000, MATRIX=0x23000 };
-static struct { uint32_t object,handle; struct { uint32_t model; } site; } fold_shelter_seen;
+static struct { uint32_t object,handle; int last_list; struct { uint32_t model; } site; } fold_shelter_seen;
+static int lookups;
 static uint32_t pass953_object(uint32_t pool, uint32_t key) {
+    ++lookups;
     return pool==3 && key==19715 ? OBJECT : 0;
 }
 static int fold_trip_readable(uint32_t p, uint32_t bytes) {
@@ -73,13 +75,14 @@ static void walk(struct fold_drive_call *d) {
     wr32(0x01FC2C60,3);
     wr32(OBJECT+0x20,MATRIX);
     wrf32(MATRIX+0x30,10); wrf32(MATRIX+0x34,20); wrf32(MATRIX+0x38,3);
-    enum { EXIT, LOST, MISSION, DRY, REPLACED, DUKES, STALE, ROTATED, OTHER };
+    enum { EXIT, LOST, MISSION, DRY, REPLACED, DUKES, UNLOADED, STALE, ROTATED, OTHER };
     for (int end=EXIT;end<=OTHER;++end) {
         /* bm_busstop5 in Dukes is only .728 m from centre to lip.
          * The manhat08 inside ray at .81 m already misses that roof. */
         lip=end==DUKES ? .75f : .93f;
         fold_shelter_seen.site.model=end==DUKES ? 0x4bca75ef : end==OTHER ? 0x391bd092 : 0xd52508a6;
-        starts=stops=rays=0;
+        starts=stops=rays=lookups=0;
+        fold_shelter_seen.last_list=0;
         handle=1;
         wr8(0x01B6923C,0);
         wrf32(0x01C6DE98,1);
@@ -90,15 +93,30 @@ static void walk(struct fold_drive_call *d) {
         assert(!starts && !rays);
         fold_shelter_seen.object=OBJECT;
         fold_shelter_seen.handle=end==STALE ? 19716 : 19715;
+        wr32(0x01B035B4,UINT32_MAX-400);
         for (int i=0;i<369;++i) gta4_shelter_drips_step(d,side>0);
         int active=end<STALE;
-        assert(starts==active && registered==active && rays==2*active);
+        assert(starts==active && registered==active && rays==2*active && lookups==1);
+        if (end==UNLOADED) {
+            /* Outside the footprint fold_shelter_step retains the cached
+             * pointer and handle even after the pool no longer resolves it. */
+            fold_shelter_seen.last_list=-2;
+            for (unsigned i=1;i<=30;++i) {
+                wr32(0x01B035B4,UINT32_MAX-400+17*i);
+                gta4_shelter_drips_step(d,side>0);
+            }
+            assert(registered && rays==2);
+            wr32(0x01FC2C60,0);
+            wr32(0x01B035B4,360);
+        }
         if (end==LOST) fold_shelter_seen.object=0;
         if (end==MISSION) wr8(0x01B6923C,1);
         if (end==DRY) wrf32(0x01C6DE98,.2f);
         if (end==REPLACED) ++fold_shelter_seen.handle;
         gta4_shelter_drips_step(d,side>0);
         assert(registered==(end==EXIT || end==DUKES));
+        if (end==UNLOADED) assert(lookups==4 && starts==1 && stops==1);
+        wr32(0x01FC2C60,3);
         gta4_shelter_drips_release(d);
         assert(!registered && stops==active);
     }

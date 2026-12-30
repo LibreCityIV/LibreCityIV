@@ -61,9 +61,20 @@ static inline void gta4_shelter_drips_stop(struct fold_drive_call *d, uint32_t f
  * fold_shelter_step, once per tick of an opted-in walk. Only the first live
  * sample may cast rays or start a loop. Release on the street thread. */
 static struct {
-    uint32_t owner, fx;
+    uint32_t owner, fx, last_lookup;
     int checked;
 } shelter_drips;
+
+/* Outside the footprint fold_shelter_step skips the pool check and
+ * leaves a cached object. Revalidate only this slot at most 4 Hz. */
+static inline int gta4_shelter_drips_live(uint32_t obj, uint32_t owner) {
+    if (!obj || owner!=shelter_drips.owner) return 0;
+    if (fold_shelter_seen.last_list!=-2) return 1;
+    uint32_t now=rd32(GVA(0x01B035B4u));
+    if (now-shelter_drips.last_lookup<250u) return 1;
+    shelter_drips.last_lookup=now;
+    return pass953_object(rd32(GVA(0x01FC2C60u)),owner)==obj;
+}
 
 static inline void gta4_shelter_drips_release(struct fold_drive_call *d) {
     gta4_shelter_drips_stop(d,shelter_drips.fx);
@@ -73,7 +84,7 @@ static inline void gta4_shelter_drips_release(struct fold_drive_call *d) {
 static inline void gta4_shelter_drips_step(struct fold_drive_call *d, int from_east) {
     uint32_t obj=fold_shelter_seen.object, owner=fold_shelter_seen.handle;
     if (shelter_drips.checked) {
-        if (shelter_drips.fx && (!obj || owner!=shelter_drips.owner || !gta4_shelter_drips_wet())) {
+        if (shelter_drips.fx && (!gta4_shelter_drips_wet() || !gta4_shelter_drips_live(obj,owner))) {
             gta4_shelter_drips_stop(d,shelter_drips.fx);
             shelter_drips.fx=0;
         }
@@ -82,6 +93,7 @@ static inline void gta4_shelter_drips_step(struct fold_drive_call *d, int from_e
     if (!obj || d->failed) return;
     shelter_drips.checked=1;
     shelter_drips.owner=owner;
+    shelter_drips.last_lookup=rd32(GVA(0x01B035B4u));
     if (pass953_object(rd32(GVA(0x01FC2C60u)),owner)!=obj || !fold_trip_readable(obj,0x24)) return;
     uint32_t m=rd32(obj+0x20);
     if (!m || !fold_trip_readable(m,0x40)) return;
