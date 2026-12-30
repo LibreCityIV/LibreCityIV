@@ -93,6 +93,27 @@ class BenchTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 duel.check_trades(dict(take, duel=[rows[0],dict(rows[1],hp=hp),rows[2]]), 16)
 
+    def test_recorded_exchange_stops_at_low_health_only_after_breaking_combat(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        rows = [dict(ms=15, fight="10", hp="193,100"), dict(ms=48, fight="11", hp="193,99"),
+                dict(ms=81, fight="10", hp="193,99"), dict(ms=5581, fight="00", hp="193,89")]
+        data = dict(duel=rows, duel_key=[dict(ms=48)], duel_watch=[dict(ms=81, held="0")])
+        self.assertEqual(duel.exchange_watch(data), dict(start=81, elapsed=5500))
+        held = dict(data, duel_watch=[dict(ms=81, held="1")])
+        self.assertEqual(duel.exchange_watch(held, True), dict(start=81, elapsed=5500))
+        for bad in (held, dict(data, duel_watch=[]), dict(data, duel_watch=data["duel_watch"]*2),
+                    dict(data, duel_watch=[dict(ms=48, held="0")]),
+                    dict(data, duel=rows[:-1]+[dict(rows[-1], ms=5580)]),
+                    dict(data, duel_key=[dict(ms=81)]), dict(data, duel_key=[dict(ms=379)])):
+            with self.assertRaises(ValueError):
+                duel.exchange_watch(bad)
+        self.assertIsNone(duel.exchange_watch(dict(duel=rows[:2])))
+        self.assertIsNone(duel.exchange_watch(dict(duel=[dict(rows[2], hp="193,0")])))
+        self.assertIsNone(duel.exchange_watch(dict(duel=rows, duel_fall=[dict(ms=81)])))
+        short = dict(data, duel=rows[:3]+[dict(rows[-1], hp="55,99", ms=114)])
+        self.assertEqual(duel.exchange_watch(short)["elapsed"], 33)
+
     def test_first_hit_respects_lock_stance_and_the_incoming_player_task(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
             import duel

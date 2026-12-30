@@ -126,6 +126,25 @@ def fall_summary(events):
                 wrist_step=wrist_step(fall, events["duel_pose"]))
 
 
+def exchange_watch(events, hold_lock=False):
+    """Audit the recording cue separately from IV's zero-health or death path."""
+    rows = events["duel"]
+    falls = events.get("duel_fall", [])
+    cue = next((r["ms"] for r in rows if (not falls or r["ms"] < falls[0]["ms"]) and
+                r["fight"] in ("10", "00") and 0 < int(r["hp"].split(",")[1]) < 100), None)
+    markers = events.get("duel_watch", [])
+    if cue is None:
+        bench.require(not markers, "unexpected end of exchange")
+        return None
+    bench.require(len(markers) == 1 and markers[0]["ms"] == cue and
+                  markers[0]["held"] == str(int(hold_lock)), "missing exchange release")
+    bench.require(all(r["ms"] < cue for r in events["duel_key"]), "input after end of exchange")
+    elapsed = rows[-1]["ms"] - cue
+    bench.require(elapsed >= 5500 or int(rows[-1]["hp"].split(",")[0]) <= 55,
+                  "short exchange follow-through")
+    return dict(start=cue, elapsed=elapsed)
+
+
 def summarize(events, trial, after_block=False, feint=False, *, contact=False):
     iv_trial.startup(events, "stock")
     bench.require(len(events["duel_spawn"]) == 1, "expected one scripted opponent")
@@ -924,6 +943,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         else:
             summary = summarize(events, *guard.options(mode), contact=mode in guard.SLIP_HOOK)
             check_view(events, street, opponent, hold_lock, guard_motion)
+            if drill == "exchange":
+                summary["watch"] = exchange_watch(events, hold_lock)
             if guard_motion:
                 summary["guard_palettes"] = int(events["duel_guard"][-1]["applied"])
             if guard_motion & EDGES:

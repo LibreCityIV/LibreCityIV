@@ -23,7 +23,7 @@ enum fold_duel_native {
 
 static struct fold_duel_state {
     uint32_t model, npc, object, weapon;
-    uint32_t born, start, release, next, fallen;
+    uint32_t born, start, release, next, fallen, watch;
     uint32_t last, answer, react;
     uint32_t health_ms, previous_player, previous_target;
     unsigned previous_h, previous_k;
@@ -542,6 +542,18 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
      * correction to their input is allowed in this path. */
     if (duel.play) {
         if (h<=55 || ms-duel.start>=45000) s->complete=1;
+        return;
+    }
+    /* A head hit can leave a living opponent below 100 HP and out
+     * of melee. Watch IV's response without sending a follow-up at
+     * the floor. This is a recording cue, not a verdict on a KO. */
+    if (duel.exchange && (duel.watch || (!b && k<100))) {
+        if (!duel.watch) {
+            duel.watch=ms;
+            if (!duel.hold_lock) duel_release_input();
+            PASS953_LOG("duel_watch ms=%u held=%d",ms,duel.pad);
+        }
+        if (ms-duel.watch>=5500 || h<=55) s->complete=1;
         return;
     }
     /* Stop sending inputs at the deadline. The receiver can still be
