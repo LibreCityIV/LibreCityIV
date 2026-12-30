@@ -1,6 +1,7 @@
 #pragma once
 /* Mac Visual, offline CE 1.2.0.59. Include inside pass953 after FoldDrive's
- * actor and native checks. Only objects created here are writable.
+ * actor and native checks. All props are private. Only the optional watch
+ * call may ask a designated scene extra to glance at a departing prop.
  * The caller owns the camera, input, world guard, take and unconditional exit.
  * Handler addresses verified against the IV SDK hashes with motion_handoff. */
 enum fold_sign_native {
@@ -23,7 +24,11 @@ enum fold_sign_native {
     FD_SIGN_RECORD = 0x01391EE0,       /* 0CA93513 */
     FD_SIGN_HOLDER = 0x01390EF0,       /* 755D6DF8 GET_PED_OBJECT_IS_ATTACHED_TO */
     FD_SIGN_IMPACT = 0x01391610,       /* 6A2E514F IS_OBJECT_TOUCHING_OBJECT */
-    FD_SIGN_RETURN = 0x013917C0        /* 493B655B MARK_OBJECT_AS_NO_LONGER_NEEDED */
+    FD_SIGN_RETURN = 0x013917C0,       /* 493B655B MARK_OBJECT_AS_NO_LONGER_NEEDED */
+    FD_SIGN_BUSY = 0x0152FCF0,         /* 5DDB09F8 IS_CHAR_RESPONDING_TO_ANY_EVENT */
+    FD_SIGN_COMBAT = 0x01530130,       /* 020106D6 IS_PED_IN_COMBAT */
+    FD_SIGN_MELEE = 0x0152FB80,        /* 68855BE7 IS_CHAR_IN_MELEE_COMBAT */
+    FD_SIGN_LOOK = 0x01549FE0          /* 27C740D0 TASK_LOOK_AT_OBJECT */
 };
 
 struct fold_sign_part { uint32_t model, handle, object; };
@@ -37,7 +42,8 @@ static struct fold_sign_state {
     float car_x, car_y;
     int clipped;
     uint32_t carried_ms;
-    int carried;
+    int carried, departed;
+    uint32_t released_ms;
 } fold_sign;
 
 static uint32_t fold_sign_object(uint32_t handle) {
@@ -120,6 +126,7 @@ static int fold_sign_release(struct fold_drive_call *d, float ux, float uy, floa
         FD(SIGN_SPIN,p->handle,FD_F(-uy*w),FD_F(ux*w),0);
     }
     if (d->failed || !FD(SIGN_BODY,p->handle)) return -1;
+    fold_sign.released_ms=fold_sign.last;
     PASS953_LOG("sign_release ms=%u",fold_sign.last);
     return fold_sign.phase=3;
 }
@@ -302,4 +309,40 @@ static inline int fold_visual_sign_throw(struct fold_drive_call *d, uint32_t ms,
     if (phase==2) return fold_sign_release(d,0,1,2.15f);
     s->impact=ms;
     return s->phase=2;
+}
+
+/* After a successful step in a clear, open shot. Pass only a scene extra
+ * and its original pointer, or zeroes to observe departure without a look.
+ * A release request alone is insufficient. Leave competing reactions alone. */
+static inline void fold_visual_sign_watch(struct fold_drive_call *d, uint32_t ms,
+                                          uint32_t npc, uint32_t original) {
+    struct fold_sign_state *s=&fold_sign;
+    if (d->failed || s->phase!=3 || s->last!=ms || s->departed ||
+        ms-s->released_ms>750 || !fold_sign_has_matrix(s->board.object)) return;
+    uint32_t b=rd32(s->board.object+0x20);
+    float x=rdf32(b+0x30), y=rdf32(b+0x34), z=rdf32(b+0x38);
+    float dx=x-s->x, dy=y-s->y;
+    /* A mounted board swings less than 16 cm horizontally. */
+    if (!isfinite(x) || !isfinite(y) || !isfinite(z) ||
+        (dx*dx+dy*dy<.09f && z>s->top+.12f)) return;
+    s->departed=1;
+    PASS953_LOG("sign_departed ms=%u dx=%.2f dy=%.2f z=%.2f",ms,dx,dy,z);
+    if (!npc || npc==fd_state.ped || !original ||
+        pass953_object(rd32(GVA(0x02246F1Cu)),npc)!=original ||
+        !fold_trip_readable(original,0xbf8) || !fold_sign_has_matrix(original) ||
+        !fold_trip_readable(rd32(original+0x224),0x320)) return;
+    /* CE's look manager can replace an equal-priority request. Require
+     * the original owner and an empty slot even for coordinate targets. */
+    if (rd32(original+0xbf0)!=original || rd32(original+0xbf4)) return;
+    uint32_t m=rd32(original+0x20);
+    dx=x-rdf32(m+0x30);
+    dy=y-rdf32(m+0x34);
+    if (!(dx*dx+dy*dy<=36.f && dx*rdf32(m+0x10)+dy*rdf32(m+0x14)>0.f)) return;
+    if (!gta4_dispatch_lookup(FD_SIGN_BUSY) || !gta4_dispatch_lookup(FD_SIGN_COMBAT) ||
+        !gta4_dispatch_lookup(FD_SIGN_MELEE) || !gta4_dispatch_lookup(FD_SIGN_LOOK)) return;
+    if (FD(IS_CHAR_DEAD,npc) || !FD(IS_CHAR_ON_FOOT,npc) || FD(IS_PED_RAGDOLL,npc) ||
+        FD(IS_CHAR_GETTING_UP,npc) || FD(SIGN_BUSY,npc) ||
+        FD(SIGN_COMBAT,npc) || FD(SIGN_MELEE,npc) || d->failed) return;
+    FD(SIGN_LOOK,npc,s->board.handle,1100,0);
+    PASS953_LOG("sign_look_request ms=%u",ms);
 }
