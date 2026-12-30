@@ -1,12 +1,14 @@
 """Private CE input probe for an attack sampled as the player lets go of guard."""
 import argparse
+import math
 from pathlib import Path
 import re
+import struct
 import sys
 
 import ce_jit
 from fragment_survey import model_id
-from motion_ce import E, clock
+from motion_ce import A, BASE, E, clock, sample
 from motion_dodge import C, DATA, action, floats, reference, words
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/motion"))
@@ -108,7 +110,7 @@ def check_slip_hook(files):
     changed = {**files, "pedpersonality.dat": ",".join(groups).encode("latin1")}
     if rows(guard.generate(changed, "full")) != full:
         raise ValueError("unrelated change in full")
-    for profile in ("contact", "early-cover"):
+    for profile in guard.SLIP_HOOK:
         try:
             guard.generate(changed, profile)
         except ValueError as exc:
@@ -139,12 +141,40 @@ def check_cover(image, files):
         raise ValueError("unexpected changes outside opponent straight timing")
 
 
+def check_hook_blend(image, files):
+    """Keep the incoming hook and every other attack using the original hit intact."""
+    before, after = (rows(guard.generate(files, k)) for k in ("contact", "hook-blend"))
+    hit = before["Hit_Hook_L_Front_Act"].copy()
+    reaction = before["Hit_Hook_L_Res"].copy()
+    hit[39] = reaction[0] = "MotionHookHit_Res"
+    reaction[9] = "16"
+    if (after != {**before, hit[0]: hit, reaction[0]: reaction} or
+            model_id(reaction[0]) in {model_id(k) for k in before}):
+        raise ValueError("unexpected hook reaction or name collision")
+
+    # CE clip player with blend enabled, zero starting weight, target one.
+    # Supply the table rate directly. No animation resource or pose solver.
+    for row in (before["Hit_Hook_L_Res"], reaction):
+        rate = float(row[9])
+        for hz in (20, 30, 60):
+            state = words(0x200001) + floats(0, 0, 0, 0, 0, 1, rate)
+            for tick in range(1, 5):
+                mem = {A: words(0x185B7CC), A+0x2C: floats(-1), A+0x44: state,
+                       BASE+0xD735BC: floats(1/hz)}
+                case = sample(0x862EE0, "hook blend", A, [], mem, [(A+0x44, len(state))])
+                state, = reference(case, image)["out"]
+                weight, = struct.unpack_from("<f", state, 20)
+                if not math.isclose(weight, min(1., tick*rate/hz), abs_tol=1e-6):
+                    raise ValueError(f"{hz} Hz, step {tick}, unexpected weight {weight}")
+
+
 def check(game):
     image = ce_jit.read_image(game / "GTAIV.exe")
     files = roster.loose(game)
     check_mac_tables(files)
     check_slip_hook(files)
     check_cover(image, files)
+    check_hook_blend(image, files)
     stock, reply = rows(files[guard.TABLE]), rows(guard.generate(files, "reply"))
     both, full = (rows(guard.generate(files, mode)) for mode in ("both", "full"))
     for side in ("Left", "Right"):
