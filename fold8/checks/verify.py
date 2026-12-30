@@ -72,7 +72,7 @@ def call(args):
 
 
 def check_alpha(tmp):
-    for name in ("alpha_mesh", "alpha_scan", "alpha_draw", "alpha_track", "pack_sources", "pace"):
+    for name in ("alpha_mesh", "alpha_scan", "alpha_draw", "alpha_track", "pack_sources", "pace", "shadow_span", "shadow_box"):
         call(["xcrun", "clang++", "-std=c++20", "-O1", "-fsanitize=address,undefined",
               "-fno-sanitize-recover=all", name + ".cpp", "-o", tmp / name])
         print(call([tmp / name]).strip(), flush=True)
