@@ -27,6 +27,16 @@ In [A38](#lab-selected-cost), three 58.31 ms intervals followed two displaced di
 
 Only A38 had the 16.67 → 50 ms pair within ten requests (±0.1 ms) in 183,595 intervals of 36 short histories. None in 163,294 intervals across sz02, sz05, scene01, joint03 and lap01. These include unsuccessful drives for event detection only. Performance replayed the [clock](../tools/android/fold8_clock.h) on the host. A third off-phase report before reset prevented the three shifts in the reconstruction. A real −4.167 ms phase change and 7.5 ms preparation gave a counterexample, changing a 29.167 ms step to 16.667 → 45.833. Keep the existing behavior. Revisit only if the pattern recurs with internal decision timestamps. The inferred submissions preceded Queue by 125–270 µs.
 
+<a id="lab-story-rejoin"></a>
+## 30 December 2026 · The warning call worked, the returning passenger failed the identity check
+
+Fold8 USB Lab `r3save37`, `c5eb825` with Benchmarks `c37a55b`, SHA-256 `5865ad3ea125b87a49958f3cb56c0dfbd9eda7791ff46f103153afe4bf095b96`. Main IV, 2040×1540 High, Clip Capture off, PS12, Turnip, 60 Hz layer, sleep, reserve, separate training and original shadow draws. 72 quick, 757/760 extended plus native tests passed, three private skips. Host checked 15 English and Russian source label cases. A disposable copy of one slot with one completed mission, no manual steering.
+
+* 317.30 m walk before the approach, confirmed cutscene skip, 725.01 m driven by IV with neutral stick in 1,569 samples. The cab stopped, Roman left and the incoming call started after 57.67 s. Answered after 0.50 s. Both speakers and both line indices. A moving mission Willard carried two people and stopped 20.33 m away.
+* **Outbound call.** The [previous attempt](#lab-story-surface) stopped before the menu. This time the live page and recognized label mask advanced through 1002/1, 1011/6 and 1012/24. Confirmed the single contact, dial tone and participants. All four dialogue indices in order with alternating speaker IDs. These are game events. Audio output was not evaluated by ear.
+* **Stop.** `FAIL cab-swap` on rejoining 7.07 s after the last call, while control was unavailable. 3,674 rows through +387.133 s. A passenger handle differed from the first ride. Determine whether the script replaces the actor, and how to identify that role independently. Do not start a return on an unknown passenger. New slot and cold load outstanding.
+* Live start 34.4 °C, guard peak 40.2, status 1. Clean F10, copy unchanged and no new slot. Verified template restoration, trial, older Lab and reference 150.
+
 <a id="lab-s8-mask"></a>
 ## 30 December 2026 · The first light mask comparison was uniform
 
