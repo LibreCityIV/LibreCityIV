@@ -34,11 +34,14 @@ p.add_argument("--opt", choices=["0", "1"], help="translation optimization level
 p.add_argument("--melee-dodge", action="store_true", help="include the optional CE player dodge hook")
 p.add_argument("--melee-reply", action="store_true", help="test simultaneous release and punch during a duel")
 p.add_argument("--duel", action="store_true", help="enable Mac-only sparring observations")
+p.add_argument("--city", action="store_true", help="add the street particle and skinning hooks to --duel")
 p.add_argument("--counter-fall", action="store_true", help="test IV's episode-2 transition for the player's two KO B counters only")
 p.add_argument("--jobs", type=int, choices=range(1, 5), default=3)
 p.add_argument("--prefix", type=Path, default=os.getenv("GTA4_BREW_PREFIX", "/opt/homebrew"),
                help="prefix containing SDL2 and FFmpeg")
 a = p.parse_args(sys.argv[2:])
+if a.city and not a.duel:
+    p.error("--city requires --duel")
 if a.melee_reply and (not a.duel or a.melee_dodge):
     p.error("--melee-reply requires --duel without --melee-dodge")
 # Both use the same lifted input call. Select the behavior only at link time.
@@ -101,7 +104,7 @@ def check_archive(archive):
     data = json.loads(proof.read_text())
     if bool(data.get("counter_fall")) != a.counter_fall or bool(data.get("paired_fall")) != a.counter_fall:
         p.error("counter fall selection does not match the CE archive")
-    hooks = visual_hooks(repo, melee_dodge=input_hook, duel=a.duel, counter_fall=a.counter_fall)
+    hooks = visual_hooks(repo, melee_dodge=input_hook, duel=a.duel, counter_fall=a.counter_fall, city=a.city)
     if (set(data.get("hooks", {})) != set(hooks)
             or data.get("archive") != sha(archive) or data.get("opt") not in ("0", "1")):
         p.error("CE archive or hook inventory does not match lifted.json")
@@ -174,7 +177,8 @@ try:
     if a.lift:
         run(sys.executable, "-B", tools / "lift.py", "--lift", a.lift.resolve(), "--out", out / "lift",
             "--opt", a.opt or "1", "--jobs", jobs, *(["--melee-dodge"] if input_hook else []),
-            *(["--duel"] if a.duel else []), *(["--counter-fall"] if a.counter_fall else []))
+            *(["--duel"] if a.duel else []), *(["--counter-fall"] if a.counter_fall else []),
+            *(["--city"] if a.city else []))
         archive = out / "lift/libgta4lifted.a"
         archive_hash = check_archive(archive)
     binary = out / "build"
@@ -188,6 +192,7 @@ try:
           "-DGTA4_MAC_REPLY=" + ("ON" if a.melee_reply else "OFF"),
           "-DGTA4_IV_PAIRED_FALL=" + ("ON" if a.counter_fall else "OFF"),
           "-DGTA4_MAC_DUEL_PROBE=" + ("ON" if a.duel else "OFF"),
+          "-DGTA4_MAC_CITY=" + ("ON" if a.city else "OFF"),
           f"-DGTA4_DEPS_MAC_DIR={deps_dir}", f"-DGTA4_BREW_PREFIX={prefix}")
     if sha(archive) != archive_hash:
         p.error("CE archive changed during link")

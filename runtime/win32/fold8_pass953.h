@@ -560,6 +560,9 @@ static void pass953_film(struct fold_drive_call *d, uint32_t ms, uint64_t now) {
  * these decisions depend on the feature bits. Leave the CSV contract intact. */
 #ifdef GTA4_MAC_DUEL_PROBE
 #include "fold8_visual_melee.h"
+#ifdef GTA4_MAC_CITY
+#include "fold8_visual_city.h"
+#endif
 #endif
 static void pass953_after(struct fold_drive_call *d, uint64_t now) {
     struct fold_drive_state *s=&fd_state;
@@ -684,6 +687,28 @@ static void fold_pass953_step(struct fold_drive_call *d, uint64_t now, const flo
     const uint32_t ped=s->ped, car=s->car, out=d->ctx+96;
     if (pass953.traffic) FD(SET_CAR_DENSITY_MULTIPLIER,FD_F(0.f));
     if (pass953.activated) FD0(HIDE_HUD_AND_RADAR_THIS_FRAME);
+#ifdef GTA4_MAC_DUEL_PROBE
+    /* A street take stays on IV's own follow and lock-on cameras. Do not
+     * introduce a scripted camera or the unrelated vehicle playback. */
+    if (duel.street) {
+        s->next=now;
+        if (s->hidden) {
+            if (!FD0(IS_SCREEN_FADED_IN) || !FD(IS_PLAYER_CONTROL_ON,s->id)) return;
+            s->hidden=0;
+        }
+        if (pass953.activated || pass953.cam) {fold_drive_fail("street-camera");return;}
+        pass953.game_ms=rd32(GVA(0x01B035B4u));
+#ifdef GTA4_MAC_CITY
+        const char *place=getenv("GTA4_MAC_CITY");
+        if (place) {
+            city_step(d,now,pass953.game_ms,place);
+            return;
+        }
+#endif
+        fold_visual_melee_step(d,now,pass953.game_ms);
+        return;
+    }
+#endif
     if (pass953.since) {
         pass953_after(d,now);
 #ifdef GTA4_MAC_VISUAL
@@ -734,6 +759,20 @@ static void fold_pass953_step(struct fold_drive_call *d, uint64_t now, const flo
         if (FD0(IS_INTERIOR_SCENE) || FD(IS_CHAR_WAITING_FOR_WORLD_COLLISION,ped)) return;
         fold_drive_position(d,0);
         if (s->error || fold_drive_distance(s->pos,stand)>1.8f) {fold_drive_fail("street");return;}
+#ifdef GTA4_MAC_DUEL_PROBE
+        if (pass953.actors && getenv("GTA4_MAC_DUEL") && getenv("GTA4_MAC_STREET")) {
+            const char *axis=getenv("GTA4_MAC_STREET");
+            if (strcmp(axis,"along") && strcmp(axis,"across")) {fold_drive_fail("street-axis");return;}
+            duel.street=1; duel.across=!strcmp(axis,"across");
+            FD(SET_CHAR_HEADING,ped,FD_F(duel.across ? 90.f : 0.f));
+            FD(SET_CAM_BEHIND_PED,ped);
+            FD(DO_SCREEN_FADE_IN_UNHACKED,500);
+            pass953.since=rd32(GVA(0x01B035B4u));
+            s->stage=FD_DRIVING; s->next=now; s->deadline=now+8000;
+            PASS953_LOG("street ms=%u camera=game across=%d",pass953.since,duel.across);
+            return;
+        }
+#endif
         /* Clear ambient traffic once, behind the fade, before our own spawn.
          * The original pass collided with a crossing car at the gate. */
         if (!s->retries++) {
@@ -844,6 +883,9 @@ static void fold_pass953_step(struct fold_drive_call *d, uint64_t now, const flo
 #undef PASS953_LOG
 
 static void fold_pass953_release(struct fold_drive_call *d) {
+#ifdef GTA4_MAC_CITY
+    city_release(d);
+#endif
 #ifdef GTA4_MAC_DUEL_PROBE
     fold_visual_melee_release(d);
 #endif

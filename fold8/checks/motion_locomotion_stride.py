@@ -1,0 +1,533 @@
+"""CE skinning palette and optional player stop. Artificial rig, no game launch."""
+import argparse
+import ctypes
+import math
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+
+from unicorn.x86_const import UC_X86_REG_ECX, UC_X86_REG_EIP, UC_X86_REG_ESP
+
+import ce_jit
+from ce_cases import RETURN
+from motion_ce import A, B, C, D, DATA, E, F, G, H, I, J, floats, reference, words
+import motion_edge as edge
+import motion_support as legs
+from motion_support import matrix
+
+ROOT = Path(__file__).resolve().parents[2]
+PED, SKEL, WORLD, BANK, MAT, OUT = A, B, D, E, G, H
+SP = DATA + 0x30000
+
+
+def pose(image, n, bind):
+    # No game assets. One free arm, one raised, in world space.
+    tags = {0x4B2: 2, 0x4B4: 3, 0x4B5: 4, 0x1A4: 5, 0x1A9: 6,
+            0x4C8: 7, 0x4C9: 8, 0x4D0: 9, 0x4C1: 10, 0x4C2: 11, 0x4C3: 12}
+    parents = [0, 0, 1, 2, 3, 1, 1, 2, 7, 8, 2, 10, 11] + [1]*(n-13)
+    points = [(0, 0, 0), (0, 0, .9), (0, 0, 1), (0, 0, 1.48),
+              (0, 0, 1.65), (-.2, 0, .1), (.2, .3, .1), (.3, 0, 1.4),
+              (.3, -.10, 1.15), (.3, 0, .86), (-.3, 0, 1.4), (-.3, .15, 1.18), (-.3, .38, 1.38)]
+    world = b"".join(matrix(x+12, y+5, z+3) for x, y, z in points)
+    mem = {PED+0x100: words(SKEL), PED+0x20: words(MAT), PED+0x219: b"\1", PED+0x1F0: floats(200),
+           SKEL+4: words(C), SKEL+16: words(n, WORLD, BANK), BANK: words(WORLD),
+           C: words(0, I, 0, J), I: words(*parents), J: matrix(0, 0, 0)*n,
+           C+0x14: words(n), C+0x1C: words(14 if bind else 2, F, len(tags)),
+           F: b"".join(struct.pack("<HH", k, v) for k, v in sorted(tags.items())),
+           WORLD: world + matrix(12, 5, 3)*(n-13), OUT: words(n),
+           SP: words(RETURN, SKEL, int(bind), 1)}
+    if bind:
+        mem[SKEL+0x24] = words(BANK+16)
+        mem[BANK+20] = words(BANK+32)
+        mem[BANK+32] = floats(0, 0, .5, 0)*n
+    # The bind-pose path needs room for CE's temporary matrix array.
+    def stack(cpu, pc, size, data):
+        if pc == 0xDE93E0:
+            cpu.reg_write(UC_X86_REG_ESP, SP)
+
+    case = dict(name="stride", ecx=OUT, va=0xDE93E0, args=[], mem=mem, out=[(OUT, 32+48*n)])
+    mem[OUT], = reference(case, image, instruction_hook=stack)["out"]
+    return mem
+
+
+def native(work):
+    # __real has already run in Unicorn. Verify its output alone is changed.
+    lib = work / "stride.so"
+    link = "-dynamiclib" if sys.platform == "darwin" else "-shared"
+    subprocess.run(["clang", "-O2", "-Wall", "-Wextra", "-Werror", "-fPIC", link,
+                    "-DGTA4_STRIDE_PROPS", "-I", ROOT / "runtime/core", ROOT / "runtime/motion/ce_stride.c",
+                    "-x", "c", "-", "-o", lib], check=True, input=b"""
+#include "mem.h"
+uint8_t *g_gta4_mem_base;
+int gta4_mem_query(uint32_t p, uint32_t *b, uint32_t *n, int *a) {
+    *b=0x03000000; *n=0x100000; *a=GTA4_PROT_RW; return p-*b < *n;
+}
+void __real_L_00DE93E0(CPU *c) { c->ecx=0; c->esp+=16; }
+void __wrap_L_00DE93E0(CPU *);
+void draw(uint32_t dst, uint32_t sp) {
+    CPU c={0}; c.ecx=dst; c.esp=sp; __wrap_L_00DE93E0(&c);
+}
+void __real_L_01449BC0(CPU *c) { c->esp+=4; }
+void __wrap_L_01449BC0(CPU *);
+void props(uint32_t sp) {
+    CPU c={0}; c.esp=sp; __wrap_L_01449BC0(&c);
+}
+""")
+    dll = ctypes.CDLL(str(lib))
+    memory = ctypes.create_string_buffer(DATA+0x100000)
+    ctypes.c_void_p.in_dll(dll, "g_gta4_mem_base").value = ctypes.addressof(memory)
+    return dll, memory
+
+
+def breaths(image, gait, step):
+    """Six seconds moving, six at rest. IV owns the timer, audio and weather are off."""
+    clock = []
+    frames = round(6000/step)
+
+    def tick(cpu, pc, size, data):
+        if pc == 0x137E444:  # Frame complete. Re-enter with the same caller.
+            clock.append(bytes(cpu.mem_read(PED+0xB20, 8)))
+            if len(clock) == frames:
+                cpu.mem_write(PED+0xB80, words(1))
+            if len(clock) < 2*frames:
+                cpu.reg_write(UC_X86_REG_ECX, PED)
+                cpu.reg_write(UC_X86_REG_EIP, 0x137E220)
+
+    mem = {PED: words(0x182BBCC), PED+0x78: words(C), PED+0xB20: floats(0, 4),
+           PED+0xB80: words(gait), 0x1B035BC: floats(.001*step),
+           0x1B87060: words(1), 0x1B04790: words(0), 0x1F789E4: floats(15)}
+    case = dict(va=0x137E220, args=[], name="clock", ecx=PED, mem=mem, out=[])
+    reference(case, image, instruction_hook=tick)
+    if len(clock) != 2*frames:
+        raise ValueError("unexpected breath timer update")
+    return clock[frames:]
+
+
+def vehicle_clips(image):
+    """Resolve the actual veh@base registration with CE's own index and hashes."""
+    reg = DATA+0x20000
+    fields = {0x206D640: words(reg-81*88), reg+56: words(102, 0x19DA838, reg+128, 0x19DA9D0)}
+    case = dict(va=0x15FE7E0, name="vehicle", args=[81], ecx=0, mem=fields, out=[(reg+128, 102*8)])
+    data, = reference(case, image)["out"]
+    lookup = {key: slot for slot, key in struct.iter_unpack("<II", data)}
+    for name in ("HEAVY_BRAKE_DS", "HEAVY_BRAKE_PS", "LEAN_RIGHT_DS", "LEAN_LEFT_PS",
+                 "SHOCK_LEFT", "SHUNT_DS", "JUMP", "sit_pass"):
+        tag = dict(case, va=0xD9BA60, args=[reg, 0], mem={reg: name.encode()+b"\0"}, out=[])
+        yield name, lookup[reference(tag, image)["eax"]]
+
+
+def check(image, dll, memory, n, bind):
+    mem = pose(image, n, bind)
+    for address, data in mem.items():
+        memory[address:address+len(data)] = data
+
+    def draw(active, driver=False):
+        raw = mem[OUT]
+        memory[OUT:OUT+len(raw)] = raw
+        arena = memory[DATA:SP+16]
+        count = dll.gta4_stride_applied()
+        dll.draw(OUT, SP)
+        result = memory[OUT:OUT+len(raw)]
+        if (result != raw) != active or dll.gta4_stride_applied() != count + active:
+            raise ValueError("unexpected palette edit")
+        for i in ((3, 4) if driver else (2, 3, 4, 7, 8, 9, 10, 11, 12)):
+            slot = OUT + 32 + 48*i
+            memory[slot:slot+48] = raw[slot-OUT:slot-OUT+48]
+        if arena != memory[DATA:SP+16]:
+            raise ValueError("changed feet, root, simulation or unrelated palette bytes")
+        return result
+
+    def sample(ms, x, y):
+        memory[MAT:MAT+64] = matrix(x, y, 0)
+        dll.gta4_stride_sample(PED, ms, 1)
+
+    travel = []
+    for step in (16, 33, 50):
+        for dx, dy in ((1, 0), (0, -1), (-.6, .8)):
+            for speed in (1.5, 3.6):
+                dll.gta4_stride_sample(0, 0, 0)
+                for i in range(-12, 1):
+                    sample(1000+i*step, speed*dx*i*step/1000, speed*dy*i*step/1000)
+                draw(False)
+                for i in range(1, round(120/step)+1):
+                    sample(1000+i*step, 0, 0)
+                result = draw(speed > 2)
+                if speed > 2:
+                    def origin(k):
+                        row = struct.unpack_from("<12f", result, 32+48*k)
+                        return [row[i+3]+(.5*row[i+2] if bind else 0) for i in (0, 4, 8)]
+                    head, waist = origin(4), origin(2)
+                    distance = dx*head[0]+dy*head[1]
+                    travel.append(distance)
+                    if not (.096 < distance < .110 and abs(math.dist(head, waist)-.65) < 1e-5):
+                        raise ValueError(f"unexpected head travel {distance}")
+                    memory[SP+4:SP+8] = words(SKEL+512)
+                    draw(False)
+                    memory[SP+4:SP+8] = words(SKEL)
+                    # Restart across the original trajectory. Keep residual
+                    # momentum on the original axis while the player turns.
+                    sample(1000+(i+1)*step, -dy*step*.004, dx*step*.004)
+                    resumed = draw(True)
+                    if abs(struct.unpack_from("<f", resumed, 32+48*4+8)[0]*dy -
+                           struct.unpack_from("<f", resumed, 32+48*4+24)[0]*dx) > .0001:
+                        raise ValueError("residual steered into the next step")
+                    if step == 33:
+                        for k in range(i+2, 24):
+                            sample(1000+k*step, -dy*step*.004, dx*step*.004)
+                    else:
+                        dll.gta4_stride_sample(PED, 1200, 0)
+                    draw(False)
+    print(n, "bones", "bind" if bind else "direct",
+          "head %.1f to %.1f mm" % (1000*min(travel), 1000*max(travel)),
+          "run, walk, restart, other actor and off passed")
+
+    if n != 80 or bind:
+        return
+    # CDrawPedPropsDC compresses out absent slots. Compare world-space
+    # transforms against the body with padding and a foot as controls.
+    props = DATA+0x20000
+    indices, dst = props+0x100, props+0x200
+    dll.gta4_stride_sample(0, 0, 0)
+    for i in range(-10, 5):
+        sample(1000+i*33, 0, min(i, 0)*.12)
+    body = draw(True)
+    memory[SP:SP+4] = words(0x16F92BD)
+    draw(False)
+    for pair in ((4, 5), (0xFFFFFFFF, 4), (5, 4)):
+        state = {**mem, indices: words(*pair), props+0x14: words(0xFFFFFFFF),
+                 props+0x54: words(0xFFFFFFFF), dst: b"\x7f"*128}
+        case = dict(va=0x1449BC0, ecx=0, mem=state, args=[dst, SKEL, indices, props],
+                    name="props", out=[(dst, 128)])
+        raw, = reference(case, image)["out"]
+        memory[indices:indices+8] = words(*pair)
+        for pc, owner in ((0x126B2C9, SKEL), (0x16F931D, SKEL), (0x126B2C9, SKEL+512)):
+            memory[dst:dst+128] = raw
+            memory[SP:SP+20] = words(pc, dst, owner, indices, props)
+            before = memory[DATA:SP+20]
+            dll.props(SP)
+            if pc == 0x126B2C9 and owner == SKEL:
+                pos = dst+(64 if pair[0] == 5 else 0)
+                head = struct.unpack_from("<12f", body, 32+4*48)
+                for k in range(4):
+                    v = struct.unpack_from("<3f", memory, pos+k*16)
+                    offset = (12, 5, 3) if k == 3 else (0, 0, 0)
+                    if math.dist(v, [head[k+4*j]+offset[j] for j in range(3)]) > 1e-5:
+                        raise ValueError("prop left behind by the head")
+                    p = pos+k*16
+                    memory[p:p+12] = raw[p-dst:p-dst+12]
+            if before != memory[DATA:SP+20]:
+                raise ValueError("changed padding, another prop or the wrong draw")
+    memory[SP:SP+16] = mem[SP]
+    print("head prop matched, empty slot, padding, foot, other caller and actor passed")
+    for step in (16, 33, 50):
+        for reaction, side in ((0x2A8B556E, 1), (0x167CD08F, -1), (0x98C68CB2, 0),
+                               (0x08244132, 0), (0x62223371, 0)):
+            dll.gta4_stride_guard(0, 0, 0, 0)
+            memory[MAT:MAT+64] = matrix(0, 0, 0)
+            dll.gta4_stride_guard(PED, 500-step, 0, 1)
+            peak = 0
+            for age in range(0, 500, step):
+                dll.gta4_stride_guard(PED, 500+age, reaction, 1)
+                result = draw(bool(side and 0 < age < 220))
+                head = struct.unpack_from("<12f", result, 32+48*4)
+                if side*head[3] > peak:
+                    peak, back = side*head[3], -head[7]
+            if side and not (.056 < peak < .063 and .07 < back < .078):
+                raise ValueError(f"unexpected guard deflection {peak}")
+            if side == 1:
+                print("block", step, "ms head %.1f mm across, %.1f mm back" % (peak*1000, back*1000))
+        for flags in (2, 3):
+            for dodge, side in ((0x4B84D107, 1), (0x08244132, -1)):
+                dll.gta4_stride_guard(PED, 2000-step, 0, flags)
+                peak = 0
+                for age in range(0, 594, step):
+                    dll.gta4_stride_guard(PED, 2000+age, dodge, flags)
+                    result = draw(0 < age < 160)
+                    head = struct.unpack_from("<12f", result, 32+48*4)
+                    peak = max(peak, side*head[3])
+                if not .062 < peak < .071:
+                    raise ValueError(f"unexpected early slip {peak}")
+                dll.gta4_stride_guard(PED, 2594, 0x55A71CAC, flags)
+                draw(False)
+        print("slip", step, "ms head %.1f mm, native from 165 ms" % (peak*1000))
+    for enabled in (0, 1):
+        dll.gta4_stride_guard(PED, 1000, 0x2A8B556E, enabled)
+        dll.gta4_stride_guard(PED, 1066, 0x2A8B556E, enabled)
+        draw(False)  # Already active on entry.
+        dll.gta4_stride_guard(PED, 1099, 0, enabled)
+        dll.gta4_stride_guard(PED, 1132, 0x2A8B556E, enabled)
+        dll.gta4_stride_guard(PED, 1198, 0x2A8B556E, enabled)
+        draw(bool(enabled))
+        dll.gta4_stride_guard(PED, 1231, 0xC43CA0E8, enabled)
+        draw(False)  # Early interruption by another move.
+
+    for step in (16, 33, 50):
+        motion = {}
+        for flags in (1, 17):
+            dll.gta4_stride_sample(0, 0, 0)
+            for i in range(-12, 1):
+                memory[MAT:MAT+64] = matrix(0, 3.6*i*step*.001, 0)
+                dll.gta4_stride_sample(PED, 1000+i*step, flags)
+            series = []
+            for t in range(step, 780, step):
+                dll.gta4_stride_sample(PED, 1000+t, flags)
+                result = draw(t < 720)
+
+                def joint(k):
+                    m = struct.unpack_from("<12f", result, 32+48*k)
+                    return m[3], m[7], m[11]
+
+                if abs(math.dist(joint(7), joint(9))-.54) > .00001:
+                    raise ValueError("arm stretched during release")
+                series.append((joint(7)[1], joint(9)[1], joint(12)[1]))
+            motion[flags] = list(zip(*series))
+        shoulder, wrist, raised = motion[17]
+        lag = step*(wrist.index(max(wrist))-shoulder.index(max(shoulder)))
+        if not (min(motion[1][1]) < -.02 and .098 < max(wrist) < .11 and 0 < lag < 100
+                and max(abs(a-b) for a, b in zip(raised, motion[1][2])) < .0005):
+            raise ValueError(f"unexpected wrist follow-through at {step} ms")
+        print("wrist", step, "ms forward %.1f mm, lag %d ms" % (max(wrist)*1000, lag))
+
+    for step in (16, 33, 50):
+        peaks = []
+        for duration in (250, 1000, None):
+            dll.gta4_stride_sample(0, 0, 0)
+            for i in range(-round(600/step), 1):
+                sample(1000+i*step, i*.0036*step, 0)
+            if duration is None:
+                # Moving across the original line for a second, then a short
+                # push, must not reuse momentum from the old run.
+                y = 0
+                for t in range(step, 1400, step):
+                    speed = 2.25 if t < 1000 else 3.2 if t < 1090 else 0
+                    y += .001*step*speed
+                    sample(1000+t, 0, y)
+                    draw(False)
+                continue
+            x = peak = 0
+            for t in range(step, round(duration*4/9)+250, step):
+                speed = max(0, 3.6*(1-t/duration))
+                x += .001*step*speed
+                sample(1000+t, x, 0)
+                result = draw(speed < 2.)
+                peak = max(peak, struct.unpack_from("<f", result, 32+48*4+12)[0])
+            peaks.append(peak)
+        if not (.065 < peaks[0] < .082 and .017 < peaks[1] < .026):
+            raise ValueError(f"unexpected braking curve {peaks}")
+        print("brake", step, "ms head mm for 250/1000 ms", [round(d*1000, 1) for d in peaks])
+
+    # CPed render submission uses E4C9C0. Give it two different skeletons
+    # and keep the fragment cache at an independent address.
+    frag, cache, link = DATA+0x21000, DATA+0x22000, DATA+0x23000
+    for direct, owner, flags, expected in ((SKEL, 0, None, SKEL), (0, frag, None, SKEL),
+                                           (SKEL+512, frag, 0x30000000, SKEL),
+                                           (SKEL, frag, 0x10000000, 0)):
+        state = {PED: words(0x182BBCC), PED+0x100: words(direct), PED+0x7B4: words(owner),
+                 frag: words(0x186994C), frag+0x5C: words(0 if flags is None else link),
+                 frag+0x64: words(cache, 0, link), cache+0x160: words(SKEL),
+                 link: words(cache, 0, flags or 0)}
+        actual = reference(dict(va=0xE4C9C0, args=[], name="player skin", ecx=PED,
+                                mem=state, out=[]), image)["eax"]
+        if actual != expected:
+            raise ValueError(f"unexpected CE player skeleton {actual:x}")
+        for address, data in state.items():
+            memory[address:address+len(data)] = data
+        dll.gta4_stride_sample(0, 0, 0)
+        for i in range(-6, 1):
+            sample(1000+i*33, 0, i*.12)
+        sample(1033, 0, 0)
+        draw(actual == SKEL)
+    memory[PED+0x7B4:PED+0x7B8] = words(0)
+    print("CPlayerPed direct, fragment, redirected and unavailable skin passed")
+
+    memory[MAT:MAT+64] = matrix(0, 0, 0)
+    for step in (16, 33, 50):
+        for gait in (2, 3, 4):
+            clock = breaths(image, gait, step)
+            for block in (("none", "speech", "walk") if gait == 4 else ("none",)):
+                dll.gta4_stride_sample(0, 0, 0)
+                peaks = []
+                previous = 0
+                for i, state in enumerate(clock):
+                    ms = i*step
+                    speaking = ms > 1000 and block == "speech"
+                    walk = max(0, ms-1000)*.0015 if block == "walk" else 0
+                    memory[MAT:MAT+64] = matrix(0, walk, 0)
+                    memory[PED+0x5D0:PED+0x5D4] = words(speaking)
+                    memory[PED+0xB20:PED+0xB28] = state
+                    dll.gta4_stride_sample(PED, ms, 8)
+                    t, period = struct.unpack("<ff", state)
+                    if previous < .5 <= t/period and ms > 300:
+                        result = draw(gait == 4 and not speaking and not walk)
+                        peaks.append(struct.unpack_from("<f", result, 32+48*7+28)[0])
+                    previous = t/period
+                draw(False)
+                if gait == 4 and block == "none":
+                    if not (len(peaks) == 4 and .029 > peaks[0] > peaks[1] > peaks[2] > peaks[3] > 0):
+                        raise ValueError(f"unexpected recovery {peaks}")
+                    print("exhale", step, "ms arm origin mm", [round(d*1000, 1) for d in peaks])
+    memory[PED+0x5D0:PED+0x5D4] = words(0)
+
+    for step in (16, 33, 50):
+        for flags in (0, 4, 5):
+            dll.gta4_stride_sample(0, 0, 0)
+            x = y = yaw = 0.
+            ms = 1000
+
+            def stride(rate, duration, speed=3.6):
+                nonlocal x, y, yaw, ms
+                for _ in range(round(duration/step)):
+                    yaw += rate*step*.001
+                    c, s = math.cos(yaw), math.sin(yaw)
+                    x += speed*step*.001*s
+                    y += speed*step*.001*c
+                    memory[MAT:MAT+64] = matrix(x, y, 0, ((c, -s, 0), (s, c, 0), (0, 0, 1)))
+                    ms += step
+                    dll.gta4_stride_sample(PED, ms, flags)
+
+            def shoulder_turn():
+                head = struct.unpack_from("<12f", draw(bool(flags)), 32+48*4)
+                return head[3]*math.cos(yaw) - head[7]*math.sin(yaw)
+
+            stride(0, 300)
+            draw(False)
+            stride(3, 500)
+            right = shoulder_turn()
+            # A pose with an existing lean must not receive the full bank again.
+            p = WORLD+64*4+48
+            saved = memory[p:p+12]
+            memory[p:p+12] = floats(12+.21*math.cos(yaw), 5-.21*math.sin(yaw), 4.65)
+            draw(False)
+            memory[p:p+12] = saved
+            stride(-3, 150)
+            if flags and not shoulder_turn() < 0:
+                raise ValueError("lean remained on the wrong side after reversing direction")
+            stride(-3, 350)
+            left = shoulder_turn()
+            if flags and not (.102 < right < .105 and -.105 < left < -.102):
+                raise ValueError(f"unexpected turn {right} {left}")
+            stride(0, 120, 0)
+            head = struct.unpack_from("<12f", draw(bool(flags)), 32+48*4)
+            if (math.hypot(head[3], head[7]) > .09) != bool(flags & 1):
+                raise ValueError("unexpected stop after turn")
+            stride(0, 800, 0)
+            draw(False)
+            if flags == 4:
+                print("turn", step, "ms head %.1f and %.1f mm" % (1000*right, 1000*left))
+
+    # Carry the actual two-leg CE history, never infer contact from
+    # the synthetic skin. Use its neutral torso to measure just the tilt.
+    template = legs.scene(image)
+    ik = PED + 0xBB0
+    memory[ik+64:ik+68] = words(PED)
+    for levels, side in (((-.16, 0), -1), ((0, -.16), 1), ((.16, 0), 0),
+                         ((-.16, -.16), 0), ((-.04, 0), 0), ((0, 0), 0)):
+        history = legs.INITIAL
+        dll.gta4_stride_sample(0, 0, 0)
+        for i in range(7):
+            height = levels if i >= 2 else (0, 0)
+            history, _, _ = legs.advance(image, template, history, height, .04*i, hz=30)
+            memory[ik+256:ik+256+len(history)] = history
+            memory[MAT:MAT+64] = matrix(0, .04*i, 0)
+            dll.gta4_stride_sample(PED, 5000+i*33, 2)
+        result = draw(bool(side))
+        dx = struct.unpack_from("<f", result, 32+48*4+12)[0]
+        if side and not .048 < side*dx < .060:
+            raise ValueError(f"unexpected side at {levels}: {dx}")
+        dll.gta4_stride_sample(PED, 5198, 1)
+        draw(False)
+        print("support", levels, "extra lateral head travel %.1f mm" % (dx*1000))
+
+    # A finite edge produces an oblique sweep normal before the lower
+    # landing. Stop translating precisely when the foot clears the lip.
+    scene = edge.scene(image)
+    scene[edge.BODIES[0]+16] = matrix(0, 0, -.26)
+    scene[edge.BASE+0xD735BC] = floats(1/30)
+    for rotation, end, side in ((.8, .04, 1), (-.8, .04, -1), (.6, .06, 0)):
+        c, s = math.cos(rotation), math.sin(rotation)
+        scene[edge.BODIES[1]+16] = matrix(-s*.35, .19+c*.35, -.13,
+                                          ((c, s, 0), (-s, c, 0), (0, 0, 1)))
+        history = legs.INITIAL
+        dll.gta4_stride_sample(0, 0, 0)
+        for i in range(-6, 5):
+            y = end-.04*min(i, 0)
+            history, _, _, _ = edge.advance(image, scene, history, y, (0, 1))
+            memory[ik+256:ik+256+len(history)] = history
+            memory[MAT:MAT+64] = matrix(0, y, 0)
+            dll.gta4_stride_sample(PED, 5000+i*33, 2)
+            if i <= 0 or not side:
+                draw(False)
+        result = draw(bool(side))
+        dx = struct.unpack_from("<f", result, 32+48*4+12)[0]
+        if side and not .048 < side*dx < .060:
+            raise ValueError(f"lost support at the edge {rotation}: {dx}")
+        print("stopped at edge", rotation, "rad head %.1f mm" % (dx*1000))
+
+    car = DATA+0x20000
+    mixer, node = car+0x2000, car+0x4000
+    memory[PED+0x78:PED+0x7C] = words(mixer)
+    memory[PED+0xB30:PED+0xB34] = words(car)
+    memory[car+32:car+36] = words(MAT)
+    for driver in (False, True):
+        memory[car+0xF50:car+0xF54] = words(PED if driver else PED+1024)
+        for step in (16, 33, 50):
+            def seated(ms, speed, yaw=0.):
+                c, s = math.cos(yaw), math.sin(yaw)
+                memory[MAT:MAT+64] = matrix(0, 0, 0, ((c, -s, 0), (s, c, 0), (0, 0, 1)))
+                dll.gta4_stride_seated(PED, ms, ctypes.c_float(speed), 1)
+
+            memory[PED+0x26C] = 4
+            seated(0, 10)
+            seated(step, 10)
+            draw(False)
+            for i in range(1, round(400/step)+1):
+                seated((i+1)*step, 10-.006*i*step)
+            brake = draw(True, driver)
+            travel = struct.unpack_from("<f", brake, 32+48*4+28)[0]
+            expected = (.028, .031) if driver else (.060, .065)
+            if not expected[0] < travel < expected[1]:
+                raise ValueError(f"unexpected braking travel {travel}")
+            seated((i+2)*step, 0)  # Impulse outside the ordinary driving range.
+            draw(False)
+            for j in range(1, round(400/step)+2):
+                seated(2000+j*step, 10, .0005*j*step)
+            turn = draw(True, driver)
+            if struct.unpack_from("<f", turn, 32+48*4+12)[0] >= -.02:
+                raise ValueError("leaned into the turn")
+            memory[PED+0x26C] = 0
+            seated(2000+(j+1)*step, 10)
+            draw(False)
+            print("driver" if driver else "passenger", step, "ms brake %.1f mm" % (travel*1000))
+
+    memory[PED+0x26C] = 4
+    memory[car+0xF50:car+0xF54] = words(PED+1024)
+    memory[mixer+0x1A28:mixer+0x1A2C] = words(node)
+    memory[node+0x44:node+0x4C] = words(node+0x100, 1)
+    for name, clip in vehicle_clips(image):
+        for weight, group in ((1., 81), (.5, 132), (1., 47)):
+            memory[node+0x10:node+0x18] = words(clip, group)
+            memory[node+0x5C:node+0x60] = floats(weight)
+            dll.gta4_stride_seated(0, 0, ctypes.c_float(0), 0)
+            for i in range(13):
+                memory[MAT:MAT+64] = matrix(0, 0, 0)
+                dll.gta4_stride_seated(PED, i*33, ctypes.c_float(10-.198*i), 1)
+            room = 1 if name == "sit_pass" or group == 47 else 1-weight
+            result = draw(bool(room))
+            travel = struct.unpack_from("<f", result, 32+48*4+28)[0]
+            if abs(travel-.0634*room) > .0005:
+                raise ValueError(f"{name} group {group} weight {weight} travel {travel}")
+    print("vehicle clip priority, partial blend and unrelated group passed")
+    memory[PED+0x26C] = 0
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--pe", type=Path, required=True)
+    image = ce_jit.read_image(parser.parse_args().pe)
+    with tempfile.TemporaryDirectory() as work:
+        dll, memory = native(Path(work))
+        for n in (80, 90):
+            for bind in (False, True):
+                check(image, dll, memory, n, bind)
