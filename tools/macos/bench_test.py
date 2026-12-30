@@ -137,6 +137,15 @@ class BenchTest(unittest.TestCase):
         self.assertIsNone(duel.exchange_watch(dict(duel=rows[:2])))
         self.assertIsNone(duel.exchange_watch(dict(duel=[dict(rows[2], hp="193,0")])))
         self.assertIsNone(duel.exchange_watch(dict(duel=rows, duel_fall=[dict(ms=81)])))
+        # A left hook can leave the other fighter at 99, still targeted,
+        # and already out of combat before the scripted second Y is due.
+        dropped = dict(duel=[dict(ms=211443, fight="11", hp="196,99", lock="1"),
+                             dict(ms=211476, fight="10", hp="196,99", lock="1"),
+                             dict(ms=216976, fight="00", hp="196,99", lock="0")],
+                       duel_key=[], duel_watch=[dict(ms=211476, held="0")])
+        self.assertEqual(duel.exchange_watch(dropped)["start"], 211476)
+        with self.assertRaisesRegex(ValueError, "input after end of exchange"):
+            duel.exchange_watch(dict(dropped, duel_key=[dict(ms=211610, key="3")]))
         short = dict(data, duel=rows[:3]+[dict(rows[-1], hp="55,99", ms=114)])
         self.assertEqual(duel.exchange_watch(short)["elapsed"], 33)
 

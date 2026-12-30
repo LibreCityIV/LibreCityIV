@@ -1346,7 +1346,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
             check_view(events, street, opponent, hold_lock, guard_motion, sleeve=sleeve)
             if sleeve:
                 summary["sleeve_repairs"] = len(events.get("duel_sleeve", []))
-            if drill in ("exchange","read-left"):
+            if drill in ("exchange","read-left","read-chain"):
                 summary["watch"] = exchange_watch(events, hold_lock)
             if arm_frames:
                 summary["arm_frames"] = len({r["host_frame"] for r in events.get("duel_arm", [])})

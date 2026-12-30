@@ -607,7 +607,7 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
     /* A head hit can leave a living opponent below 100 HP and out
      * of melee. Watch IV's response without sending a follow-up at
      * the floor. This is a recording cue, not a verdict on a KO. */
-    if ((duel.exchange || duel.opening_left) && (duel.watch || (!b && k<100))) {
+    if ((duel.exchange || duel.opening_left || duel.chain) && (duel.watch || (!b && k<100))) {
         if (!duel.watch) {
             duel.watch=ms;
             if (!duel.hold_lock) duel_release_input();
