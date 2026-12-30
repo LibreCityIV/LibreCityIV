@@ -12,12 +12,15 @@ RUNTIME = HERE.parents[1] / "runtime"
 
 
 def bindings(chunks, work):
-    header = (RUNTIME / "win32/fold8_story.h").read_text()
-    expected = dict(re.findall(r"FD_STORY_\w+ = 0x(\w{8}), /\* (\w{8}) \*/", header))
+    header = "".join((RUNTIME / f"win32/fold8_{name}.h").read_text() for name in ("story", "cab"))
+    expected = dict(re.findall(r"FD_(?:STORY|CAB)_\w+ = 0x(\w{8}), /\* (\w{8}) \*/", header))
     order = ("00D9BA60 01264E50 012DB5A0 011FC6D0 0156E840 01511B80 015119F0 "
              "01546060 01545FD0 012DCF80 01526480 015245F0 013537D0 0151ACF0 "
              "0151AB30 0151ACE0 0151AB20 0154E420 015498C0 00E29D20 014E1120 "
-             "0154BE30 01548C60 01526320 01524520").split()
+             "0154BE30 01548C60 01526320 01524520 01399750 013996D0 "
+             "012914F0 01522190 0151C720 015222E0 0151C7C0 00E47020 0155AB20 "
+             "01555CF0 0155C230 01556660 01536B90 0152EF50 0155A830 01555BA0 "
+             "0155AE70 01555E50 013D9450 0155B2F0 01556000 00E1F9E0 01539200 0152FDD0").split()
     bodies = {}
     for path in chunks.glob("gta4_chunk_*.c"):
         src = path.read_text()
