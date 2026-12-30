@@ -76,6 +76,13 @@ Across four cascades, 35,820 of 39,266 submissions and 11,966,721 of 14,318,319 
 
 Summing vertex count × stride per draw gives 19.4–32.4 MB on the roads and 54.7–58.6 MB at dusk, against 5.65–9.55 and 17.81–19.09 MB at 12 bytes per position. Counting each within-frame buffer pair, declaration, stride and size tuple once gives 1.83–2.59 and 5.47–5.77 MB of XYZ before remapping. These are nominal spans. Buffer generations, actual referenced positions, declaration types, fetch traffic and time saved are still unknown. Count exact bytes beside the existing conservative [shadow observations](#lab-mask-light) in two costly views. Reject misses and unknown layouts. A permanent second mesh cache needs evidence of reuse, bounded memory and a gain after setup and invalidation.
 
+<a id="lab-power-channels"></a>
+## 30 December 2026 · Direct power accounting on this Fold8
+
+Two short checks on USB during natural cooling with IV closed, current owner and thermal checks, no change to power or network settings. The Android `powerstats` service was registered, the default `android.hardware.power.stats.IPowerStats` AIDL instance was not visible. The unfiltered text dump succeeded with zero non-newline bytes, without a permission or timeout message. [AOSP](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/services/core/java/com/android/server/powerstats/PowerStatsService.java#235) can return no text with no logger. This alone does not establish the vendor implementation. No history requested.
+
+Used the power-only configuration in local `11f82b3` for 30 s. Requested [Perfetto](https://perfetto.dev/docs/data-sources/battery-counters) battery data at 500 ms, hardware rails and entity residency, plus statsd 10038 at 5 s. Import returned one `power_rail_empty_packet`, one `entity_state_residency_invalid`, zero measurement slices and only five battery tracks with 61 samples each. Charge stayed at 3,738,000 µAh. Current changed sign (33 positive, 27 negative, one zero). USB input and total device power remain unknown. Do not equate battery current, KGSL counts or SKIN with joules per display. No further power probe on this setup without a new source. Trace closed, no game launched, original files, Lab and reference checks unchanged.
+
 <a id="lab-repeat-high"></a>
 ## 30 December 2026 · A repeat reaches the thermal stop on the last heavy turn
 
