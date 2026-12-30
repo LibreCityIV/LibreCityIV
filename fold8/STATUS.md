@@ -11,6 +11,24 @@ The [timed control](#lab-lit-cost) skipped 403,741,100 of 564,081,797 submitted 
 
 Mac ARM64 only. Compared a range test and four-register NEON masks to the original mirror. State, valid and dirty bits and counters matched in 6,000 ASan/UBSan examples including aliases. With about 71% of registers unchanged, four-register calls with scattered changes took 5.40 ns for NEON and 5.31 ns for a range test against 4.25 ns for the original. Sixteen-register calls with whole-range repeats favored NEON at 8.98 vs 14.45 ns. Synthetic inputs do not establish the distribution on the phone. Keep the existing setter until the workload justifies bypassing an entire update or specializing long ranges.
 
+<a id="lab-shadow-objects"></a>
+## 30 December 2026 · A repeat descent adds ready casters as well as new objects
+
+Fold8 USB Lab `r3caster01`, `0fec85f` on [the two earlier views](#lab-high-cascades), APK `be44889b47fbf84616dd6264b9b87aadb9a4480feed41149f99cd82854214f3f`. Same IV High, Clip Capture off, PS12, Turnip, 60 Hz layer, sleep, reserve, copied slot and stock driving. Targeted command attribution at creation and execution in the two capture windows. 72 quick, 753/756 extended and native checks passed, three private skips.
+
+| View | Goal 6 camera → captured frame | All draws | Shadow geometry, near → far | Draws attributed / geometry |
+| --- | --- | --- | --- | --- |
+| First | 12384 → 12386 | 2826 | 142 / 164 / 302 / 677 | 1026 / 1285 |
+| Return | 21307 → 21309 | 3606 | 201 / 245 / 569 / 1061 | 1643 / 2076 |
+
+Two full captures, no lost events. Camera distance 0.33 m and 0.05°, minute 889, weather 0, FOV 45°. All 21,464 draw counts agreed between profiler and trace. The four initial fills were unchanged. **+791 geometry draws** (+651 in the far pair), +214,724 triangles. Remaining passes net −11. This reproduces the earlier +787. Commands and triangles have different costs. Neither gives GPU duration.
+
+* Of +791, +174 remain unattributed. Of the rest, 118 newly observed keys contributed 794 draws, 29 departing keys removed 267 and the 137 retained keys gained 90. Keys combine pool, index, seven-bit generation, model and a position hash. Wrap or collision is possible. Across the retained keys, 27 changed cascade membership. No change in draw count for an object in a cascade shared between visits, no repeated identical geometry binding and arguments for that object in the same cascade. Captured fade and command alpha were full throughout.
+* **92 of 118** new keys already had a nonzero drawable field at the first snapshot, accounting for 472 of 794 draws. Changed generation or model accounts for 294 draws, previously free slots for 28. No new key had a matching generation and model with a zero drawable field. This is a CPU snapshot near the first view. GPU residency and earlier visibility are unknown. Only 12 new draws linked to a parent observed in an earlier shadow pass.
+* One model (19503 in this process) rose from one to eleven instances, eight draws each in both far cascades, **+160**. Keep the instances. Check the visibility decision before submission and whether identical mesh preparation can be shared. [Binding changes](#lab-batch-bound) still rule out naive multi-draw. No basis to suppress a caster using a zero main-camera mask or presumed LOD duplication.
+
+Planned end after the second capture, startup SKIN 34.3 °C, peak 42.0 °C, status 2. 19,583 intervals in 384 windows, seven >49.9 ms, max 99.84 ms. Captures perturb the run. No speed or sustained claim. Clean exit, settings, Lab copy, original trial, old Lab and reference 150 verified.
+
 <a id="lab-block-return"></a>
 ## 30 December 2026 · A 64 MiB change on the same road, with no long display
 
