@@ -14,7 +14,7 @@ uint32_t g_image_delta;
 static CPU cpu;
 enum { CAR=0x24000, WHEEL=0x26000, RULE=0x28000, BODY=0x2a000, FX=0x30000 };
 static const uint32_t hard_wet = 0xE82A4583u, water = 0xB6D8885Au;
-static int requested, played, recorded, live;
+static int requested, played, recorded, live, swapped;
 static float velocity, replay_scale;
 
 void gta4_dispatch_ic_slow(CPU *c, uint32_t target, gta4_ic_slot_t *slot) {
@@ -47,8 +47,8 @@ void L_00FE96B0(CPU *c) {
     /* gta_core.wpfl binds wet + speed for hard displacement and
      * friction + speed for water. The setter ignores missing names. */
     switch (name) {
-        case 0x185A81C: case 0x185A844: c->eax = 0; break;
-        case 0x185A834: case 0x185A848: c->eax = 1; break;
+        case 0x185A81C: case 0x185A844: c->eax = swapped; break;
+        case 0x185A834: case 0x185A848: c->eax = !swapped; break;
         case 0x185A828: case 0x185A82C: case 0x185A83C: c->eax = UINT32_MAX; break;
         default: assert(0);
     }
@@ -89,8 +89,8 @@ static Matrix run(int on, float x, float speed, float wet, uint32_t hash) {
     live = active;
     if (active) {
         float control = hash == water ? (rdf32(WHEEL+0x130)-.1f)/7.9f : (wet-.6f)/.4f;
-        assert(fabs(rdf32(FX+0x1a4) - control) < 1e-5f);
-        assert(fabs(rdf32(FX+0x1a8) - fminf(1, fabsf(speed)/(hash == water ? 8 : 12))) < 1e-5f);
+        assert(fabs(rdf32(FX+0x1a4+4*swapped) - control) < 1e-5f);
+        assert(fabs(rdf32(FX+0x1a8-4*swapped) - fminf(1, fabsf(speed)/(hash == water ? 8 : 12))) < 1e-5f);
     }
     Matrix result;
     memcpy(&result, GTA4_PTR(FX + 0x120), sizeof(result));
@@ -114,11 +114,12 @@ static void plume(void) {
         assert(fabsf(replay_scale-.825f) < 1e-6f && !played);
     }
     run(0, .8f, 6, 1, hard_wet);
-    assert(replay_scale > .8f);
+    float half = replay_scale;
+    assert(half > .5f && half < .65f);
     run(0, .8f, 4, 1, hard_wet);
     assert(replay_scale == .33f);
     run(0, .8f, 6, 1, hard_wet);
-    assert(replay_scale == .33f);
+    assert(replay_scale == half); /* same speed, either direction */
     run(1, .8f, -10, 1, hard_wet);
     assert(replay_scale > .8f);
     wr8(0x1b6923c, 1);
@@ -127,9 +128,28 @@ static void plume(void) {
     wr8(0x1b6923c, 0);
     run(0, .8f, 10, .7f, hard_wet);
     assert(replay_scale == .33f);
+    run(0, .8f, 10, .799f, hard_wet);
+    float before = replay_scale;
+    run(0, .8f, 10, .801f, hard_wet);
+    assert(replay_scale > before && replay_scale - before < .01f);
+    for (int i = 0; i <= 80; ++i) {
+        run(0, .8f, 8 - i*.05f, 1, hard_wet);
+        if (i) assert(!played && replay_scale <= before && before - replay_scale < .01f);
+        before = replay_scale;
+    }
+    assert(replay_scale == .33f);
+    wrf32(FX+0x1ec, .33f*2.5f); /* another effect at the old maximum */
+    run(0, .8f, 3, 1, hard_wet);
+    assert(replay_scale == .33f*2.5f);
     wrf32(FX+0x1ec, .42f);
     run(0, .8f, 10, 1, hard_wet);
     assert(replay_scale == .42f);
+    swapped = 1;
+    live = 0;
+    run(0, .8f, 10, 1, hard_wet);
+    run(0, .8f, 10, 1, hard_wet);
+    assert(!played && replay_scale == .33f);
+    swapped = 0;
     gta4_wheel_plume_start(0);
 }
 
