@@ -11,6 +11,14 @@ The [timed control](#lab-lit-cost) skipped 403,741,100 of 564,081,797 submitted 
 
 Mac ARM64 only. Compared a range test and four-register NEON masks to the original mirror. State, valid and dirty bits and counters matched in 6,000 ASan/UBSan examples including aliases. With about 71% of registers unchanged, four-register calls with scattered changes took 5.40 ns for NEON and 5.31 ns for a range test against 4.25 ns for the original. Sixteen-register calls with whole-range repeats favored NEON at 8.98 vs 14.45 ns. Synthetic inputs do not establish the distribution on the phone. Keep the existing setter until the workload justifies bypassing an entire update or specializing long ranges.
 
+<a id="lab-sz-second"></a>
+## 30 December 2026 · Smooth deliveries still reached the early thermal stop
+
+Fold8 USB Lab `r3sz05`, [same binary](#lab-sz-road) `91426cd`, SHA-256 `e3d84b353286b52906bf30397485fb06d5a9b8113c16a91a8095705ee60c9dd0`. Main IV, 2040×1540 High, Clip Capture off, PS12, Turnip, 60 Hz layer, sleep, reserve, separate training, copied slot. Natural clocks. Lighter SF polling with the same safety guard. **Failed** the 20-minute test after 1,070.3 s (6.60 km) on approach to goal 4. Live SKIN at startup 33.6 °C, at motion 35.9 °C, peak 44.1 °C, status 2. Stopped at the first guard observation over 44 °C. F10 closed cleanly. After idle, verified exit order, exact High/off settings, unchanged slots, original trial, old Lab and reference 150.
+
+* 626 contiguous comparisons, 31,926 intervals in 1,064.2 s, 30.000 FPS. p99 37.50 ms, 10 over 49.9 ms (0.31/1,000), max 58.31 ms, zero replacements. Including the initial ring gives 32,006 intervals with the same ten long ones. Four contested navigation waits up to 1.96 ms, all during 33.33 ms displays. R32/Z24 counters matched through 126,976.
+* Policy 0 ceiling first ≤1,785.6 MHz at +299 s and ≤1,555.2 at +707 s, compared with +274/+818 in [the previous drive](#lab-sz-heat). A lighter observer alone did not secure thermal margin. GPU work peaked near a **stationary** car at (1,369, 124) before goal 4. Three adjacent 10.2 s windows gave 10.45 → 13.30 → 11.06 estimated GPU Mcycles/display, with 86.6% active at 460 MHz in the middle. Another 10.48 near the same approach on the next visit. Compare actual lights, traffic and passes here before assigning a cost to motion or streaming. Keep the current thresholds and reduce sustained work before repeating for acceptance.
+
 <a id="lab-store-inactive"></a>
 ## 30 December 2026 · No depth-store discard activated in the parked trial
 
