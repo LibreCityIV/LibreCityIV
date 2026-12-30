@@ -2,6 +2,7 @@
 
 Summarize each run in full and by contiguous window halves. For odd lengths
 the second half has one extra window. A single window has no half reports.
+For lap21, keep the full recording and blocks on the six-window CPU grid.
 """
 import argparse
 import csv
@@ -14,12 +15,21 @@ import clock_probe
 import versus
 
 
-def ranges(count, per_window):
-    if not 1 <= count <= 120:
-        raise ValueError("expected 1 to 120 road windows")
+LAP_WINDOWS = 730
+LAP_STRIDE = 6
+
+
+def ranges(count, per_window, *, lap21=False):
+    limit = LAP_WINDOWS if lap21 else 120
+    if not 1 <= count <= limit:
+        raise ValueError(f"expected 1 to {limit} road windows")
     if per_window:
         for i in range(1, count+1):
             yield "window", i, i
+    elif lap21:
+        yield "recorded", 1, count
+        for i in range(0, count, LAP_STRIDE):
+            yield "block", i+1, min(i+LAP_STRIDE, count)
     else:
         yield "all", 1, count
         if count > 1:
@@ -70,14 +80,17 @@ def summarize(times, meters):
                 **clock_probe.describe(times), **resources, **shares, **long_intervals(times))
 
 
-def process_samples(root, meters):
+def process_samples(root, meters, *, lap21=False):
     """Read the process counters bracketed by two /proc/uptime reads."""
     pid = (root / "pid").read_text().strip()
     tick = (root / "clock-tick").read_text().strip()
     if not pid.isdecimal() or int(pid) <= 0 or not tick.isdecimal() or int(tick) <= 0:
         raise ValueError("invalid process or tick rate")
-    samples = []
+    samples = {}
+    previous = None
     for i, meter in enumerate(meters):
+        if lap21 and i % LAP_STRIDE and i != LAP_WINDOWS:
+            continue
         lines = (root / f"ticks{i:02}.txt").read_text().splitlines()
         if len(lines) != 3:
             raise ValueError("missing process sample bracket")
@@ -94,17 +107,24 @@ def process_samples(root, meters):
             raise ValueError("invalid process counters or timestamps") from None
         if not (0 < meter[0] <= lo <= hi < float("inf") and min(utime, stime, start) >= 0):
             raise ValueError("invalid process sample bounds")
-        if samples:
-            prev, u, v, _, end = samples[-1]
+        if previous is not None:
+            prev, u, v, _, end = previous
             if start != prev or utime < u or stime < v or lo <= end:
                 raise ValueError("restarted process or reversed counters")
-        samples.append((start, utime, stime, lo, hi))
+        samples[i] = previous = (start, utime, stime, lo, hi)
     return int(tick), samples
 
 
 def process_cost(process, meters, first, last, displays, seconds):
     """Use cumulative endpoints so a shared boundary cancels within a group."""
     hz, samples = process
+    if last not in samples:
+        # A stopped lap can end between scheduled samples. Preserve the tail
+        # in display and GPU totals without attributing a partial CPU span.
+        return dict(process_hz=hz, process_ticks=None, process_cpu_ms=None,
+                    process_cpu_ms_per_display=None, process_start_lag_ms=None,
+                    process_end_lag_ms=None, process_start_width_ms=None,
+                    process_end_width_ms=None)
     _, user, kernel, lo, hi = samples[first-1]
     _, u, k, begin, end = samples[last]
     ticks = u-user + k-kernel
@@ -119,14 +139,19 @@ def process_cost(process, meters, first, last, displays, seconds):
                 process_start_width_ms=1000*(hi-lo), process_end_width_ms=1000*(end-begin))
 
 
-def analyze(root, winlator, *, per_window=False, process=False):
+def analyze(root, winlator, *, per_window=False, process=False, lap21=False):
+    if lap21:
+        if winlator or (root / "lap-request").read_bytes() != b"lap21":
+            raise ValueError("expected a native lap21 recording")
+        if process and per_window:
+            raise ValueError("lap21 process samples cover blocks, not individual windows")
     rows = cadence.analyze(root, periods=True, winlator=winlator)
-    sections = list(ranges(len(rows), per_window))
+    sections = list(ranges(len(rows), per_window, lap21=lap21))
     replacements = {}
     times = cadence.triplets(root, rows, replacements=replacements)
     edges = [0, *accumulate(r["intervals"] for r in rows)]
     meters = [versus.meter(root / f"meters{i:02}.txt") for i in range(len(rows)+1)]
-    samples = process_samples(root, meters) if process else None
+    samples = process_samples(root, meters, lap21=lap21) if process else None
     for section, first, last in sections:
         selected = rows[first-1:last]
         # Include the preceding display as the interval origin, never as a
@@ -151,6 +176,7 @@ def analyze(root, winlator, *, per_window=False, process=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--windows", action="store_true", help="one row per measured window")
+    parser.add_argument("--lap21", action="store_true", help="native lap21 coverage and six-window blocks")
     parser.add_argument("--process", action="store_true", help="include per-boundary game CPU ticks")
     parser.add_argument("--arm", type=Path, nargs="+", default=[])
     parser.add_argument("--winlator", type=Path, nargs="+", default=[])
@@ -161,7 +187,7 @@ def main():
     try:
         cadence.same_package(args.arm)
         rows = [r for p in roots for r in analyze(
-            p, p in args.winlator, per_window=args.windows, process=args.process)]
+            p, p in args.winlator, per_window=args.windows, process=args.process, lap21=args.lap21)]
     except (ValueError, IndexError, OSError, OverflowError) as exc:
         parser.error(exc.strerror if isinstance(exc, OSError) else str(exc))
     writer = csv.DictWriter(sys.stdout, fieldnames=rows[0].keys(), lineterminator="\n")

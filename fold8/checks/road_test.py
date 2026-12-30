@@ -119,6 +119,60 @@ class ProcessTest(unittest.TestCase):
                     list(road.analyze(self.root, False, process=True))
                 self.assertNotIn("private", str(error.exception))
 
+    def test_lap_blocks_preserve_unsampled_tail(self):
+        self.root = self.root.parent / "lap"
+        fixture(self.root, 13, drive=True)
+        (self.root/"lap-request").write_bytes(b"lap21")
+        (self.root/"pid").write_text("123")
+        (self.root/"clock-tick").write_text("250")
+        for i in (0, 6, 12):
+            self.write(i)
+        full, first, second, tail = road.analyze(self.root, False, lap21=True, process=True)
+        self.assertEqual(full["windows"], 13)
+        self.assertEqual(full["n"], first["n"] + second["n"] + tail["n"])
+        self.assertEqual([x["process_ticks"] for x in (full, first, second, tail)],
+                         [None, 600, 600, None])
+        self.assertIsNone(full["process_cpu_ms_per_display"])
+        self.assertIsNone(tail["process_cpu_ms"])
+        self.assertEqual(tail["first"], 13)
+        self.assertEqual(tail["n"], 30)
+        self.assertGreater(tail["gpu_mcycles_per_display"], 0)
+        self.assertEqual(len(list(road.analyze(self.root, False, lap21=True, per_window=True))), 13)
+        self.write(12, start=81)
+        with self.assertRaisesRegex(ValueError, "restarted"):
+            list(road.analyze(self.root, False, lap21=True, process=True))
+        (self.root/"ticks06.txt").unlink()
+        with self.assertRaises(OSError):
+            list(road.analyze(self.root, False, lap21=True, process=True))
+
+    def test_lap_grid_includes_last_four_windows(self):
+        sections = list(road.ranges(730, False, lap21=True))
+        self.assertEqual(sections[0], ("recorded", 1, 730))
+        self.assertEqual(sections[-1], ("block", 727, 730))
+        self.assertEqual([i for _, a, b in sections[1:] for i in range(a, b+1)], list(range(1, 731)))
+        for i in range(6, 730, 6):
+            self.write(i)
+        meters = [(i+1,) for i in range(731)]
+        with self.assertRaises(OSError):
+            road.process_samples(self.root, meters, lap21=True)
+        self.write(730)
+        samples = road.process_samples(self.root, meters, lap21=True)
+        self.assertEqual(len(samples[1]), 123)
+        self.assertEqual(road.process_cost(samples, meters, 727, 730, 120, 4)["process_ticks"], 400)
+        with self.assertRaisesRegex(ValueError, "730"):
+            list(road.ranges(731, False, lap21=True))
+
+    def test_lap_identity_and_resolution(self):
+        marker = self.root/"lap-request"
+        marker.write_bytes(b"lap21\n")
+        with self.assertRaisesRegex(ValueError, "native lap21"):
+            next(road.analyze(self.root, False, lap21=True))
+        marker.write_bytes(b"lap21")
+        with self.assertRaisesRegex(ValueError, "native lap21"):
+            next(road.analyze(self.root, True, lap21=True))
+        with self.assertRaisesRegex(ValueError, "blocks"):
+            next(road.analyze(self.root, False, lap21=True, process=True, per_window=True))
+
 
 class RoadTest(unittest.TestCase):
     def test_long_interval_split_at_nominal_30fps(self):
