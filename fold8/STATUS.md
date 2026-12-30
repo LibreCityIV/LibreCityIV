@@ -4,6 +4,15 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="r4-traversal"></a>
+## 30 December 2026 · Bound two small candidates before changing the engine
+
+**Visibility.** Repeated RAGE `7097de6` in [the host check](checks/rage_visibility.py) against the original CE on both grid paths. With the same child and distance 10, parent positions 150/250/10 produced submit, skip and submit. The consumer reread the object after publication. The 8192 limit applies at a cell boundary and admitted two records starting at 8191. Preserve the traversal stamp, consumer reads and phase decisions.
+
+Inside one `01478680`, the synthetic phase sequence could reuse two corner transforms at `014934E0`. Matrix, bounds, bank and cancellation cases distinguish input reuse from the mask. Only serial outcomes were checked. In a separate Mac Visual transition sampled every 16th scope for 42 seconds, 48 of 39,735 scopes crossed an observation boundary. Of the rest, 11,704 had one call and 27,983 had none. Zero had two or more. This limits the sampled scene only. Keep the original path. Seek repeated work over the full traversal before investing in a cache.
+
+**Lighting.** Repartitioned [the full High driver trace](#lab-road-passes) from `r3low11`. All 5,099 starts had a separate 2040×1540 two-attachment single draw after the last five-attachment part. Geometry, total draws and time through reduction reconciled. Even eliminating the entire first interval would account for 0.11023 estimated Mcycles per Present (1.505% of grouped elapsed time including waits). The trace alone cannot identify PS34, surfaces or fusion eligibility. Graphics matched synthetic HDR, depth and stencil on software Vulkan, but a Fetch4 counterexample preserved HDR and changed depth at 3,140,060 pixels. Keep this pair separate on device. Reopen for proven wider savings with exact depth, stencil and consumer order.
+
 <a id="lab-wvp-blocks"></a>
 ## 30 December 2026 · WVP cost across the entire render interval
 
