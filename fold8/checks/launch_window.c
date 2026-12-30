@@ -22,6 +22,8 @@ size_t gta4_read_cstr(uint32_t va, char *out, size_t cap) {
 }
 
 #ifdef PROBE_CE_WINDOW
+#include "../../runtime/core/lifted_registers.h"
+#include "../../runtime/core/lifted_flags.h"
 /* Paths outside WM_CLOSE must not run with these synthetic globals. */
 void L_00D94220(CPU *c) { (void)c; abort(); }
 void L_00DAF300(CPU *c) { (void)c; abort(); }
