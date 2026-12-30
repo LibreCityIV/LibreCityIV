@@ -673,6 +673,7 @@ void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags) {
     /* A task has to start while observed. A held block, a pre-existing
      * reaction or a repeated tick is not a new impact. */
     const int jab = result == 0xc43ca0e8;
+    const int opening = jab || result == 0xe015df2bu; /* Block_High_Intro */
     const int low_hit = result == 0x93ea53dbu; /* Hit_Lowblow_L */
     uint64_t value = 0;
     flags &= ~GTA4_GUARD_RECEIVE;
@@ -682,9 +683,9 @@ void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags) {
         guard.skel = fresh ? 0 : start_guard(ped, result, flags);
         guard.start = ms;
         guard.offhand = 0;
-        /* The jab starts at zero weight. A visible running stop gets
-         * priority over the standing start. Measure it from its last sample. */
-        if ((jab || result == 0xe015df2bu || low_hit) && (flags & GTA4_GUARD_ENTRY) && ped &&
+        /* Jab and high block start at zero weight. Finish a visible
+         * running stop from its last sample before the contact. */
+        if ((opening || low_hit) && (flags & GTA4_GUARD_ENTRY) && ped &&
                 walking.ped == ped && walking.skel &&
                 ms-walking.ms < 100 && range_ok(ped, 0x7b8, GTA4_PROT_READ) &&
                 rd32(ped+0x398) && render_skeleton(ped) == walking.skel) {
@@ -698,7 +699,7 @@ void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags) {
                 guard.offhand = READY;
                 guard.x = (((last>>9)&127)-64.f)/220.f;
                 guard.y = (((last>>2)&127)-64.f)/220.f;
-            } else if (jab && walking.brace && ms-walking.stop_ms < 280 &&
+            } else if (opening && walking.brace && ms-walking.stop_ms < 280 &&
                     (last >> 32) == (walking.skel | TURN)) {
                 guard.skel = walking.skel;
                 guard.start = walking.ms;
@@ -726,7 +727,7 @@ void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags) {
         } else if (guard.offhand) {
             float amount = t*(1-t);
             value = pack_arms(guard.skel, OFFHAND, 0, 0, guard.x*amount, guard.y*amount);
-        } else if (jab) value = pack(guard.skel, TURN, guard.x*(1-t), guard.y*(1-t));
+        } else if (opening) value = pack(guard.skel, TURN, guard.x*(1-t), guard.y*(1-t));
         else {
             float weight = 4.f*t*(1.f-t);
             value = pack(guard.skel, TURN, guard.x*weight*weight, guard.y*weight*weight);
