@@ -337,6 +337,15 @@ def receive(image, dll, memory):
             raise ValueError("unrelated guard, simultaneous hit or combat exit")
     if cover(low, motion_cover, 200, 180, 200, 183):
         raise ValueError("body shot selected as guarded straight")
+    combo = dll.gta4_stride_combo_hit
+    combo.restype = ctypes.c_uint32
+    upper_r, receive_r = 0xC4CF6699, 0x94A590B3
+    # C1 (116) left combat. Both C2 follow-ups kept the fighters standing.
+    if (combo(upper_r, hook_l, 190, 116, 190, 129) or combo(upper_r, hook_l, 174, 124, 174, 137)
+            or combo(upper_r, hook_l, 99, 176, 99, 189) or combo(upper_r, hook_l, 170, 176, 174, 189)
+            or combo(upper_r, hook_r, 174, 176, 174, 189) or combo(cross, hook_l, 174, 176, 174, 189)
+            or trade(upper_r, hook_l, 174, 176, 174, 189)):
+        raise ValueError("unrelated swing, mutual hit or falling target in uppercut")
     for swing in (push, jab, right):
         if (entry(0, swing, 1, 1) or entry(0, swing, 0, 1) != (hurt if swing == right else 0)
                 or entry(0, swing, 1, 0)
@@ -364,6 +373,8 @@ def receive(image, dll, memory):
             (low_l, tough_low_l, (190, 189), (190, 200), (None, hit_low_l)),  # Factory B1
             (punch, motion_cover, (169, 155), (169, 158), (None, front_block)),  # E2
             (cross, motion_cover, (149, 146), (149, 149), (None, left_block)),  # D1
+            (upper_r, hook_l, (174, 176), (174, 189), (None, receive_r)),  # ff-chain-c2
+            (upper_r, hook_l, (174, 152), (174, 165), (None, receive_r)),
             (0, jab, (193, 200), None, (hit, None)),
             (0, right, (162, 200), None, (hurt, None)),
             (0, push, (200, 200), None, (front, None)),
@@ -373,7 +384,7 @@ def receive(image, dll, memory):
         locked = previous is not None
         select = trade
         if reactions[0] is None:
-            select = cover if other == motion_cover else body
+            select = {motion_cover: cover, hook_l: combo}.get(other, body)
         token = select(own, other, *hp, *previous) if previous else entry(own, other, bool(own), locked)
         if not token or select(own, other, *hp, *hp):
             raise ValueError("missed or repeated exchange")
@@ -392,10 +403,10 @@ def receive(image, dll, memory):
                 if enter(player, actor, task, npc, token) or memory[A:A+len(arena)] != before:
                     raise ValueError("one-sided hit changed the attacker")
                 continue
-            if other == motion_cover:
+            if select in (cover, combo):
                 memory[npc+0x1F0:npc+0x1F4] = floats(124.9)
                 if enter(player, actor, task, npc, token) or memory[task+0x4C:task+0x50] != floats(1000):
-                    raise ValueError("edited cover after the opponent dropped below 125")
+                    raise ValueError("edited reaction after the opponent dropped below 125")
                 memory[A:A+len(arena)] = before
             for who, kind, at, patch in (
                     (C, token, 0, b""), (actor, 0, 0, b""), (actor, token, task+0x1C, words(C)),

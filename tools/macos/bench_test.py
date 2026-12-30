@@ -196,6 +196,27 @@ class BenchTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     duel.check_trades(sample(change,row), mode)
 
+    def test_second_hit_only_blends_the_opponent_after_a_standing_hook(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        # ff-chain-c2. Both the player recoil and target transition can
+        # start in this update. Only the latter should get a new rate.
+        hit = dict(ms=214676, hp="174,176", moves="c4cf6699,bfeb0ffb", lock="1", fight="11", d=".980")
+        task = dict(ms=214709, hit="214676", npc="1", result="94a590b3", changed="1", rate="16")
+        def sample(row, start):
+            return dict(duel=[dict(ms=214643,hp="174,189"), row, dict(ms=214709)],
+                        duel_guard=[dict(ms=t,live="1") for t in (214643,214676)],
+                        duel_trade=[dict(task,npc="0",changed="0",result="c0faa555"), start])
+        duel.check_trades(sample(hit,task), 128)
+        duel.check_trades(sample(dict(hit,hp="174,125"),task), 255)
+        for mode, row, start in ((127,hit,task), (128,dict(hit,lock="0"),task),
+                                 (128,dict(hit,fight="10"),task), (128,dict(hit,d="3.0"),task),
+                                 (128,dict(hit,hp="174,124"),task), (128,dict(hit,hp="174,189"),task),
+                                 (128,dict(hit,hp="173,176"),task), (128,hit,dict(task,npc="0")),
+                                 (128,hit,dict(task,ms=214710)), (128,hit,dict(task,result="c9a8d740"))):
+            with self.assertRaises(ValueError):
+                duel.check_trades(sample(row,start), mode)
+
     def test_street_activity_needs_real_start_end_and_matched_mode(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
             import duel

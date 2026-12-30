@@ -911,8 +911,8 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False, dis
     return summary
 
 
-MUTUAL, INTERRUPTED, FIRST_HIT = 16, 32, 64
-EDGES = MUTUAL | INTERRUPTED | FIRST_HIT
+MUTUAL, INTERRUPTED, FIRST_HIT, COMBO = 16, 32, 64, 128
+EDGES = MUTUAL | INTERRUPTED | FIRST_HIT | COMBO
 
 
 def check_trades(events, guard_motion):
@@ -951,6 +951,11 @@ def check_trades(events, guard_motion):
             continue
         h, k = map(int, hit["hp"].split(","))
         a, b = map(int, before["hp"].split(","))
+        if (guard_motion & COMBO and h == a and h > 99 and 125 <= k < b
+                and hit["moves"] == "c4cf6699,bfeb0ffb"
+                and hit["lock"] == "1" and hit["fight"] == "11" and float(hit["d"]) < 3):
+            eligible[t] = (after["ms"], (None, "94a590b3"))
+            continue
         if not (99 < h < a and 99 < k <= b):
             continue
         if k < b and guard_motion & MUTUAL and hit["moves"] in moves:
@@ -1130,7 +1135,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     bench.require(not sunset or drill in ("sign", "stride", "shelter", "dukes", "hydrant"), "use --sunset for a dry street")
     bench.require(not hold_lock or (street and drill != "play" and not city),
                   "hold LT only in a scripted street fight")
-    bench.require(not guard_motion or (guard_motion in range(1,128) and street and not city and
+    bench.require(not guard_motion or (guard_motion in range(1,256) and street and not city and
+                  (not guard_motion & COMBO or " T _gta4_stride_combo_hit\n" in symbols) and
                   (not guard_motion & FIRST_HIT or " T _gta4_stride_entry_hit\n" in symbols) and
                   (not guard_motion & EDGES or (" T _gta4_stride_trade_start\n" in symbols and
                                              " T ___wrap_"+RECEIVE+"\n" in symbols)) and
@@ -1438,9 +1444,9 @@ if __name__ == "__main__":
     p.add_argument("--left-only", action="store_true", help="keep stock physics for the right KO B")
     p.add_argument("--hold-lock", action="store_true", help="keep the scripted LT down during the fall")
     p.add_argument("--run-in", action="store_true", help="start a playable duel 5.2 metres apart")
-    p.add_argument("--guard-motion", type=int, choices=range(128), default=0, metavar="0..127",
+    p.add_argument("--guard-motion", type=int, choices=range(256), default=0, metavar="0..255",
                    help="recoil (1), dodge (2), approach (4), jab (8), mutual hits (16), "
-                        "interruptions (32), first hit or shove (64) or their sum")
+                        "interruptions (32), first hit or shove (64), hook to uppercut (128) or their sum")
     p.add_argument("--adaptive", action="store_true", help="use recent intervals in the Mac reply trial")
     args = p.parse_args()
     try:
