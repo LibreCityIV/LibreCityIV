@@ -4,6 +4,18 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="r4-return-view"></a>
+## 30 December 2026 · A junction during the return chase
+
+Scenarios `b00dbcb` [selected the first crossings](checks/roman2_scene.py) by geometry on the recorded return. No filtering by outcome, separation or speed. The six previous return records never reached the descent. The outward stall had no return. One complete [west2](#lab-return-west) example with neither fast clear enabled.
+
+| Section | Poll frame bounds | Path and elapsed time | Paired observations | Nearest sampled pursuers | Draws / Present | Render CPU ms / Present |
+| --- | --- | --- | --- | --- | --- | --- |
+| Descent | 14109–14315 | 110.42 m, 6.867 s | 7 | 44.6 m | 3231.8 | 11.199 |
+| Junction | 14315–14862 | 58.58 m, 18.233 s | 25 | 3.8 m | 3552.1 | 11.481 |
+
+Core checked the original profiler in half-open ranges. There were 206 and 547 successful Present calls on the same thread, with no pause. Shifting both boundaries forward one frame gave 3235.4 and 3551.8 draws, 11.210 and 11.493 ms. Maneuvers changed from 4 to 30, 29, 4, 31 and 4 at the junction. Sparse observations can miss up to 1.099 s there. Keep this as a separate campaign scene. No display timings or GPU cost from those frame numbers. A comparison needs another traversal, camera, light, route and workload checks.
+
 <a id="lab-return-west"></a>
 ## 30 December 2026 · IV counted a second mission and wrote a fresh autosave
 

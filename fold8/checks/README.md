@@ -79,6 +79,8 @@ For campaign probes, atomically stage a five-byte `fold-drive` in the [isolated 
 
 A `load-gap` records missing polls during neutral cinematics. Confirm control again before boarding and exclude the gap from smoothness claims. Completion alone cannot certify saving. Preserve the source slot and settings, verify a fresh stable autosave with [iv_save.py](iv_save.py) and match its hash before cold loading. Run [the host scenarios](lab_story_test.py) with `--chunks` and the private CE chunks to exercise the real script, blip and seat queries.
 
+Run `python3 -B fold8/checks/roman2_scene.py DIRECTORY` on a sanitized return with `trajectory.csv`, `observations.csv` and their digests in `README.md`. The [scene selector](roman2_scene.py) finds the first descent and junction on the return to the depot. Keep partial traversals and missing observations. The frame bounds refer to game polls. Measure actual displays and confirm the save separately.
+
 An empty `fold-park` requests the daytime control. Stage exactly `rainy` instead for the same 190 s view at 22:49 with rain. Use the same atomic rename. Require marker consumption, a fresh `OK`, verified camera, time and weather in the observations. Compare only within one scene. Both requests release the forced time and weather on exit.
 
 The Android importer targets `SGTA400` and accepts the known main IV CE structure up to 16 MiB. It leaves unsupported imports, including recognized episode titles, outside the profile. A successful transfer does not verify the game's checksum or a cold load. Export can copy other numbered slots without interpreting the campaign. The JVM test simulates Activity ownership and session state.
