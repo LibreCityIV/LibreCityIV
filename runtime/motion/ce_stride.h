@@ -12,7 +12,7 @@ extern "C" {
 enum {
     GTA4_STRIDE_STOP = 1, GTA4_STRIDE_CURB = 2, GTA4_STRIDE_TURN = 4,
     GTA4_STRIDE_BREATH = 8,
-    GTA4_STRIDE_ARMS = 16  /* Modifier for STOP with empty hands. */
+    GTA4_STRIDE_ARMS = 16  /* Running start and STOP with empty hands. */
 };
 void gta4_stride_sample(uint32_t ped, uint32_t ms, int flags);
 
