@@ -4,6 +4,7 @@
 #if defined(__ANDROID__) && defined(GTA4_FOLD_ALPHA)
 #define GTA4_FOLD_PACK_PROOF 1
 #include "fold8_pack_proof.h"
+#include "fold8_pace.h"
 #endif
 #include "fold8_shadow_timer.h"
 #include <optional>
@@ -47,17 +48,20 @@ public:
     }
     void streamsChanged() { streams.reset(); }
 
-    const void *layout(IDirect3DDevice9 *dev, Checks *checks) {
+    bool program(IDirect3DDevice9 *dev, Checks *checks) {
         if (!shaders) {
             if (checks) ++checks->shaders;
             shaders = shadowShaders(dev);
         }
-        if (!*shaders) return nullptr;
+        if (!*shaders) return false;
         if (!streams) {
             if (checks) ++checks->streams;
             streams = singleStream(dev);
         }
-        if (!*streams) return nullptr;
+        return *streams;
+    }
+    const void *layout(IDirect3DDevice9 *dev, Checks *checks) {
+        if (!program(dev, checks)) return nullptr;
         if (!fixed) {
             if (checks) ++checks->fixed;
             fixed = states(dev);
@@ -78,7 +82,7 @@ public:
 // the private pair sees the proposed submission. "abba" and "on" use the
 // very same submitter on the game's pair, with no readback or duplication.
 class Submitter {
-    enum class Mode { Off, Check, Post, Abba, On, Pack };
+    enum class Mode { Off, Check, Post, Abba, On, Pack, Pace36 };
     Mode mode = Mode::Off;
     static constexpr uint32_t block = 150, total = 8 * block;
     std::recursive_mutex gate;
@@ -137,14 +141,14 @@ class Submitter {
     uint32_t frame = 1, elapsed = 0, pass = 0, phase = 0;
     uint32_t draws = 0, groups = 0, saved = 0, focused = 0, merged = 0, errors = 0;
 
-    static bool pair(IDirect3DDevice9 *dev) {
+    template<UINT side=1024> static bool pair(IDirect3DDevice9 *dev) {
         Ref<IDirect3DSurface9> rt, ds;
         D3DSURFACE_DESC a{}, b{};
         if (FAILED(dev->GetRenderTarget(0, &rt.p)) || !rt.p || FAILED(rt.p->GetDesc(&a)) ||
-            a.Format != D3DFMT_R32F || a.Width != 1024 || a.Height != 1024 ||
+            a.Format != D3DFMT_R32F || a.Width != side || a.Height != side ||
             a.MultiSampleType != D3DMULTISAMPLE_NONE ||
             FAILED(dev->GetDepthStencilSurface(&ds.p)) || !ds.p || FAILED(ds.p->GetDesc(&b)) ||
-            DWORD(b.Format) != MAKEFOURCC('I','N','T','Z') || b.Width != 1024 || b.Height != 1024 ||
+            DWORD(b.Format) != MAKEFOURCC('I','N','T','Z') || b.Width != side || b.Height != side ||
             b.MultiSampleType != D3DMULTISAMPLE_NONE) return false;
         for (DWORD i = 1; i < 4; ++i) {
             Ref<IDirect3DSurface9> other;
@@ -156,6 +160,9 @@ class Submitter {
     void fail(const char *where) {
         if (!broken) std::fprintf(stderr, "[FoldBatch] failure frame=%u pass=%u stage=%s\n", frame, pass, where);
 #ifdef GTA4_FOLD_PACK_PROOF
+        if (mode == Mode::Pace36)
+            __android_log_print(ANDROID_LOG_ERROR, "FoldPace", "failure frame=%u pass=%u stage=%s",
+                                frame, pass, where);
         if (mode == Mode::Pack)
             __android_log_print(ANDROID_LOG_ERROR, "FoldPackProof", "failure frame=%u pass=%u stage=%s",
                                 frame, pass, where);
@@ -216,13 +223,79 @@ class Submitter {
         if (mode == Mode::Pack) {
             if (!complete) fail("proof");
             proof.reset(false);
-        }
+        } else if (mode == Mode::Pace36 && !complete) fail("interrupted");
 #endif
         device = nullptr;
         validation = {};
         inside.store(false, std::memory_order_release);
         calls.fetch_and(~Gated, std::memory_order_release);
     }
+#ifdef GTA4_FOLD_PACK_PROOF
+    bool startPace(const char *root) {
+        const auto id = std::to_string(fold_trace::now()) + ".csv";
+        auto writer = [&](const char *name, const char *header) -> FILE * {
+            const auto path = std::string(root) + "/fold-pace-" + name + "-" + id;
+            int fd = open(path.c_str(), O_WRONLY | O_CLOEXEC | O_CREAT | O_EXCL, 0600);
+            if (fd < 0) return nullptr;
+            FILE *f = fdopen(fd, "w");
+            if (!f) { ::close(fd); return nullptr; }
+            if (std::fputs(header, f) < 0) { std::fclose(f); return nullptr; }
+            return f;
+        };
+        log = writer("draw", "frame,ordinal,b,hr,errors,passes,draws,indexed,selected,stride36,ready,bound,"
+                     "triangles,vertices,uploads,bytes,grown,capped,evicted,resident,peak,held,high,refused,"
+                     "shader_checks,stream_checks,cascades_cpu_ns\n");
+        timings = writer("time", "frame,begin_ticks,end_ticks,frequency_hz,disjoint,gpu_ns,valid\n");
+        phases = writer("phase", "frame,rt_ticks,begin_ticks,c1_ticks,c2_ticks,c3_ticks,end_ticks,"
+                        "backbuffer_ticks,present_ticks,frequency_hz,disjoint,backbuffer,valid\n");
+        return log && timings && phases;
+    }
+    void presentPace(uint32_t n, uint32_t hr, uint32_t count, bool called) {
+        if (measuring) {
+            auto &a = stream.stats;
+            const bool packed = Pace::packed(elapsed);
+            if (!called || hr || n != frame || pass != 4 || errors ||
+                a.bound != (packed ? a.ready : 0u) || !window || window->started != 4 ||
+                window->ended != 4 || sampleThread != std::this_thread::get_id() ||
+                cpu.invalid || cpu.reads != 2 || !window->ns) fail("frame");
+            uint32_t held, high, refused;
+            {
+                std::lock_guard lock(resources);
+                held = stream.sources.held();
+                high = stream.sources.peak;
+                refused = stream.sources.refused;
+            }
+            if (std::fprintf(log, "%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,"
+                             "%u,%u,%u,%u,%u,%u,%u,%u,%llu\n",
+                             n, elapsed, unsigned(packed), hr, errors, pass, count, focused,
+                             a.candidates, a.stride36, a.ready, a.bound, a.triangles, a.vertices,
+                             a.made, a.bytes, a.grown, a.capped, a.evicted, stream.resident,
+                             stream.peak, held, high, refused, checks.shaders, checks.streams,
+                             (unsigned long long)(window ? window->ns : 0)) < 0) fail("log");
+            if (++elapsed == Pace::total || broken) {
+                measuring = false;
+                std::fflush(log);
+                __android_log_print(ANDROID_LOG_INFO, "FoldPace", "finished frames=%u ok=%u",
+                                    elapsed, unsigned(!broken));
+                stream.reset();
+            } else stream.advance();
+        } else if (elapsed == 0 && !broken && called && !hr && requested(n)) {
+            measuring = true;
+            __android_log_print(ANDROID_LOG_INFO, "FoldPace", "first frame=%u", n+1);
+        }
+        enabled = measuring;
+        frame = n + 1;
+        pass = focused = errors = 0;
+        checks = {};
+        window.reset();
+        cpu = {};
+        if (measuring) {
+            window.emplace();
+            sampleThread = std::this_thread::get_id();
+        }
+        phaseActive.store(measuring, std::memory_order_release);
+    }
+#endif
     void invalidate() {
         std::lock_guard lock(resources);
         cache.invalidate();
@@ -318,14 +391,22 @@ public:
         std::string_view value(buf, n);
         if (value.ends_with('\n')) value.remove_suffix(1);
 #ifdef GTA4_FOLD_PACK_PROOF
-        if (value == "pack36") {
+        if (value == "pack36" || value == "pace36") {
             if (!std::string_view(root).ends_with("/com.gta4recomp.fold8.lab3/files") ||
                 recorder.active || fold_alpha::session.active()) return;
             for (const char *name : {"/fold-watch", "/fold-batch", "/fold-r32", "/fold-z24",
-                                      "/fold-alpha", "/fold-measure", "/fold-timestamps"})
+                                      "/fold-alpha", "/fold-measure", "/fold-timestamps", "/fold-phases",
+                                      "/fold-capture", "/fold-range"})
                 if (!access((std::string(root) + name).c_str(), F_OK)) return;
-            mode = Mode::Pack;
             request = std::string(root) + "/fold-measure";
+            if (value == "pace36") {
+                if (!startPace(root)) { close(); return; }
+                mode = Mode::Pace36;
+                active.store(true, std::memory_order_release);
+                __android_log_print(ANDROID_LOG_INFO, "FoldPace", "armed mode=pace36");
+                return;
+            }
+            mode = Mode::Pack;
             active.store(true, std::memory_order_release);
             __android_log_print(ANDROID_LOG_INFO, "FoldPackProof", "armed mode=pack36");
             return;
@@ -431,7 +512,7 @@ public:
         std::lock_guard lock(resources);
         if (!active) return;
 #ifdef GTA4_FOLD_PACK_PROOF
-        if (mode == Mode::Pack) { f(stream.sources); return; }
+        if (mode == Mode::Pack || mode == Mode::Pace36) { f(stream.sources); return; }
 #endif
         f(cache);
     }
@@ -457,7 +538,7 @@ public:
 #endif
         end(false);
 #ifdef GTA4_FOLD_PACK_PROOF
-        if (mode == Mode::Pack) {
+        if (mode == Mode::Pack || mode == Mode::Pace36) {
             proof.reset(true);
             if (enabled) fail("reset");
         }
@@ -484,6 +565,22 @@ public:
             return lock;
         }
 #ifdef GTA4_FOLD_PACK_PROOF
+        if (mode == Mode::Pace36) {
+            if (op == "dev_set_render_target") end(true);
+            else if (op == "dev_draw_indexed_primitive" || op == "dev_set_indices" ||
+                     op == "dev_set_stream_source" || op == "set_shader_const_f" ||
+                     op == "set_shader_const_i" || op == "set_shader_const_b" ||
+                     op == "sync_shader_consts") {
+                // A stream other than zero is invalidated in deferStream.
+            } else if (op == "dev_set_render_state" || op == "dev_set_sampler_state" ||
+                       op == "dev_set_pixel_shader" || op == "dev_set_vertex_shader" ||
+                       op == "dev_set_vertex_declaration" || op == "dev_set_texture" ||
+                       op == "dev_set_viewport_host" || op == "dev_set_scissor_rect" ||
+                       op == "dev_draw_primitive" || op == "buf_lock" || op == "buf_unlock")
+                validation.changed(op);
+            else end(false);
+            return lock;
+        }
         if (mode == Mode::Pack) {
             if (!proof.before(op)) {
                 __android_log_print(ANDROID_LOG_ERROR, "FoldPackProof", "interrupted op=%.*s",
@@ -579,7 +676,15 @@ public:
             if (!proof.begin(dev)) { calls.fetch_and(~Gated, std::memory_order_release); return; }
         } else
 #endif
-        if (!pair(dev)) { calls.fetch_and(~Gated, std::memory_order_release); return; }
+        if (!(mode == Mode::Pace36 ? pair<2048>(dev) : pair(dev))) {
+            calls.fetch_and(~Gated, std::memory_order_release);
+            return;
+        }
+        if (mode == Mode::Pace36 && owner && owner != dev) {
+            fail("device");
+            calls.fetch_and(~Gated, std::memory_order_release);
+            return;
+        }
         if (window) {
             if (!window->started) {
                 window->device = dev;
@@ -687,6 +792,32 @@ public:
             return original();
         }
 #ifdef GTA4_FOLD_PACK_PROOF
+        if (mode == Mode::Pace36) {
+            ++focused;
+            if (type != D3DPT_TRIANGLELIST || base || min || start || !v || !t ||
+                !validation.program(dev, &checks)) return original();
+            PackStream::Prepared now;
+            if (!stream.prepare(dev, v, t, now, false)) {
+                fail("prepare");
+                return original();
+            }
+            if (!now.packed || !Pace::packed(elapsed)) return original();
+            // The common P/B preparation above includes all source and
+            // declaration checks. Only B binds, draws once and restores.
+            const bool applied = stream.apply(dev, now);
+            const HRESULT result = applied ? original() : D3DERR_INVALIDCALL;
+            if (!stream.restore(dev, now)) {
+                fail("restore");
+                if (!stream.restore(dev, now)) return D3DERR_INVALIDCALL;
+            }
+            if (!applied) {
+                fail("bind");
+                return original();
+            }
+            if (FAILED(result)) fail("draw");
+            else ++stream.stats.bound;
+            return result;
+        }
         if (mode == Mode::Pack) {
             const HRESULT result = original();
             if (FAILED(result) || !proof.draw(dev, type, start, t, true, base, min, v)) end(false);
@@ -753,6 +884,12 @@ public:
             timedPass = 0;
             attached = false;
         }
+#ifdef GTA4_FOLD_PACK_PROOF
+        if (mode == Mode::Pace36) {
+            presentPace(n, hr, count, called);
+            return;
+        }
+#endif
         Stats stats;
         if (enabled) {
             std::lock_guard hold(resources);
