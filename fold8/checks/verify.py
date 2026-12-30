@@ -98,6 +98,8 @@ def check_peers(tmp):
     for mode in ([], ["-DGTA4_USE_LOCAL_MEM=1"]):
         call(["clang", "-O2", *flags, *mode, "peer_round.c", "-o", tmp / "round"])
         print("local" if mode else "global", call([tmp / "round"]).strip())
+    call(["clang", "-O1", *flags, "-DGTA4_CE_NAV_WAKE=1", "nav_wait.c", "-o", tmp / "navigation"])
+    print(subprocess.check_output([tmp / "navigation"], text=True, timeout=15).strip())
     call(["clang", "-O1", *flags, "peer_wait.c", "-o", tmp / "wait"])
     print(subprocess.check_output([tmp / "wait"], text=True, timeout=15).strip())
 

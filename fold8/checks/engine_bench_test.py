@@ -38,6 +38,13 @@ class EngineBenchTest(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "inventory"):
             apk.check_iv_hooks(names+links, False)
 
+    def test_navigation_only_in_current_lab(self):
+        for lab in (False, True):
+            for fixture in (False, True):
+                for legacy in (False, True):
+                    args = SimpleNamespace(lab=lab, fixture=fixture, legacy_archive=legacy)
+                    self.assertEqual(apk.navigation_lab(args), (lab, fixture, legacy) == (True, False, False))
+
     def test_entity_links_require_a_current_lab_and_separate_calls(self):
         args = SimpleNamespace(pgo=("USE",), fixture=False, diagnostic=False,
                                lab=True, legacy_archive=False, entity_links=True)
