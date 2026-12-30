@@ -1740,6 +1740,10 @@ static void d3d9_present_pre_hook(uint32_t *out_frame, uint32_t *out_fdraws,
         gta4_host_pump_events();
     }
 
+#if defined(GTA4_FOLD8_CE) && defined(__ANDROID__) && defined(__aarch64__)
+    extern void gta4_wvp_block_present(uint32_t);
+    gta4_wvp_block_present(frame);
+#endif
     *out_frame    = frame;
     *out_fdraws   = fdraws;
     *out_pre_wall = t_pre_wall;

@@ -1034,6 +1034,27 @@ extern "C" void gta4_native_Matrix44_Multiply(CPU *c) {
 extern "C" int gta4_d3d9_try_fast_set_wvp(uint32_t dev_va, const float *src);
 #endif
 
+#if defined(GTA4_FOLD8_CE) && (defined(__ANDROID__) || defined(FOLD_WVP_BLOCK_TEST)) && defined(__aarch64__)
+#include "fold8_wvp_blocks.h"
+static inline bool grc_try_set_wvp(uint32_t dev, const float *src) {
+    auto *r = wvp_blocks::record();
+    if (r) {
+        ++r->calls;
+        if (r->use_pair) {
+            if (gta4_d3d9_try_fast_set_wvp && gta4_d3d9_try_fast_set_wvp(dev, src)) {
+                ++r->paired;
+                return true;
+            }
+            ++r->declined;
+        }
+    }
+    bool ok = gta4_d3d9_try_fast_set_const_f &&
+              gta4_d3d9_try_fast_set_const_f(0, dev, 0u, src, 16u) &&
+              gta4_d3d9_try_fast_set_const_f(1, dev, 0u, src, 16u);
+    if (r && ok) ++r->legacy;
+    return ok;
+}
+#else
 static inline bool grc_try_set_wvp(uint32_t dev, const float *src) {
 #if defined(__aarch64__)
     if (gta4_d3d9_try_fast_set_wvp && gta4_d3d9_try_fast_set_wvp(dev, src)) return true;
@@ -1042,6 +1063,7 @@ static inline bool grc_try_set_wvp(uint32_t dev, const float *src) {
            gta4_d3d9_try_fast_set_const_f(0, dev, 0u, src, 16u) &&
            gta4_d3d9_try_fast_set_const_f(1, dev, 0u, src, 16u);
 }
+#endif
 
 /* 0x00DC0CD0: __thiscall(ECX=mat_obj) -> ret */
 extern "C" void gta4_native_grc_set_wvp_consts(CPU *c) {
