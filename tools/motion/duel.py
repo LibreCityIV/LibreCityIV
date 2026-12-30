@@ -647,6 +647,14 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False, dis
         bench.require(name == "avenue" and street == "along" and clearing in ("stock","fade"),
                       "wrong clearing scene")
         summary["clearing"] = scenes.clearing(events,start["ms"],end["ms"],clearing=="fade")
+        if not hands_on:
+            samples = events["city_pos"]
+            bench.require(samples and samples[0]["ms"] == start["ms"] and
+                          0 <= end["ms"]-samples[-1]["ms"] < 300 and
+                          all(0 < b["ms"]-a["ms"] < 300 for a,b in zip(samples,samples[1:])) and
+                          all(r["foot"] == "1" and math.hypot(float(r["x"])-1272.,
+                              float(r["y"])-32.5) <= .05 for r in samples),
+                          "moved away from the clearing comparison point")
     meter = events.get("street_meter", [])
     views = events.get("meter_view", [])
     bench.require(bool(meter) == bool(views) == ff_meter, "unexpected or missing FF view reset")
@@ -1403,7 +1411,7 @@ if __name__ == "__main__":
     p.add_argument("--sunset", action="store_true", help="sunny 17:49 control for a dry street")
     p.add_argument("--scene-clock", action="store_true", help="use CE forced time for FF weather too")
     p.add_argument("--clearing", choices=("stock","fade"),
-                   help="let the 21:49 rain end on IV's clock, optionally retaining wet highlights")
+                   help="let the 21:49 rain end on IV's clock, standing still unless playing manually")
     p.add_argument("--ff-emissive", action="store_true", help="use FF's emissive depth rule during the street")
     p.add_argument("--ff-meter", action="store_true", help="measure the new view twice during the initial FF fade")
     p.add_argument("--block-drive", choices=("wait","lights","cabin"),

@@ -606,6 +606,19 @@ class BenchTest(unittest.TestCase):
         report = duel.city_result(events, "along", "avenue", 39)
         self.assertEqual(report["loaded_cars"], 9)
         self.assertEqual(report["street_effects"]["plume"], 3)
+        # scenes_test covers the clock and wet pass. Keep the two
+        # scripted viewpoints together without constraining free play.
+        here = dict(clearing=[{}], city_pos=[dict(ms=t,foot="1",x="1272",y="32.5")
+                                             for t in range(55,15081,125)])
+        with patch.object(scenes, "clearing", return_value={}):
+            def at_line(**change):
+                return duel.city_result({**events, **here, **change}, "along", "avenue", 39, clearing="stock")
+            at_line()
+            rows = here["city_pos"]
+            for samples in ([], rows[1:], rows[:-3], rows[:50]+rows[53:],
+                            [*rows[:-1],dict(rows[-1],y="33.1")], [*rows[:-1],dict(rows[-1],foot="0")]):
+                with self.assertRaisesRegex(ValueError,"comparison point"):
+                    at_line(city_pos=samples)
         reset = dict(ms=50, left="0")
         first = dict(frame="111", adapt="1", draw="0", restore="0")
         second = dict(first, frame="112", adapt="1.0000001")

@@ -543,8 +543,11 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
         (city.scene==CITY_HYDRANT && city.mode)) {
         if (city.scene==CITY_STRIDE && !city.play) city_stride(t,duel.across);
         if (city.scene==CITY_AVENUE && !city.play) {
-            int run=t>=4750 && t<7750;
-            int walk=(t>=850 && t<4750) || (t>=9200 && t<13100) || (t>=15900 && t<25400);
+            /* The timed avenue walk can stop half a metre apart. During
+             * a clearing comparison stay at the original painted line. */
+            int run=!city.clearing && t>=4750 && t<7750;
+            int walk=!city.clearing && ((t>=850 && t<4750) || (t>=9200 && t<13100) ||
+                                         (t>=15900 && t<25400));
             city_input(0,run ? -1.f : walk ? -.70f : 0,run);
         }
         int safe=on_foot && FD(IS_PLAYER_CONTROL_ON,s->id) && !FD(IS_PED_RAGDOLL,s->ped) &&
