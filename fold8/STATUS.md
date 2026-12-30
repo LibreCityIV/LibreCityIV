@@ -41,6 +41,16 @@ A direct R8 UNORM substitution can change this predicate. Storing 128/255 in R16
 
 Host fix `a7c94aa` reads current endpoints when available. It keeps both readings for peak checks. Legacy input remains readable. Native matching and GPU policy selection reject mixed sources. No phone guard changes. Checked 7,136 samples across ten earlier drives with every peak unchanged. 40 targeted, 74 quick and 767/770 extended tests passed, three private skips. Native checks passed. The [road estimate](#lab-mini-road) used within-process switches. Do not treat the two launches as a matched heat comparison.
 
+<a id="lab-cold-high"></a>
+## 30 December 2026 · A cooler start finishes the full-size drive with two DMA warnings
+
+Fold8 USB Lab `r3low02`, [same private APK and setup](#lab-low-stop) `1cfe80d`, SHA-256 `da9eb459492367773dfccb2224d3c89d03141cb5d1acc628f3f64ca7becba352`. A, no pixel marker. Verified both 2040×1540 resets, full-size INTZ and the 60 Hz layer. Same profile, High, Clip Capture off, Turnip, 30 cap, PS12, R32, paired stencil, navigation, absolute sleep, reserve and separate training. Both clear counters reached 151,552. Natural cooling and USB. PowerStats returned no nonempty lines between tests. No joule estimate.
+
+* **One completion.** 7,316.85 m in 1,260 s, 1,005.60 moving, 192.80 at signals, longest sampling gap 270 ms. Passed the 23 m progress check. First and last complete 4–6 traversals matched 55 windows of 74 and 72 (20/21/14 by goal). Peak sampled RSS 2,086 MiB, last 2,086. F10 closed normally. Restored and checked isolated settings, slot set, prior Lab and reference 150.
+* 730 continuous windows from +5 to +1,246 s. 37,228 displayed intervals, 29.999 FPS, p99 33.334 ms. Seven over 49.9 ms, max 91.548 at about +194 s, one replacement record. From +301 s, 5/28,355 (0.176 per thousand). From the first 1,555 MHz limit at +852, 2/11,832. Both later slices 30.00 FPS, max 50 ms. DMA counter 1 → 2 between +535.84 and +537.84 and 2 → 3 between +1,158.15 and +1,160.15. No order, deadlock or OpenAL errors in the 658 reports. Both stale input and restart in [the mixer](../runtime/audio/dsound_openal_shim.c) can increment it. Cause and audibility unresolved.
+* **Starting heat matters.** Live SKIN at launch / motion 29.8 / 32.4 °C vs [33.1 / 35.6](#lab-corelive-heat). At 5/10/15/17/20 minutes 38.5/39.4/42.2/42.0/42.3, peak 42.9, status 2. First three consecutive readings with the first CPU policy limited to 2,227 MHz or below at +297 vs +41 s. From +5 to +597 s, estimated GPU 7.389 vs 7.387 Mcycles per display. Full run 51.75 process CPU ms, 7.87 GPU Mcycles per display.
+* **Repeat the signal and turn.** In successive 10.2 s windows starting at +821, +831 and +841 s around goal 4, draws averaged 5,703 / 5,658 / 4,550, GPU 10.70 / 11.08 / 12.07 Mcycles per display. Live SKIN 40.5 → 42.2 °C. At +1,127 and +1,137, 3,631 and 3,750 draws still reached 10.06 and 10.34 Mcycles. The five-minute slice (+930–1,230) gained 0.75 °C between its first and last minute means. No proven plateau. Compare from a similar start and recheck audio. Full size needs an independent repeat.
+
 <a id="lab-low-stop"></a>
 ## 30 December 2026 · A large pixel contrast changes early heating before the route diverges
 
