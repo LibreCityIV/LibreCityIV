@@ -41,6 +41,13 @@ A direct R8 UNORM substitution can change this predicate. Storing 128/255 in R16
 
 Host fix `a7c94aa` reads current endpoints when available. It keeps both readings for peak checks. Legacy input remains readable. Native matching and GPU policy selection reject mixed sources. No phone guard changes. Checked 7,136 samples across ten earlier drives with every peak unchanged. 40 targeted, 74 quick and 767/770 extended tests passed, three private skips. Native checks passed. The [road estimate](#lab-mini-road) used within-process switches. Do not treat the two launches as a matched heat comparison.
 
+<a id="host-mini-filter"></a>
+## 30 December 2026 · Keep the five HDR reads when the camera copy is needed
+
+Host only. The measured [256² composite](#lab-mini-road) has nine texture operations, five on the same HDR source. In the 17 earlier frames PS11 requested clamp on both axes with linear minification and magnification on sampler 2. Unlike [PS12](../fold8/checks/gpu_shader_post.py), it has no repeated loop ending in the center-only selection on the blur constant.
+
+Used the eight archived [register sets](evidence/post-frames.csv) from the apartment and road. In an analytical subcase of the original arithmetic, use equal RGB, zero depth, mask alpha 0.5, zero bloom, adapted luminance 1. At synthetic output texel (128, 127), each of the five bilinear footprints on 2040×1540 had a private texel. Set the background to 0.125 or 0.25, another tap's private texel to 0.75, and vary only the selected tap's texel between 0 and 8. For all 40 tap and constant combinations some change moved an 8-bit RGB channel by at least three codes. The coordinates and colors are constructed examples. No device pixel or timing claim. Reject simply omitting any one of these reads. The separate question remains whether [the entire write](#lab-front-order) is known to have no consumer.
+
 <a id="lab-cold-high"></a>
 ## 30 December 2026 · A cooler start finishes the full-size drive with two DMA warnings
 
