@@ -27,6 +27,23 @@ In [A38](#lab-selected-cost), three 58.31 ms intervals followed two displaced di
 
 Only A38 had the 16.67 → 50 ms pair within ten requests (±0.1 ms) in 183,595 intervals of 36 short histories. None in 163,294 intervals across sz02, sz05, scene01, joint03 and lap01. These include unsuccessful drives for event detection only. Performance replayed the [clock](../tools/android/fold8_clock.h) on the host. A third off-phase report before reset prevented the three shifts in the reconstruction. A real −4.167 ms phase change and 7.5 ms preparation gave a counterexample, changing a 29.167 ms step to 16.667 → 45.833. Keep the existing behavior. Revisit only if the pattern recurs with internal decision timestamps. The inferred submissions preceded Queue by 125–270 µs.
 
+<a id="lab-s8-mask"></a>
+## 30 December 2026 · The first light mask comparison was uniform
+
+Fold8 USB Lab `r3s801`, Graphics `6d07d69`, APK SHA-256 `b15189c13e90820289a2d00146454613ac09602a2768799302dab5eb73d9142d`. Main IV, 2040×1540 High, PS12, Turnip, 60 Hz layer, sleep, reserve and Clip Capture off on a copied slot. Stock shadows and the earlier matching lift. The host rejected an incompatible newer archive before linking. 72 quick, 746/749 extended with three private skips and native checks passed.
+
+Frame 2,569 during the day. The fourth color target contained 563,504 nonzero values out of 3,141,600. Its lighting predicate was false on every pixel. Stencil bit 3 was clear on all pixels too. Zero missing or invalid pixels. Two private draws checked the stencil without locking the original depth image. The probe correctly reported `unverified=uniform` as a second line. The controller expected a single verified record and stopped the route before the second comparison. No cost or equivalence claim. Require a view containing positive values before another comparison. Preserve the existing targets.
+
+Live start 33.9 °C, guard peak 39.3, status 0. Clean F10, unchanged slots, exact High/off, protected installs and reference 150.
+
+<a id="lab-corelive-road"></a>
+## 30 December 2026 · Road check on the merged Core sources
+
+Fold8 USB Lab `r3corelive01`, Core `303d50f` with private package, monitor and label `a835cac`. SHA-256 `02e7e36489358edbee68520671bf202676d06dfc2a6f1eac3167b9ca580341b9`. Main IV, 2040×1540 High, Clip Capture off, PS12, Turnip, 60 Hz layer, sleep, reserve, separate training and copied slot. The signed build includes both direct and dispatch link guards, the navigation change and both [High clears](#lab-shadow-merge). Host 74 quick, 764/767 extended with three private skips plus native checks. An earlier private package `2572170` had a label conflict, never installed.
+
+* Stock AI covered 939.1 m and reached two goals. 5,100 measured intervals at 30.00 FPS. p99 37.50 ms, max 41.67 ms, no duplicates or intervals over 49.9 ms. 49.68 ms process CPU in ticks and estimated 7.44 GPU Mcycles per display. No new audio underruns. Live start 32.8 °C, guard peak 39.2, status 0.
+* Both clear counters reached 20,480 independently. One navigation conflict in 88 delays. The 0.358 ms wait overlapped a 33.33 ms display interval. No evidence it delayed delivery. Clean F10, exact High/off, slots, trial, older Lab and reference 150 unchanged. Short control only. Keep the integrated build for a continuous drive under natural clocks.
+
 <a id="lab-dusk-edge"></a>
 ## 30 December 2026 · A parked car crosses the light threshold in 14 seconds
 
