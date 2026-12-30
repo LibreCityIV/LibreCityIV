@@ -313,16 +313,22 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False):
         bench.require(not sequence or (sequence[0] == "ready" and sequence.count("ready") == 1
                       and all(brick[0]["ms"] <= p["ms"] <= end["ms"] for p in parts)),
                       "no ready brick")
-        held = contact = False
+        held = released = contact = False
         for event in sequence:
             if event == "held":
-                held = True
+                held, released = True, False
+            elif event == "released":
+                bench.require(held, "release before pickup")
+                held, released = False, True
             elif event == "contact":
-                bench.require(held, "contact before pickup")
-                held, contact = False, True
+                bench.require(released, "contact before release")
+                released, contact = False, True
             elif event == "after":
                 bench.require(contact, "missing brick contact")
                 contact = False
+            elif event == "unconfirmed":
+                bench.require(released, "unconfirmed contact before release")
+                released = False
             else:
                 bench.require(event == "ready", "unknown brick state")
         bench.require(all(abs(float(p[k])-v) < .02 for p in physical
@@ -331,6 +337,7 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False):
         summary["physical_shelter"] = bool(physical)
         summary["brick_ready"] = any(p["event"] == "ready" for p in parts)
         summary["brick_held"] = any(p["event"] == "held" for p in parts)
+        summary["brick_released"] = "released" in sequence
         summary["brick_contact"] = any(p["event"] == "contact" for p in parts)
     if name in ("shelter", "dukes"):
         drips, stops = events.get("shelter_drips", []), events.get("shelter_drips_end", [])
