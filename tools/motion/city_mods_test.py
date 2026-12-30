@@ -133,6 +133,20 @@ class Content(unittest.TestCase):
         mods.check_renderer(actual, opened)
         base = actual.rstrip()+" no_shift=1 bias=8 chss=0\n"
         mods.check_renderer(base, opened)
+        gamma = "[FF512] xenon=121 submitted=121 failed=0 size=960x540\n"
+        mods.check_renderer(base+gamma, opened, "xenon")
+        for bad in ("", gamma.replace("121", "1"), gamma.replace("960", "961"),
+                    gamma.replace("submitted=121", "submitted=120"),
+                    gamma.replace("failed=0", "failed=1")+gamma):
+            with self.assertRaisesRegex(ValueError, "Xenon"):
+                mods.check_renderer(base+bad, opened, "xenon")
+        with self.assertRaisesRegex(ValueError, "Xenon"):
+            mods.check_renderer(base+gamma, opened)
+        with patch.dict(mods.INDICES, {("shaders", "both"): "synthetic"}):
+            with self.assertRaisesRegex(ValueError, "ff-zip"):
+                mods.select(None, None, "shaders", "both", None, "xenon")
+            with self.assertRaisesRegex(ValueError, "ff-zip"):
+                mods.select(None, None, "shaders", "both", None, "smaa", self.root)
         notone = base.replace("tone=1", "tone=0").replace("no_shift=1", "no_shift=0")
         sharp = base.replace("softness=3", "softness=1.5").replace("bias=8", "bias=5")
         chss = sharp.replace("chss=0", "chss=1")

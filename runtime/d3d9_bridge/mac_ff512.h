@@ -49,6 +49,7 @@ static bool ff_intercept_quad(IDirect3DDevice9 *dev) {
     const bool sun = stage == FF_POST && ff_ce.settings.sun_shafts;
     const bool handled = ff::post.draw(dev, stage, sun ? ff_texture(ff::targets::diffuse()) : nullptr,
                                        sun ? ff_texture(ff::targets::screen()) : nullptr);
+    if (handled && stage == FF_POST) ff::xenon.request(dev);
     // Sample the active device after restore. A valid FXC alone says nothing
     // about the viewport or lighting constants reaching the submitted draws.
     if (handled && ff::post.draws % 120 == 1) {
