@@ -222,6 +222,34 @@ def check(image, dll, memory, n, bind):
                 raise ValueError("changed padding, another prop or the wrong draw")
     memory[SP:SP+16] = mem[SP]
     print("head prop matched, empty slot, padding, foot, other caller and actor passed")
+    # Match CE's actual targeting native. It can report a target before
+    # either fighter has started a melee action.
+    ctx, info = DATA+0x44000, DATA+0x47000
+    for target in (0, C):
+        state = {ctx: words(ctx+16, 1, ctx+32), ctx+32: words(0), ctx+16: words(0xFFFFFFFF),
+                 0x1B38808: words(info), info+0x598: words(PED), PED+0x398: words(target)}
+        case = dict(name="target", va=0x15425D0, args=[ctx], ecx=0, mem=state, out=[(ctx+16, 4)])
+        if reference(case, image)["out"] != [words(int(bool(target)))]:
+            raise ValueError("unexpected CE target state")
+    for step in (16, 33, 50):
+        for at in (0, 120):
+            dll.gta4_stride_sample(0, 0, 0)
+            previous = 0.
+            for i in range(-12, 1):
+                memory[MAT:MAT+64] = matrix(0, 3.6*i*step*.001, 0)
+                dll.gta4_stride_sample(PED, 1000+i*step, 31)
+            for t in range(step, 420, step):
+                memory[PED+0x398:PED+0x39C] = words(C if at <= t < 340 else 0)
+                dll.gta4_stride_sample(PED, 1000+t, 31)
+                if not at or t >= 340:
+                    draw(False)
+                elif t < at+step:
+                    head = struct.unpack_from("<f", draw(True), 32+4*48+28)[0]
+                    if t >= at and not 0 < head < previous:
+                        raise ValueError("lock interrupted or amplified an existing stop")
+                    previous = head
+    print("target before stop, during lean and release passed")
+    memory[PED+0x398:PED+0x39C] = words(C)  # Keep the target for guard and dodge.
     for step in (16, 33, 50):
         for reaction, side in ((0x2A8B556E, 1), (0x167CD08F, -1), (0x98C68CB2, 0),
                                (0x08244132, 0), (0x62223371, 0)):
@@ -263,6 +291,7 @@ def check(image, dll, memory, n, bind):
         draw(bool(enabled))
         dll.gta4_stride_guard(PED, 1231, 0xC43CA0E8, enabled)
         draw(False)  # Early interruption by another move.
+    memory[PED+0x398:PED+0x39C] = words(0)
 
     for step in (16, 33, 50):
         motion = {}
