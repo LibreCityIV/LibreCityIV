@@ -29,7 +29,7 @@ RippleBounds gta4_ce_ripple_edge(CPU *c,uint32_t now,float x,float y,float z,flo
     return dry_sole ? (RippleBounds){0} : (RippleBounds){.55f,.55f,.55f,.55f};
 }
 int gta4_pass953_wet(uint32_t car, float x, float y, float z) {
-    assert(car == CAR && (x == 7 || isnan(x)) && y == 22 && z == 3);
+    assert(car == CAR && (x == 7 || isnan(x)) && (y == 22 || y == 25) && z == 3);
     ++stock_wheels;
     return isfinite(x);
 }
@@ -121,6 +121,70 @@ static int passing(uint32_t car, uint32_t effect, float x, float z, uint32_t pol
     return hit;
 }
 
+static int approaching(unsigned effect, float x, float y, uint32_t poll) {
+    float at[3] = {0};
+    gta4_street_splash(0, 0, 0, 0, 0);
+    assert(!gta4_street_pass(CAR, 120, x, y, 4, at));
+    run(effect == ROAD ? L_015E41D0 : L_015E4830, effect, 0);
+    int event = gta4_street_pass(CAR, poll, x, y, 4, at);
+    if (event == GTA4_STREET_APPROACH) {
+        assert(at[0] == 7 && at[1] == y+1 && at[2] == 3.35f);
+    } else assert(!at[0] && !at[1] && !at[2]);
+    return event;
+}
+
+static void glance(void) {
+    /* A wet front wheel approaches a walker 1.5 m to the right.
+     * At 10 m/s the 300 ms preview reaches y=25, then the original
+     * 2.2 m radius just covers y=26.6. Friction saturates at 8 m/s. */
+    wrf32(0x2a034, 20.7f);
+    wr32(WHEEL+0xd8, 97);
+    assert(!approaching(ROAD, 8.5f, 26.7f, 140));
+    assert(approaching(ROAD, 8.5f, 26.6f, 140) == GTA4_STREET_APPROACH);
+    assert(!approaching(WATER_FX, 8.5f, 26.1f, 140));
+    assert(approaching(WATER_FX, 8.5f, 26, 140) == GTA4_STREET_APPROACH);
+    assert(!approaching(ROAD, 8.5f, 26, 244));
+    assert(!approaching(ROAD, 8.5f, 18, 140)); /* departing */
+    assert(!approaching(ROAD, 5.5f, 26, 140)); /* across the car */
+    assert(!approaching(ROAD, 9.3f, 25, 140)); /* parallel miss */
+    wrf32(0x2a034, 23.3f);
+    assert(!approaching(ROAD, 8.5f, 26, 140)); /* trailing wheel */
+    wrf32(0x2a034, 20.7f);
+    wrf32(WHEEL+0x110, 10);
+    assert(!approaching(ROAD, 8.5f, 26, 140)); /* crosses the walker */
+    wrf32(WHEEL+0x110, 0);
+    road_wet = 0;
+    assert(!approaching(ROAD, 8.5f, 26, 140));
+    road_wet = 1;
+    float at[3];
+    /* Switch back to the original observer with a glance pending. */
+    assert(!gta4_street_pass(CAR, 120, 8.5f, 26, 4, at));
+    run(L_015E41D0, ROAD, 0);
+    assert(!gta4_street_splash(CAR, 130, 8.5f, 26, 4));
+    gta4_street_splash(0, 0, 0, 0, 0);
+    for (int early = 0; early < 3; ++early) {
+        /* Off, early, and both events reported before the next poll. */
+        assert(!gta4_street_pass(CAR, 120, 8.5f, 26, 4, early ? at : NULL));
+        run(L_015E41D0, ROAD, 0);
+        if (early != 2) {
+            assert(gta4_street_pass(CAR, 130, 8.5f, 26, 4, early ? at : NULL) ==
+                   (early ? GTA4_STREET_APPROACH : 0));
+            wr32(0x01B035B4, 140);
+            run(L_015E41D0, ROAD, 0);
+            assert(!gta4_street_pass(CAR, 145, 8.5f, 26, 4, early ? at : NULL));
+        }
+        wr32(0x01B035B4, 149);
+        wrf32(WHEEL+0x94, 25);
+        wrf32(0x2a034, 23.7f);
+        run(L_015E41D0, ROAD, 0);
+        assert(gta4_street_pass(CAR, 150, 8.5f, 26, 4, early ? at : NULL) == GTA4_STREET_SPLASH);
+        wrf32(WHEEL+0x94, 22);
+        wrf32(0x2a034, 20.7f);
+        wr32(0x01B035B4, 123);
+    }
+    wrf32(0x2a034, 22);
+}
+
 static void witness(void) {
     wrf32(0x1978790, 1.f/12); wrf32(0x19787a4, 1.f/8);
     wr32(0x1978fa0, 0x80000000);
@@ -129,6 +193,7 @@ static void witness(void) {
     wrf32(0x2a030, 6.2f); wrf32(0x2a034, 22); wrf32(0x2a038, 3.25f);
     wrf32(WHEEL+0xc8, 1); wrf32(WHEEL+0x114, 10);
     passing_speed = 10; road_wet = 1;
+    glance();
     assert(passing(CAR, ROAD, 8.5f, 4, 140));
     assert(!passing(CAR+256, ROAD, 8.5f, 4, 140));
     assert(!passing(CAR, ROAD, 6, 4, 140));
