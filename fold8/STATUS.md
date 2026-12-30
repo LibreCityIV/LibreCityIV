@@ -27,6 +27,15 @@ In [A38](#lab-selected-cost), three 58.31 ms intervals followed two displaced di
 
 Only A38 had the 16.67 → 50 ms pair within ten requests (±0.1 ms) in 183,595 intervals of 36 short histories. None in 163,294 intervals across sz02, sz05, scene01, joint03 and lap01. These include unsuccessful drives for event detection only. Performance replayed the [clock](../tools/android/fold8_clock.h) on the host. A third off-phase report before reset prevented the three shifts in the reconstruction. A real −4.167 ms phase change and 7.5 ms preparation gave a counterexample, changing a 29.167 ms step to 16.667 → 45.833. Keep the existing behavior. Revisit only if the pattern recurs with internal decision timestamps. The inferred submissions preceded Queue by 125–270 µs.
 
+<a id="lab-layout-use"></a>
+## 30 December 2026 · Better code locality did not establish a saving on the road
+
+Fold8 USB Lab `r3graph01/02`, Runtime `40fe385`, SHA-256 `701dd5b60e5d665dcfe092782288c9c6c2ee126611fbc4bcbb06a92d85f510cd`. Same IV High, Clip Capture off, PS12, R32, known stencil, navigation, Turnip, 60 Hz layer and [separate USE with CPU sampling](#lab-observe-lite) as `r3corelive02`. Only the recompiled library payload changed. LLD with the indirect-call graph moved all 47,333 guest functions and kept every size. Host replay of independent samples predicted 21.24 → 13.71 distinct 16 KiB pages per second on Render. Host 74 quick, 764/767 extended, three private skips. Core checked the packaged direct and dispatch guards.
+
+* 01 **failed** after 175.967 s, 539.7 m. Last motion at 96.767 s, traffic near (1195, −324) then `road-blocked`. Retain all 5,099 measured display intervals. 30.00 FPS, p99 37.50 ms, three over 49.9. The 58.32 ms interval at +59.33 s had 22.81 ms of direct reclaim on dxvk-cs. Queue came after Present returned. Reported ready +32.47 ms, acquire fence +48.66 ms. Live 34.1 → peak 40.7 °C.
+* 02 completed 823.70 m at 30.00 FPS, 5,100 intervals, p99 37.50 ms. One 50.00 ms interval at +78.50 s with Render running for 49.1 ms, no direct reclaim. 50.74 CPU ms in ticks and 7.58 estimated GPU Mcycles per display. Live 34.1 → 40.4 °C. Both ran at most status 1 with no new audio underruns. All display timestamps verified against the two clock endpoints. Clean F10, copy and settings unchanged (separate check for 01), trial, older Lab and reference 150 protected.
+* Exploratory moving windows at 100–600 m. Same goal, within 10 m, 10°, 3 m/s, draw/state/constant counts and CPU and GPU clocks within 5%. Omit ±2 s around the unmatched Queue in each run. Pairing stable for both frame offsets. Seven prefix pairs in 01, 85.93 → 85.32 estimated CPU Mcycles per display. Four in 02, 83.25 → 82.92. Without clock matching the six workload pairs in 02 went 82.32 → 85.30. Keep the existing layout. Reopen for measured instruction-fetch stalls or a larger independent effect.
+
 <a id="lab-tail-repeat"></a>
 ## 30 December 2026 · A 256² postprocess draw costs about 1.14 ms in the parked scene
 
