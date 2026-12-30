@@ -237,12 +237,30 @@ failed:
     return -1;
 }
 
+/* CE phMaterialMgrGta 01682DD1 caches these names at load time.
+ * Match the hit byte against live IDs, even with a reordered materials.dat.
+ * Missing, default or ambiguous names leave the numeric observation alone. */
+static void fold_shelter_materials(uint32_t ms) {
+    uint32_t m=rd32(GVA(0x02248968u));
+    if (!fold_trip_readable(m,0x6c) || rd32(m)!=GVA(0x0186E9C4u)) return;
+    unsigned n=rd16(m+0x18), id[4];
+    if (!n || n>256 || !fold_trip_readable(rd32(m+0x14),60*n)) return;
+    for (unsigned i=0;i<4;i++) {
+        id[i]=rd32(m+0x5c+4*i);
+        if (!id[i] || id[i]>=n) return;
+        for (unsigned j=0;j<i;j++) if (id[j]==id[i]) return;
+    }
+    PASS953_LOG("shelter_materials ms=%u weak=%u medium=%u strong=%u strong_shoot_thru=%u",
+                ms,id[0],id[1],id[2],id[3]);
+}
+
 /* Once per observation, test the centre post and the second bay on
  * each side. Ending at the middle plane avoids hitting the far wall
  * through an open entrance. */
 static inline void fold_shelter_glass(struct fold_drive_call *d, uint32_t ms) {
     if (!d || d->failed || !fold_shelter_seen.object || fold_shelter_seen.probed) return;
     fold_shelter_seen.probed=1;
+    fold_shelter_materials(ms);
     uint32_t handle=fold_shelter_seen.handle;
     for (int bay=-1;bay<=1;bay++) for (int east=0;east<=1;east++) {
         float x=130.8008f, y=895.4729f+bay*1.85f, z=15.10f;
