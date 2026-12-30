@@ -4,6 +4,33 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="r4-cascade-lists"></a>
+## 30 December 2026 · A model bound can exclude a caster with triangles inside
+
+RAGE on the [Mac technical stand](#r4-mac-sessions), base `68970e7`, with synthetic CE checks from `7097de6`. Both intersection paths returned 15, 14, 12, 8 and 0 across nested rectangles. A zero result can leave an older mask at +62 while publication for other phases continues. Both direct and deferred paths can emit work. Keep [independent phase decisions](#r4-parents).
+
+In six sampled wheel frames, 8,680 indexed draws and 2,420,566 triangles, the local model box would drop six draws in cascade 3 with 64 triangles fully inside XY. Using all recorded spheres at command creation suggested 202 whole commands. Of those, 65 had unknown draws, 49 more lacked containment and 88 passed the geometric checks for 163,202 triangles. Requiring the observed match of the separately rounded XY as well left four commands with 5,556 triangles. Fused reconstruction of XY agreed on 5,030 of 5,030 linked draws compared with 2,687 separately rounded. Neither result proves future generations or other command side effects. Using actual position bounds at the draw identified 895,333 triangles outside in this sample. Verify on the road in full attachments before testing any live omission.
+
+<a id="lab-integrated-road"></a>
+## 30 December 2026 · Contact, mixer and WVP together on the road
+
+Fold8 USB Lab3 High 2040×1540. A is the [signed RET control](#lab-lift-use) `1c07e57`. C is `a9c835d`, APK SHA-256 `445fbf310acdbefe978f4fa82c0e73c873f71268188c8c1227ef8060dd9fa5a2`. C keeps the [contact K](#lab-contact-use) training archive of `41baab0` and adds the [mixer](#lab-mixer-live) `272d6f4` and [WVP](#lab-wvp-blocks) `2bec4f7`. Between K and C only the runtime library changed in the payload. On the signed code the two host replays passed 1,656 mixer cases and 254 WVP cases. The WVP replay also matched 171,164 ordered guest accesses. Core checked source transfer and reverse application on both Lab bases and isolated Builder `2224d58`. The latter has no device result.
+
+Fixed order A C C A. Same natural clocks, PS12, R32, Z24, Turnip, reserve, navigation, absolute sleep, profiler and Clip Capture off. No stack sampling, event trace or changes of mode. Core checked the light [road observer](checks/README.md) at 101 boundaries around 100 windows. CPU ms and GPU Mcycles per actual display interval in those windows. Process ticks at 100 Hz, Render thread clock at Present. Temperatures in °C at app start, first motion and peak. Max gap in ms. Full counts cover all 190 s including both ends.
+
+| r4gate | Distance m | SKIN | Process / Render | GPU | Intervals / over 49.9 / max | Full / FPS |
+| --- | --- | --- | --- | --- | --- | --- |
+| 43 A | 37–846 | 33.9 / 35.8 / 39.4 | 49.529 / 10.653 | 7.335 | 5098 / 2 / 95.69 | 5702 / 29.990 |
+| 44 C | 37–861 | 33.9 / 35.7 / 39.4 | 49.284 / 10.504 | 7.370 | 5099 / 2 / 70.77 | 5704 / 30.000 |
+| 45 C | 38–982 | 33.5 / 35.7 / 39.3 | 49.533 / 10.609 | 7.335 | 5099 / 2 / 50.00 | 5703 / 30.000 |
+| 46 A | 38–887 | 34.0 / 35.7 / 39.3 | 50.449 / 10.956 | 7.408 | 5100 / 1 / 50.00 | 5704 / 30.000 |
+
+Two replaced buffers in 43, one at each long interval. No additional long gaps at the ends. DMA underruns stayed at their initial 2, 2, 7 and 6. Status 0 throughout. The reversed pair missed the 0.3 °C app start target by 0.2 °C. All 18 readings per run showed USB, battery status 4, brightness setting 1 and automatic brightness off. Power draw unknown. All four exits preserved the settings, profile, slots and 150.
+
+**A minus C.** Render and process ms per display respectively. In chronological order of pairs, all windows gave +0.149/+0.245 and +0.347/+0.916. Windows 13–96 gave +0.090/+0.201 and +0.246/+0.803. First twelve +0.472/+0.691 and +0.497/+1.506. Last four +0.409/−0.205 and +2.028/+1.497 with 623 extra draws per Present on A in the latter. The boundary after window 25 lagged by 680–750 ms. It cancels within a continuous block. Dropping 25 and 26 gave +0.150/+0.268 and +0.339/+0.870. Same-code differences on all windows were −0.303/−0.920 on A and −0.105/−0.249 on C.
+
+**Motion.** Across whole windows of the same approach within 10 m, 3 m/s and 10°, 32 and 36 matched. Requiring draws, states and constants per Present within 5% left 18 and 31, giving +0.245/+1.036 and +0.475/+1.835. The process scale of one tick per contiguous block per side was 0.196 and 0.146 ms combined. Both goals 1 and 2 agreed in sign. At 2.5% only 9 and 17 pairs. An exploratory ordered match requiring all six comparisons across four drives left 26 windows for motion, eight at 5% and none at 2.5%. On the eight, the process difference was +0.272 and +2.208 with A/A −1.374. Keep A. The Render result agrees with the previous switch test. The complete process, energy, heat and player benefit remain open.
+
 <a id="r4-mac-sessions"></a>
 ## 30 December 2026 · Independent Mac diagnostics
 
