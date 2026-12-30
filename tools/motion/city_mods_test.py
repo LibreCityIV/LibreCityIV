@@ -133,6 +133,37 @@ class Content(unittest.TestCase):
         mods.check_renderer(actual, opened)
         base = actual.rstrip()+" no_shift=1 bias=8 chss=0\n"
         mods.check_renderer(base, opened)
+        options = dict(scene_hour=21, high_shadows=True)
+        timed = base.rstrip()+" shadows=4 clock=1 scene_h=21 scene_m=49 base_h=8 base_m=45\n"
+        mods.check_renderer(timed, opened, **options)
+        for bad in (base, timed.replace("clock=1","clock=0"), timed.replace("shadows=4","shadows=3"),
+                    timed.replace("scene_h=21","scene_h=8"), timed.replace("scene_m=49","scene_m=50"),
+                    timed.replace("base_m=45","base_m=60")):
+            with self.assertRaises(ValueError):
+                mods.check_renderer(bad, opened, **options)
+        with self.assertRaises(ValueError):
+            mods.check_renderer(timed, opened)
+        city, end = "IvTrial: city_start ms=55\n", "IvTrial: city_end ms=15055\n"
+        restored = timed.splitlines(keepends=True)[-1].replace("scene_h=21", "scene_h=4294967295")
+        mods.check_renderer(city+timed+end+restored, opened, **options)
+        for bad in (city+end+timed, city+timed, city+restored+timed+end,
+                    city+timed+end+restored.replace("failed=0","failed=1")):
+            with self.assertRaises(ValueError):
+                mods.check_renderer(bad, opened, **options)
+        gamma = "[FF512] xenon=121 submitted=121 failed=0 size=960x540\n"
+        mods.check_renderer(base+gamma, opened, "xenon")
+        for bad in ("", gamma.replace("121", "1"), gamma.replace("960", "961"),
+                    gamma.replace("submitted=121", "submitted=120"),
+                    gamma.replace("failed=0", "failed=1")+gamma):
+            with self.assertRaisesRegex(ValueError, "Xenon"):
+                mods.check_renderer(base+bad, opened, "xenon")
+        with self.assertRaisesRegex(ValueError, "Xenon"):
+            mods.check_renderer(base+gamma, opened)
+        with patch.dict(mods.INDICES, {("shaders", "both"): "synthetic"}):
+            with self.assertRaisesRegex(ValueError, "ff-zip"):
+                mods.select(None, None, "shaders", "both", None, "xenon")
+            with self.assertRaisesRegex(ValueError, "ff-zip"):
+                mods.select(None, None, "shaders", "both", None, "smaa", self.root)
         notone = base.replace("tone=1", "tone=0").replace("no_shift=1", "no_shift=0")
         sharp = base.replace("softness=3", "softness=1.5").replace("bias=8", "bias=5")
         chss = sharp.replace("chss=0", "chss=1")

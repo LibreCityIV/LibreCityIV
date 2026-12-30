@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import sys
+import zipfile
 
 import various
 
@@ -52,6 +53,40 @@ def regular(path):
     return path
 
 
+# Packaged PS 3.0 from 5.1.2 ConsoleGamma_Dither, resource 134, not
+# ConsoleGamma.fx. SDK6's ff-resources.bin omits both gamma techniques.
+XENON = "update/common/shaders/ff_xenon.ps"
+XENON_SHA = "5540e57adf069805e44bc0f63285ad74e03a4cb392e811000eff963cfc0f8762"
+XENON_INDEX = "e96ada99b9a6c2e46df986b402802f8c2a902671a44cf25f916cc67dd7eec2fd"
+
+
+def xenon_shader(archive):
+    """Read only the exact release, without loading the ASI or writing an executable."""
+    import pefile
+    name = "plugins/GTAIV.EFLC.FusionFix.asi"
+    try:
+        with zipfile.ZipFile(regular(archive)) as pack:
+            entries = [e for e in pack.infolist() if e.filename == name]
+            require(len(entries) == 1 and entries[0].file_size == 14526680, "expected FusionFix 5.1.2")
+            raw = pack.read(entries[0])
+    except zipfile.BadZipFile as exc:
+        raise ValueError("invalid FusionFix archive") from exc
+    require(sha256(raw).hexdigest() == "14f6ac879bcc7df5fb18ce7b410bc436e16675b0dad640378dcb1e6dd3be98b3",
+            "different FusionFix module")
+    with pefile.PE(data=raw, fast_load=True) as pe:
+        pe.parse_data_directories(directories=[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_RESOURCE"]])
+        resource, = (lang.data.struct for group in pe.DIRECTORY_ENTRY_RESOURCE.entries if group.id == 10
+                     for entry in group.directory.entries if entry.id == 134
+                     for lang in entry.directory.entries if lang.id == 1033)
+        fxo = pe.get_data(resource.OffsetToData, resource.Size)
+    require(sha256(fxo).hexdigest() == "7641073590d223af142bc4f34a102091f0ab10fe386cb72037bff70683ba16bc",
+            "wrong gamma effect")
+    # The smaller 516-byte Cell shader occurs first in the compiled file.
+    code = fxo[2224:3076]
+    require(sha256(code).hexdigest() == XENON_SHA, "wrong Xenon shader")
+    return code
+
+
 def indexed(root, allowed):
     require(not root.is_symlink() and not (root/"modpack").is_symlink(), "linked pack")
     marker = regular(root/"fold-modpack")
@@ -70,7 +105,7 @@ def check_profile(pack, effect=None):
     cfg.optionxform = str
     with regular(pack/SETTINGS).open() as stream:
         cfg.read_file(stream)
-    key, value = EFFECTS[effect][:2] if effect else (None, None)
+    key, value = EFFECTS[effect][:2] if effect in EFFECTS else (None, None)
     with (ROOT/"fold8/mods/profiles.tsv").open() as stream:
         for row in csv.DictReader(stream, delimiter="\t"):
             expected = value if row["key"] == key else row["ff2"]
@@ -89,6 +124,7 @@ def single_effect(raw, effect):
 
 def verify(root):
     variants = {digest: name for name, (_, _, digest) in EFFECTS.items()}
+    variants[XENON_INDEX] = "xenon"
     editions = {value: pair for pair, value in INDICES.items()}
     key, rows = indexed(root, editions.keys() | variants.keys())
     effect = variants.get(key)
@@ -109,10 +145,11 @@ def verify(root):
                 images=[name for kind, _, _, name in rows if kind == "img"])
 
 
-def select(ff2, update, tier, provider, supplement, effect=None):
+def select(ff2, update, tier, provider, supplement, effect=None, archive=None):
     require((tier, provider) in INDICES, "shader tier requires FusionFix")
-    require(effect is None or (effect in EFFECTS and (tier, provider) == ("shaders", "both")),
+    require(effect is None or (effect in (*EFFECTS, "xenon") and (tier, provider) == ("shaders", "both")),
             "individual FF effects require the complete FF2 + VF shader pack")
+    require((effect == "xenon") == (archive is not None), "provide --ff-zip only with --effect xenon")
     items = []
     if provider != "vf":
         require(ff2, "provide --ff2")
@@ -124,12 +161,14 @@ def select(ff2, update, tier, provider, supplement, effect=None):
             if tier == "data" and (kind == "config" or name.startswith("update/common/shaders/")):
                 continue
             src = ff2/"modpack"/name
-            if name == SETTINGS and effect:
+            if name == SETTINGS and effect in EFFECTS:
                 data = regular(src).read_bytes()
                 require(sha256(data).hexdigest() == digest, "changed FF2 source settings")
                 src = single_effect(data, effect)
                 digest = sha256(src).hexdigest()
             items.append(((kind, size, digest, name), src))
+    if effect == "xenon":
+        items.append((("file", "852", XENON_SHA, XENON), xenon_shader(archive)))
     if provider != "ff":
         require(update, "provide --vf-update")
         if provider == "iv27":
@@ -150,24 +189,28 @@ def select(ff2, update, tier, provider, supplement, effect=None):
     items.sort(key=order)
     header = "fold8-mod-1\t" + ("ff512-fxc" if tier == "shaders" else "data")
     index = ("\n".join([header] + ["\t".join(row) for row, _ in items]) + "\n").encode("ascii")
-    expected = EFFECTS[effect][2] if effect else INDICES[tier, provider]
+    expected = INDICES[tier, provider]
+    if effect:
+        expected = XENON_INDEX if effect == "xenon" else EFFECTS[effect][2]
     require(sha256(index).hexdigest() == expected, "unexpected IV selection or order")
     return items, index
 
 
-def build(out, ff2, update, tier="data", provider="both", supplement=None, effect=None):
+def build(out, ff2, update, tier="data", provider="both", supplement=None, effect=None, archive=None):
     require(not out.is_symlink() and not out.exists() and out.parent.is_dir(), "choose a fresh private path")
     out = out.resolve()
     require(not any((p/".git").exists() for p in out.parents), "do not store packs under Git")
     require(not any(out.is_relative_to(p.resolve()) for p in (ff2, update, supplement) if p), "pack inside input")
-    items, index = select(ff2, update, tier, provider, supplement, effect)
+    items, index = select(ff2, update, tier, provider, supplement, effect, archive)
     out.mkdir(mode=0o700)
     try:
         for row, src in items:
             dst = out/"modpack"/row[3]
             dst.parent.mkdir(parents=True, exist_ok=True)
             if isinstance(src, bytes):
-                require(row[3] == SETTINGS and effect, "unexpected generated payload")
+                require((row[3] == SETTINGS and effect in EFFECTS) or
+                        (row[3] == XENON and effect == "xenon" and sha256(src).hexdigest() == XENON_SHA),
+                        "unexpected generated payload")
                 dst.write_bytes(src)
             else:
                 regular(src)
@@ -197,19 +240,44 @@ def layer_inputs(layer, pack, changes):
     return verify(pack) if pack is not None else None
 
 
-def check_renderer(log, opened, effect=None):
+def check_renderer(log, opened, effect=None, *, scene_hour=None, high_shadows=False):
     root = "update/common/shaders/win32_30/"
     require({root+"gpuptfx_update.fxc", root+"gta_rmptfx_gpurender.fxc",
              root+"deferred_lighting.fxc"} <= set(opened), "FF lighting or rain FXC was not opened")
     require("[FF512] episode=0 shaders=1 " in log and "[FF512] pre-alpha R32F " in log
             and "[FF512] CE post " in log, "FusionFix did not reach the post pass")
-    samples = [dict(pair.split("=", 1) for pair in line.split("[FF512] ", 1)[1].split() if "=" in pair)
-               for line in log.splitlines() if "[FF512] post=" in line]
+    def post_rows(text):
+        return [dict(pair.split("=", 1) for pair in line.split("[FF512] ", 1)[1].split() if "=" in pair)
+                for line in text.splitlines() if "[FF512] post=" in line]
+
+    samples = post_rows(log)
     require(samples and all(row.get("failed") == "0" for row in samples), "FF post pass failed or not measured")
     # c217.zw are linked in FF. c218.xy alone cannot distinguish
     # sharp from CHSS when the game shadow quality is below Very High.
-    # Ignore the frontend but reject stale settings at the last sample.
+    # A final frame after city_end can already use the restored world clock.
+    # Keep errors from the whole process but measure the active scene only.
+    _, city, tail = log.partition("IvTrial: city_start ")
+    if city:
+        active, ended, _ = tail.partition("IvTrial: city_end ")
+        samples = post_rows(active)
+        require(ended and samples, "missing FF samples during city scene")
     last = samples[-1]
+    for row in samples if city else [last]:
+        if scene_hour is not None or "clock" in row:
+            require(row.get("clock") == str(int(scene_hour is not None)), "wrong FF weather clock")
+            if scene_hour is not None:
+                require(row.get("scene_h") == str(scene_hour) and row.get("scene_m") == "49"
+                        and 0 <= int(row.get("base_h", -1)) < 24 and 0 <= int(row.get("base_m", -1)) < 60,
+                        "wrong FF scene time")
+        if high_shadows:
+            require(row.get("shadows") == "4", "CE did not enable Very High shadows")
+    gamma = [dict(pair.split("=", 1) for pair in line.split("[FF512] ", 1)[1].split() if "=" in pair)
+             for line in log.splitlines() if "[FF512] xenon=" in line]
+    require(bool(gamma) == (effect == "xenon"), "unexpected or missing FF Xenon pass")
+    if gamma:
+        require(all(row.get("failed") == "0" and row.get("xenon") == row.get("submitted") and
+                    "[FF512] CE post "+row.get("size", "?")+" " in log for row in gamma)
+                and int(gamma[-1]["xenon"]) >= int(last["post"]) > 1, "incomplete FF Xenon pass")
     tone = int(effect != "notone")
     sharp = effect in ("sharp", "chss")
     require(int(last["post"]) > 1 and int(last["depth"]) > 1 and
@@ -224,7 +292,7 @@ def check_renderer(log, opened, effect=None):
                 float(last.get("chss", "nan")) == int(effect == "chss"),
                 "FF tone or shadow constants do not match the selected variant")
     if effect or "volume" in samples[-1]:
-        require(effect is None or effect in EFFECTS, "unknown FF setting")
+        require(effect is None or effect in (*EFFECTS, "xenon"), "unknown FF setting")
         # A late sample must show actual pass executions, including a depth
         # input. The first AO call can legitimately defer during loading.
         cfg = [line.split("[FF512] ", 1)[1] for line in log.splitlines() if "[FF512] episode=" in line]
@@ -272,7 +340,9 @@ def selection(log, name):
     return result
 
 
-def receipt(log, pack):
+def receipt(log, pack, *, scene_hour=None, high_shadows=False):
+    require(not (scene_hour is not None or high_shadows) or (pack and pack["tier"] == "shaders"),
+            "FF controls require a shader pack")
     lines = [line.partition("[FoldPack] ")[2] for line in log.splitlines() if "[FoldPack] " in line]
     if not pack:
         require(not lines and "[FF512]" not in log, "unexpected mod access in a stock-content take")
@@ -284,7 +354,7 @@ def receipt(log, pack):
     missing = set(registered) - set(opened)
     require(not missing, f"IMG files not opened: {sorted(missing)}")
     if pack["tier"] == "shaders":
-        check_renderer(log, opened, pack.get("effect"))
+        check_renderer(log, opened, pack.get("effect"), scene_hour=scene_hour, high_shadows=high_shadows)
     else:
         require("[FF512]" not in log and not any(p.lower().endswith(".fxc") for p in opened),
                 "unexpected FF renderer in data-only take")
@@ -299,14 +369,15 @@ def main():
     parser.add_argument("--supplement", type=Path, help="unmodified VF 2.5 interior tables under update/")
     parser.add_argument("--tier", choices=("data", "shaders"), default="data")
     parser.add_argument("--provider", choices=("both", "ff", "vf", "iv27"), default="both")
-    parser.add_argument("--effect", choices=EFFECTS, help="change one FF setting in a new private pack")
+    parser.add_argument("--effect", choices=(*EFFECTS, "xenon"), help="change one FF effect in a new private pack")
+    parser.add_argument("--ff-zip", type=Path, help="local FusionFix 5.1.2 release, only for the Xenon pass")
     parser.add_argument("--verify", action="store_true", help="rehash an existing pack without writing")
     a = parser.parse_args()
     try:
-        if a.verify and a.effect:
+        if a.verify and (a.effect or a.ff_zip):
             parser.error("--verify reports the actual effect from the index")
         result = verify(a.out) if a.verify else build(a.out, a.ff2, a.vf_update, a.tier,
-                                                      a.provider, a.supplement, a.effect)
+                                                      a.provider, a.supplement, a.effect, a.ff_zip)
         print(json.dumps(result, indent=2))
     except (OSError, ValueError, subprocess.SubprocessError, configparser.Error) as error:
         parser.error(str(error))

@@ -168,7 +168,8 @@ static inline void fold_shelter_step(struct fold_drive_call *d, uint32_t ms) {
 /* CE 016579F2, 01657BDF. A hit supplies a collision child index. Use
  * the current fragment's child and skeleton to identify its IDE tag.
  * Keep the raw part even if the binding is absent or has changed. */
-static int fold_shelter_tag(uint32_t body, unsigned part, int *group, int *bone) {
+static int fold_shelter_tag(uint32_t body, unsigned part, int *group, int *bone,
+                            uint32_t *fragment) {
     *group=*bone=-1;
     if (!fold_trip_readable(body,0x70) || !(rd8(body+10)&0x40)) return -1;
     uint32_t type=rd32(body+0x6c), shared=rd32(body+0x5c);
@@ -194,7 +195,34 @@ static int fold_shelter_tag(uint32_t body, unsigned part, int *group, int *bone)
     uint32_t skel=rd32(skin+4);
     if (!fold_trip_readable(skel,0x16) || *bone>=rd16(skel+0x14)) return -1;
     uint32_t bones=rd32(skel), offset=0xe0u*(unsigned)*bone+0x16;
-    return fold_trip_readable(bones,offset+2) ? rd16(bones+offset) : -1;
+    if (!fold_trip_readable(bones,offset+2)) return -1;
+    *fragment=type;
+    return rd16(bones+offset);
+}
+
+/* CE 01657A23 picks the definition by group, then 01657A60 reads the
+ * instance's remaining health if a cache exists. A hit can weaken a pane
+ * without opening it. Only a new ray can check the opening. */
+static void fold_shelter_strength(uint32_t body, uint32_t type, unsigned group,
+                                 char *text, size_t size) {
+    if (!group || group>=rd8(type+0x1f2)) return;
+    uint32_t groups=rd32(type+0xd0), span=4*(group+1);
+    if (!fold_trip_readable(groups,span)) return;
+    uint32_t def=rd32(groups+4*group);
+    if (!fold_trip_readable(def,0x11c)) return;
+    float gate=rdf32(def+0x114), base=rdf32(def+0x118);
+    if (!isfinite(gate) || !isfinite(base)) return;
+    /* A missing cache gives only the initial setting. Do not label
+     * that value as a reading of current health. */
+    uint32_t cache=rd32(body+0x64);
+    if (!cache) {
+        snprintf(text,size," gate=%.7g base_hp=%.7g",gate,base);
+        return;
+    }
+    uint32_t values=rd32(cache+0x104);
+    if (!fold_trip_readable(values,span)) return;
+    float hp=rdf32(values+4*group);
+    if (isfinite(hp)) snprintf(text,size," gate=%.7g base_hp=%.7g hp=%.7g",gate,base,hp);
 }
 
 struct fold_shelter_hit {
@@ -290,10 +318,13 @@ static inline void fold_shelter_glass(struct fold_drive_call *d, uint32_t ms) {
             continue;
         }
         int group, bone;
-        int tag=fold_shelter_tag(hit.body,hit.part,&group,&bone);
+        char strength[96]="";
+        uint32_t fragment=0;
+        int tag=fold_shelter_tag(hit.body,hit.part,&group,&bone,&fragment);
+        if (tag>0) fold_shelter_strength(hit.body,fragment,group,strength,sizeof strength);
         PASS953_LOG("shelter_pane ms=%u handle=%u bay=%d east=%d state=hit x=%.4f y=%.4f "
-                    "z=%.4f mat=%u part=%u group=%d bone=%d tag=%d",
-                    ms,handle,bay,east,hit.x,hit.y,hit.z,hit.material,hit.part,group,bone,tag);
+                    "z=%.4f mat=%u part=%u group=%d bone=%d tag=%d%s",
+                    ms,handle,bay,east,hit.x,hit.y,hit.z,hit.material,hit.part,group,bone,tag,strength);
     }
 }
 #endif

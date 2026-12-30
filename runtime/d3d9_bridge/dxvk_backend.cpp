@@ -109,6 +109,7 @@ static_assert(sizeof(D3DGAMMARAMP) == 1536, "D3DGAMMARAMP layout mismatch");
 #ifdef GTA4_MAC_FF512
 #include "post.h"
 #include "factory.h"
+#include "mac_ff_xenon.h"
 #endif
 #ifdef __ANDROID__
 #include "fold8_post_check.h"
@@ -2264,6 +2265,7 @@ void gta4_dxvk_get_dyn_staging_stats(uint64_t *out_deferred, uint64_t *out_flush
 
 void gta4_dxvk_shutdown(void) {
 #ifdef GTA4_MAC_FF512
+    ff::xenon.reset();
     ff::post.reset();
 #endif
 #ifdef GTA4_FOLD8_CE
@@ -2994,7 +2996,10 @@ uint32_t gta4_dxvk_dev_reset(uint32_t dev_va, uint32_t pp_va) {
     uint32_t guest_dev_hwnd = 0;
     read_guest_pp(pp_va, e.guest_focus_hwnd, &pp, &guest_dev_hwnd);
 #ifdef GTA4_MAC_FF512
-    if (dev == g_active_device.load(std::memory_order_acquire)) ff::post.reset();
+    if (dev == g_active_device.load(std::memory_order_acquire)) {
+        ff::xenon.reset();
+        ff::post.reset();
+    }
 #endif
     HRESULT hr = dev->Reset(&pp);
     if (FAILED(hr) && !pp.Windowed) {
@@ -3436,6 +3441,9 @@ uint32_t gta4_dxvk_dev_begin_scene(uint32_t dev_va) {
 uint32_t gta4_dxvk_dev_end_scene(uint32_t dev_va) {
     gta4_dxvk_flush_dynamic_buffers();
     IDirect3DDevice9 *dev = lookup_as<IDirect3DDevice9>(dev_va);
+#ifdef GTA4_MAC_FF512
+    if (dev) ff::xenon.end(dev);
+#endif
     const HRESULT hr = dev ? dev->EndScene() : D3D_OK;
     const uint64_t tok = get_thread_token();
     if (g_render_thread_token.load(std::memory_order_acquire) == tok) {
