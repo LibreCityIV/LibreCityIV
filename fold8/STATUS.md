@@ -4,6 +4,13 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="host-constants"></a>
+## 30 December 2026 · Cost ceiling on repeated shader constants
+
+The [timed control](#lab-lit-cost) skipped 403,741,100 of 564,081,797 submitted constants in the game mirror. The pinned [DXVK fallback](https://github.com/doitsujin/dxvk/blob/19ed75f1c86109b3a4b9dddf1937d12fc32230e3/src/d3d9/d3d9_state.h#L694-L703) already compares contiguous updates. The bridge also tracks validity and exactly which registers changed. In the [profiled drive](#lab-mix-cpu) the float setter accounted for 664 of 66,832 leaf samples, with 442 in its multi-register loop. Even deleting that loop saves at most roughly 0.35 ms of the measured CPU time per display under proportional sampling.
+
+Mac ARM64 only. Compared a range test and four-register NEON masks to the original mirror. State, valid and dirty bits and counters matched in 6,000 ASan/UBSan examples including aliases. With about 71% of registers unchanged, four-register calls with scattered changes took 5.40 ns for NEON and 5.31 ns for a range test against 4.25 ns for the original. Sixteen-register calls with whole-range repeats favored NEON at 8.98 vs 14.45 ns. Synthetic inputs do not establish the distribution on the phone. Keep the existing setter until the workload justifies bypassing an entire update or specializing long ranges.
+
 <a id="lab-lit-cost"></a>
 ## 30 December 2026 · Keep the original daylight shader after a timed comparison
 
