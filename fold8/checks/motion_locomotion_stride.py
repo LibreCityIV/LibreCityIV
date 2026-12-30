@@ -106,21 +106,29 @@ def sleeves(image, dll, memory, n):
         m[F] = b"".join(struct.pack("<HH", *item) for item in sorted(tags.items()))
         m[C+0x1C] = words(14, F, len(tags))
         world, bind, parents = map(bytearray, (m[WORLD], m[J], m[I]))
+        offsets = bytearray(n*16)
+        gap = .016 if n == 80 else .008
         for side, arm in enumerate((10, 7)):
             clav, twist, roll = 13+side, 15+side, 17+side
             for child, parent in ((arm, clav), (twist, arm), (roll, clav)):
                 struct.pack_into("<I", parents, 4*child, parent)
             sign = (-1, 1)[side]
             reset = side in broken
+            bent = n == 80 or side == 0
             for index, value in (
+                    (clav, matrix(12, 5, 4)),
                     (arm, matrix(12, 5, 4, rx(20*sign))),
-                    (arm+1, matrix(12.3, 5, 4, rx(0, True))),
-                    (arm+2, matrix(12.3, 5.26, 4, rx(60*sign, True))),
-                    (twist, matrix(12.3, 5, 4, rx(0) if reset else rx(-15*sign, True))),
-                    (roll, matrix(12, 5.016 if reset else 5, 4, rx(0 if reset else 15*sign)))):
+                    (arm+1, matrix(12.3, 5, 4, rx(0, bent))),
+                    (arm+2, matrix(12.3 if bent else 12.56, 5.26 if bent else 5, 4, rx(60*sign, bent))),
+                    (twist, matrix(12.3, 5, 4, rx(0) if reset else rx(-15*sign, bent))),
+                    (roll, matrix(12, 5+gap if reset else 5, 4, rx(0 if reset else 15*sign)))):
                 world[64*index:64*(index+1)] = value
-            for index, deg in ((arm+2, -90*sign), (twist, 6), (roll, -11)):
-                bind[64*index:64*(index+1)] = matrix(.1, -.2, .3, rx(deg))
+            for index, deg in ((arm+2, -90*sign), (twist, 20*sign)):
+                bind[64*index:64*(index+1)] = matrix(0, 0, 0, rx(deg))
+            # At reset the actual CE palette must coincide with both parents.
+            struct.pack_into("<f", offsets, 16*twist, .3)
+            struct.pack_into("<f", offsets, 16*roll+4, gap)
+        m[BANK+32] = bytes(offsets)
         m[WORLD], m[J], m[I] = map(bytes, (world, bind, parents))
         return submit(image, m, n)
 
@@ -152,6 +160,7 @@ def sleeves(image, dll, memory, n):
         draw(rig((side,)))
     for p, value in ((SP, 0x016F92BD), (SP+4, SKEL+256), (SP+8, 0), (SP+12, 0),
                      (I+4*16, 0), (C+4, 0), (C+0x14, 81), (C+0x24, n+1),
+                     (OUT+32+48*16+12, 0x3D000000),
                      (WORLD+64*16, 0x40000000), (OUT+32+48*18, 0x7FC00000)):
         draw({**bad, p: words(value)})
     dll.gta4_stride_sleeve(0, 0)
