@@ -39,6 +39,9 @@ class SlotViewsTests(unittest.TestCase):
     def test_guest_stack_recovery(self):
         self.assertIn("Guest stacks returned", run_probe("stacks.c", core="tls_seh.c"))
 
+    def test_entity_link_eviction_excludes_other_threads(self):
+        run_probe("entity_links.c")
+
 
 if __name__ == "__main__":
     unittest.main()

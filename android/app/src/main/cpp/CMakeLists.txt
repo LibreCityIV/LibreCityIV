@@ -49,6 +49,7 @@ set(GTA4_FOLD8_CE ON)
 if(GTA4_CORE_PROBE)
     set(GTA4_FOLD8_CE OFF)
 endif()
+option(GTA4_IV_ENTITY_LINKS     "Serialize CE link eviction in full game archives" OFF)
 option(GTA4_IV_WEATHER          "Enable the CE weather hooks in a full game build" ${GTA4_FOLD8_CE})
 option(GTA4_IV_GETUP            "Observe the stock CE get-up selection in pass 953" OFF)
 option(GTA4_PASS953             "Diagnostic IV overpass camera and car playback" OFF)
@@ -324,6 +325,13 @@ if(GTA4_FOLD8_CE)
     # ThinLTO profile or a backend can be replaced with its old mtime intact.
     set(_game_archive_sha "")
     if(GTA4_LINK_LIFTED_ARCHIVE AND EXISTS "${GTA4_LIFTED_ARCHIVE}")
+        if(GTA4_IV_ENTITY_LINKS)
+            # Protect CE pool insertion and removal together, including reentry
+            # through cleanup. Both calls must use the same recursive section.
+            target_sources(gta4recomp PRIVATE "${GTA4_RUNTIME_DIR}/native_overrides/ce_entity_links.c")
+            target_link_options(gta4recomp PRIVATE
+                "-Wl,--wrap=L_01484710" "-Wl,--wrap=L_01484820")
+        endif()
         if(GTA4_IV_WEATHER)
             # Keep CE-specific call sites outside the translator and its
             # archives. Each wrapper executes the original routine.

@@ -3,6 +3,7 @@ from importlib.util import find_spec
 import json
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -28,6 +29,37 @@ class EngineBenchTest(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "inventory"):
                 apk.check_iv_hooks(names+[name], False)
         apk.check_iv_hooks(names+diagnostic, True)
+        links = ["__wrap_L_01484710", "__wrap_L_01484820"]
+        for subset in ([], links[:1], links[1:]):
+            with self.assertRaisesRegex(SystemExit, "inventory"):
+                apk.check_iv_hooks(names+subset, False, entity_links=True)
+        apk.check_iv_hooks(names+links, False, entity_links=True)
+        apk.check_iv_hooks(names+diagnostic+links, True, entity_links=True)
+        with self.assertRaisesRegex(SystemExit, "inventory"):
+            apk.check_iv_hooks(names+links, False)
+
+    def test_entity_links_require_a_current_lab_and_separate_calls(self):
+        args = SimpleNamespace(pgo=("USE",), fixture=False, diagnostic=False,
+                               lab=True, legacy_archive=False, entity_links=True)
+        self.assertEqual(apk.package_tag(args), "ce-use-links-lab")
+        for key in ("lab", "legacy_archive", "fixture"):
+            bad = SimpleNamespace(**{**vars(args), key: not getattr(args, key)})
+            with self.assertRaisesRegex(SystemExit, "Entity links"):
+                apk.package_tag(bad)
+
+        rows = ["a[table.o]: g_gta4_lifted_funcs D 0 0"]
+        for target, direct in (("01484710", ("013C0930", "014EA760", "014EA660")),
+                               ("01484820", ("013C0AF0", "014EA0A0", "014EA0F0"))):
+            rows.append(f"a[{target}.o]: L_{target} T 0 0")
+            rows.append(f"a[table.o]: L_{target} U 0 0")
+            for name in direct:
+                rows.extend((f"a[{name}.o]: L_{name} T 0 0", f"a[{name}.o]: L_{target} U 0 0"))
+        nm = "\n".join(rows)
+        apk.check_link_callers(nm)
+        for bad in (nm.replace("013C0930.o", "01484710.o"), nm.replace("a[table.o]: L_01484820 U 0 0", ""),
+                    nm + "\na[other.o]: L_01484820 U 0 0", nm.replace(rows[-1], "")):
+            with self.assertRaisesRegex(SystemExit, "callers"):
+                apk.check_link_callers(bad)
 
     def test_feature_coverage(self):
         catalog = bench.plan()
