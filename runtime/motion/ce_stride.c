@@ -52,9 +52,9 @@ static float settle(Spring *s, float target, float dt, float decay) {
 }
 
 typedef struct {
-    uint32_t ped, skel, ms, run_ms, stop_ms;
+    uint32_t ped, skel, ms, run_ms, slow_ms, stop_ms;
     Vec pos;
-    float dx, dy, speed, lean_x, lean_y;
+    float dx, dy, speed, braking, lean_x, lean_y;
     int flags;
     uint32_t level_ms;
     float fx, fy, rest;
@@ -111,25 +111,51 @@ static float exhale(Stride *s, float speed, uint32_t dt) {
     return .085f*(1.9f-period)*s->rest*pulse*pulse;
 }
 
+/* Smooth the incoming speed with a 120 ms time constant. A brief transition
+ * between running and walking still carries momentum, a long jog does not. */
+static void brake(Stride *s, Vec delta, float length, float speed, uint32_t dt) {
+    if (speed >= 2.f) {
+        s->braking = 0;
+        if (speed >= 2.6f) {
+            s->slow_ms = 0;
+            if (!s->run_ms) s->speed = speed;
+            if (s->run_ms < 150) s->run_ms += dt;
+        } else {
+            s->slow_ms += dt;
+            if (s->run_ms < 150 || s->slow_ms > 200) {
+                s->run_ms = 0;
+                return;
+            }
+        }
+        s->dx = delta.x/length;
+        s->dy = delta.y/length;
+        s->speed = fmaxf(speed, s->speed+(speed-s->speed)*(dt/120.f));
+        return;
+    }
+    /* A rapid stop may cross 2 m/s several ticks before coming to rest.
+     * Count the rest of the loss up to the peak, on the same axis. */
+    if (s->run_ms >= 150) {
+        s->stop_ms = s->ms;
+    } else if (!s->braking || speed > s->braking || s->ms-s->stop_ms >= 120) {
+        s->run_ms = 0;
+        s->braking = 0;
+        return;
+    } else if (s->ms+dt-s->stop_ms > 120) {
+        float fraction = (120-(s->ms-s->stop_ms))/(float)dt;
+        speed = s->braking + fraction*(speed-s->braking);
+    }
+    s->run_ms = 0;
+    s->braking = speed;
+    float peak = fminf(.17f, .046f*(s->speed-speed));
+    s->lean_x = peak*s->dx;
+    s->lean_y = peak*s->dy;
+}
+
 /* Preserve the direction at the start of braking. A new stick direction
  * must not rotate the remaining motion into the next stride. */
 static uint64_t advance(Stride *s, Vec delta, uint32_t dt, float length, uint32_t mat) {
     const float speed = 1000.f*length/dt;
-    if ((s->flags & GTA4_STRIDE_STOP) && speed >= 2.6f) {
-        if (s->run_ms < 150) s->run_ms += dt;
-        s->dx = delta.x/length;
-        s->dy = delta.y/length;
-        s->speed = fmaxf(s->speed, speed);
-    } else if (speed < 2.f) {
-        if (s->run_ms >= 150) {
-            s->stop_ms = s->ms;
-            float peak = fminf(.17f, .046f*s->speed);
-            s->lean_x = peak*s->dx;
-            s->lean_y = peak*s->dy;
-        }
-        s->run_ms = 0;
-        s->speed = 0;
-    }
+    if (s->flags & GTA4_STRIDE_STOP) brake(s, delta, length, speed, dt);
     if (s->flags & GTA4_STRIDE_CURB) down_step(s, delta, length, speed);
     float roll = 0, breath = 0;
     if (s->flags & (GTA4_STRIDE_TURN|GTA4_STRIDE_BREATH)) {

@@ -164,6 +164,34 @@ def check(image, dll, memory, n, bind):
 
     if n != 80 or bind:
         return
+    for step in (16, 33, 50):
+        peaks = []
+        for duration in (250, 1000, None):
+            dll.gta4_stride_sample(0, 0, 0)
+            for i in range(-round(600/step), 1):
+                sample(1000+i*step, i*.0036*step, 0)
+            if duration is None:
+                # Moving across the original line for a second, then a short
+                # push, must not reuse momentum from the old run.
+                y = 0
+                for t in range(step, 1400, step):
+                    speed = 2.25 if t < 1000 else 3.2 if t < 1090 else 0
+                    y += .001*step*speed
+                    sample(1000+t, 0, y)
+                    draw(False)
+                continue
+            x = peak = 0
+            for t in range(step, round(duration*4/9)+250, step):
+                speed = max(0, 3.6*(1-t/duration))
+                x += .001*step*speed
+                sample(1000+t, x, 0)
+                result = draw(speed < 2.)
+                peak = max(peak, struct.unpack_from("<f", result, 32+48*4+12)[0])
+            peaks.append(peak)
+        if not (.065 < peaks[0] < .082 and .017 < peaks[1] < .026):
+            raise ValueError(f"unexpected braking curve {peaks}")
+        print("brake", step, "ms head mm for 250/1000 ms", [round(d*1000, 1) for d in peaks])
+
     # CPed render submission uses E4C9C0. Give it two different skeletons
     # and keep the fragment cache at an independent address.
     frag, cache, link = DATA+0x21000, DATA+0x22000, DATA+0x23000
