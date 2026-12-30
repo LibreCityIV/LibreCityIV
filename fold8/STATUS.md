@@ -4,6 +4,27 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-high-cascades"></a>
+## 30 December 2026 · Four High shadow cascades account for 787 of 848 extra draws
+
+Fold8 USB Lab, `r3capture01`, Graphics `8c32c18` on [the repeated descent](#lab-mix-scene), APK `99ea49adbafa60fe873175f6e302064368eb89f1111b1243bda692cdc8e85fd3`. Main IV, High, Clip Capture off, PS12, Turnip, 60 Hz, reserve, absolute sleep, copied slot and IV driving. Two complete captures. **Incomplete series.** Stopped at live SKIN 44.0 °C, status 2, before the third descent. Started at 34.5 °C, about 37 °C at motion. No change to thermal limits.
+
+The camera sampled Presents 15,180 and 25,099. The writer armed the next complete frames 15,182 and 25,101. Poses 1.51 m and 0.14° apart, FOV 45°, weather 0, minute 889, other vehicle slots 37 and 34. Both traces complete, 43,546 and 54,112 events. Draws and per-frame differences of cumulative state, hit and constant counts agree with the profiler on all 28,994 frames. The 15-frame medians around the captures were 3,045 and 3,868 draws.
+
+| Draws | First | Second | Change |
+|---|---:|---:|---:|
+| Cascades 1 / 2 | 159 / 186 | 210 / 285 | +150 |
+| Cascades 3 / 4 | 375 / 809 | 681 / 1,140 | +637 |
+| Secondary 1024² / 512² | 49 / 66 | 49 / 66 | 0 |
+| Main four targets | 1,096 | 1,066 | −30 |
+| HDR pass 28 | 181 | 272 | +91 |
+| Other | 99 | 99 | 0 |
+| Total | 3,020 | 3,868 | +848 |
+
+Shadow triangles 555,364 → 752,801. The four cleared R32F/INTZ passes are **2048²** on High. The [analyzer](checks/scene_passes.py) previously recognized only 1024². `3bb79fb` accepts four consistent targets of either observed size, rejects mixed sizes and reproduced all 252 archived rows byte for byte. 74 quick checks and 758 of 761 extended checks passed, three private inputs skipped. No game change.
+
+27,130 display intervals over 532 windows, seven above 49.9 ms. Two overlapped readback completion and another followed the first immediately. The worst was 149.69 ms around the second capture. Peak sampled RSS 2,079 MiB, swap 404 MiB. DMA underruns stayed at five. This diagnostic cannot establish ordinary frame timing, thermal endurance or the GPU cost of the new casters. F10 closed cleanly. Verified settings, profile, slots, old Lab, trial and reference 150. Next distinguish caster membership from repeated submission and verify visibility before eliminating any work.
+
 <a id="lab-pool-chunks"></a>
 ## 30 December 2026 · Keeping secondary command storage in 32 KiB chunks
 
