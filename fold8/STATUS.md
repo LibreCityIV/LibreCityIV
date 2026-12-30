@@ -67,6 +67,16 @@ Of those 1,470, 1,464 also changed statically read VS data and six switched VS. 
 
 [Existing analyzer](checks/composition.py) with the isolated package identifier and Trace Processor 60. In each of `r3corelive02` and `r3ready01` all 5,101 game display times including the initial point matched DisplayFrames. Largest skew 27,735 and 79 ns. No DisplayFrame in either measured set marked GPU composition. [AOSP](https://android.googlesource.com/platform/frameworks/native/+/refs/heads/main/services/surfaceflinger/FrameTimeline/FrameTimeline.cpp#1360) derives the display flag from the GPU fence. No positive control within either whole trace, per-layer SurfaceFrames, latch or HWC snapshot. This does not establish a specific composition mode for the app. Keep the final rotation and presentation path. Revisit gralloc or an extra compositor pass only with layer evidence.
 
+<a id="lab-native-pair"></a>
+## 30 December 2026 · The paired shadow clears lower work at full size before a blocked return
+
+Fold8 USB Lab `r3low21` C vs [`r3low02` A](#lab-cold-high), [same signed build](#lab-low-match), same 2040×1540 High, main IV, Clip Capture off, navigation wake and PS12. C alone returned both R32 and Z24 to the original commands. No GPU tracing or readback. Live SKIN A/C 29.8/29.7 °C at launch, 32.4/32.7 at movement.
+
+* **FAIL no-travel** at +555.466 s, second visit to goal 4. After the last 23 m progress at +477.333 s the maximum displacement was 13.70 m in 78.133 s. From +482.666 s the car stayed within 0.65 m near (1389, 180). No light signal, even through the brief 0.927 m/s at +517 s. The first visit and all four A visits passed nearby. Simulation and presentation continued. Unknown obstacle or AI state. Keep the 23 m/78 s criterion. No late turn evidence from C.
+* **Before the stop.** A/C +5…25.4 s, 2,966/2,957 draws, estimated GPU 7.50/8.22 Mcycles/display. At +300 s the cars had traveled 1,605/1,849 m. From +5 to +464 s, 7.45/8.11 Mcycles, active fraction 75.3/76.0%, active clock 297/320 MHz, CPU 1,449/1,472 ms/s. Benchmarks excluded the second approach. All 106 moving pairs up to the second arrival at goal 3 favored A, 7.35/8.16 Mcycles. Away from goal 4, 51 pairs within 5% on draws, state and constants gave 7.27/8.13. Performance's overlapping selection favored A in 108/108, including 14 pairs with equal CPU ceilings at both endpoints. These are windows in one comparison. No matching sunlight evidence.
+* Live SKIN at 5 minutes 38.5/39.1 °C and near +464 s 39.2/40.2. First three consecutive policy0 ceilings ≤2227 MHz from +297/+194 s, first status 1 at +715/+368. C reached 41.5 °C after the long standstill. Different timing, traffic and truncation prevent a time-to-stop estimate. Keep the pair at full size. Repeat A to check run variation.
+* **C including the failure.** 324 intact windows, 16,524 intervals, 30.000 FPS, p99 33.333 ms, two at 50 ms, none longer, no replacements. CPU 49.95 ms and GPU 8.22 Mcycles/display, peak RSS 2,023 MiB. One DMA increment between +137.35 and +139.35 s, zero order, deadlock or AL errors in 306 reports. F10 exit, restored test copy and unchanged slots, High/off, protected installations and reference 150 verified.
+
 <a id="lab-low-match"></a>
 ## 30 December 2026 · A second pixel contrast separates skin temperature and CPU caps
 
