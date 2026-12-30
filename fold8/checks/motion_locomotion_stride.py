@@ -12,7 +12,7 @@ from unicorn.x86_const import UC_X86_REG_ECX, UC_X86_REG_EIP, UC_X86_REG_ESP
 
 import ce_jit
 from ce_cases import RETURN
-from motion_ce import A, B, C, D, DATA, E, F, G, H, I, J, floats, reference, words
+from motion_ce import A, B, C, D, DATA, E, F, G, H, I, J, floats, reference, shoves, words
 import motion_edge as edge
 import motion_support as legs
 from motion_support import matrix
@@ -481,6 +481,39 @@ def check(image, dll, memory, n, bind):
     def sample(ms, x, y):
         memory[MAT:MAT+64] = matrix(x, y, 0)
         dll.gta4_stride_sample(PED, ms, 1)
+
+    if n == 80 and bind:
+        # CE's shoulder check distinguishes an occupied phone hand even
+        # when the weapon slot is empty. Follow its three model controls.
+        held = DATA+0x44000
+        pending = {f"shove/2/{model}/1" for model in (0, 22, 24)}
+        for case, ref in shoves(image):
+            name = case["name"]
+            if name not in pending:
+                continue
+            pending.remove(name)
+            original = case["mem"]
+            prop = int.from_bytes(original[PED+0x2C4], "little")
+            memory[PED+0xEAC:PED+0xEB0] = original[PED+0xEAC]
+            memory[held+0x2E:held+0x30] = original.get(prop+0x2E, bytes(2))
+            blocked = ref["eax"] == 0xFFFFFFFF
+            for approach in (False, True):
+                dll.gta4_stride_sample(0, 0, 0)
+                for i in range(-12, 6):
+                    memory[MAT:MAT+64] = matrix(0, min(i, 0)*.1188, 0)
+                    memory[PED+0x2C4:PED+0x2C8] = words(held if prop and 0 <= i < 5 else 0)
+                    if approach:
+                        dll.gta4_stride_approach(PED, 1000+i*33, 0)
+                    else:
+                        dll.gta4_stride_sample(PED, 1000+i*33, 15)
+                    if i >= 4:
+                        draw(not blocked)  # no stale lean after putting the phone away
+            if not pending:
+                break
+        else:
+            raise ValueError("missing phone controls")
+        memory[PED+0xEAC:PED+0xEB0] = words(0)
+        print("phone, empty hand, unrelated model and release passed on foot and on approach")
 
     travel = []
     for step in (16, 33, 50):

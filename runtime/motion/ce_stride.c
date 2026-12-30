@@ -434,16 +434,24 @@ static uint32_t render_skeleton(uint32_t ped) {
 
 static void sample(uint32_t ped, uint32_t ms, int flags, int rival) {
     Stride s = walking;
+    Span span = {0};
     guard.ped = 0;
     seated = (Seat){0};
     uint64_t value = 0;
     uint32_t skel = 0, mat = 0;
     if (flags && !(flags & ~(GTA4_STRIDE_STOP|GTA4_STRIDE_CURB|GTA4_STRIDE_TURN|
                              GTA4_STRIDE_BREATH|GTA4_STRIDE_ARMS))
-            && range_ok(ped, flags & GTA4_STRIDE_CURB ? 0xd20 : 0xb84, GTA4_PROT_READ)
+            && readable(&span, ped, 0xeb0)
             && rd8(ped+0x219) && rdf32(ped+0x1f0) > 0) {
-        mat = rd32(ped+0x20);
-        skel = render_skeleton(ped);
+        /* A phone is not a weapon. Match CTaskComplexUseMobilePhone
+         * (01573772) and CPlayerPed's model getter (013BB3A0) before
+         * tilting the skin away from the prop attached by IV. */
+        uint32_t held = rd32(ped+0x2c4);
+        if (!held || (readable(&span, held, 0x30) &&
+                      (int16_t)rd16(held+0x2e) != (int32_t)rd32(ped+0xeac))) {
+            mat = rd32(ped+0x20);
+            skel = render_skeleton(ped);
+        }
     }
     if (!skel || (rd8(ped+0x26c)&4) || !range_ok(mat, 64, GTA4_PROT_READ)) {
         s = (Stride){0};
