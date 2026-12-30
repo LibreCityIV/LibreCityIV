@@ -858,10 +858,11 @@ static int palette(uint32_t skel, uint32_t dst, uint64_t value, const uint32_t *
         float ax = (((value>>9)&127)-64.f)/220.f;
         float ay = (((value>>2)&127)-64.f)/220.f;
         float strength = hypotf(ax, ay);
-        /* On a wide braking step, let the elbows open for balance.
-         * Use IV's actual stance across the incoming line of travel. */
+        /* The delayed swing points back along the braking axis. Use that
+         * line for balance even when the chest is banking into a turn. */
+        float norm = fmaxf(strength, .002f), bx = -ax/norm, by = -ay/norm;
         Vec feet = sub(point(bones+64*left+48), point(bones+64*right+48));
-        float width = fabsf(feet.x*dy-feet.y*dx);
+        float width = fabsf(feet.x*by-feet.y*bx);
         float spread = strength*fminf(1, fmaxf(0, (width-.18f)*4.f));
         for (unsigned j = offhand ? 1 : 0; j < 2; ++j) {
             if (group[hand[j]] != (launch || offhand ? 5 : 3)+j || strength < .002f) continue;
@@ -881,20 +882,20 @@ static int palette(uint32_t skel, uint32_t dst, uint64_t value, const uint32_t *
                     /* Flex a hanging forearm only. The shoulder, other
                      * hand, spine and live collision pose stay with IV. */
                     float a = -2.6f*strength*fminf(1, fmaxf(0, (hinge.z-wrist.z-.08f)*7.f));
-                    if (a < -.002f) bend[j] = (Tilt){ax/strength, ay/strength, sinf(a), cosf(a), hinge};
+                    if (a < -.002f) bend[j] = (Tilt){-bx, -by, sinf(a), cosf(a), hinge};
                     continue;
                 }
                 float a = strength*fminf(1, (drop-.20f)*10.f);
                 if (a < .002f) continue;
-                swing[j] = (Tilt){ax/strength, ay/strength, sinf(a), cosf(a), socket};
-                bend[j] = (Tilt){ax/strength, ay/strength, -swing[j].sn, swing[j].cs, hinge};
+                swing[j] = (Tilt){-bx, -by, sinf(a), cosf(a), socket};
+                bend[j] = (Tilt){-bx, -by, -swing[j].sn, swing[j].cs, hinge};
                 continue;
             }
             if (launch) {
                 /* The forward foot drives the opposite arm. Release a
                  * wrist as soon as the authored swing is already up. */
                 Vec hinge = sub(point(bones+64*elbow[j]+48), root);
-                float fx = ax/strength, fy = ay/strength;
+                float fx = -bx, fy = -by;
                 float across = feet.x*fy-feet.y*fx;
                 float side = shoulder_offset.x*fy-shoulder_offset.y*fx;
                 if (!(fabsf(side) > .06f && fabsf(across) > .06f && fabsf(across) < .75f &&
@@ -911,14 +912,14 @@ static int palette(uint32_t skel, uint32_t dst, uint64_t value, const uint32_t *
                 swing[j] = (Tilt){fx, fy, sinf(sweep), cosf(sweep), socket};
                 continue;
             }
-            float side = shoulder_offset.x*dy-shoulder_offset.y*dx;
-            float reach = copysignf(1, side)*(arm.x*dy-arm.y*dx);
+            float side = shoulder_offset.x*by-shoulder_offset.y*bx;
+            float reach = copysignf(1, side)*(arm.x*by-arm.y*bx);
             float room = fminf(1, fmaxf(0, (.24f-reach)*6.f));
             float open = spread*room*fminf(1, (drop-.20f)*8.f)*fminf(1, fmaxf(-1, side*6.f));
             /* Only undo the tilt actually applied to the chest. A wide
              * braking step can still open the elbows at the lean limit. */
             float follow = fminf(1, (drop-.20f)*3.f)*(angle/requested);
-            float sx = ax*follow-dy*open, sy = ay*follow+dx*open;
+            float sx = ax*follow-by*open, sy = ay*follow+bx*open;
             float a = hypotf(sx,sy);
             if (a < .002f) continue;
             swing[j] = (Tilt){sx/a, sy/a, sinf(a), cosf(a), socket};
