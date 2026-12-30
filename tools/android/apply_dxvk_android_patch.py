@@ -576,6 +576,18 @@ def patch_android_window(src: Path) -> None:
          """    Fold8WindowRef use;
     if (ANativeWindow* nativeWin = static_cast<ANativeWindow*>(use.window)) {"""),
     ])
+    # Present queries the current window size on every frame. Reuse the
+    # process-lifetime JNI entry point and retry a missing export on the next call.
+    patch_file(src / "wsi/sdl2/wsi_window_sdl2.cpp", "std::atomic<PfnGetSize> getSize", [
+        ("#include <android/native_window.h>", "#include <atomic>\n#include <android/native_window.h>"),
+        ('    auto fn = reinterpret_cast<PfnGetSize>(gta4AndroidWindowSym("gta4_android_get_window_size"));',
+         """    static std::atomic<PfnGetSize> getSize{nullptr};
+    auto fn = getSize.load();
+    if (!fn) {
+      fn = reinterpret_cast<PfnGetSize>(gta4AndroidWindowSym("gta4_android_get_window_size"));
+      if (fn) getSize.store(fn);
+    }"""),
+    ])
     # Both acquireNextImage and recreateSwapChain must keep the old generation
     # pinned. Only a successful createSurface can bind a new one to a presenter.
     generation = [

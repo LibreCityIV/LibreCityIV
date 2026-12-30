@@ -11,6 +11,284 @@ The [timed control](#lab-lit-cost) skipped 403,741,100 of 564,081,797 submitted 
 
 Mac ARM64 only. Compared a range test and four-register NEON masks to the original mirror. State, valid and dirty bits and counters matched in 6,000 ASan/UBSan examples including aliases. With about 71% of registers unchanged, four-register calls with scattered changes took 5.40 ns for NEON and 5.31 ns for a range test against 4.25 ns for the original. Sixteen-register calls with whole-range repeats favored NEON at 8.98 vs 14.45 ns. Synthetic inputs do not establish the distribution on the phone. Keep the existing setter until the workload justifies bypassing an entire update or specializing long ranges.
 
+<a id="lab-store-end"></a>
+## 30 December 2026 · Keep the depth stores and retire the old support shortcut
+
+Fold8 USB Lab `r3dskip01`, `f1bacde`, APK SHA-256 `bbade4b287513591099571aed457c8de271c513aa405ddf15912704ec132247d`. Same parked High/off run and driver as [the first attempt](#lab-store-inactive). Four road captures showed a separate screen depth image still bound during reduction. Allowed one provably distinct private INTZ image, keeping the same overwrite requirement. 72 quick, 760/763 extended with three private skips, native, 16 targeted and 2,756,082 sanitized combinations passed on host. **Zero issued, zero discarded.** One recorded reduction no longer had the last draw command when the next clear arrived. A separate rejection reported slot 17 at 2040×1540. Neither proves which command intervened or which resource was read. End the retrospective D3D9 probe. Revisit only with a proven attachment lifetime or a way to remove the pass itself. 450 parked polls, 511 intervals at 30.00 FPS, max 41.67 ms. No speed claim. Live startup 34.5 °C, peak guard 37.9 °C, status 0. Clean F10, copied slot, settings and protected originals verified.
+
+**Independent host result.** Runtime's audit of the [old GJK paths](#host-probes) in `722269c` found a finite counterexample. With direction (1, 6, 0) and vertices (0, 0, 0), (6, −1, 0), dividing by length selects 1 in all four variants. CE and both tested ARM64 lifts multiply by a rounded reciprocal and select 0. The guard would also decline the extension branch on essentially all 8.12 million estimated calls in the separate training profile. Extra records account for 56.7% of the estimated decodes. Keep the original including tie order and writes. No phone run of the shortcut.
+
+<a id="lab-sz-second"></a>
+## 30 December 2026 · Smooth deliveries still reached the early thermal stop
+
+Fold8 USB Lab `r3sz05`, [same binary](#lab-sz-road) `91426cd`, SHA-256 `e3d84b353286b52906bf30397485fb06d5a9b8113c16a91a8095705ee60c9dd0`. Main IV, 2040×1540 High, Clip Capture off, PS12, Turnip, 60 Hz layer, sleep, reserve, separate training, copied slot. Natural clocks. Lighter SF polling with the same safety guard. **Failed** the 20-minute test after 1,070.3 s (6.60 km) on approach to goal 4. Live SKIN at startup 33.6 °C, at motion 35.9 °C, peak 44.1 °C, status 2. Stopped at the first guard observation over 44 °C. F10 closed cleanly. After idle, verified exit order, exact High/off settings, unchanged slots, original trial, old Lab and reference 150.
+
+* 626 contiguous comparisons, 31,926 intervals in 1,064.2 s, 30.000 FPS. p99 37.50 ms, 10 over 49.9 ms (0.31/1,000), max 58.31 ms, zero replacements. Including the initial ring gives 32,006 intervals with the same ten long ones. Four contested navigation waits up to 1.96 ms, all during 33.33 ms displays. R32/Z24 counters matched through 126,976.
+* Policy 0 ceiling first ≤1,785.6 MHz at +299 s and ≤1,555.2 at +707 s, compared with +274/+818 in [the previous drive](#lab-sz-heat). A lighter observer alone did not secure thermal margin. GPU work peaked near a **stationary** car at (1,369, 124) before goal 4. Three adjacent 10.2 s windows gave 10.45 → 13.30 → 11.06 estimated GPU Mcycles/display, with 86.6% active at 460 MHz in the middle. Another 10.48 near the same approach on the next visit. Compare actual lights, traffic and passes here before assigning a cost to motion or streaming. Keep the current thresholds and reduce sustained work before repeating for acceptance.
+
+<a id="lab-store-inactive"></a>
+## 30 December 2026 · No depth-store discard activated in the parked trial
+
+Fold8 USB Lab `r3discard01`, `6b03e1f`, APK SHA-256 `818c7415617061d94d0ab79074531d0a87995b68a1bc44604232d44127a90f1a`. Main IV, isolated copied save, 2040×1540 High, PS12, Turnip, 60 Hz layer, reserve, absolute sleep, R32, known stencil, navigation wake and Clip Capture off. The candidate requests DXVK's [native discard](https://github.com/doitsujin/dxvk/blob/19ed75f1c86109b3a4b9dddf1937d12fc32230e3/src/dxvk/dxvk_context.cpp#L2345-L2379) before reducing the shadow tile only if a later full depth and stencil clear is confirmed in the same unpublished command chunk with no intervening consumer. Host checks passed including 72 quick, 760/763 extended, three private skips, native, 16 targeted and 1,376,256 synthetic binding cases with sanitizers.
+
+**Activation failed.** 450 parked polls completed, both clear counters active, zero confirmed discard requests, zero confirmed store changes. 511 display intervals at 30.00 FPS, max 41.67 ms. No cost comparison. Live startup 35.3 °C, peak guard 38.0 °C, status 0. Clean F10, slot, settings and protected originals verified. Inspect the first rejected prerequisite and the actual command sequence. Keep the existing stores whenever reuse or intervening access is uncertain.
+
+<a id="lab-gather-cost"></a>
+## 30 December 2026 · Single gather does not beat the route control
+
+Fold8 USB Lab `r3trace33`, `b8cb6cb`, APK SHA-256 `c3327c1cdb779434b0105732b78872024f4a394abb1d42efd1711b00803f61c9`. Main IV, 2040×1540 High, 60 Hz layer, PS12, Turnip, R32, known stencil, navigation wake, reserve, absolute sleep, Clip Capture off, copied slot. Use [the validated gather](#lab-gather-proof) only in B, without readback. Host 72 quick, 760/763 extended with three private skips, native and 16 targeted checks passed.
+
+* **Failed startup assertion.** Both shader initializations reported ready. At the first R32 clear the state check rejected a zero scale and used the original. This was 8.93 s before block 0 in A. The post-run validator required only ready messages and failed. Keep the failure. The first-warning log is rate limited. Independently counted all 23 subsequent 255-frame blocks. All 5,865 frames had four eligible reductions. Each B block used 1,020 gathers, each A block zero. The measurement below is limited to complete, validated interior intervals.
+* **Cost.** Four full A–B–B–A groups, 1,632 display intervals per arm, 150 ms minimum margin. Estimated GPU Mcycles per display 7.501 → 7.370 (−1.75%), active ms 25.309 → 25.353, mean draws 3,132 → 3,048. Individual changes −6.32%, −3.19%, −0.34%, +3.26%. Placing the same boundaries on the four earlier fixed-mode drives gave −2.85%, −1.55%, −3.81%, −1.58%. Even CPU ms fell 1.87% with the different scene mix. Keep the original four samples. Revisit only with evidence of a bottleneck in the reduction or a different way to remove the pass.
+* **Whole visit.** 939.54 m, 5,100 intervals at 30.00 FPS. p99 37.5 ms, maximum 41.67 ms, zero repeats, no interval over 49.9 ms. SKIN live start 35.5 °C, peak guard 40.6 °C, max status 1. Clean F10, slot and settings unchanged. Trial, prior Lab and reference 150 verified.
+
+<a id="lab-sun-match"></a>
+## 30 December 2026 · Reused pool identities and matching shadow submissions
+
+Independent host cross-check on [r3sun01](#lab-sun-axis). Matching by model, position signature, cascade and triangle count pairs 985 of the 1,030 → 989 linked draws, with 4 arrivals and 45 departures. Matching the first triple of query coordinates in place of the position signature also gives 985. Requiring all six query words gives 935. These are multiset matches, not proof of persistent identity or bit-identical meshes. Requiring an unchanged pool key and command position instead gives 730. Treat slot churn separately from visual changes. The linked triangle count fell by 6,171 while the unattributed part rose by 23,454. Their sum recovers +17,283. Graphics found model 19503 contributed −16 draws here, vs +176 with [changing light](#lab-mask-light).
+
+<a id="lab-sun-axis"></a>
+## 30 December 2026 · Matched sunlight removes the large increase on the descent
+
+Fold8 USB Lab `r3sun01`, `5b72b4f` including Benchmarks `380e020`, APK SHA-256 `9d55330d2432100b210ac472ff7c08184c5f01846a82edeff6ee6e5a0cc83160`. Same main IV High 2040×1540, PS12, Turnip, 60 Hz layer, sleep, reserve, Clip Capture off, copied slot, stock shadow geometry and AI as [the moving sun](#lab-mask-light). For two brief windows only, supplied the first descent's 15:42:39 direction to lighting. World time, object movement, streaming, cascade refit and camera continued. Verified 7 dispatch and 21 direct edges in the APK. Host 72 quick, 753/756 extended and native checks passed, three private skips.
+
+| Camera → capture | Draws | Near → far shadow geometry | Linked | Selection rows / queries |
+| --- | --- | --- | --- | --- |
+| 12132 → 12134 | 2830 | 155 / 161 / 298 / 693 | 1030 | 4233 / 354 |
+| 21635 → 21637 | 2806 | 153 / 176 / 288 / 652 | 989 | 4220 / 347 |
+
+At 350.04 and 666.80 s the camera differed by 1.08 m and 0.03°. All 14 scene rows report weather 0 and minute 889. Both light updates passed 3/3, both matrix banks agree on the axis within 0.00001° across and within visits. 46,550 and 46,412 trace events, zero drops or inconsistent bounds. All 21,771 draw totals agree with the profiler. Out-of-pool queries remain unassigned.
+
+* **Effect.** Natural rotation +26.85° previously coincided with +940 shadow draws. This pair gives **−38**, including −51 in the far two, despite +17,283 triangles. Among 134 common linked keys only one changes its mask (8 → 12). 258 incoming vs 300 outgoing linked draws and +1 on common keys give −41. Just one incoming draw had reached the earlier geometry test and failed it. The prior pair had 479 unambiguous incoming draws previously rejected before that test.
+* **Decision.** Light direction explains most of the large selection swing in this view. Streaming alone does not reproduce it. Traffic and individual models still change. Keep the naturally expensive light angles in endurance runs. Test exclusion of whole submissions on those views. Do not extrapolate this result to another corner, GPU time or energy. This was a heavy capture with startup SKIN 33.8 °C, peak 42.5 °C and status 2. Clean F10, settings, protected packages and profiles verified.
+
+<a id="lab-shadow-merge"></a>
+## 30 December 2026 · Two opt-in High clears on the Core branch
+
+Local merge `c76d963` of `b1d7a40` extends the Lab recipe only. Count R32 and Z24S8 independently. No pending pair survives an intervening operation. A possible stencil write or interop retires the known zero even if a diagnostic flag changes. The counters alone cannot prove paired execution. Leave the defaults unchanged. Disable the two markers or revert the merge to remove the path.
+
+Host only. 74 quick, 764/767 extended and native checks passed with three private skips. 15 targeted shader checks. Offline Lab build with the separately trained lift and entity-link probe, APK SHA-256 `af082538dd38ec2fd04221943ca058d4eb3bc53ff7a52a6978d587d73ff0f182`. This package was not installed. [R32 readback](#lab-clear-proof), [depth and stencil readback](#lab-z-proof) and [the long drive](#lab-sz-heat) belong to earlier isolated builds. Recheck the combined recipe and actual counts on the isolated device before promotion.
+
+<a id="lab-selected-training"></a>
+## 30 December 2026 · Training the selected compiler groups
+
+Fold8 USB Lab `r3group01`, `91426cd` with Runtime's `25730ad` grouping on the private lift. 73 functions across 20 groups, all 47,333 dispatch entries. GEN APK SHA-256 `166abcf73d3ae4f006200b664394d11907bb073d08535bec3a756aad7fc3d1b6`. Same training conditions as [separate compilation](#lab-separate-train). Main IV, 2040×1540 High, Clip Capture off, PS12, Turnip, 60 Hz layer, sleep, reserve, native traffic AI, copied slot. Neither shadow replacement was enabled for training. Completed 190 s, 941 m, 132 moving seconds, 5,099 measured display intervals, one 83.23 ms gap. Live startup SKIN 33.2 °C, guard peak 40.7 °C, status 1. Profiling changes cost. Do not compare GEN performance. Clean F10, one new 10,082,824-byte profile with the exact installed build ID. Unchanged settings, slot, original trial, old Lab and reference 150.
+
+The 257-object USE build, SHA-256 `bb5e6add62470b72c7a84fc716cded7d32529c77288a4ccf4c11670ca202eaf3`, passed both dispatch and all six direct caller checks in the linked image. Only the game library changed inside the package relative to [separate USE](#lab-sz-road). Rebuilding that control after switching archives reproduced its full signed APK hash. Compare these two on the same road, R32 and Z24 enabled for both, then check an independent scene if warranted.
+
+Core integrated navigation observation and [targeted wake](#lab-nav-witness) in `e005b9b` only for current Lab archives. 74 quick, 762/765 extended with three private skips and native checks passed, including the contention probe with ASan and UBSan. NDK ARM64 without LTO, navigation off vs before the merge, all 290 text sections identical. Only a compiler-local symbol suffix and associated tables changed. No phone run of the integration commit.
+
+<a id="lab-sz-checks"></a>
+## 30 December 2026 · Pause and impact on the integrated High build
+
+Same [Fold8 USB Lab build](#lab-sz-road) `91426cd`, `e3d84b353286b52906bf30397485fb06d5a9b8113c16a91a8095705ee60c9dd0`. Main IV, 2040×1540 High, Clip Capture off, PS12, R32, known stencil, navigation wake, Turnip, 60 Hz layer, sleep, reserve, separate training, copied save. No readback. Original trial, old Lab and reference 150 unchanged. Both runs ended cleanly with unchanged settings and slots.
+
+* **Paused in the apartment.** `r3sz03`, live startup 35.0 °C, peak guard 37.9 °C, max status 0. One pause and one resume, complete Present series. 307 layer updates in 10.26 s before, zero in 30.63 s paused, 307 in 10.25 s after. Process CPU 748→76→735 ms/s. GPU activity 71.13→0.02→71.21%. First recorded display 55.30 ms after the resume edge, worst subsequent gap 50 ms including transition. DMA reported six underruns before pause and still six after. No subjective audio verdict.
+* **Impact.** `r3sz04`, 33.3 °C at startup, peak guard 37.9 °C, max status 0. The [paired contact check](#lab-joint-hit) accepted one touch in 450 polls. Contact at 262 vs 263 game ms, 4.45 m, approach 20.96 m/s, speed loss 20.72 m/s, both cars lost 64 health. Nine other vehicles vs seven. 510 intervals, 30 FPS, max 37.50 ms, 7.149 GPU Mcycles per display. This is a functional check.
+* **Follow-up on [the lost car](#lab-sz-heat).** Benchmarks found a stop at 1,170.4 s before occupancy failed at 1,176.0 s. The AI retry needs 26 seconds. All 601 Presents in the last 20 s succeeded. The CE flag and vehicle pointer can disagree with the driver slot. Preserve the failure and the original route. If it recurs, distinguish loss of control from a real exit before cleanup.
+
+<a id="lab-gather-proof"></a>
+## 30 December 2026 · A single gather reproduced the four shadow samples in the parked check
+
+Fold8 USB Lab `r3gather01`, `cd6b6c9`, APK SHA-256 `392bf172b861426612aa62fa3a5fe709b59782b5b8e9e8befa5965ba19005bd3`. Main IV, copied save, 2040×1540 High, Clip Capture off, PS12, Turnip, R32F, known stencil, reserve and absolute sleep. The original reduced each 2048² shadow into its 1024² tile. Only the private [paired replica](#lab-z-proof) used DXVK's Fetch4 lowering to [gather](https://docs.vulkan.org/glsl/latest/chapters/builtinfunctions.html#texture-functions). Compensate for the original texel offset and DXVK lane remap before the unchanged sum. Preserve 32-bit samples. Early 16-bit rounding changed 1,440 of 6,561 constructed outputs. Host checks covered 4,384 input mutations, SPIR-V validation, 72 quick, 755/758 extended (three private skips) and native tests.
+
+* **Device proof.** All eight reduction draws activated on parked frames 1,801–1,802. Each frame drew 242/309/539/657 commands per cascade. Zero differing R32F, depth or stencil samples, zero differing final R16F atlas samples across all four tiles. Two adjacent views at one location only. No timing inference with readback. Test real cost without duplication before any adoption.
+* **Exit.** 36.6→38.8 °C, max status 0. Clean F10, unchanged slots and settings. Original trial, old Lab and reference 150 unchanged.
+
+<a id="lab-sz-heat"></a>
+## 30 December 2026 · The High drive lost the car 24 seconds short of 20 minutes
+
+Fold8 USB Lab `r3sz02`, [same integrated binary](#lab-sz-road) `91426cd`, SHA-256 `e3d84b353286b52906bf30397485fb06d5a9b8113c16a91a8095705ee60c9dd0`. Main IV, 2040×1540 High, Clip Capture off, PS12, Turnip, 60 Hz layer, sleep, reserve, separate training, copied slot. Lightweight SF and counters, no Perfetto or readback. **Failed** `not-in-car` on goal 6 after 1,176.0 s, 7.36 km. Last recorded speed 0.002. This proves loss of the occupancy condition, not why. Neither extend the last sample nor count the menu or launch. F10 closed the guest cleanly. Verified stop order, unchanged slots, original trial, old Lab and reference 150. The early exception skipped the final config export. The next preflight verified the exact High/off settings before launch.
+
+* **Delivery.** 690 contiguous comparisons, 35,188 intervals, 29.999 FPS. p99 37.50 ms. 20 over 49.9 ms (0.57/1,000). One over 66.5 ms, 91.54 ms near +76 s. Including the first SF ring adds 80 intervals and no further long ones. Navigation recorded 3 contested waits at +117/+177/+369 s, 2.69/3.08/1.97 ms, seven worker delays bypassed. All overlapped ordinary 33.33 ms displays. Paired R32/Z24 counters matched through 139,264.
+* **Heat.** Start 32.9 °C, motion 35.6 °C, peak 43.8 °C, max status 2. CPU ceilings 1,785.6 and 1,555.2 MHz at +274/+818 s. RSS peak 2,100 MiB. The [previous hot stop](#lab-joint-heat) was earlier at similar motion temperature. Different traffic, startup and observer cost limit attribution. Process CPU and GPU cycles per display rose from 50.04 ms and 7.40 million in the first 180 comparisons to 56.52 ms and 8.32 million in the last 150. No direct energy reading. Check the car loss before another independent full trial. Keep the 44 °C early stop.
+* **Matched work.** Performance paired 165 moving intervals with the [combined control](#lab-joint-heat) on lap, goal, CPU ceiling, nearby position, heading and speed and within 5% on draws, states and constants. GPU 8.027→7.691 Mcycles per display (−4.2%, 145/165 lower, 18/20 lower within 2 MHz). Render CPU 12.714→12.493 ms, 0.194 ms of that in backend Present. At the 1,555.2 MHz CPU ceiling, lower GPU cycles coincided with 0.05 ms **more** active GPU time. Seven long intervals in 34 moving windows above 3,800 draws vs two in 132 lighter windows. Check the late return near (1,553, 421) on goal 2. Three late displays there in 1.2 s warrant a short scheduler and FrameTracer capture. The overall heat difference is unresolved.
+
+<a id="lab-sz-road"></a>
+## 30 December 2026 · Integrated High on the road and a new CPU profile
+
+Fold8 USB Lab `r3sz01`, `91426cd` (APK SHA-256 `e3d84b353286b52906bf30397485fb06d5a9b8113c16a91a8095705ee60c9dd0`). Separate trained code, link guard, [navigation wake](#lab-nav-witness), [cached lookup](#lab-size-lookup), [R32](#lab-clear-abba) and [known zero](#lab-z-abba) together. No readback. Main IV, 2040×1540 High, Clip Capture off, PS12, Turnip, 60 Hz layer, sleep, reserve and copied slot. 72 quick, 759/762 extended and native checks passed, three private skips. Verified both wrapped dispatch entries and all six direct link callers in the signed build. The DXVK recipe changed only the shader patch vs the callback candidate.
+
+* Stock AI covered 978.6 m. 5,099 intervals at 30.00 FPS. p99 37.50 ms, max 41.67 ms, no duplicates or intervals over 49.9 ms. 5,100 presentations matched to FrameTracer. CPU ticks 53.12 ms and estimated GPU 7.33 Mcycles per display. SKIN 35.8 °C at launch, 37.8 at first measured display, peak 40.8, status 1. No new audio underruns. Clean F10, profile, settings, slots, trial, older Lab and reference 150 unchanged.
+* The R32 and Z24 markers agreed through pair 20,480. Of 116 navigation delays none saw contention. Command thread GPU growth 50.16 MiB, 203 increments of 128–256 KiB. Its 58 direct reclaim spans totaled 9.11 ms, at most 1.25 ms within one display interval. No claim that either intermittent stall has gone away.
+* **Window lookup.** Zero Render samples in linker lookup via `dlsym` vs [224 in the earlier profile](#lab-size-lookup). Verified the packaged DXVK text and symbols. Of 69,024 CPU samples 14,989 were Render, 274 in dynamic TLS resolution. On workers `01477990` retained 1,104 inclusive samples, `01153270` 1,272 and `0123F600` 1,897. Stacks overlap. 4,397 unwind errors and 19 invalid maps limit attribution. Use these to choose experiments.
+* **Observer.** Reused one shell exclusively for the same host-requested display and meter reads. Unchanged reserve, ownership, focus, network, thermal checks, stop and heartbeat. Performance counted all 99 internal SF calls. This group cost 9.42 vs 23.54–24.10 CPU ms/s in 30–32. Its change is small relative to all short-lived helpers (296.5 ms/s here). Keep it for longer tests. Avoid converting these diagnostic temperatures to ordinary play time.
+* Against 30, 31 and 32, 40/30/20 moving pairs close in draws and constants suggest 5.0/4.6/3.1% fewer GPU cycles. Active time differed by only 0.15–0.18 ms. The CPU ceiling fell to 1,785.6 MHz at +75.68 s vs +136/+160/later than the window with colder starts. Compare long runs at similar starting temperatures. No direct energy estimate.
+
+<a id="lab-mask-cross"></a>
+## 30 December 2026 · Changing the cascade bounds changes the selected geometry
+
+Host replay on [the two selection captures](#lab-mask-light). Graphics replayed both CE intersection kernels against 352 and 435 queries. All masks match. Of 254 keys with bit-identical geometry, 78 changed their mask. Within the linked geometry, 705 submissions preserved arguments and order per object. B added 479 after early rejection, 54 after zero intersection, 81 extra cascades, 320 in free or changed slots and one ambiguous query. A lost 284 submissions including lost cascades on shared objects. The +81 and −12 on existing keys account for the earlier net +69.
+
+Applying A's bounds to B's geometry drops 418 of 1,639 linked main-list submissions including 221 of 479 early rejections. Adding newly accepted cascades on known objects gives a model delta of −406 draws and −122,176 triangles. The reverse gives +123 draws. This omits unknown geometry and changes the camera fit along with the sun. Using each frame's submitted bank instead of its selection bank changed two previously empty masks in A, none on the main path in B. All observed submitted cascades pass their own final fit. No evidence that stale masks explain the increase.
+
+Keep the game lists. Before a tighter bound can save a draw, verify the live mesh, effective transform and shader, including deformation and side effects. A sphere around a nominal center is insufficient proof.
+
+<a id="lab-mask-light"></a>
+## 30 December 2026 · The forced clock does not hold the sun still
+
+Fold8 USB Lab `r3mask01`, `75a1727` with Graphics `d4a59e3`, APK SHA-256 `fee9524c6f588b071d6e533624080e1926990045692e46cbd9219590f94be9bf`. Main IV, 2040×1540 High, Clip Capture off, PS12, Turnip, stock shadow draws, 60 Hz layer, sleep, reserve, copied slot and native AI. The first build correctly rejected six unlisted hooks. Corrected the Lab inventory and verified all six dispatch entries and 19 direct edges in the packaged ARM64 code. 72 quick and 753/756 extended checks plus native checks passed, three private skips.
+
+| Goal 6 camera → captured frame | All draws | Shadow geometry, near → far | Attributed | Selection rows / queries |
+| --- | --- | --- | --- | --- |
+| 12170 → 12172 | 2806 | 142 / 155 / 297 / 686 | 989 | 4202 / 352 |
+| 21703 → 21705 | 3784 | 219 / 289 / 612 / 1100 | 1640 | 5337 / 435 |
+
+Both captures complete. No event or in-pool selection loss. 22,086 frame counts agree with the profiler. **940 of 978 additional draws** were shadow geometry (+319,469 triangles), 729 in the last two cascades. The two camera observations differ by 1.28 m and 0.43°, speed by 4.50 m/s. A is not a lighting control for B.
+
+* **Hidden input.** All 36 scene rows report weather 0 and minute 889. CE `0135B270` sets the override returned by `01567440`. At `0147F38E` the sun calculation reads the running hour, minute and second instead. Normalized third columns of the selection matrices turned **26.845693°** in 9,533 frames. The changes from selection to submission were 0.002842° and 0.002865°. Benchmarks independently matched the CE solar curve to 15:42:39 and 18:19:15, then one second later in each submitted bank. On a level surface the corresponding ratios of horizontal travel to vertical drop are 0.67 and 1.55. This identifies a confounder, not its cost.
+* **Where lists diverged.** Matching pool, generation, model and position gave 122 arrivals (+854 draws), 32 departures (−272) and 130 persistent keys (+69 from changed masks). None changed the count within a shared cascade. The remaining +289 are unattributed. Of the 854 arrivals, 320 had a previously free or different slot. Of 534 with a prior drawable, 480 had no intersection query on A. One of these had different bounds on B and is ambiguous. 479 had the same phase and cell result, then reached the main sphere test and drew on B. Inspect `012BD680`, `012BD6F0` (planes) and `012BD770` (radius over distance) before blaming residency. The other 54 already reached geometry on A and supplied identical inputs on B.
+* **Observation cost.** 4.01 km in 681 s. 20,196 display intervals, 29.9985 FPS, p99 37.50 ms, six over 49.9 ms. Both over 66.5 ms (104.01, 95.70) aligned with the two heavy captures. Exclude this instrumentation from speed comparisons. SKIN 34.4 → 36.7 at motion → 42.1 °C peak, status 2. Stopped as planned. F10 clean, original profile, settings, slots, trial, older Lab and reference 150 verified.
+
+Repeat with a common solar direction and independent camera fits. Keep time, simulation and traffic advancing. Revisit [the earlier increase](#lab-shadow-objects) only after matching illumination. Do not remove casters from these data.
+
+<a id="lab-story-surface"></a>
+## 30 December 2026 · Phone surface identified at the warning prompt
+
+Fold8 USB Lab `r3save36`, [joint build](#lab-joint-hit) `c095c94`, SHA-256 `8614499de7702c95880a3123e5143348c59d2d7a7acada3846d7a72959684e6c`, Benchmarks `4e27757`. Main IV, High, Clip Capture off, PS12, Turnip, 60 Hz layer, sleep, reserve, original R32 draw. Only a disposable copy of slot 411 after the first mission. One scripted `back2` attempt, no manual steering.
+
+* 307.94 m walk before the short approach, acknowledged cutscene skip, driver and passenger in the same cab. IV drove 721.22 m with neutral stick in 1,390 motion samples. Stopped within 2.02 m. Roman left. Incoming call after 57.78 s, answer after 0.50 s. Both speakers, two lines. Same cab remained stationary. Saw the occupied Willard, its stop and both exits.
+* **Failed `warn-no-menu` again**. After Up the phone surface had six fresh labels. The aggregate source mask was 17, main text bank plus unsupported format. No confirmed menu, contact selection, outbound call or mission completion. Last sample 340.950 s of 3,250 rows. No further input. No new slot or cold load.
+
+Live SKIN 35.5 → 40.2 °C, status 1. Clean exit. Staged manifest unchanged, still one mission. Restored and verified the Lab template, original trial, old Lab and reference 150. Use the existing call and trip as an independent workload. Resolve the real presentation of the prompt or a trustworthy equivalent game state on the host before another attempt. Keep the positive contact check.
+
+<a id="lab-cascade-share"></a>
+## 30 December 2026 · Shared geometry between cascades
+
+Revisited the two [caster frames](#lab-shadow-objects). Of 807 and 1,428 draws passing the High opaque [batch model](#lab-batch-bound), 710 and 1,199 also had a resolved caster. Matched object, model, position tag, geometry and draw arguments, declaration, shaders, recorded viewport and test state, fade, bucket and alpha. The two exact shader programs reference no texture slots. Including stale vertex texture bindings would hide 413 of the second frame's candidate matches.
+
+* Frame 12,386. At most 268 repeat submissions across views, 124 of them in both C3 and C4. The order of matching occurrences agrees in each adjacent pair.
+* Frame 21,309. 520 repeats, with 311 between C3 and C4 in the same order. No proof of immutable geometry, equal constants or equivalent projections. Each view still needs the correct transformed geometry and depth.
+
+Naive [Vulkan multiview](https://docs.vulkan.org/spec/latest/chapters/renderpass.html#renderpass-multiview) over the union of the four observed lists would submit 381,632 vs 227,374 triangle instances in the first subset and 604,184 vs 369,706 in the second. These counts do not measure vertex work or GPU time. Keep views selective. Look for reusable command preparation at the moment the game emits a shared span. Preserve separate visibility decisions and buffers until actual dependencies justify a change.
+
+<a id="lab-z-abba"></a>
+## 30 December 2026 · Alternate depth clears with R32 active throughout
+
+Fold8 USB Lab `r3trace32`, `4f3c5c9`, APK SHA-256 `aae318ec80b548b6a0960684352a062f2e7e39212c06e04938d471318458600c`. Main IV, High, Clip Capture off, PS12, Turnip, 60 Hz layer, absolute sleep, reserve, copied slot. The [R32 replacement](#lab-clear-abba) stayed on. A retained the ordinary depth-only clear. B repeated the [known zero](#lab-z-proof) on the paired stencil plane. No comparison reader. 72 quick, 756/759 extended with three private skips and native checks passed.
+
+**Cost.** 12,228 paired clears. 22 complete 255-Present blocks after the initial boundary. Exclude transition blocks 1 and 2, with 0 and 252 eligible frames. Of 100 windows, 62 had both display and meter endpoints inside a phase with 150 ms clearance. Across the four complete A–B–B–A groups, 1,223 / 1,273 intervals, **8.138 → 7.765 estimated GPU Mcycles per display (−4.58%)**, 25.395 → 25.392 active ms, 320.46 → 305.83 MHz. Each group favored B (−4.49%, −2.39%, −6.28%, −4.39%). Same schedule on six fixed controls 25–28 and 30–31 gave −2.43% to +2.50%. Process CPU 52.02 → 52.54 ms. Draws −0.50%, constants +2.86%. Independent check gave −1.63% GPU while moving with 8.33% more draws, −4.39% in the stopped group. **Only 546 m in 190 s**, much slower traffic than the other drives. No estimate of energy savings or thermal equilibrium.
+
+**Stalls.** 5,099 intervals in 170 s, 29.992 FPS, p99 37.50 ms, two layer replacements. All three gaps over 49.9 ms occurred in B, well away from switches. The six displays around each real or sham switch stayed within 41.67 ms.
+
+* Block 6, 108.15 ms. Direct reclaim on dxvk-cs overlapped by 59.69 ms. Queue 2,486 had no display. For 2,487, Queue +65.62, Acquire +104.25 ms. In blocks 5–20 direct reclaim totaled 23.95 / 74.15 ms. Allocation timing also favored A on fixed controls. Keep the failure, do not infer a cause from phase alone.
+* Block 14, 149.68 ms. Render waited 112.85 ms for Main. Main's 126.61 ms episode included two 50 ms timeouts and wakes from worker 2017 after 11.83 and 14.40 ms. Ten worker sleeps overlapped the episode by 98.97 ms. No switch stacks or [caller witness](#lab-nav-witness) in this build. The lock remains unconfirmed.
+* Block 19, 50.00 ms while stationary. Render consumed 23.80 ms of CPU and spent 8.41 ms runnable. Acquire +38.94 ms. No direct reclaim.
+
+Live SKIN 33.6 → 40.2 °C, status 1. Audio count stayed at one. No failed or skipped Presents. Exit, settings, slot, original trial, old Lab and reference 150 verified. Retain the paired clear as a separate test option. Check sustained delivery, CPU, pressure and both causes of long gaps on the integrated candidate.
+
+<a id="lab-size-lookup"></a>
+## 30 December 2026 · Resolve the Android size callback once
+
+Revisited the [profiled drive](#lab-mix-cpu) on the host. Verified the recorded APK, the packaged DXVK library and the unstripped input. Its entire executable text matched the packaged text. **224 of 66,832** CPU samples had a linker leaf and a `dlsym` stack through the SDL2 window-size query under Present. 212 still showed the WSI helper. Even deleting all 224 amounts to roughly 0.18 ms of Render CPU per display under proportional sampling. Other linker samples include thread-local storage. Keep those separate.
+
+[Android's loader](https://android.googlesource.com/platform/bionic/+/refs/heads/main/linker/dlfcn.cpp#167) takes its shared lock during lookup. Use the process-lifetime callback pattern already used for [window ownership](../tools/android/apply_dxvk_android_patch.py), with a retry after missing exports. `e370144` retains live size calls, generation checks and the native reference on each call. No cached window or dimensions.
+
+Mac TSan, eight callers after one missing export and one recovery. Control and candidate both called the size function 80,009 times with changing results. Lookups 80,010 → 2. Checked clean and previously patched DXVK sources, the rotation case and reapplying the patch. NDK ARM64 DXVK build, 74 quick, 761/764 extended with three private skips and native checks passed. No phone result on this revision yet.
+
+<a id="lab-z-proof"></a>
+## 30 December 2026 · Compare paired clears through the fourth cascade
+
+Fold8 USB Lab `r3zread01`, `e6ea57f`, APK SHA-256 `2d5a9d367e863383b4b4beafb71ad3945cd38fcaeda54cf720f6e7ef3c97aab5`, [same setup](#lab-z-known). Only the private comparison read of a known 2048² single-level INTZ surface can consume the initial full dirty box. Read-only, full image, no other mapping. Leave guest maps and unknown accesses on the original path. The earlier failed replay remains part of the evidence. Host checks 72 quick, 755/758 extended with three private skips and native checks.
+
+On parked frames **1,817 and 1,818**, four confirmed pairs on the same color and depth targets per frame. Each processed 242, 301, 532 and 666 geometry draws. Original and optimized R32F, depth and stencil matched bit for bit after geometry on all eight passes, as did the four atlas stripes at the end of both frames. Nine read-only initializations witnessed including the eight temporary controls. Live SKIN 34.6 → 37.7 °C, status 0. Exit, settings, copied slot, trial, old Lab and reference 150 unchanged. These two stationary frames establish no performance or motion result. For cost, alternate the paired stencil clear alone with R32 on throughout and all comparison readers removed.
+
+<a id="lab-nav-witness"></a>
+## 30 December 2026 · Identify the navigation lock at the time Main waits
+
+Fold8 USB Lab, `0c03c1d` on [the integrated candidate](#lab-joint-hit) with Performance `ac2bc78` and Runtime `57d9b42`, APK SHA-256 `7ec8a2dd9b6ae332e7ff4b65cc259bae6716598361e5cf7525a4f94e3879555b`. Main IV, High, Clip Capture off, PS12, R32, Turnip, 60 Hz layer, sleep, reserve, copied slot. Retain the longest 16 real waits at exit. Only interrupt the [navigation delay](#lab-nav-signal) during contention on `02048FA4`. Keep both locks, cancellation and search. No change to generic Win32 waits. Native checks, TSan and ASan/UBSan on the host, 72 quick, 757/760 extended with three private skips. Each 190 s drive includes a 170 s sample, scheduler, switch stacks for Main and 2017, SurfaceFlinger and GPU clocks.
+
+* A `r3trace30`, off. Live SKIN 34.3 → 40.3 °C, status 1. 1,133 m. 103 search delays, one contention. At +69.126 s Main waited **0.112 ms** for the first lock from `015B3E79` in the grid load. No overlapping search delay. Nearby displays 33.33 ms. Of 5,101 intervals, p99 37.50 ms, one 50 ms interval at display index 4,288, far from that wait. Request +27.28, Queue +25.92, ready +37.03, latch +42.31 ms from the prior display. Next 16.67 ms. Command-thread direct reclaim peak 1.04 ms.
+* B `r3trace31`, on. Live SKIN 32.0 → 40.2 °C, status 1. 942 m. 72 search delays, one bypass. At +118.259 s, same lock and caller. Worker 2017, one delay, 13.49 µs overlap in a **72.19 µs** Main wait. Switch stack through `015B3E30` and `015B3E60` into EnterCriticalSection, next Present 5,276. Nearby displays 33.33 ms. 5,101 intervals, p99 33.33 ms, maximum 37.50 ms. Command-thread direct reclaim peak 2.32 ms.
+
+Both 30.00 FPS. No skipped, repeated or failed Presents. Audio counts stayed at four and seven respectively. Both exits, copied slots, settings, original trial, old Lab and reference 150 verified. The targeted wake operated on the intended path. Neither run reproduced the long waits on [24](#lab-separate-use) or [27](#lab-high-clear). Different starts and traffic. No causal estimate of avoided stalls or heat. Carry the witness into a useful long drive instead of repeating short drives for a rare event.
+
+<a id="lab-z-known"></a>
+## 30 December 2026 · Preserve known stencil values without a separate depth read
+
+Host check on both pairs of High descents and four earlier 1024² road frames. **12,912 cascade draws, zero with stencil enabled**. The four passes in each frame reuse one depth target. Each starts with a depth-only clear and the atlas draw separates the passes. The graph linked no texture samples to this depth target. It cannot rule out every other reader. Preserve the final depth and stencil.
+
+[DXVK](https://github.com/doitsujin/dxvk/blob/19ed75f/src/dxvk/dxvk_context.cpp#L2345-L2379) already avoids stores when a covering clear is known before the prior render pass ends. It also [combines depth and stencil access](https://github.com/doitsujin/dxvk/blob/19ed75f/src/dxvk/dxvk_context.cpp#L2612-L2631) when separate access is unavailable. In [Turnip](https://chromium.googlesource.com/external/gitlab.freedesktop.org/mesa/mesa/+/f5b314d7e32c9c501700d54cb0204f39627680d0/src/freedreno/vulkan/tu_device.cc#1542), [D24S8 couples both planes](https://chromium.googlesource.com/external/gitlab.freedesktop.org/mesa/mesa/+/f5b314d7e32c9c501700d54cb0204f39627680d0/src/freedreno/vulkan/tu_pass.cc#996). A depth discard alone can still leave a load and a store. Test the load first. On a private single-level, single-sample 2048² INTZ resource initialized to zero, extend the exact full depth clear to repeat the known stencil zero. Retire that knowledge on any stencil operation or unknown access. Leave stock paths alone. No assumption about GMEM selection, compression, physical bytes or speed.
+
+Fold8 USB Lab `r3z2401`, `e9237d5`, SHA-256 `539938f845d10d9bc1d7dcb4f7f05130c170dbf94c5f7834d2441223dba57771`. Main IV, High, Clip Capture off, PS12, R32, Turnip, 60 Hz layer, sleep, reserve and copied slot. The [paired replay](#lab-clear-proof) requires both the depth optimization and the color replacement on the same target. **Incomplete**. Parked frame 1,785, cascade one matched R32F, depth and stencil after 242 geometry draws. The second pass failed the proof and the next frame did not qualify. No atlas result. The first read-only unlock in DXVK can upload the constructor's full dirty box. That write invalidates the lifetime condition. Isolate the private reader before retesting. Keep ordinary guest mappings unchanged. Live SKIN 35.7 → 38.0 °C, status 0. Exit, settings, Lab copy and protected originals verified. 72 quick, 755/758 extended with three private skips and native checks passed.
+
+<a id="lab-clear-abba"></a>
+## 30 December 2026 · Alternate the High fill inside one drive
+
+Fold8 USB Lab `r3trace29`, Performance `faadcbf` on [the High comparison](#lab-high-clear), APK SHA-256 `60bb884da502e1e97951036a5bacfed87f0921545ff9e82d9aeda29ebab8e163`. Main IV, High, Clip Capture off, PS12, Turnip, 60 Hz layer, absolute sleep, reserve, copied slot. A checks coverage and draws. B checks the same coverage and uses the typed clear. Switch only after 255 successful swapchain Presents. This is the earlier trained CPU control. 72 quick, 755/758 extended with three private skips and native checks passed.
+
+After the initial boundary, 22 of 24 blocks were complete. Exclude the two transition blocks with 0 and 205 eligible frames. Of 100 display windows, 80 lay inside a single phase with both display and meter endpoints at least 150 ms from either boundary. Each B block used 1,020 clears. No observed gap over 33.34 ms in the first six displays at the ten real and ten sham switches in the measured interval.
+
+| Subset | A / B intervals | A / B GPU Mcycles per display | A / B active ms | A / B GPU MHz | A / B process CPU ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Contained windows | 2,043 / 2,040 | 8.339 / 7.729 | 25.38 / 25.58 | 328.6 / 302.2 | 55.07 / 55.29 |
+| Four complete A–B–B–A groups | 1,635 / 1,633 | 8.356 / 7.797 | 25.42 / 25.57 | 328.7 / 305.0 | 55.23 / 55.37 |
+
+The four group changes were −10.27%, −8.13%, −5.26% and −2.50%. The pooled estimate is **−6.69%** with 0.3% more draws. The same phase on the four earlier fixed-mode drives gave −1.34% to +2.21%. These groups share one session. Most of the difference comes from clock selection. No direct energy or thermal claim.
+
+* Over those four complete groups (68 s each), direct reclaim on `dxvk-cs` took 3.46 / 13.79 ms. Counts of positive 128 or 256 KiB steps were 50 / 91. The corresponding portions also had more reclaim and more steps on **all four fixed-mode controls**. Route phase confounds the attribution.
+* Full route 941 m. 5,100 intervals at 30.000 FPS, p99 37.50 ms, one over 49.9 ms, none over 66.5 ms. On #5647, inside B, 27.79 ms elapsed from the previous Present return to entry. Queue at +20.58 ms relative to the previous display, Latch +25.27, request +27.08, true Acquire +42.27, display +50.00. The third SurfaceFlinger column reported Queue. No direct reclaim overlap. The next two display intervals were 25 ms each. The same 50 / 25 / 25 rhythm can occur even when the request is on time. This does not identify the fence status in [the sustained run](#lab-joint-heat).
+* SKIN live 35.4 → 40.8 °C, status 1. Audio counter six throughout. Clean exit, settings, copied slot and protected originals verified. Retain the clear in integrated trials. Keep the display phase unchanged. Recheck motion, image and sustained headroom before any default change.
+
+<a id="lab-joint-heat"></a>
+## 30 December 2026 · The combined CPU and shadow changes still reach the heat stop
+
+Fold8 USB Lab `r3joint03`, [same binary as the contact check](#lab-joint-hit), `c095c94`, SHA-256 `8614499de7702c95880a3123e5143348c59d2d7a7acada3846d7a72959684e6c`. Main IV, 2040×1540 High, Clip Capture off, Turnip, 60 Hz layer, PS12, R32F clear, absolute sleep, reserve, separate training, copied save. No readback or Perfetto. The run started at live SKIN 33.7 °C, 35.7 °C at motion. **Stopped at 44.0 °C, status 2.** F10 at about +1,123 s of driving. The 1,123.2 s recording ends before goal 4 on the fourth approach. No completion record. Clean shutdown, unchanged trial copy, original trial, old Lab and reference 150 verified. The early exit skipped the final config export. A separate idle check confirmed the exact High/off settings hash and shutdown sequence.
+
+* **Delivery.** 657 consecutive windows, 33,507 display intervals in 1,116.9 s. 30.000 FPS, p99 37.50 ms, 17 over 49.9 ms (0.51 per 1,000), two over 66.5 ms. All Presents completed. The audio underrun counter stayed at two through 588 samples. The 91.56 and 133.33 ms events near +205 and +213 s preceded the heat limit. At the 14 roughly 50 ms intervals, Present returns were 32.87–34.40 ms apart. Three consecutive displays spanning each event covered 100 ms. Check actual latch and acquisition before changing the display phase.
+* **Work.** 54.14 process CPU ms per display through window 654. Whole GPU estimate 8.116 Mcycles per display, 76.39% active. Process RSS 1,524 → 2,113 MiB, peak 2,114. CPU0–5 ceilings first reached 1,785.6 and 1,555.2 MHz at +271.9 and +795.5 s of driving. The [closest control](#lab-mix-scene) started colder. In 181 moving pairs with similar position, direction, speed, lap, CPU cap and draw/state/constant counts within 5%, GPU 8.561 → 8.145 Mcycles, active time 25.59 → 25.45 ms, Render CPU 12.89 → 12.69 ms. Only seven longer pairs for process CPU, 57.37 → 55.99 ms. No direct energy measurement.
+* **Repeat visits.** Three full descents. Draw medians 4–2 seconds before goal 4 were 2,999 / 3,622 / 4,476 and before goal 6 were 2,860 / 3,427 / 3,630. The first two 4–6 legs matched 57 and 56 motion windows with `r3scene01`. Only 44 matched on the third. The next return to goal 2 spent 45.9 s outside confirmed motion versus 10.9 and 14.1 s in the earlier runs. No independent camera or weather data in this session. Across 58 first/third moving pairs within this run, draws rose 2,811 → 3,605, Render CPU 11.32 → 14.11 ms and GPU 7.85 → 8.88 Mcycles.
+
+Keep the [three-visit increase](#lab-shadow-objects) as the current steady-work target. Compare actual visibility, geometry and preparation per visit. Separate the wait before Present from display-side pacing. This attempt fails sustained acceptance even though the average rate and gap count met their targets.
+
+<a id="lab-joint-hit"></a>
+## 30 December 2026 · Integrated Lab collision with the trained lift and High clear
+
+Fold8 USB Lab `r3joint02`, `c095c94`, SHA-256 `8614499de7702c95880a3123e5143348c59d2d7a7acada3846d7a72959684e6c`. [Separately trained CPU](#lab-separate-use), [recursive drawable cleanup](#lab-link-callers), [High clear](#lab-clear-proof) and inactive campaign probes. IV High, Clip Capture off, Turnip, 60 Hz layer, PS12, sleep, reserve, copied slot. The signed private package passed both dispatch and all six direct caller checks. 72 quick, 757/760 host, three private skips, native checks and CE story and impact probes under ASan/UBSan. `r3joint01` was refused before launch by the 60 s idle check. Last activity matched the prior Lab exit.
+
+**Functional regression check.** One collision against the [previously repeated cue](#lab-mix-impact), no trace or readback. 450 polls, contact once at 263 game ms (previous 262 and 261), separation 4.45 m, closing speed 20.96 m/s, loss 20.74 m/s. Both cars lost 64 health. Seven vehicles observed. 510 intervals, 30.0 FPS, max 41.67 ms, 7.518 estimated GPU Mcycles per display. No change in audio counters during the trial. A single run cannot isolate cost. SKIN 34.3 → 37.8 °C, status 0. Exit chain, settings, slot copy, old Lab, original trial and reference 150 verified.
+
+Next test the full 21-minute loop without readbacks or deep tracing. Look for delivery through 20 minutes, thermal headroom at matched work, stable memory, sound and a clean exit. Preserve the 44 °C early stop for this experiment. Record shorter trials in full.
+
+<a id="lab-clear-proof"></a>
+## 30 December 2026 · Compare shadows and atlas after geometry in two live frames
+
+Fold8 USB Lab `r3proof01`, Graphics `c9a1aa6`, SHA-256 `1d75f8a24c04d929d4f8ad37ae77c0253a152cc771dc86ba91c8a81ad76e078a`. Main IV, High, Clip Capture off, Turnip, 60 Hz layer, PS12, sleep, reserve, copied slot. The [typed clear](#lab-high-clear) runs on the real surface. Replay the original negative fill, geometry and conversion on private targets. No readback before the first caster. Host 72 quick, 754/757 extended with three private skips and native checks passed.
+
+On the stationary daytime street, frames 1825 and 1826 each completed all four cascades, 242 / 301 / 538 / 671 geometry draws. Exactly one clear per pass. **Zero differing R32F, Z24 or stencil values** across the eight non-empty 2048² comparisons. Both 4096×1024 R16F atlases matched exactly, with variation in all four stripes. This checks the downstream result beyond [the initial fill](#lab-high-init) for this view. The extra draws and readbacks invalidate timing comparisons. Verify motion and memory independently. Live SKIN 36.8 → 38.4 °C, status 0. Normal exit, isolated profile restored, user files and reference 150 unchanged.
+
+<a id="lab-shadow-objects"></a>
+## 30 December 2026 · A repeat descent adds ready casters as well as new objects
+
+Fold8 USB Lab `r3caster01`, `0fec85f` on [the two earlier views](#lab-high-cascades), APK `be44889b47fbf84616dd6264b9b87aadb9a4480feed41149f99cd82854214f3f`. Same IV High, Clip Capture off, PS12, Turnip, 60 Hz layer, sleep, reserve, copied slot and stock driving. Targeted command attribution at creation and execution in the two capture windows. 72 quick, 753/756 extended and native checks passed, three private skips.
+
+| View | Goal 6 camera → captured frame | All draws | Shadow geometry, near → far | Draws attributed / geometry |
+| --- | --- | --- | --- | --- |
+| First | 12384 → 12386 | 2826 | 142 / 164 / 302 / 677 | 1026 / 1285 |
+| Return | 21307 → 21309 | 3606 | 201 / 245 / 569 / 1061 | 1643 / 2076 |
+
+Two full captures, no lost events. Camera distance 0.33 m and 0.05°, minute 889, weather 0, FOV 45°. All 21,464 draw counts agreed between profiler and trace. The four initial fills were unchanged. **+791 geometry draws** (+651 in the far pair), +214,724 triangles. Remaining passes net −11. This reproduces the earlier +787. Commands and triangles have different costs. Neither gives GPU duration.
+
+* Of +791, +174 remain unattributed. Of the rest, 118 newly observed keys contributed 794 draws, 29 departing keys removed 267 and the 137 retained keys gained 90. Keys combine pool, index, seven-bit generation, model and a position hash. Wrap or collision is possible. Across the retained keys, 27 changed cascade membership. No change in draw count for an object in a cascade shared between visits, no repeated identical geometry binding and arguments for that object in the same cascade. Captured fade and command alpha were full throughout.
+* **92 of 118** new keys already had a nonzero drawable field at the first snapshot, accounting for 472 of 794 draws. Changed generation or model accounts for 294 draws, previously free slots for 28. No new key had a matching generation and model with a zero drawable field. This is a CPU snapshot near the first view. GPU residency and earlier visibility are unknown. Only 12 new draws linked to a parent observed in an earlier shadow pass.
+* One model (19503 in this process) rose from one to eleven instances, eight draws each in both far cascades, **+160**. Keep the instances. Check the visibility decision before submission and whether identical mesh preparation can be shared. [Binding changes](#lab-batch-bound) still rule out naive multi-draw. No basis to suppress a caster using a zero main-camera mask or presumed LOD duplication.
+
+Planned end after the second capture, startup SKIN 34.3 °C, peak 42.0 °C, status 2. 19,583 intervals in 384 windows, seven >49.9 ms, max 99.84 ms. Captures perturb the run. No speed or sustained claim. Clean exit, settings, Lab copy, original trial, old Lab and reference 150 verified.
+
+<a id="lab-block-return"></a>
+## 30 December 2026 · A 64 MiB change on the same road, with no long display
+
+Host revisit of 29 completed Lab traces with allocation counters, including partial drives. In eight (`r3trace06/10/11/12/13/15/20/28`) the process GPU counter fell by 64 MiB on dxvk-submit between −805 and +397 ms from the first display boundary, then rose by 64 MiB on Render 53.39–83.57 s into the window. All eight increases were near x 1191–1195, y −568…−536, goal 1. The surrounding Present starts were 36.6–50.9 ms apart. The covering display interval and next three never exceeded 37.5 ms. This repeats [the earlier timing caveat](#lab-pool). No evidence to cap block size again.
+
+The [DXVK submission loop](https://github.com/doitsujin/dxvk/blob/19ed75f1c86109b3a4b9dddf1937d12fc32230e3/src/dxvk/dxvk_queue.cpp#L196-L199) invokes [periodic allocator cleanup](https://github.com/doitsujin/dxvk/blob/19ed75f1c86109b3a4b9dddf1937d12fc32230e3/src/dxvk/dxvk_memory.cpp#L1839-L1898), including a 20 s idle policy. Counter changes cannot identify the pool, resource or allocation latency. In [A28](#lab-high-clear) CS was already spending about 35 ms in reclaim in the four seconds before the display sample. Both high and low reclaim totals occur in the eight trials. Use the same process and sham switches to separate the clear from initial memory state.
+
+<a id="lab-link-callers"></a>
+## 30 December 2026 · Check the actual callers of the link pool
+
+Host only. The [self-lock fix](#lab-link-pool) needs all six direct calls and both dispatch entries. [An internal call can bypass --wrap](https://sourceware.org/binutils/docs/ld/Options.html). In a small Android ARM64 test Clang inlined the original in all six same-file builds (O1/O2/O3, native and ThinLTO). Separate compilation reached the wrapper in all six. Core `5fee1cb` now requires external references from the CE callers and the table before linking and the exact hook pair afterwards. Eight private archives passed. Merged, missing and extra imports were rejected in host tests. Use `--lab --entity-links` to try it. Default builds keep original locking.
+
+Two **host builds only** from this commit and the same trained archive. Stock `823f73a7eb9c7f0556eb378c28f11f6cf6ffb86b6868ac3220f12b227b720616`, enabled `939ace0aaebb0ae038aa2be664ab7825666fef737c31b757262edde4e9494fe1`. Rejected mismatched private DXVK recipe, then used the matching dependency tree and verified cached jars. Only the game library changed inside the payload. Checked both dispatch relocations, three callers per wrapper and no direct bypass in the packaged ARM64 text. Runtime ThinLTO on, lifted archive ThinLTO off. 74 quick, 760/763 host, three private skips and native checks passed. Includes `da81586` with [the Roman2 checkpoints](checks/README.md) verified separately with CE handlers under ASan/UBSan. The independent Lab3 device build has its own identity.
+
 <a id="lab-high-clear"></a>
 ## 30 December 2026 · A typed High shadow clear in both road orders
 

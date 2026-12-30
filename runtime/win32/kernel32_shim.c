@@ -4534,23 +4534,153 @@ static inline void cs_check_shutdown(void) {
     }
 }
 
+#ifndef GTA4_CE_NAV_WAKE
+#define GTA4_CE_NAV_WAKE 0
+#endif
+#if GTA4_CE_NAV_WAKE
+/* IV Lab experiment. Let the search continue when Main needs its polygons.
+ * The wait releases only this private mutex. All guest sections stay held. */
+#define CE_NAV_CS 0x02048FA4u
+#define CE_NAV_SECOND 0x020584D0u
+static pthread_mutex_t nav_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_once_t nav_once = PTHREAD_ONCE_INIT;
+static pthread_cond_t nav_cv;
+static enum { NAV_OFF, NAV_TRACE, NAV_WAKE } nav_mode;
+static unsigned nav_blocked, nav_delays, nav_accelerated;
+static void nav_init(void) { init_monotonic_cond(&nav_cv); }
+static uint64_t stream_now_ns(void);
+
+/* A single Main Enter can cross several 50 ms lock retries and search delays.
+ * Keep the longest intervals for stopServices, never log under a guest lock. */
+typedef struct {
+    cs_entry_t *cs;
+    uint64_t start, wait_ns, overlap_ns;
+    uint32_t va, site, worker, delays, bypassed;
+} nav_wait_t;
+static nav_wait_t *nav_main_waiting;
+static nav_wait_t nav_longest[16];
+static unsigned nav_count;
+
+static void nav_save(nav_wait_t *w, CPU *c) {
+    w->wait_ns = stream_now_ns() - w->start;
+    /* CE's Enter wrapper saves ESI. Read its return PC only on the same
+     * guest page as the known argument. Never emit arbitrary stack data. */
+    if ((c->esp & 4095u) <= 4096u - 16u && rd32(c->esp) == 0x00D93FBCu &&
+        rd32(c->esp + 4u) == w->va) {
+        uint32_t pc = rd32(c->esp + 12u);
+        if (pc == 0x015B2640u || pc == 0x015B3C74u || pc == 0x015B3C82u ||
+            pc == 0x015B3E79u || pc == 0x015B3E87u) w->site = pc;
+    }
+    pthread_mutex_lock(&nav_lock);
+    unsigned i = nav_count;
+    if (i < sizeof(nav_longest) / sizeof(nav_longest[0])) ++nav_count;
+    else {
+        i = 0;
+        for (unsigned j = 1; j < nav_count; ++j)
+            if (nav_longest[j].wait_ns < nav_longest[i].wait_ns) i = j;
+    }
+    if (w->wait_ns >= nav_longest[i].wait_ns) nav_longest[i] = *w;
+    pthread_mutex_unlock(&nav_lock);
+}
+
+static int nav_lab_mode(const char *dir) {
+    static const char lab[] = "/com.gta4recomp.fold8.lab/files";
+    static const char usb[] = "/com.gta4recomp.fold8.lab3/files";
+    char name[PATH_MAX];
+    struct stat st;
+    size_t n = dir ? strlen(dir) : 0u;
+    if (n + sizeof("/fold-nav") > sizeof(name) ||
+        ((n < sizeof(lab)-1 || strcmp(dir + n - (sizeof(lab)-1), lab)) &&
+         (n < sizeof(usb)-1 || strcmp(dir + n - (sizeof(usb)-1), usb)))) return NAV_OFF;
+    memcpy(name, dir, n);
+    memcpy(name + n, "/fold-nav", sizeof("/fold-nav"));
+    return !lstat(name, &st) && S_ISREG(st.st_mode) && st.st_uid == getuid() &&
+        st.st_nlink == 1 && st.st_size == 0 ? NAV_WAKE : NAV_TRACE;
+}
+
+static void nav_main_wait(nav_wait_t *waiting) {
+    pthread_mutex_lock(&nav_lock);
+    nav_main_waiting = waiting;
+    if (waiting && nav_mode == NAV_WAKE) pthread_cond_signal(&nav_cv);
+    pthread_mutex_unlock(&nav_lock);
+}
+
+static cs_entry_t *nav_owner(CPU *c) {
+    if (!g_tls_worker_exit_jmpbuf || !g_tls_held_cs || c->esp > UINT32_MAX - 15u ||
+        rd32(c->esp) != 0x00D93EFAu) return NULL;
+    cs_entry_t *cs = g_tls_held_cs;
+    while (cs && __atomic_load_n(&cs->guest_va, __ATOMIC_ACQUIRE) != CE_NAV_CS)
+        cs = cs->next_held;
+    if (!cs || rd32(c->esp + 8u) != 0x0174E41Du || rd32(c->esp + 12u) != 10u ||
+        gta4_trilogy_get_episode() != GTA4_EPISODE_IV) return NULL;
+    __atomic_fetch_add(&nav_delays, 1u, __ATOMIC_RELAXED);
+    return cs;
+}
+
+/* Control calls this after its ordinary Sleep. Count only the intersection
+ * with Main's wait, including a delay that was already in progress. */
+static int nav_delay(cs_entry_t *cs, uint64_t start) {
+    struct timespec deadline;
+    if (nav_mode == NAV_WAKE) make_abs_timeout(&deadline, 10u);
+    pthread_mutex_lock(&nav_lock);
+    int rc = nav_mode == NAV_WAKE ? 0 : ETIMEDOUT;
+    while (!rc && (!nav_main_waiting || nav_main_waiting->cs != cs))
+        rc = cond_timedwait_monotonic_abs(&nav_cv, &nav_lock, &deadline);
+    nav_wait_t *w = nav_main_waiting;
+    if (w && w->cs == cs) {
+        w->overlap_ns += stream_now_ns() - (start > w->start ? start : w->start);
+        if (!w->delays) w->worker = g_tls_tid;
+        if (w->worker != g_tls_tid) w->worker = UINT32_MAX;
+        ++w->delays;
+        w->bypassed += !rc;
+    }
+    pthread_mutex_unlock(&nav_lock);
+    if (!rc) __atomic_fetch_add(&nav_accelerated, 1u, __ATOMIC_RELAXED);
+    return !rc || rc == ETIMEDOUT;
+}
+#endif
+
 /* A pair of blocked owners cannot reach Sleep/Wait to observe shutdown.
  * Only the contended path needs a clock. Android's monotonic mutex timeout
  * is available from API 28. The macOS CE probe has no timed pthread lock. */
-static int cs_wait_contended(cs_entry_t *cs) {
+#if GTA4_CE_NAV_WAKE
+GTA4_NOINLINE /* Keep the trace record out of uncontended Enter's frame. */
+#endif
+static int cs_wait_contended(CPU *c, cs_entry_t *cs) {
+#if GTA4_CE_NAV_WAKE
+    uint32_t va = nav_mode && g_tls_main_exit_jmpbuf ?
+        __atomic_load_n(&cs->guest_va, __ATOMIC_ACQUIRE) : 0;
+    const int trace = (va == CE_NAV_CS || va == CE_NAV_SECOND) &&
+                      gta4_trilogy_get_episode() == GTA4_EPISODE_IV;
+    const int nav = trace && va == CE_NAV_CS;
+    nav_wait_t w;
+    if (trace) w = (nav_wait_t){.cs=cs, .va=va, .start=stream_now_ns()};
+    if (nav) __atomic_fetch_add(&nav_blocked, 1u, __ATOMIC_RELAXED);
+#else
+    (void)c;
+#endif
     for (;;) {
         cs_check_shutdown();
+#if GTA4_CE_NAV_WAKE
+        if (nav) nav_main_wait(&w);
+#endif
 #ifdef __ANDROID__
         struct timespec deadline;
         make_abs_timeout(&deadline, 50u);
         int rc = pthread_mutex_timedlock_monotonic_np(&cs->mtx, &deadline);
-        if (rc != ETIMEDOUT) return rc;
+        const int timeout = ETIMEDOUT;
 #else
         struct timespec delay = { 0, 100000L };
         nanosleep(&delay, NULL);
         int rc = pthread_mutex_trylock(&cs->mtx);
-        if (rc != EBUSY) return rc;
+        const int timeout = EBUSY;
 #endif
+#if GTA4_CE_NAV_WAKE
+        /* Withdraw before cs_check_shutdown can unwind Main. */
+        if (nav) nav_main_wait(NULL);
+        if (trace && !rc) nav_save(&w, c);
+#endif
+        if (rc != timeout) return rc;
     }
 }
 
@@ -4596,7 +4726,7 @@ static inline int cs_enter(CPU *c, cs_entry_t *cs, int try_only) {
     if (!cs) return ENOMEM;
     if (GTA4_UNLIKELY(cs->iv_query)) return batch_enter(c, cs, try_only);
     int rc = pthread_mutex_trylock(&cs->mtx);
-    if (!try_only && rc == EBUSY) rc = cs_wait_contended(cs);
+    if (!try_only && rc == EBUSY) rc = cs_wait_contended(c, cs);
     if (!rc) cs_record_entry(cs);
     return rc;
 }
@@ -4992,6 +5122,14 @@ static _Thread_local uint32_t g_stream_sleep_sp;
 
 void gta4_stream_wait_configure(int enabled, int trace) {
     /* Called before launching guest threads. */
+#if GTA4_CE_NAV_WAKE
+    nav_mode = trace ? nav_lab_mode(getenv("GTA4_FOLD_FILES")) : NAV_OFF;
+    if (nav_mode == NAV_WAKE) pthread_once(&nav_once, nav_init);
+    nav_main_waiting = NULL;
+    nav_count = 0;
+    memset(nav_longest, 0, sizeof(nav_longest));
+    nav_blocked = nav_delays = nav_accelerated = 0u;
+#endif
     g_stream_enabled = enabled;
     g_stream_trace = trace;
     g_stream_timeout_cpu = NULL;
@@ -4999,6 +5137,23 @@ void gta4_stream_wait_configure(int enabled, int trace) {
 }
 
 void gta4_stream_wait_get_stats(gta4_stream_wait_stats_t *out) {
+#if GTA4_CE_NAV_WAKE
+    if (nav_mode) {
+        fprintf(stderr, "[FoldNav] active=%d blocked=%u delays=%u bypassed=%u\n", nav_mode == NAV_WAKE,
+                __atomic_load_n(&nav_blocked, __ATOMIC_RELAXED),
+                __atomic_load_n(&nav_delays, __ATOMIC_RELAXED),
+                __atomic_load_n(&nav_accelerated, __ATOMIC_RELAXED));
+        pthread_mutex_lock(&nav_lock);
+        for (unsigned i = 0; i < nav_count; ++i) {
+            const nav_wait_t *w = &nav_longest[i];
+            fprintf(stderr, "[FoldNavWait] start_ns=%llu wait_ns=%llu cs=%08x site=%08x "
+                    "worker=%u delays=%u bypassed=%u overlap_ns=%llu\n",
+                    (unsigned long long)w->start, (unsigned long long)w->wait_ns, w->va, w->site,
+                    w->worker, w->delays, w->bypassed, (unsigned long long)w->overlap_ns);
+        }
+        pthread_mutex_unlock(&nav_lock);
+    }
+#endif
 #define STREAM_READ(field) out->field = __atomic_load_n(&g_stream_stats.field, __ATOMIC_RELAXED)
     STREAM_READ(waits);
     STREAM_READ(timeouts);
@@ -5139,6 +5294,11 @@ static void k32_Sleep(CPU *c) {
         nanosleep(&ts, NULL);
     } else if (ms != 0xFFFFFFFFu) {
         uint32_t rem = ms;
+#if defined(GTA4_FOLD8_CE) && GTA4_CE_NAV_WAKE
+        cs_entry_t *nav = nav_mode && ms == 10u ? nav_owner(c) : NULL;
+        uint64_t began = nav ? stream_now_ns() : 0;
+        if (nav && nav_mode == NAV_WAKE && nav_delay(nav, began)) rem = 0;
+#endif
         while (rem > 0u) {
             if (gta4_win32_is_shutting_down()) gta4_win32_maybe_unwind_worker();
             uint32_t slice = (rem > 50u) ? 50u : rem;
@@ -5146,6 +5306,9 @@ static void k32_Sleep(CPU *c) {
             nanosleep(&ts, NULL);
             rem -= slice;
         }
+#if defined(GTA4_FOLD8_CE) && GTA4_CE_NAV_WAKE
+        if (nav && nav_mode == NAV_TRACE) nav_delay(nav, began);
+#endif
     }
     if (gta4_win32_is_shutting_down()) gta4_win32_maybe_unwind_worker();
 #ifdef GTA4_FOLD8_CE
