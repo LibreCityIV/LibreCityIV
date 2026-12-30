@@ -1,5 +1,5 @@
 #pragma once
-/* back2 evidence only. self2 also checks occupants of the existing rear probe.
+/* back2 evidence only. self2 and stop2 also check the existing rear probe.
  * The observers make no script calls, guest writes, result or CSV changes.
  * Bits 1/2 = taxi/Willard, 4/8 = player/Roman, 16/32 = the two people
  * observed at LOOKOUT. valid checks pool identity independently of survival.
@@ -161,7 +161,7 @@ static int fold_area_owner(uint32_t v, uint32_t matrix, uint32_t driver) {
 static int fold_cab_space(struct fold_drive_call *d, uint64_t now, uint32_t v,
                           uint32_t matrix, float x, float y) {
     struct fold_drive_state *s=&fd_state;
-    if (s->story!=STORY_SELF) return fold_drive_vacant(d,x,y,s->pos[2],1.f,1.f);
+    if (!fold_story_self()) return fold_drive_vacant(d,x,y,s->pos[2],1.f,1.f);
     uint32_t driver=rd32(v+0xf50);
     if (fold_area.cpu || !fold_trip.busy || d->failed || !fold_area_owner(v,matrix,driver) ||
         gta4_dispatch_lookup(GVA(0x015276E0u))!=fold_area_visit) return 0;
