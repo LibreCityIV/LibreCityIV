@@ -111,6 +111,7 @@ int main(int argc, char **argv) try {
         {"full",  472780, 0x1f5b791d24ee1556ull},
         {"contact", 473080, 0xb9ad48ffa047016dull},
         {"early-cover", 473082, 0x25f3d608f176ff4dull},
+        {"hook-blend", 473317, 0x41157e00a0d0a509ull},
     };
     auto *selected = &rules[0];
     if (trial) {
@@ -211,8 +212,8 @@ int main(int argc, char **argv) try {
             if (place && !strcmp(place, "rain")) {
                 const char *value = getenv("GTA4_MAC_CITY_MODE");
                 if (!trial || !getenv("GTA4_MAC_STREET") || !value || !*value ||
-                    strlen(value)>2 || strspn(value,"0123456789")!=strlen(value) ||
-                    (rain=unsigned(atoi(value)))>63) return -1;
+                    strlen(value)>3 || strspn(value,"0123456789")!=strlen(value) ||
+                    (rain=unsigned(atoi(value)))>127 || ((rain&64) && !(rain&8))) return -1;
             }
             gta4_street_gust_start(!!(rain & 1));
             gta4_wheel_spray_start(!!(rain & 2));

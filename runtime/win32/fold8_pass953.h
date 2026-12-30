@@ -694,8 +694,14 @@ static void fold_pass953_step(struct fold_drive_call *d, uint64_t now, const flo
         p=stand;
         hour=21;
     }
+    int shelter=pass953.actors && route && !strcmp(route,"shelter") &&
+                getenv("GTA4_MAC_DUEL") && getenv("GTA4_MAC_STREET");
+    if (shelter) {
+        shelter_stand(stand,!strcmp(getenv("GTA4_MAC_STREET"),"across"));
+        p=stand;
+    }
     if (getenv("GTA4_MAC_SUNSET")) {
-        if (!pass953.actors || !route || (strcmp(route,"stride") && strcmp(route,"sign")) ||
+        if (!pass953.actors || !route || (strcmp(route,"stride") && strcmp(route,"sign") && !shelter) ||
             !getenv("GTA4_MAC_DUEL") || !getenv("GTA4_MAC_STREET") ||
             strcmp(getenv("GTA4_MAC_SUNSET"),"1")) {fold_drive_fail("sunset");return;}
         hour=17;
@@ -773,6 +779,9 @@ static void fold_pass953_step(struct fold_drive_call *d, uint64_t now, const flo
         fold_drive_position(d,0);
         if (s->error || fold_drive_distance(s->pos,home)>6.f) {fold_drive_fail("moved");return;}
         if (!fold_drive_vacant(d,stand[0],stand[1],stand[2]-.9f,.6f,.6f)) return;
+#ifdef GTA4_MAC_CITY
+        if (shelter && !shelter_visit(d)) {fold_drive_fail("shelter-visit");return;}
+#endif
         FD(SET_CHAR_COORDINATES_NO_OFFSET,ped,FD_F(stand[0]),FD_F(stand[1]),FD_F(stand[2]));
         FD(SET_CHAR_HEADING,ped,FD_F(45.f)); FD(SET_CAM_BEHIND_PED,ped);
         s->stage=FD_WALK; s->next=now+400; s->deadline=now+9000; return;
@@ -789,6 +798,7 @@ static void fold_pass953_step(struct fold_drive_call *d, uint64_t now, const flo
 #ifdef GTA4_MAC_CITY
             if (duel.across && route && !strcmp(route,"sign")) heading=26.f;
             if (rain) heading=31.f;
+            if (shelter) heading=duel.across ? 90.f : 270.f;
 #endif
             FD(SET_CHAR_HEADING,ped,FD_F(heading));
             FD(SET_CAM_BEHIND_PED,ped);

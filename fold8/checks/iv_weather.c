@@ -156,6 +156,19 @@ static float weather_hour(unsigned hz) {
     return half;
 }
 
+/* A preset change can close the wet pass during a storm. A new light
+ * shower must not recover a brighter reflection from that old pass. */
+static void new_shower(unsigned hz) {
+    gta4_weather_start(GTA4_WET_FADE, 0);
+    assert(reflection(0, 1) == .5f);
+    for (unsigned i = 1; i <= 2*hz; ++i) {
+        float wet = i <= hz ? 0 : .4f * (i-hz) / hz;
+        wr8(0x01EDE041, wet > .1f);
+        assert(reflection(i*1000/hz, wet) == wet*.5f);
+        assert(wet_pass() == (wet > .1f));
+    }
+}
+
 static void rain_grids(void) {
     /* Hold the weather option constant across the two data profiles. */
     gta4_weather_start(0, 1);
@@ -246,6 +259,8 @@ int main(void) {
     float slow = weather_hour(30), fast = weather_hour(60);
     printf("clearing at 60 s: IV .25 fade 30 Hz %.6f 60 Hz %.6f\n", slow, fast);
     assert(slow > .30f && slow < .31f && fabsf(slow-fast) < .0001f);
+    new_shower(30);
+    new_shower(60);
     rain_grids();
     free(g_gta4_mem_base);
     puts("IV weather: original CE calls, drying, gusts and fallback passed");

@@ -362,6 +362,9 @@ static void fold_drive_step(struct fold_drive_call *d, uint64_t now) {
     }
     if (!fold_trip_player(rd32(GVA(0x019C6F14u)))) { fold_drive_fail("no-player"); return; }
     uint32_t id=FD0(GET_PLAYER_ID);
+#ifdef GTA4_MAC_CITY
+    if (s->pass953 && city.island_cap) shelter_arrival(d,id);
+#endif
     if (!fold_trip_ped(id,&expected) || fold_drive_out(d,FD_GET_PLAYER_CHAR,id)!=expected ||
         (s->ped && s->ped!=expected) || FD0(GET_CURRENT_EPISODE) || FD0(GET_MISSION_FLAG) ||
         FD0(IS_PAUSE_MENU_ACTIVE) || !FD(DOES_CHAR_EXIST,expected) || FD(IS_CHAR_DEAD,expected) ||

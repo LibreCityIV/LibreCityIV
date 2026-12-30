@@ -59,6 +59,12 @@ def registry(image):
         mem[table + 16] = words(table + 0x200, count, table + 0x300)
         mem[table + 0x200] = words(*hashes)
         mem[table + 0x300] = words(*(CLIPS + slot * 0x500 + i * 128 for i in range(count)))
+    # Separate pools for the native animation players and blend nodes.
+    for i, pointer in enumerate((0x1FF9D5C, 0x1FF9D64, 0x1FF9D6C)):
+        pool = POOLS + i * 0x100
+        mem[pointer] = words(pool)
+        mem[pool] = words(POOLS + 0x1000 + i * 0x400, pool + 64, 4, 0x100, 3, 0)
+        mem[pool + 64] = b"\x80" * 4
     return mem
 
 
@@ -91,11 +97,6 @@ def scene(tables, groups, angle, lateral, dive, loaded, gait):
     })
     if not loaded:
         mem[GROUPS + (137 + dive) * 88 + 72] = words(0xFFFFFFFF)
-    for i, pointer in enumerate((0x1FF9D5C, 0x1FF9D64, 0x1FF9D6C)):
-        pool = POOLS + i * 0x100
-        mem[pointer] = words(pool)
-        mem[pool] = words(POOLS + 0x1000 + i * 0x400, pool + 64, 4, 0x100, 3, 0)
-        mem[pool + 64] = b"\x80" * 4
     return dict(case, name=f"task/{angle}/{lateral}/{dive}/{loaded}/{gait}",
                 va=START, ecx=MANAGER, args=[A], out=ARENA)
 

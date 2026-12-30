@@ -196,7 +196,7 @@ def input_hooks(symbols, mode, adaptive):
 
 
 OPPONENTS = {"factory": "M_M_FACTORY_01", "bouncer": "M_Y_BOUNCER_01", "builder": "M_Y_CONSTRUCT_01"}
-CITY_LIMITS = {"stride": 31, "sign": 4, "rain": 63}
+CITY_LIMITS = {"stride": 31, "sign": 4, "rain": 127, "shelter": 0}
 
 
 def city_result(events, street, name, mode, *, hands_on=False, sunset=False):
@@ -231,7 +231,8 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False):
     if hands_on:
         play, = events["city_play"]
         bench.require(play["ms"] == start["ms"] and end.get("commands") == "0" and
-                      not events.get("sign_approach") and not events.get("duel_key"),
+                      not events.get("sign_approach") and not events.get("shelter_walk") and
+                      not events.get("duel_key"),
                       "expected manual movement without scripted inputs")
     else:
         bench.require(not events.get("city_play"), "unexpected player session")
@@ -239,27 +240,94 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False):
     bench.require((name == "stride" and mode) or not moves, "unexpected skin changes")
     summary = dict(elapsed_ms=duration, palettes=moves, sign_contacts=len(events.get("sign_touch", [])),
                    detached=bool(events.get("sign_release")), departed=bool(events.get("sign_departed")))
+    if name == "shelter":
+        entry, = events["shelter_visit"]
+        leave, = events["shelter_leave"]
+        arrival = events.get("shelter_arrival", [])
+        bench.require(entry["active"] == leave["active"] == "0" and
+                      entry["prior"] == leave["restored"] == "4" and len(arrival) <= 17 and
+                      (not arrival or arrival[0]["ms"]-start["ms"] <= 500) and
+                      all(b["ms"]-a["ms"] >= 900 for a,b in zip(arrival,arrival[1:])) and
+                      all(e["stars"] == "6" and e["active"] == "0" and
+                          start["ms"] <= e["ms"] <= end["ms"] for e in arrival),
+                      "incomplete island visit")
+        floor, = events["shelter_floor"]
+        samples = events["shelter_instance"]
+        bench.require(2 <= len(samples) <= 3, "missing bus shelter observations")
+        first, last = samples[0], samples[-1]
+        visits = events.get("shelter_walk", [])
+        steps = [(int(r["t"]),float(r["x"]),float(r["y"])) for r in events["city_pos"]]
+        bench.require(steps and steps[0][0] == 0 and 0 <= duration-steps[-1][0] <= 180 and
+                      all(0 < b[0]-a[0] <= 180 and math.dist(a[1:], b[1:]) <= 1.2
+                          for a,b in zip(steps,steps[1:])), "discontinuous bus shelter walk")
+        start_x, goal_x = ("133.800", "127.800") if street == "across" else ("127.800", "133.800")
+        bench.require(floor["x"] == start_x and floor["y"] == "895.470" and
+                      [r["east"] for r in events["shelter_line"]] == ["0","1"] and
+                      [(r["leg"],r["x"],r["y"]) for r in visits] ==
+                      ([] if hands_on else [("1",goal_x,"895.470"), ("2",start_x,"895.470")]),
+                      "wrong bus shelter route")
+        bench.require(first["ms"] == start["ms"] and last["ms"] == end["ms"] and
+                      all(p["model"] == "d52508a6" for p in samples) and
+                      all(a["ms"] <= b["ms"] for a,b in zip(samples,samples[1:])),
+                      "missing bus shelter observations")
+        # A CDummyObject can become a CObject. Pool keys may never be
+        # compared across the pools, even if they happen to match.
+        pose = all(p["state"] in ("found","dummy") and p["matrix"] == "1" and
+                   p["index"] == first["index"] and
+                   all(abs(float(p[k])-val) < .01 for k,val in
+                       (("x",130.8008),("y",895.4729),("z",13.71104))) and
+                   .99 <= abs(float(p["m10"])) <= 1.001 and
+                   abs(float(first["m10"])-float(p["m10"])) < .01 for p in samples)
+        side = (1 if float(first["m10"]) > 0 else -1) if pose else None
+        same = pose and all(p["state"] == "found" and p["handle"] == first["handle"] for p in samples)
+        summary["shelter_side"] = side if same else None
+        summary["placement_side"] = side
+        physical = [p for p in samples if p["state"] == "found"]
+        contacts = events.get("shelter_contact", [])
+        for r in contacts:
+            bench.require(first["ms"] <= r["ms"] <= last["ms"] and
+                          (r.get("state") in ("unavailable","lost") or
+                           (r["list"] in ("-1","0","1") and r["ref"] in ("-1","0","1") and
+                            any(p["ms"] <= r["ms"] and p["handle"] == r["handle"] for p in physical))),
+                          "invalid bus shelter contact")
+        summary["listed_contact"] = any(r.get("list") == "1" for r in contacts)
     if name == "rain":
         hits = events.get("rain_splash", [])
+        approach = events.get("rain_glance", [])
         passage = events["rain_pass"]
         bench.require(ready["ms"] == start["ms"] < drive["ms"] < end["ms"] and
                       any(drive["ms"] < r["ms"] <= end["ms"] and float(r["speed"]) >= 5
                           for r in passage), "missing moving car")
+        bench.require(len(approach) <= 1 and all(mode & 64 and mode & 8 and
+                      drive["ms"] <= r["ms"] < (hits or [end])[0]["ms"] and
+                      r["free"] in ("0", "1") and r["request"] == r["free"] and
+                      all(math.isfinite(float(r[k])) for k in ("x", "y", "z"))
+                      for r in approach), "bad approach glance")
+        early = bool(approach and approach[0]["request"] == "1")
         bench.require(len(hits) <= 1 and all(drive["ms"] <= r["ms"] < end["ms"] and
                       r["free"] in ("0", "1") and
-                      r["request"] == str(int(bool(mode & 8) and r["free"] == "1"))
+                      r["request"] == str(int(not early and bool(mode & 8) and r["free"] == "1"))
                       for r in hits), "bad look request")
-        summary.update(splash=bool(hits), look_request=bool(hits and hits[0]["request"] == "1"))
+        summary.update(splash=bool(hits), approach_request=early,
+                       look_request=early or bool(hits and hits[0]["request"] == "1"))
     return summary
 
 
-def check_view(events, street, opponent, hold_lock=False, guard_motion=0):
+def check_view(events, street, opponent, hold_lock=False, guard_motion=0, run_in=False):
     """Reject an old host or a camera fallback before comparing the two takes."""
     spawn, = events["duel_spawn"]
     bench.require(spawn.get("hold", "0") == str(int(hold_lock)) and
+                  spawn.get("run_in", "0") == str(int(run_in)) and
                   spawn.get("guard", "0") == str(guard_motion), "wrong street combat options")
     if guard_motion:
         bench.require(events.get("duel_guard"), "no live guard observations")
+        approach = [int(g.get("approach", "0")) for g in events["duel_guard"]]
+        bench.require(all(a in (0, 1) for a in approach) and approach == sorted(approach, reverse=True) and
+                      (guard_motion & 4 or not any(approach)), "unexpected repeated approach")
+    for r in events.get("duel_receive", []):
+        bench.require(guard_motion & 8 and r["changed"] in ("0", "1") and
+                      (r["changed"] == "0" or (r["other"] in ("fb079a68", "12bf2c27") and
+                                               float(r["rate"]) == 16)), "wrong incoming jab")
     if hold_lock and events.get("duel_fall"):
         targets = events.get("duel_target", [])
         bench.require(len(targets) == len(events["duel_fall"]) and
@@ -278,7 +346,8 @@ def check_view(events, street, opponent, hold_lock=False, guard_motion=0):
         bench.require(not views, "unexpected gameplay camera")
 
 
-def player_preview(paths, out, size, street, opponent, guard_motion=0, *, city=None, mode=None, sunset=False):
+def player_preview(paths, out, size, street, opponent, guard_motion=0, *, city=None, mode=None, sunset=False,
+                   run_in=False):
     """Keep SDL input. No video, mix recording or scheduled player actions."""
     env = dict(os.environ, GTA4_MAC_WATCH="1")
     for k in ("GTA4_MAC_FD", "DXVK_CONFIG", "DXVK_CONFIG_FILE", "DXVK_HUD", "DXVK_FILTER_DEVICE_NAME"):
@@ -305,7 +374,7 @@ def player_preview(paths, out, size, street, opponent, guard_motion=0, *, city=N
     if city:
         return dict(status="played", observed=city_result(events, street, city, mode,
                                                          hands_on=True, sunset=sunset))
-    check_view(events, street, opponent, guard_motion=guard_motion)
+    check_view(events, street, opponent, guard_motion=guard_motion, run_in=run_in)
     bench.require(len(events["duel_play"]) == 1 and not events["duel_key"],
                   "expected the player to control the fight")
     return dict(status="played", sampled_presses=len(events["duel_press"]))
@@ -314,7 +383,7 @@ def player_preview(paths, out, size, street, opponent, guard_motion=0, *, city=N
 def run(config, host, out, trial, drill, after_block=False, profile=None, *, adaptive=False,
         street=None, opponent="factory", wave=False, left_only=False, city_mode=None,
         hold_lock=False, guard_motion=0, layer=None, mod_pack=None, watch=None, sunset=False,
-        hands_on=False):
+        hands_on=False, run_in=False):
     bench.require("GTA4_MAC_MANUAL" not in os.environ, "unset GTA4_MAC_MANUAL")
     bench.require(not out.is_symlink(), "use a new directory")
     out = out.resolve()
@@ -332,13 +401,17 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     bench.require(street in (None, "along", "across") and opponent in OPPONENTS,
                   "unknown street take")
     bench.require(drill != "play" or (street and not wave), "use --input play with --street and no --wave")
+    bench.require(not run_in or drill == "play", "use --run-in only with --input play")
     city = drill in CITY_LIMITS
+    bench.require(not (hands_on and drill == "shelter"), "shelter is a scripted map comparison")
     bench.require(not hands_on or (city and street and not wave and not watch),
                   "use --hands-on only on a street without --wave or --watch-member")
-    bench.require(not sunset or drill in ("sign", "stride"), "use --sunset for a dry sign or stride take")
+    bench.require(not sunset or drill in ("sign", "stride", "shelter"), "use --sunset for a dry street")
     bench.require(not hold_lock or (street and drill != "play" and not city),
                   "hold LT only in a scripted street fight")
-    bench.require(not guard_motion or (guard_motion in (1, 2, 3) and street and not city and
+    bench.require(not guard_motion or (guard_motion in range(1,16) and street and not city and
+                  (not guard_motion & 8 or " T _gta4_stride_receive\n" in symbols) and
+                  (not guard_motion & 4 or " T _gta4_stride_approach\n" in symbols) and
                   all(" T ___wrap_"+h+"\n" in symbols for h in CITY) and
                   " T _gta4_stride_guard\n" in symbols), "use a --duel --city host for guard motion")
     if city:
@@ -347,13 +420,15 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
                       and city_mode is not None and 0 <= city_mode <= CITY_LIMITS[drill],
                       "use --street with stock melee and an explicit street mode")
         bench.require(all(" T ___wrap_"+h+"\n" in symbols for h in CITY), "build --duel --city")
+        bench.require(drill != "rain" or not city_mode & 64 or city_mode & 8,
+                      "early glance requires pedestrian reactions")
     else:
         bench.require(city_mode is None, "unexpected street mode")
     bench.require(not any(k in os.environ for k in ("GTA4_MAC_STREET", "GTA4_MAC_WAVE", "GTA4_MAC_MODS",
                                                    "GTA4_MAC_LEFT_ONLY", "GTA4_MAC_DUEL_OPPONENT",
                                                    "GTA4_MAC_CITY", "GTA4_MAC_CITY_MODE",
                                                    "GTA4_MAC_HOLD_LOCK", "GTA4_MAC_GUARD_MOTION",
-                                                   "GTA4_MAC_SUNSET", "FOLD_MOD_WATCH")),
+                                                   "GTA4_MAC_SUNSET", "GTA4_MAC_RUN_IN", "FOLD_MOD_WATCH")),
                   "choose street options on the command line")
     if watch is not None:
         city_mods.watch_name(watch)
@@ -380,7 +455,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     inputs = bench.signature(paths,recipe,None,size)
     inputs.update(mode=mode,dodge=dodge,same_sample=same_sample,drill=drill)
     inputs.update(street=street, opponent=opponent, wave=wave, left_only=left_only)
-    inputs.update(hold_lock=hold_lock, guard_motion=guard_motion)
+    inputs.update(hold_lock=hold_lock, guard_motion=guard_motion, run_in=run_in)
     if layer:
         inputs.update(layer=layer, pack=pack)
     if city:
@@ -405,6 +480,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         environment["GTA4_MAC_HOLD_LOCK"] = "1"
     if guard_motion:
         environment["GTA4_MAC_GUARD_MOTION"] = str(guard_motion)
+    if run_in:
+        environment["GTA4_MAC_RUN_IN"] = "1"
     if city:
         environment.update(GTA4_MAC_CITY=drill, GTA4_MAC_CITY_MODE=str(city_mode))
     if street:
@@ -420,7 +497,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         os.environ.update(environment)
         if drill == "play" or hands_on:
             result = player_preview(paths,out,size,street,opponent,guard_motion,
-                                    city=drill if city else None, mode=city_mode, sunset=sunset)
+                                    city=drill if city else None, mode=city_mode, sunset=sunset, run_in=run_in)
             if layer and result["status"] == "played":
                 meta["opened"] = city_mods.receipt((out/"main.log").read_text(errors="replace"), pack)
             meta.update(result)
@@ -483,21 +560,22 @@ if __name__ == "__main__":
     p.add_argument("--hands-on", action="store_true", help="control the player for a minute in a city scene")
     p.add_argument("--guard", action="store_true")
     p.add_argument("--after-block", action="store_true", help="enable player replies in the action table")
-    p.add_argument("--profile", choices=["stock", *guard.TABLES, "contact", "early-cover"],
+    p.add_argument("--profile", choices=["stock", *guard.TABLES, "contact", "early-cover", "hook-blend"],
                    help="one table, replaces --guard/--after-block")
     p.add_argument("--input", choices=("early", "close", "counter", "read", "read-jab",
                                        "read-right", "reply", "release", "release-y", "feint", "exchange",
                                        "play", *CITY_LIMITS), default="close", help="play gives control to the player in a visible window")
     p.add_argument("--city-mode", type=int, help="stride bits 1 stop, 2 curb, 4 turn, 8 breathing, 16 arms. "
                    "Sign 0 off, 1 fixed, 2 mounted, 3 free, 4 miss. Rain bits 1 gust, 2 spray, 4 wake, "
-                   "8 look, 16 IV wet reflections and contact ripples, 32 tyre plume")
+                   "8 look, 16 IV wet reflections and contact ripples, 32 tyre plume, 64 early look with 8")
     p.add_argument("--street", choices=("along", "across"), help="IV camera and normal targeting at 960 x 540")
     p.add_argument("--opponent", choices=OPPONENTS, default="factory")
     p.add_argument("--wave", action="store_true", help="save the game's OpenAL mix in the private take")
     p.add_argument("--left-only", action="store_true", help="keep stock physics for the right KO B")
     p.add_argument("--hold-lock", action="store_true", help="keep the scripted LT down during the fall")
-    p.add_argument("--guard-motion", type=int, choices=(0, 1, 2, 3), default=0,
-                   help="street guard recoil (1), dodge lean (2), or both (3)")
+    p.add_argument("--run-in", action="store_true", help="start a playable duel 5.2 metres apart")
+    p.add_argument("--guard-motion", type=int, choices=range(16), default=0,
+                   help="street guard recoil (1), dodge lean (2), approach (4), incoming jab (8) or their sum")
     p.add_argument("--adaptive", action="store_true", help="use recent intervals in the Mac reply trial")
     args = p.parse_args()
     try:
@@ -506,7 +584,7 @@ if __name__ == "__main__":
                        street=args.street, opponent=args.opponent, wave=args.wave, left_only=args.left_only,
                        city_mode=args.city_mode, hold_lock=args.hold_lock, guard_motion=args.guard_motion,
                        layer=args.layer, mod_pack=args.mod_pack, watch=args.watch_member, sunset=args.sunset,
-                       hands_on=args.hands_on)
+                       hands_on=args.hands_on, run_in=args.run_in)
         print(json.dumps(observed, indent=2))
     except (OSError, ValueError, RuntimeError, KeyError, TypeError, IndexError, subprocess.SubprocessError) as error:
         p.error(str(error))

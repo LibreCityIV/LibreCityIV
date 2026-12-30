@@ -71,7 +71,8 @@ class Content(unittest.TestCase):
 
     def test_isolated_profile_changes_only_one_digit(self):
         baseline = (b"[FOG]\r\nVolumetricFog=0\r\n[MISC]\r\nSunShafts=0\r\n"
-                    b"AmbientOcclusion= 0\r\nAntialiasing=0\r\n")
+                    b"AmbientOcclusion= 0\r\nAntialiasing=0\r\nToneMapping=1\r\n"
+                    b"[SHADOWS]\r\nShadowFilter=1\r\n")
         generated = set()
         for name in mods.EFFECTS:
             alternate = mods.single_effect(baseline, name)
@@ -83,7 +84,7 @@ class Content(unittest.TestCase):
                     mods.single_effect(bad, name)
             with self.assertRaises(ValueError):
                 mods.select(None, None, "data", "both", None, name)
-        self.assertEqual(len(generated), 5)
+        self.assertEqual(len(generated), len(mods.EFFECTS))
 
     def test_untrusted_marker_and_index(self):
         self.index.write_bytes(self.index.read_bytes()+b"\n")
@@ -130,6 +131,25 @@ class Content(unittest.TestCase):
         setup = "dirt=1 fog=0 shafts=0 AO=0 AA=0"
         actual = log.replace("dirt=1", setup).rstrip()+" volume=0 density=0.005 sky=0 rays=0 aa=0 ao=0\n"
         mods.check_renderer(actual, opened)
+        base = actual.rstrip()+" no_shift=1 bias=8 chss=0\n"
+        mods.check_renderer(base, opened)
+        notone = base.replace("tone=1", "tone=0").replace("no_shift=1", "no_shift=0")
+        sharp = base.replace("softness=3", "softness=1.5").replace("bias=8", "bias=5")
+        chss = sharp.replace("chss=0", "chss=1")
+        for variant, sample in (("notone", notone), ("sharp", sharp), ("chss", chss)):
+            mods.check_renderer(sample, opened, variant)
+            for other in (base, notone, sharp, chss):
+                if sample != other:
+                    with self.assertRaises(ValueError):
+                        mods.check_renderer(other, opened, variant)
+            with self.assertRaises(ValueError):
+                mods.check_renderer(sample, opened)
+            with self.assertRaises(ValueError):
+                mods.check_renderer(sample+base.splitlines()[-1], opened, variant)
+        with self.assertRaises(ValueError):
+            mods.check_renderer(notone.replace("no_shift=0","no_shift=1"), opened, "notone")
+        with self.assertRaises(ValueError):
+            mods.check_renderer(sharp.replace("bias=5","bias=8"), opened, "sharp")
         for mode, cfg, field in (("fxaa","AA=1","aa=121"), ("smaa","AA=2","aa=121"),
                                  ("ao","AO=1","ao=120"), ("sun","shafts=1","rays=121"), ("fog","fog=1","volume=1")):
             requested = actual.replace(cfg[:-1]+"0", cfg)
