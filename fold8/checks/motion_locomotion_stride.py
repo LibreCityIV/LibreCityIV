@@ -13,6 +13,7 @@ from unicorn.x86_const import UC_X86_REG_ECX, UC_X86_REG_EIP, UC_X86_REG_ESP
 import ce_jit
 from ce_cases import RETURN
 from motion_ce import A, B, C, D, DATA, E, F, G, H, I, J, floats, reference, words
+import motion_edge as edge
 import motion_support as legs
 from motion_support import matrix
 
@@ -425,6 +426,31 @@ def check(image, dll, memory, n, bind):
         dll.gta4_stride_sample(PED, 5198, 1)
         draw(False)
         print("support", levels, "extra lateral head travel %.1f mm" % (dx*1000))
+
+    # A finite edge produces an oblique sweep normal before the lower
+    # landing. Stop translating precisely when the foot clears the lip.
+    scene = edge.scene(image)
+    scene[edge.BODIES[0]+16] = matrix(0, 0, -.26)
+    scene[edge.BASE+0xD735BC] = floats(1/30)
+    for rotation, end, side in ((.8, .04, 1), (-.8, .04, -1), (.6, .06, 0)):
+        c, s = math.cos(rotation), math.sin(rotation)
+        scene[edge.BODIES[1]+16] = matrix(-s*.35, .19+c*.35, -.13,
+                                          ((c, s, 0), (-s, c, 0), (0, 0, 1)))
+        history = legs.INITIAL
+        dll.gta4_stride_sample(0, 0, 0)
+        for i in range(-6, 5):
+            y = end-.04*min(i, 0)
+            history, _, _, _ = edge.advance(image, scene, history, y, (0, 1))
+            memory[ik+256:ik+256+len(history)] = history
+            memory[MAT:MAT+64] = matrix(0, y, 0)
+            dll.gta4_stride_sample(PED, 5000+i*33, 2)
+            if i <= 0 or not side:
+                draw(False)
+        result = draw(bool(side))
+        dx = struct.unpack_from("<f", result, 32+48*4+12)[0]
+        if side and not .048 < side*dx < .060:
+            raise ValueError(f"lost support at the edge {rotation}: {dx}")
+        print("stopped at edge", rotation, "rad head %.1f mm" % (dx*1000))
 
     car = DATA+0x20000
     memory[PED+0xB30:PED+0xB34] = words(car)
