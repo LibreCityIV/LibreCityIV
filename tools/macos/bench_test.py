@@ -202,6 +202,25 @@ class BenchTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             duel.city_result(events, "along", "sign", 3)
 
+    def test_ff_emissive_must_have_changed_a_command_during_the_street(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        lines = [
+            "weather gusts=0 reflections=0", "ripple_start enabled=0", "getup_start enabled=0",
+            "street ms=11 camera=game across=0", "city_start ms=55 name=stride mode=0 across=0",
+            "ff_emissive ms=55 changed=0", "ff_emissive ms=15080 changed=75",
+            "city_end ms=15080 t=15025 applied=0 commands=100"]
+        events = scenes.iv_trial.parse("IvTrial: "+s for s in lines)
+        first,last = events["ff_emissive"]
+        report = duel.city_result(events, "along", "stride", 0, ff_emissive=True)
+        self.assertEqual(report["emissive_commands"], 75)
+        with self.assertRaises(ValueError):
+            duel.city_result(events, "along", "stride", 0)
+        for rows in ([], [first], [first,dict(last,changed="0")], [dict(first,ms=0),last],
+                     [first,dict(last,ms=15081)], [dict(first,changed="3"),last]):
+            with self.assertRaises(ValueError):
+                duel.city_result(dict(events,ff_emissive=rows), "along", "stride", 0, ff_emissive=True)
+
     def test_puddle_keeps_the_road_stock_and_checks_the_same_player_step(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
             import duel

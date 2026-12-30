@@ -38,6 +38,28 @@ static struct fold_city {
 #include "fold8_visual_rain.h"
 #include "fold8_visual_hydrant.h"
 #include "fold8_visual_alarm.h"
+#ifdef GTA4_MAC_FF512
+#include "iv_ce_bindings.h"
+#endif
+
+#ifdef FF_EMISSIVE_PHASE
+/* FF 5.1.2 fixes.ixx, renderer material lists 4 and 5. Only change the
+ * queued depth write during this visit. Preserve the depth test, other
+ * passes, high cameras (QUB3D) and the intro. Never edit the materials. */
+static unsigned ff_emissive_enabled, ff_emissive_changes;
+
+unsigned gta4_ff_emissive_depth(unsigned group) {
+    if (!__atomic_load_n(&ff_emissive_enabled,__ATOMIC_ACQUIRE) ||
+        (group!=4 && group!=5)) return 1;
+    uint32_t phase=rd32(GVA(FF_EMISSIVE_PHASE));
+    if (!fold_trip_readable(phase,0x12c)) return 1;
+    float z=rdf32(phase+0x128);
+    if (!isfinite(z) || z>=3000.f ||
+        !strncasecmp((const char *)GTA4_PTR(GVA(FF_EMISSIVE_CUTSCENE)),"intro",6)) return 1;
+    __atomic_fetch_add(&ff_emissive_changes,1,__ATOMIC_RELAXED);
+    return 0;
+}
+#endif
 
 /* Free play never owns a traffic car. The separate short parking visit
  * has exactly one observed Sultan. Neither path clears a wanted level. */
@@ -184,6 +206,9 @@ static void city_throw_replay(uint32_t t, uint32_t ms) {
 }
 
 static void city_release(struct fold_drive_call *d) {
+#ifdef FF_EMISSIVE_PHASE
+    __atomic_store_n(&ff_emissive_enabled,0,__ATOMIC_RELEASE);
+#endif
     if ((city.scene==CITY_SHELTER && city.mode==1) || (city.scene==CITY_DUKES && (city.mode&2))) {
         int started=!!shelter_drips.fx;
         gta4_shelter_drips_release(d);
@@ -393,6 +418,14 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
     if (!city.began) {
         city.began=ms;
         PASS953_LOG("city_start ms=%u name=%s mode=%d across=%d",ms,name,city.mode,duel.across);
+#ifdef FF_EMISSIVE_PHASE
+        if (getenv("GTA4_MAC_FF_EMISSIVE")) {
+            if (strcmp(getenv("GTA4_MAC_FF_EMISSIVE"),"1")) {fold_drive_fail("ff-emissive");return;}
+            __atomic_store_n(&ff_emissive_changes,0,__ATOMIC_RELAXED);
+            __atomic_store_n(&ff_emissive_enabled,1,__ATOMIC_RELEASE);
+            PASS953_LOG("ff_emissive ms=%u changed=0",ms);
+        }
+#endif
         /* Observe the same vehicle-up ray that gates the water effect.
          * rain_release stops the observation at teardown. */
         if (city.scene==CITY_HYDRANT && !city.play) gta4_street_fx_probe(1);
@@ -484,6 +517,11 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
 #ifdef GTA4_MAC_MODS
         gta4_win32_mod_selection_report();
         if (city.scene==CITY_STRIDE) fold_street_watch(ms);
+#endif
+#ifdef FF_EMISSIVE_PHASE
+        if (__atomic_exchange_n(&ff_emissive_enabled,0,__ATOMIC_ACQ_REL))
+            PASS953_LOG("ff_emissive ms=%u changed=%u",ms,
+                        __atomic_load_n(&ff_emissive_changes,__ATOMIC_RELAXED));
 #endif
         PASS953_LOG("city_end ms=%u t=%u applied=%u commands=%u",ms,t,gta4_stride_applied(),city.commands);
         s->complete=1;
