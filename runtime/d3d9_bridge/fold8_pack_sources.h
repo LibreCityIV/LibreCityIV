@@ -18,7 +18,15 @@ template<uint32_t Budget = 96u << 20> class PackSources {
         bool first = false, inLock = false, valid = false;
         std::shared_ptr<uint8_t[]> bytes;
         U capacity() const { return std::min<U>(65536, length / 36); }
+#ifdef GTA4_FOLD_SPAN_PROOF
+        U required() const {
+            if (kind == Kind::Vertex) return capacity() * 12;
+            // Prefix maxima as before, plus unmodified triangle-list indices.
+            return length/6 > UINT32_MAX/8 ? 0 : (length/6)*8;
+        }
+#else
         U required() const { return kind == Kind::Vertex ? capacity() * 12 : (length / 6) * 2; }
+#endif
     };
     std::unordered_map<const void *, Entry> buffers;
     std::unordered_map<U, const void *> handles;
@@ -88,6 +96,9 @@ public:
             for (U i = 0; i < e->capacity(); ++i)
                 std::memcpy(e->bytes.get() + i * 12, p + i * 36, 12);
         } else {
+#ifdef GTA4_FOLD_SPAN_PROOF
+            std::memcpy(e->bytes.get() + (size/6)*2, p, (size/6)*6);
+#endif
             U high = 0;
             for (U i = 0; i < size / 6; ++i) {
                 for (U k = 0; k < 6; k += 2) {
@@ -115,6 +126,9 @@ public:
         uint64_t generation = 0;
         U vertices = 0;
         std::shared_ptr<const uint8_t[]> bytes;
+#ifdef GTA4_FOLD_SPAN_PROOF
+        std::shared_ptr<const uint8_t[]> indices;
+#endif
     };
     Stream resolve(const void *vb, const void *ib, U vertices, U triangles) {
         auto *v = find(vb), *i = find(ib);
@@ -124,7 +138,12 @@ public:
         const U offset = 2 * (triangles - 1);
         const U high = U(i->bytes[offset]) | U(i->bytes[offset+1]) << 8;
         if (high >= vertices) return {};
+#ifdef GTA4_FOLD_SPAN_PROOF
+        return {v->generation, vertices, v->bytes,
+                std::shared_ptr<const uint8_t[]>(i->bytes, i->bytes.get() + (i->length/6)*2)};
+#else
         return {v->generation, vertices, v->bytes};
+#endif
     }
 };
 } // namespace fold_batch

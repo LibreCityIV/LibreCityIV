@@ -2,6 +2,9 @@
 #include <android/log.h>
 
 #include "fold8_pack_stream.h"
+#ifdef GTA4_FOLD_SPAN_PROOF
+#include "fold8_shadow_span.h"
+#endif
 
 namespace fold_batch {
 // Lab-only differential. All real calls, including the first caster, reach
@@ -27,6 +30,53 @@ class PackProof {
     PackStream::Counts beforePass{};
     std::mutex &resources;
     bool convert = false;
+#ifdef GTA4_FOLD_SPAN_PROOF
+    // Compiled only for a dedicated Lab3 pack36 replay. No timing path.
+    struct Work {
+        uint64_t all = 0, eligible = 0, boxTris = 0, skipped = 0, trimmed = 0, outside = 0;
+        UINT known = 0, boxDraws = 0, removed = 0, shorter = 0;
+    } work;
+    UINT frameChanges = 0;
+
+    span::Result spanFor(IDirect3DDevice9 *d, const Draw &q) {
+        if (!q.indexed || q.type != D3DPT_TRIANGLELIST) return {};
+        work.all += q.count;
+        if (q.base || q.min || q.start || !q.vertices || !q.count ||
+            !shadowShaders(d) || !singleStream(d)) return {};
+        D3DVIEWPORT9 vp{};
+        DWORD clip = 0, planes = 0, fill = 0;
+        span::Transform m{};
+        if (FAILED(d->GetViewport(&vp)) || vp.X || vp.Y || vp.Width != 2048 || vp.Height != 2048 ||
+            FAILED(d->GetRenderState(D3DRS_CLIPPING,&clip)) || !clip ||
+            FAILED(d->GetRenderState(D3DRS_CLIPPLANEENABLE,&planes)) || planes ||
+            FAILED(d->GetRenderState(D3DRS_FILLMODE,&fill)) || fill != D3DFILL_SOLID ||
+            FAILED(d->GetVertexShaderConstantF(0,&m.world[0][0],4)) ||
+            FAILED(d->GetVertexShaderConstantF(60,&m.light[0][0],4))) return {};
+        PackSources<>::Stream copy;
+        fold_alpha::positions(d, [&](const fold_alpha::Position &p) {
+            if (p.reasons || p.offset || p.stride != 36 || p.type != D3DDECLTYPE_FLOAT3) return;
+            std::lock_guard lock(resources);
+            copy = stream.sources.resolve(p.vb,p.ib,q.vertices,q.count);
+        });
+        auto r = span::measure(m,copy.bytes.get(),q.vertices,copy.indices.get(),q.count);
+        if (!r.valid) return {};
+        ++work.known;
+        work.eligible += q.count;
+        work.outside += r.outside;
+        if (r.box) {
+            ++work.boxDraws;
+            work.boxTris += q.count;
+        }
+        if (!r.count) {
+            ++work.removed;
+            work.skipped += q.count;
+        } else if (r.count < q.count) {
+            ++work.shorter;
+            work.trimmed += q.count-r.count;
+        }
+        return r;
+    }
+#endif
 
     void discard() {
         while (size) Pair::release(list[--size].block);
@@ -72,6 +122,14 @@ class PackProof {
                     break;
                 }
             }
+#ifdef GTA4_FOLD_SPAN_PROOF
+            const auto part = spanFor(d,q);
+            if (part.valid && !part.count) continue;
+            const auto hr = q.indexed ?
+                d->DrawIndexedPrimitive(q.type, q.base, q.min, q.vertices,
+                    part.valid ? part.first * 3 : q.start, part.valid ? part.count : q.count) :
+                d->DrawPrimitive(q.type, q.start, q.count);
+#else
             if (q.indexed && q.type == D3DPT_TRIANGLELIST && !q.base && !q.min && !q.start &&
                 !stream.bind(d, q.vertices, q.count)) {
                 ok = false;
@@ -80,6 +138,7 @@ class PackProof {
             const auto hr = q.indexed ?
                 d->DrawIndexedPrimitive(q.type, q.base, q.min, q.vertices, q.start, q.count) :
                 d->DrawPrimitive(q.type, q.start, q.count);
+#endif
             ok = SUCCEEDED(hr);
         }
         const bool restored = pair.restore();
@@ -170,6 +229,10 @@ public:
         pair.reset();
         Pair::release(texture);
         if (frame) { Pair::release(atlas); Pair::release(replica); stream.reset(); }
+#ifdef GTA4_FOLD_SPAN_PROOF
+        work = {};
+        if (frame) frameChanges = 0;
+#endif
         draws = chunks = 0;
         convert = false;
     }
@@ -177,6 +240,9 @@ public:
     bool begin(IDirect3DDevice9 *d) {
         pair.dev.p = d;
         d->AddRef();
+#ifdef GTA4_FOLD_SPAN_PROOF
+        work = {};
+#endif
         beforePass = stream.stats;
         if (pair.acquire()) return true;
         reset(false);
@@ -226,6 +292,24 @@ public:
         UINT diff = 0, varied = 0;
         const bool read = d == pair.dev.p && convert && pass <= 4 &&
             reduce(d, pass, diff, varied) && pair.readColor(r) && Pair::compare(pair.depth.p, pair.cloneDepth.p, true, z);
+#ifdef GTA4_FOLD_SPAN_PROOF
+        if (pass == 1) frameChanges = 0;
+        frameChanges += work.removed + work.shorter;
+        const bool same = read && r.varied && z.varied && !r.diff && !r.invalidA && !r.invalidB &&
+                          !z.diff && !z.stencilDiff && !diff && (pass != 4 || varied == 15);
+        const bool match = same && (pass != 4 || frameChanges);
+        std::lock_guard lock(resources);
+        __android_log_print(ANDROID_LOG_INFO, "FoldSpanProof",
+            "frame=%u pass=%u draws=%u known=%u box=%u skip=%u trim=%u"
+            " tris=%llu knownTris=%llu boxTris=%llu skipTris=%llu trimTris=%llu outside=%llu"
+            " read=%d r32=%u z24=%u stencil=%u atlas=%u stripes=%u same=%d changes=%u retained=%u refused=%u",
+            frame,pass,draws,work.known,work.boxDraws,work.removed,work.shorter,
+            (unsigned long long)work.all,(unsigned long long)work.eligible,
+            (unsigned long long)work.boxTris,(unsigned long long)work.skipped,
+            (unsigned long long)work.trimmed,(unsigned long long)work.outside,
+            int(read),r.diff,z.diff,z.stencilDiff,diff,varied,int(same),frameChanges,
+            stream.sources.held(),stream.sources.refused);
+#else
         const auto &a = stream.stats;
         const auto &b = beforePass;
         const bool match = read && a.bound > b.bound && r.varied && z.varied && !r.diff && !r.invalidA && !r.invalidB &&
@@ -240,6 +324,7 @@ public:
             frame, pass, a.candidates-b.candidates, a.stride36-b.stride36, a.bound-b.bound,
             a.vertices-b.vertices, a.triangles-b.triangles, a.made-b.made, a.bytes-b.bytes,
             a.grown-b.grown, stream.sources.held(), stream.sources.peak, stream.sources.refused);
+#endif
         return match;
     }
 };
