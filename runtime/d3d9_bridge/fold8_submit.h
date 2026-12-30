@@ -78,6 +78,10 @@ class Submitter {
     Mode mode = Mode::Off;
     static constexpr uint32_t block = 150, total = 8 * block;
     std::recursive_mutex gate;
+#ifdef GTA4_FOLD_ALPHA
+    fold_alpha::Samples samples;
+    std::atomic<bool> watching{false};
+#endif
     // Outside a pass, backend calls need not hold the gate. Publish the
     // transition together with the number of calls that bypassed it.
     static constexpr uint32_t Gated = 1u << 31;
@@ -210,6 +214,27 @@ class Submitter {
 public:
     std::atomic<bool> active{false}, inside{false}, phaseActive{false};
     std::atomic<uint32_t> postCheckFrame{0};
+#ifdef GTA4_FOLD_ALPHA
+    // The shim notifies Present after its Dispatch has already returned.
+    // Do not allow the trace ordinal to reset during an in-flight sample.
+    std::unique_lock<std::recursive_mutex> observeBoundary(bool resetDevice=false) {
+        if (!watching.load(std::memory_order_acquire)) return {};
+        std::unique_lock lock(gate);
+        if (resetDevice) samples.poll(true);
+        return lock;
+    }
+    template<class F> bool observeDraw(F draw) {
+        if (!watching.load(std::memory_order_acquire)) return false;
+        std::lock_guard lock(gate);
+        if (!watching || recording || !queries.empty() || device) return false;
+        uint32_t expected=1;
+        if (!calls.compare_exchange_strong(expected,Gated|1,std::memory_order_acq_rel))
+            return false;
+        draw(samples);
+        calls.fetch_and(~Gated,std::memory_order_release);
+        return true;
+    }
+#endif
     template<class F> bool comparePost(uint32_t n, F compare) {
         std::lock_guard lock(gate);
         // A replay would change an open occlusion query. Hold the existing
@@ -228,6 +253,16 @@ public:
     public:
         Dispatch(Submitter &s, std::string_view op)
             : owner(s.active.load(std::memory_order_acquire) ? &s : nullptr) {
+#ifdef GTA4_FOLD_ALPHA
+            // Serialize individual calls only on requested capture frames.
+            // A waiting upload must not masquerade as an in-flight setter.
+            // Calls already running when capture starts still count below.
+            if (owner && s.watching.load(std::memory_order_relaxed) && fold_trace::active()) {
+                guard = std::unique_lock(s.gate);
+                s.calls.fetch_add(1, std::memory_order_acq_rel);
+                return;
+            }
+#endif
             if (owner && (s.calls.fetch_add(1, std::memory_order_acq_rel) & Gated))
                 guard = s.before(op);
         }
@@ -241,6 +276,18 @@ public:
         close();
         if (!root || !*root) return;
         const auto path = std::string(root) + "/fold-gpu";
+#ifdef GTA4_FOLD_ALPHA
+        // Reuse Dispatch and query tracking only. No queue, buffer cache,
+        // deferred setter or additional draw in this FoldInputs mode.
+        if (fold_alpha::session.active() && !recorder.active && !fold_trace::writer.probe &&
+            fold_alpha::requested(root,"/fold-alpha-samples") &&
+            access(path.c_str(),F_OK) && access((std::string(root)+"/fold-batch").c_str(),F_OK) &&
+            samples.start((fold_trace::writer.directory+"/alpha-samples.csv").c_str())) {
+            watching=true;
+            active.store(true,std::memory_order_release);
+            return;
+        }
+#endif
         FILE *config = std::fopen(path.c_str(), "r");
         if (!config) return;
         char buf[16]{};
@@ -307,6 +354,10 @@ public:
         // Keep Dispatch taking the gate through the last deferred draw.
         end(false);
         active.store(false, std::memory_order_release);
+#ifdef GTA4_FOLD_ALPHA
+        watching=false;
+        samples.close();
+#endif
         phaseActive.store(false, std::memory_order_release);
         if (phases) std::fclose(phases);
         phases = nullptr;
@@ -334,6 +385,9 @@ public:
         mode = Mode::Off;
     }
     template<class F> void update(F f) {
+#ifdef GTA4_FOLD_ALPHA
+        if (watching.load(std::memory_order_relaxed)) return;
+#endif
         std::lock_guard lock(resources);
         if (active) f(cache);
     }
@@ -354,6 +408,9 @@ public:
         if (!active) return;
         std::lock_guard lock(gate);
         if (!active) return;
+#ifdef GTA4_FOLD_ALPHA
+        if (watching) samples.poll(true);
+#endif
         end(false);
         if (phases && measuring) ++errors;
         if (sample || window) ++errors;
@@ -577,6 +634,9 @@ public:
         if (!active) return;
         std::lock_guard lock(gate);
         if (!active) return;
+#ifdef GTA4_FOLD_ALPHA
+        if (watching) { samples.poll(!called || hr!=D3D_OK); return; }
+#endif
         if (mode == Mode::Post) {
             postCheckFrame.store(n && called && !hr && requested(n) ? n + 1 : 0,
                                  std::memory_order_release);

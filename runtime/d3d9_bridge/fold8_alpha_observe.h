@@ -7,11 +7,11 @@
 #include <string_view>
 
 namespace fold_alpha {
-inline bool requested(const char *files) {
+inline bool requested(const char *files, const char *marker="/fold-alpha") {
     if (!files || !fold_trace::writer.enabled.load() ||
         !std::string_view(files).ends_with("/com.gta4recomp.fold8.lab3/files")) return false;
     struct stat s{};
-    return ::lstat((std::string(files)+"/fold-alpha").c_str(), &s)==0 &&
+    return ::lstat((std::string(files)+marker).c_str(), &s)==0 &&
            S_ISREG(s.st_mode) && s.st_uid==::getuid() && s.st_nlink==1 && s.st_size==0;
 }
 inline bool material(U bytes, uint64_t hash) {

@@ -104,6 +104,7 @@ static_assert(sizeof(D3DGAMMARAMP) == 1536, "D3DGAMMARAMP layout mismatch");
 #include "fold8_trace.h"
 #ifdef GTA4_FOLD_ALPHA
 #include "fold8_alpha_observe.h"
+#include "fold8_alpha_samples.h"
 static_assert(D3DPOOL_SYSTEMMEM==2 && D3DPOOL_DEFAULT==0);
 #endif
 #include "fold8_draw.h"
@@ -169,6 +170,9 @@ extern "C" int gta4_fold_present(uint32_t frame, uint32_t hr, uint32_t draws,
         uint64_t states, uint64_t hits, uint64_t constants) {
     const bool called = frame && fold_presented_frame == frame;
     fold_presented_frame = 0;
+#ifdef GTA4_FOLD_ALPHA
+    auto boundary=fold_batch::gpu.observeBoundary();
+#endif
     fold_trace::writer.presented(frame, hr, {draws, tex, vb, ib, rt, vs, ps, states, hits, constants}, called);
     fold_batch::recorder.present(frame, hr, draws);
     fold_batch::gpu.present(frame, hr, draws, called);
@@ -2105,6 +2109,9 @@ static uint32_t do_hot_recreate_swapchain(IDirect3DDevice9 *dev) {
         D3DPRESENT_PARAMETERS pp = g_last_present_pp;
         pp.hDeviceWindow = resolve_guest_hwnd(g_last_guest_dev_hwnd);
         if (pp.BackBufferWidth > 0u && pp.BackBufferHeight > 0u) {
+#ifdef GTA4_FOLD_ALPHA
+            auto boundary=fold_batch::gpu.observeBoundary(true);
+#endif
             hr = dev_ex->ResetEx(&pp, nullptr);
             if (hr == D3DERR_INVALIDCALL) {
                 /* Default-pool resources can prohibit ResetEx. Let the primary
