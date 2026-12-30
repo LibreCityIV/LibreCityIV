@@ -110,6 +110,7 @@ int main(int argc, char **argv) try {
         {"full-control", 472776, 0x9529dfd3768594c2ull},
         {"full",  472780, 0x1f5b791d24ee1556ull},
         {"contact", 473080, 0xb9ad48ffa047016dull},
+        {"contact-both", 473381, 0x495ce7122bbae8bfull},
         {"early-cover", 473082, 0x25f3d608f176ff4dull},
         {"hook-blend", 473317, 0x41157e00a0d0a509ull},
         {"long-hook", 473078, 0x59a04254cf18c7bfull},
