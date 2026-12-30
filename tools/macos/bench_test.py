@@ -708,11 +708,11 @@ class BenchTest(unittest.TestCase):
                           parked_block=[dict(ms=90,option=option)])
             return duel.parked_result({**events, **changes},start,dict(ms=33100),play,option)
         self.assertEqual(block()["stopped_ms"],14550)
-        pov = [dict(ms=2500,left="1"),dict(ms=4150,left="0")]
-        radio = [dict(ms=t,seated=str(int(1800 <= t <= 26000)),station="5",track="00000000")
+        pov = [dict(ms=3000,left="1"),dict(ms=4650,left="0")]
+        radio = [dict(ms=t,seated=str(int(1800 <= t <= 26000)),station="5" if t>=3000 else "16",track="00000000")
                  for t in range(600,28601,100)]
         cabin = dict(option="cabin", parked_pov=pov, parked_radio=radio)
-        self.assertEqual(block(**cabin)["stations"],[5])
+        self.assertEqual(block(**cabin)["stations"],[5,16])
         for bad in (dict(parked_pov=pov[:1]),dict(parked_radio=radio[1:-1]),dict(option="lights"),
                     dict(parked_radio=radio[:50]+radio[51:]),dict(play=True)):
             with self.assertRaises(ValueError):

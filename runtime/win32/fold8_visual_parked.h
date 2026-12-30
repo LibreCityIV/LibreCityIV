@@ -3,7 +3,7 @@
  * start, gear, steering, braking, animations and camera throughout. */
 static struct parked_route {
     float car[3];
-    uint32_t since, sample, release, pov_release;
+    uint32_t since, sample, release, pov_release, station;
     int step, button, block;
 } parked;
 
@@ -52,6 +52,16 @@ static int parked_visit(struct fold_drive_call *d,uint32_t ms,uint32_t t,int foo
         uint32_t station=fold_drive_native(d,0x0135BC30,NULL,0); /* 4E493AAF */
         uint32_t track=fold_drive_native(d,0x0135BBC0,NULL,0);   /* 18246AC8 */
         if (d->failed) return 0;
+        /* Starting a hold before the station comes on is ignored by IV.
+         * Use one real edge at the first selection after ignition. */
+        if (parked.step==1 && !seated) parked.station=station;
+        if (parked.step==3 && seated && station!=parked.station && parked.station!=UINT32_MAX) {
+            gta4_input_inject_pad_pov(0,27000);
+            parked.station=UINT32_MAX;
+            parked.pov_release=ms+1650;
+            ++city.commands;
+            PASS953_LOG("parked_pov ms=%u left=1",ms);
+        }
         PASS953_LOG("parked_radio ms=%u station=%u track=%08x seated=%d",ms,station,track,seated);
     }
 
@@ -82,13 +92,6 @@ static int parked_visit(struct fold_drive_call *d,uint32_t ms,uint32_t t,int foo
         event="seated"; break;
     case 2:
         if (elapsed<650 || !wheels || !FD(IS_PLAYER_CONTROL_ON,s->id)) break;
-        /* Seating precedes engine start. Hold through the first tune. */
-        if (parked.block==3) {
-            gta4_input_inject_pad_pov(0,27000);
-            parked.pov_release=ms+1650;
-            ++city.commands;
-            PASS953_LOG("parked_pov ms=%u left=1",ms);
-        }
         gta4_input_inject_pad_axis(0,5,.80f);
         ++city.commands;
         event="gas"; break;
