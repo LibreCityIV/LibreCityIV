@@ -11,6 +11,16 @@ The [timed control](#lab-lit-cost) skipped 403,741,100 of 564,081,797 submitted 
 
 Mac ARM64 only. Compared a range test and four-register NEON masks to the original mirror. State, valid and dirty bits and counters matched in 6,000 ASan/UBSan examples including aliases. With about 71% of registers unchanged, four-register calls with scattered changes took 5.40 ns for NEON and 5.31 ns for a range test against 4.25 ns for the original. Sixteen-register calls with whole-range repeats favored NEON at 8.98 vs 14.45 ns. Synthetic inputs do not establish the distribution on the phone. Keep the existing setter until the workload justifies bypassing an entire update or specializing long ranges.
 
+<a id="lab-lookout"></a>
+## 30 December 2026 · IV recognizes a replay skip and reaches the lookout
+
+Fold8 USB Lab, `r3save35`, `d786d43` (Benchmarks through `0564b16`), APK `f8e51d6fe1fbcd74f843ce44b47c9ec5e9a1678354b2cb50e369c749e04d6e5c`. Main IV High, Clip Capture off, PS12, Turnip, 60 Hz layer, reserve and absolute sleep. One disposable copy after the first mission. No physical pad or IVPilot. `back2` tried the whole episode with stock tasks, script observations and discrete pad responses. The host rechecked the [earlier controls](#lab-campaign-control) before arming. 3,202 rows to 341.333 s. Live SKIN at startup 35.0 °C, peak 40.0 °C and status 1.
+
+* Six stock foot targets verified. One A after 1,521 ms of cinematic time. The game acknowledged the skip on the next poll. The 500 ms neutral loading gap spanned 15 Presents. Fresh control before boarding at 93.533 s, down from 216.7 s in the unskipped call trial. The cab drove 722.53 m to 2.27 m from the objective. Roman got out. The phone rang after 58.07 s, both speakers and both lines observed.
+* Same script, one Willard. Tracked the two occupants from 55.46 m away, stopped at 20.44 m, both out on foot. Sent Up. **FAIL warn-no-menu**. The phone script became active and six fresh labels were present, but none identified the expected menu. No blind contact selection or retry. Warning, return, mission completion, new save and reload remain unverified.
+
+Clean guest exit. Staged and final slot sets identical. Template restored, settings, old Lab, original trial and reference 150 unchanged. Check how IV identifies phone screens and selected contacts on the host. Keep this failure and use the earlier confirmed portion for independent checks.
+
 <a id="lab-link-pool"></a>
 ## 30 December 2026 · A reproducible CE self-lock when drawable links run out
 
