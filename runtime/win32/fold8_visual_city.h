@@ -486,8 +486,9 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
 #endif
     }
     const uint32_t t=ms-city.began;
-    if (city.clearing==1 && rd32(GVA(0x01C25848u))==22) {
-        /* Use the game's own blend from the beginning of the hour. */
+    if (city.clearing==1 && rd32(GVA(0x01C25848u))==21 && rd32(GVA(0x01C2584Cu))==59) {
+        /* Queue during normal clock advance, before 013BEABC consumes
+         * the request when the minute blend wraps at the next hour. */
         FD(FORCE_WEATHER,1);
         if (d->failed) return;
         city.clearing=2;
