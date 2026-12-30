@@ -11,6 +11,15 @@ The [timed control](#lab-lit-cost) skipped 403,741,100 of 564,081,797 submitted 
 
 Mac ARM64 only. Compared a range test and four-register NEON masks to the original mirror. State, valid and dirty bits and counters matched in 6,000 ASan/UBSan examples including aliases. With about 71% of registers unchanged, four-register calls with scattered changes took 5.40 ns for NEON and 5.31 ns for a range test against 4.25 ns for the original. Sixteen-register calls with whole-range repeats favored NEON at 8.98 vs 14.45 ns. Synthetic inputs do not establish the distribution on the phone. Keep the existing setter until the workload justifies bypassing an entire update or specializing long ranges.
 
+<a id="lab-joint-hit"></a>
+## 30 December 2026 · Integrated Lab collision with the trained lift and High clear
+
+Fold8 USB Lab `r3joint02`, `c095c94`, SHA-256 `8614499de7702c95880a3123e5143348c59d2d7a7acada3846d7a72959684e6c`. [Separately trained CPU](#lab-separate-use), [recursive drawable cleanup](#lab-link-callers), [High clear](#lab-clear-proof) and inactive campaign probes. IV High, Clip Capture off, Turnip, 60 Hz layer, PS12, sleep, reserve, copied slot. The signed private package passed both dispatch and all six direct caller checks. 72 quick, 757/760 host, three private skips, native checks and CE story and impact probes under ASan/UBSan. `r3joint01` was refused before launch by the 60 s idle check. Last activity matched the prior Lab exit.
+
+**Functional regression check.** One collision against the [previously repeated cue](#lab-mix-impact), no trace or readback. 450 polls, contact once at 263 game ms (previous 262 and 261), separation 4.45 m, closing speed 20.96 m/s, loss 20.74 m/s. Both cars lost 64 health. Seven vehicles observed. 510 intervals, 30.0 FPS, max 41.67 ms, 7.518 estimated GPU Mcycles per display. No change in audio counters during the trial. A single run cannot isolate cost. SKIN 34.3 → 37.8 °C, status 0. Exit chain, settings, slot copy, old Lab, original trial and reference 150 verified.
+
+Next test the full 21-minute loop without readbacks or deep tracing. Look for delivery through 20 minutes, thermal headroom at matched work, stable memory, sound and a clean exit. Preserve the 44 °C early stop for this experiment. Record shorter trials in full.
+
 <a id="lab-clear-proof"></a>
 ## 30 December 2026 · Compare shadows and atlas after geometry in two live frames
 
