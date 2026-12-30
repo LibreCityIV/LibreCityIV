@@ -229,6 +229,11 @@ def check(image, dll, memory, n, bind):
           "head %.1f to %.1f mm" % (1000*min(travel), 1000*max(travel)),
           "run, walk, restart, other actor and off passed")
 
+    def free_arm(raw):
+        for k in (7, 8, 9):
+            row = struct.unpack_from("<12f", raw, 32+48*k)
+            yield [row[i+3]+(.5*row[i+2] if bind else 0) for i in (0, 4, 8)]
+
     # First two starts in city-stride-a1, speeds per 132 ms interval.
     # The log doesn't include gait or foot spacing. Vary them independently.
     for step in (16, 33, 50):
@@ -251,11 +256,7 @@ def check(image, dll, memory, n, bind):
                 if result[:32+48*7] != mem[OUT][:32+48*7] or result[32+48*10:] != mem[OUT][32+48*10:]:
                     raise ValueError("running start changed the trunk, feet or raised arm")
 
-                def joint(k):
-                    row = struct.unpack_from("<12f", result, 32+48*k)
-                    return [row[i+3]+(.5*row[i+2] if bind else 0) for i in (0, 4, 8)]
-
-                a, b, hand = map(joint, (7, 8, 9))
+                a, b, hand = free_arm(result)
                 if (abs(math.dist(a, b)-math.hypot(.25, .10)) > 1e-5 or
                         abs(math.dist(b, hand)-math.hypot(.29, .10)) > 1e-5 or
                         abs(hand[1]-previous) > .00155*step):
@@ -267,6 +268,41 @@ def check(image, dll, memory, n, bind):
     memory[PED+0xB80:PED+0xB84] = words(0)
     memory[WORLD:WORLD+n*64] = mem[WORLD]
     print("first step, mirrored feet, delayed gait, walk, target, raised hand and off passed")
+
+    # The first Jab_Res from idle lifts the right hand while hitting
+    # with the left. Never re-arm on a held jab or on the next press.
+    for flags, lock, speed in ((4, True, 0), (7, True, .2), (3, True, 0),
+                               (4, False, 0), (4, True, 1.)):
+        dll.gta4_stride_guard(0, 0, 0, 0)
+        memory[PED+0x398:PED+0x39C] = words(C)
+        for i in range(-4, 0):
+            memory[MAT:MAT+64] = matrix(0, i*speed*.033, 0)
+            dll.gta4_stride_approach(PED, 1000+i*33, lock)
+            draw(False)
+        for age in (0, 33, 66, 66, 99, 132, 165, 198, 231, 264, 297):
+            feint = flags == 7 and 132 <= age < 231
+            result = 0xE015DF2B if feint else 0 if age == 231 else 0xC43CA0E8
+            dll.gta4_stride_guard(PED, 1000+age, result, flags)
+            active = bool(flags & 4 and lock and speed < .5 and 0 < age < 165 and not feint)
+            if active and age == 33:
+                # Already raised, no elbow correction.
+                memory[WORLD+9*64:WORLD+10*64] = matrix(12.3, 5, 4.35)
+                draw(False)
+                memory[WORLD:WORLD+n*64] = mem[WORLD]
+            raw = draw(active)
+            if not active:
+                continue
+            if raw[:32+48*7] != mem[OUT][:32+48*7] or raw[32+48*10:] != mem[OUT][32+48*10:]:
+                raise ValueError("opening jab changed the striking side, head or feet")
+            a, b, hand = free_arm(raw)
+            wrist = struct.unpack_from("<12f", raw, 32+48*9)
+            if (not -.067 < hand[1] < -.025 or
+                    abs(math.dist(a, b)-math.hypot(.25, .10)) > 1e-5 or
+                    abs(math.dist(b, hand)-math.hypot(.29, .10)) > 1e-5 or
+                    abs(wrist[6])+abs(wrist[9]) > 1e-6):
+                raise ValueError("unexpected offhand travel, length or twist")
+    memory[PED+0x398:PED+0x39C] = words(0)
+    print("opening offhand, lock, movement, repeated tick and second jab passed")
 
     if n != 80 or bind:
         return
