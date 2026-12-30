@@ -851,22 +851,38 @@ extern "C" void gta4_native_rage_wave_accum(CPU *c) {
         Samples gain = {a, delta + a, delta * k1 + a, delta * k2 + a};
         // CE reads all eight inputs before either half is written. Keep the
         // original row stride for a padded tail and for overlapping buffers.
-        for (size_t j = 0; j < count; j += 8) {
-            Samples input[2], output[2];
-            std::memcpy(input, src + j * 4, sizeof(input));
-            std::memcpy(output, dst + j * 4, sizeof(output));
-            for (size_t i = 0; i < 2; ++i) {
+        const auto accumulate = [&](bool fixed) {
+            for (size_t j = 0; j < count; j += 8) {
+                Samples input[2], output[2];
+                std::memcpy(input, src + j * 4, sizeof(input));
+                std::memcpy(output, dst + j * 4, sizeof(output));
+                for (size_t i = 0; i < 2; ++i) {
 #if defined(GTA4_HAVE_SIMD_VEC)
-                output[i] += input[i] * gain;
-                gain += dv;
+                    output[i] += input[i] * gain;
+                    if (!fixed) gain += dv;
 #else
-                for (size_t lane = 0; lane < 4; ++lane)
-                    output[i][lane] += input[i][lane] * gain[lane];
-                for (float &v : gain) v += dv;
+                    for (size_t lane = 0; lane < 4; ++lane)
+                        output[i][lane] += input[i][lane] * gain[lane];
+                    for (float &v : gain) v += dv;
 #endif
-                std::memcpy(dst + j * 4 + i * sizeof(Samples), output + i, sizeof(Samples));
+                    std::memcpy(dst + j * 4 + i * sizeof(Samples), output + i, sizeof(Samples));
+                }
             }
+        };
+#if defined(GTA4_HAVE_SIMD_VEC)
+        // Adding either zero preserves a normal gain. For zero gains both
+        // signs must match in every rounding mode. Keep subnormals on the ramp.
+        uint32_t step_bits, start_bits;
+        std::memcpy(&step_bits, &dv, sizeof(step_bits));
+        std::memcpy(&start_bits, &a, sizeof(start_bits));
+        const Samples flat = {a, a, a, a};
+        if ((step_bits << 1) == 0 && (step_bits == start_bits || std::isnormal(a)) &&
+            !std::memcmp(&gain, &flat, sizeof(gain))) {
+            accumulate(true);
+            continue;
         }
+#endif
+        accumulate(false);
     }
     c->esp += 4u;
 }
