@@ -100,6 +100,8 @@ static int fold_story_marker(int dir, const char *bytes) {
 #if defined(__ANDROID__)
     if (mode == STORY_LINE)
         __android_log_print(ANDROID_LOG_INFO,"FoldDrive","line2 request accepted");
+    if (mode == STORY_SELF)
+        __android_log_print(ANDROID_LOG_INFO,"FoldDrive","self2 request accepted");
 #endif
     return mode;
 }
