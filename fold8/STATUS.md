@@ -4,6 +4,17 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-story-ride"></a>
+## 30 December 2026 · A real Roman2 taxi ride on the combined build
+
+Fold8 USB Lab, IV High, Clip Capture off, PS12, Turnip, 60 Hz, reserve, absolute sleep, fresh process and one disposable copy of the apartment slot. No IVPilot or physical pad. `r3save33` used `5c74c72` (Benchmarks through `e562736` plus the audio, exit and clock changes), SHA-256 `c455f56681da704291482230a22dfe46bc5f7bbee7d82bcce8bc80a9d680252e`. The [withheld approach](#lab-story-depot) and [failed cinematic transition](#lab-story-gap) are on the earlier build.
+
+* All six short IV navigation tasks matched their targets. Sampled path 307.68 m. Reached the east point at 72.700 s. Automatic P1 for the last approach, then neutral from 78.100 s. Script and mission flag confirmed as the first segment advanced 1,044 ms. No mission script launched by Lab.
+* At 205.734 s the single `load-gap` spans 566 ms and 17 Present intervals after two observations of the cut clock at 40,723 ms. The two endpoints and 16 intervening Presents all succeeded with zero draws. Largest interval between starts 34.314 ms. Display content and cadence during the gap are unverified. No position or input inferred. First fresh sample at 206.066 s. Returned control and boarding at 209.366 s. The same mission owned the cab, passenger and destination.
+* IV seated the player and Roman by 214.600 s. The stock driving task took the mission waypoint at 215.500 s. After 62 road samples it reached 20.41 m displacement at 6.43 m/s. All motion samples had active control, one Roman2, the mission flag and neutral stick. **Reached `moved`**, 2,080 rows. No arrival or mission completion credit. Check the passenger leaving at the original marker, then the call, subsequent objectives and a fresh load independently.
+
+Live SKIN 36.0 to 40.2 °C, status 1. Normal exit, identical profile, restored template, old Lab, original trial and reference 150 unchanged. Runtime independently verified all 122 observations from boarding through motion, the mission entities and a clean exit. Integrated the opt-in Lab probes in `1afc54f`, sharing the isolated path check with the impact probe. The Lab package suffix on the phone differs from Core. 72 portable checks, 756 of 759 extended, CE handler tests under ASan and UBSan, and native checks on Mac. Supplied the Vulkan headers from the pinned DXVK tree for all eight capability cases. Two private a5 tests lack their trace. Explicitly pointing the remaining test at the archived rate1 directory failed because the separate layer file is missing. No reconstruction used.
+
 <a id="lab-desc"></a>
 ## 30 December 2026 · Descriptor traffic on the profiled Turnip drive
 
