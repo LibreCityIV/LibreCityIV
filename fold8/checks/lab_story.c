@@ -32,6 +32,8 @@ static enum walk_path path;
 static uint32_t assigned, first;
 static float nav_point[3];
 static unsigned bypasses;
+enum cut_trial { NORMAL, LOAD, ACTIVE, NO_FRAMES, OVERLONG, RESUMED, NEW_OWNER, INPUT, FROZEN };
+static enum cut_trial transition;
 
 #ifdef PROBE_STORY
 #include "../../runtime/core/lifted_registers.h"
@@ -162,6 +164,7 @@ void dispatch(CPU *c,uint32_t va) {
         ++cleared;break;
     case FD_TASK_ENTER_CAR_AS_DRIVER:
         assert(scenario>=RIDE && !entered && flag && instances && !playing);
+        if (transition) assert(transition==LOAD && now_ms-cut_start>=2800);
         assert(rd32(a)==HANDLE && rd32(a+4)==CAB && rd32(a+8)==14500);
         entered=now_ms;wr16(BRAIN+0x2ec,0xc);break;
     case FD_TASK_CAR_DRIVE_TO_COORD_NOT_AGAINST_TRAFFIC:
@@ -327,6 +330,7 @@ static void attempt(enum trial_story mode, const char *result) {
     trial=PARK;
     fold_teleport_reset();
     wr32(0x025454dc,0);
+    wr32(MISSION_THREAD+4,333);
     gta4_input_set_pad_connected(0,0);
     if (mode!=START) gta4_input_set_pad_connected(0,1);
     nav=cleared=frames=hidden=motion=cut_start=nav_done=0;
@@ -342,6 +346,28 @@ static void attempt(enum trial_story mode, const char *result) {
     for (now_ms=300;now_ms<240000 && !fold_trip.done;now_ms+=100) {
         ++frames;
         world();
+        if (transition && cut_start) {
+            unsigned elapsed=now_ms-cut_start;
+            if (elapsed==1700 && transition!=ACTIVE) {
+                cut=1630;
+                wrf32(0x01c25740,cut);
+            }
+            /* Miss a poll interval that straddles the return of
+             * player control. The first fresh poll must be read-only. */
+            unsigned resume=transition==OVERLONG ? 6800 : 2700;
+            if (elapsed>=1800 && elapsed<resume) continue;
+            if (transition==FROZEN && elapsed>=resume) {
+                playing=1;cut=1630;wr32(0x01c2475c,1);wrf32(0x01c25740,cut);
+            }
+            if (elapsed==resume) {
+                if (transition!=NO_FRAMES) frames+=2*((resume-1700)/100);
+                if (transition==NEW_OWNER) wr32(MISSION_THREAD+4,444);
+                if (transition==INPUT) gta4_input_clear_injected();
+                if (transition==RESUMED) {
+                    playing=1;cut=2530;wr32(0x01c2475c,1);wrf32(0x01c25740,cut);
+                }
+            }
+        }
         fold_teleport_poll(&cpu,now_ms);
         assert(!memcmp(&cpu,&original,sizeof(cpu)) && FS_RD32(&cpu,GTA4_TIB_OFF_LAST_ERROR)==88);
         if (mode!=GAP) assert(!rd32(0x025454dc));
@@ -353,7 +379,8 @@ static void attempt(enum trial_story mode, const char *result) {
     else assert(nav==(path==LIMITED ? 6 : path==NO_MORE ? 3 :
                       path==TAKEN || path==UNSAFE || path==PREVIOUS ? 2 :
                       (mode!=PREEXISTING && mode!=NO_PROGRAM)));
-    if (mode>=RIDE) {
+    if (transition>LOAD) assert(!entered && !tasks && !cleared);
+    else if (mode>=RIDE) {
         assert(!!entered==(mode!=FOREIGN && mode!=OTHER_CAR && mode!=ALIEN_CAR));
         assert(!!tasks==(mode==RIDE || mode>=STOPPED));
         assert(cleared==(tasks && mode!=REPLACED && !arrived));
@@ -368,17 +395,21 @@ static void attempt(enum trial_story mode, const char *result) {
     assert(!strncmp(result,line,strlen(result)));
     if (mode>=RIDE) {
         printf("%s trial %d %s",mode>=DROP ? "drop2" : "ride2",mode,line);
-        if (mode==RIDE || mode==DROP) {
+        if ((mode==RIDE && transition<=LOAD) || mode==DROP) {
             f=fopen("fold-drive.csv","r");
-            unsigned n=0,m=0,a=0,left=0;
+            unsigned n=0,m=0,a=0,left=0,gaps=0;
             assert(f && fgets(line,sizeof(line),f));
             while (fgets(line,sizeof(line),f)) {
                 ++n;
+                if (!strncmp(line,"load-gap,",9)) {
+                    assert(strstr(line,",,,,-1,1,1,0,0,0\n"));
+                    ++gaps;
+                }
                 if (!strncmp(line,"moved,",6)) m=n;
                 if (!strncmp(line,"arrive,",7)) a=n;
                 if (!strncmp(line,"onfoot,",7)) left=n;
             }
-            assert(!fclose(f) && m);
+            assert(!fclose(f) && m && gaps==(transition==LOAD));
             if (mode==RIDE) assert(m==n && car[0]==840 && !a && !left);
             else assert(m<a && a<left && left==n && arrived && now_ms-arrived>=3600);
         }
@@ -474,6 +505,15 @@ int main(void) {
     attempt(MOVED_MARK,"FAIL cab-goal-changed\n");
     attempt(STUCK_LATE,"FAIL cab-stalled\n");
     attempt(BAD_MARK,"FAIL cab-goal-state\n");
+    transition=LOAD;attempt(RIDE,"OK Roman2 intro ");
+    transition=ACTIVE;attempt(RIDE,"FAIL story-gap\n");
+    transition=NO_FRAMES;attempt(RIDE,"FAIL story-gap\n");
+    transition=OVERLONG;attempt(RIDE,"FAIL story-gap\n");
+    transition=RESUMED;attempt(RIDE,"FAIL story-gap\n");
+    transition=NEW_OWNER;attempt(RIDE,"FAIL cab-thread\n");
+    transition=INPUT;attempt(RIDE,"FAIL story-pad-change\n");
+    transition=FROZEN;attempt(RIDE,"FAIL story-gap\n");
+    transition=NORMAL;
     attempt(LOST_PROGRAM,"FAIL story-program\n");
     attempt(NO_PROGRAM,"FAIL story-program\n");
 }
