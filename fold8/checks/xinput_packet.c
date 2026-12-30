@@ -56,6 +56,16 @@ int main(void) {
     if (gta4_sdl_pop_pad_events(0, edges, 3, 0) != 2 ||
         edges[0].ofs != 0x3b || edges[0].data != 0x80 ||
         edges[1].ofs != 0x20 || edges[1].data != 4500) return 1;
+    /* Focus loss can precede native pause. Read at the first unlock. */
+    const float neutral[6] = {0};
+    sample = &c;
+    gta4_input_inject_pad_motion(0, neutral, 0, 0, -1);
+    if (sample || c.buttons || c.thumb_lx || c.thumb_ly || c.thumb_rx || c.thumb_ry ||
+        c.left_trigger || c.right_trigger) return 1;
+    gta4_input_set_pad_connected(1, 0);
+    gta4_input_clear_injected();
+    if (gta4_sdl_get_gamepad_count() != 1 || gta4_sdl_get_xinput_state(1, &b) ||
+        !gta4_sdl_get_xinput_state(0, &b) || b.packet_number != c.packet_number + 1) return 1;
     puts("PASS: CE joystick axes, trigger edges and D-pad share one XInput snapshot");
     return 0;
 }

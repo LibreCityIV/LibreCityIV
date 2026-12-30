@@ -3083,13 +3083,17 @@ release:
 /* ============================================================================
  * Process Lifecycle APIs
  * ============================================================================ */
+static void win32_unwind_main(void) {
+    jmp_buf *jb = g_tls_main_exit_jmpbuf;
+    g_tls_main_exit_jmpbuf = NULL;
+    longjmp(*jb, 1);
+}
+
 static void win32_unwind_process(uint32_t code) {
     if (g_tls_main_exit_jmpbuf != NULL) {
         __atomic_store_n(&g_shutting_down, 1, __ATOMIC_SEQ_CST);
         win32_wake_all_waiters();
-        jmp_buf *jb = g_tls_main_exit_jmpbuf;
-        g_tls_main_exit_jmpbuf = NULL;
-        longjmp(*jb, 1);
+        win32_unwind_main();
     }
     /* A guest worker can call ExitProcess after the main guest has
      * returned and unregistered its jump buffer. Never exit the host. */
@@ -5107,7 +5111,16 @@ static void k32_WaitForMultipleObjects(CPU *c) {
 static void k32_Sleep(CPU *c) {
     uint32_t ms = GTA4_ARG(c, 0);
     flush_self_qos_if_pending();
-    if (gta4_win32_is_shutting_down()) gta4_win32_maybe_unwind_worker();
+    if (gta4_win32_is_shutting_down()) {
+#ifdef GTA4_FOLD8_CE
+        /* The startup pump dispatches WM_CLOSE but waits for the splash
+         * worker before checking it. Once shutdown retires that worker,
+         * let Main return to its own guest entry at this retry only. */
+        if (g_tls_main_exit_jmpbuf && rd32(c->esp) == 0x00F2D602u)
+            win32_unwind_main();
+#endif
+        gta4_win32_maybe_unwind_worker();
+    }
 #ifdef GTA4_FOLD8_CE
     int retry = g_stream_timeout_cpu == c && ms == 10u && c->esp == g_stream_sleep_sp &&
         rd32(c->esp) == 0x00D93EFAu && rd32(c->esp + 8u) == 0x016EB35Cu &&

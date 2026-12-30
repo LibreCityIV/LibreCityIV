@@ -71,6 +71,27 @@ static void surfaceLoss() {
     assert(!surface.borrow(&generation) && !surface.wait(0));
     surface.stop(false);
     assert(surface.wait(0) && surface.revoke(0ms, fail) == &b);
+
+    // The launcher resizes the Surface while the guest waits to present.
+    // Replacing it must neither resume the guest nor hold up Stop.
+    for (bool stop : {false, true}) {
+        surface.publish(&a);
+        surface.pause(true);
+        std::atomic<bool> waitingForResume{false};
+        std::thread render([&] {
+            bool ready = surface.beginPresent([&] { waitingForResume = true; return true; });
+            assert(ready == !stop);
+            if (ready) surface.release(&b);
+        });
+        waitFor([&] { return waitingForResume.load(); });
+        assert(surface.revoke(0ms, fail) == &a);
+        surface.publish(&b);
+        assert(!surface.wait(0));
+        if (stop) surface.stop(true);
+        else surface.pause(false);
+        render.join();
+        assert(surface.revoke(0ms, fail) == &b);
+    }
 }
 
 static void suspendMarker() {

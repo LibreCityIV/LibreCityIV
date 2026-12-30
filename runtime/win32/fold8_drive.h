@@ -108,6 +108,11 @@ enum fold_drive_stage {
     FD_LOAD, FD_MODEL, FD_FADE, FD_ROAD, FD_WALK, FD_SETTLE, FD_VISIBLE,
     FD_ENTER, FD_DRIVING
 };
+#if defined(__ANDROID__) || defined(GTA4_TEST_STORY)
+#define FOLD_STORY
+static int fold_story_marker(int dir, const char *bytes);
+static void fold_story_reset(void);
+#endif
 #ifdef GTA4_PASS953
 static void fold_pass953_reset(void);
 static int fold_pass953_open(int dir, uint64_t now);
@@ -117,16 +122,21 @@ static struct fold_drive_state {
     int pass953, complete;
     uint32_t released_car;
 #endif
+    int impact, story;
     int dir, csv, hidden, model_requested, forced, tasked, signal, park, park_gap, rainy;
+    struct { int enabled; uint64_t since; float x,y; } lap;
     enum fold_drive_stage stage;
     uint64_t next, deadline, start, assigned, stopped, last_signal, sample, streaming;
     uint32_t ped, id, car, model, thread_id, frame;
     unsigned stable, goal, retries, observations, duration_ms;
     float pos[3], previous[3], speed, heading, previous_speed, stop_pos[3];
-    const char *error;
+    const char *error, *story_result;
 } fd_state = {.dir=-1, .csv=-1};
 
 static void fold_drive_reset(void) {
+#ifdef FOLD_STORY
+    if (fd_state.story) fold_story_reset();
+#endif
 #ifdef GTA4_PASS953
     fold_pass953_reset();
 #endif
@@ -140,15 +150,16 @@ static void fold_drive_fail(const char *error) {
 }
 static void fold_drive_note(const char *phase, uint64_t now) {
     struct fold_drive_state *s = &fd_state;
-    if (s->park) return; /* The stationary diagnostic has its own observations. */
+    if (s->park || s->story) return; /* Separate observation formats. */
 #if defined(__ANDROID__)
     /* Sample the existing pool counters at the route boundaries only. */
     if (s->start && (strcmp(phase,"start")==0 || strcmp(phase,"done")==0 || strcmp(phase,"fail")==0)) {
         gta4_stream_stats_t pool;
         gta4_stream_get_stats(&pool);
         __android_log_print(ANDROID_LOG_INFO, "FoldDrive",
-            "%s frame=%u stream_bytes=%llu peak_bytes=%llu dontneed_calls=%llu dontneed_bytes=%llu",
-            phase, s->frame, (unsigned long long)pool.alloc_bytes, (unsigned long long)pool.peak_bytes,
+            "%s frame=%u mono_ms=%llu stream_bytes=%llu peak_bytes=%llu dontneed_calls=%llu dontneed_bytes=%llu",
+            phase, s->frame, (unsigned long long)now,
+            (unsigned long long)pool.alloc_bytes, (unsigned long long)pool.peak_bytes,
             (unsigned long long)pool.dontneed_calls, (unsigned long long)pool.dontneed_bytes);
     }
 #endif
@@ -165,6 +176,11 @@ static void fold_drive_finish(uint64_t now) {
     const char *result = "fold-drive.result";
     int dir = fd_state.dir;
     uint32_t first = fd_state.car, second = fd_state.goal;
+    if (fd_state.story) {
+        if (!fd_state.story_result) fold_drive_fail("no-intro");
+        if (fd_state.csv >= 0 && close(fd_state.csv)) fold_drive_fail("csv-close");
+        fd_state.csv = -1;
+    }
     if (fd_state.park) {
         tmp = "fold-park.result.tmp";
         result = "fold-park.result";
@@ -190,6 +206,8 @@ static void fold_drive_finish(uint64_t now) {
     if (f >= 0) {
         char line[160];
         int n = fd_state.error ? snprintf(line, sizeof(line), "FAIL %s\n", fd_state.error)
+              : fd_state.story ? snprintf(line, sizeof(line), "OK Roman2 %s %u\n",
+                                          fd_state.story_result, fd_state.observations)
                                : snprintf(line, sizeof(line), "OK %u %u\n", first, second);
         int ok = n > 0 && n < (int)sizeof(line) && write(f, line, n) == n;
         if (close(f) || !ok || renameat(dir, tmp, dir, result))
@@ -199,9 +217,21 @@ static void fold_drive_finish(uint64_t now) {
     fold_trip.done = 1;
 }
 
+static int fold_drive_lab_files(void) {
+    /* Same internal files directory check as the IV Lab shader probe.
+     * The launcher supplies it only for the base campaign. */
+    const char *path=getenv("GTA4_FOLD_FILES");
+    static const char suffix[]="/com.gta4recomp.fold8.lab/files";
+    size_t n=path ? strlen(path) : 0;
+    return n>=sizeof(suffix)-1 && !strcmp(path+n-(sizeof(suffix)-1),suffix);
+}
+
+static int fold_impact_marker(const char *bytes);
+
 /* Return true only if this invocation took ownership of dir. A stale CSV
  * blocks a new drive until the host collects the previous run. */
 static int fold_drive_open(int dir, uint64_t now) {
+    int impact = 0;
     struct stat st;
     int park = !fstatat(dir, "fold-park", &st, AT_SYMLINK_NOFOLLOW);
     if (park) {
@@ -219,8 +249,8 @@ static int fold_drive_open(int dir, uint64_t now) {
     const char *marker = park ? "fold-park" : "fold-drive";
     if (fstatat(dir, marker, &st, AT_SYMLINK_NOFOLLOW) || !S_ISREG(st.st_mode) ||
         st.st_uid != getuid() || st.st_nlink != 1) return 0;
-    /* Each marker accepts one exact alternative to the empty request.
-     * The host stages these atomically, before the next game tick. */
+    /* The host stages the five-byte alternatives atomically. */
+    int lap = 0, story = 0;
     if (st.st_size) {
         if (st.st_size != 5) return 0;
         int f = openat(dir, marker, O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC);
@@ -229,21 +259,35 @@ static int fold_drive_open(int dir, uint64_t now) {
         char bytes[6];
         int ok = !fstat(f, &opened) && opened.st_dev == st.st_dev &&
                  opened.st_ino == st.st_ino && opened.st_nlink == 1 &&
-                 read(f, bytes, sizeof(bytes)) == 5 && !memcmp(bytes, park ? "rainy" : "21min", 5);
+                 read(f, bytes, sizeof(bytes)) == 5;
         if (close(f) || !ok) return 0;
+        if (park) impact = fold_impact_marker(bytes);
+        else lap = !memcmp(bytes, "lap21", 5);
+#ifdef FOLD_STORY
+        if (!park && !lap) story = fold_story_marker(dir, bytes);
+#endif
+        if (!impact && !lap && !story && memcmp(bytes, park ? "rainy" : "21min", 5)) return 0;
     }
     if (unlinkat(dir, marker, 0)) return 0;
     fd_state.duration_ms = !park && st.st_size ? 1260000 : 190000;
-    fd_state.rainy = park && st.st_size;
+    fd_state.impact = impact;
+    fd_state.story = story;
+    if (impact) fd_state.duration_ms = 15000;
+    fd_state.rainy = park && st.st_size && !impact;
+    fd_state.lap.enabled = lap;
     fd_state.park = park;
     fd_state.dir = dir;
     fd_state.deadline = now + 15000;
-    if (!park) unlinkat(dir, "fold-drive.result", 0);
+    if (!park && !story) unlinkat(dir, "fold-drive.result", 0);
     fd_state.csv = openat(dir, park ? "fold-park.csv" : "fold-drive.csv",
                           O_CREAT|O_EXCL|O_WRONLY|O_NOFOLLOW|O_CLOEXEC, 0600);
-    const char *header = park ?
-        "observed_ns,end_ns,frame,x,y,z,speed,cam_x,cam_y,cam_z,rot_x,rot_y,rot_z,fov,weather,minute,mission,other_vehicle_slots\n" :
+    #define PARK_FIELDS "observed_ns,end_ns,frame,x,y,z,speed,cam_x,cam_y,cam_z,rot_x,rot_y,rot_z,fov,weather,minute,mission,other_vehicle_slots"
+    const char *header = impact ? PARK_FIELDS
+        ",event,game_ms,issued,touch,gap_cm,a_cms,b_cms,hp_a,hp_b,source\n" :
+        park ? PARK_FIELDS "\n" : story ?
+        "phase,elapsed_ms,frame,x,y,z,control,mission,roman2,cut_ms,lx,ly\n" :
         "phase,elapsed_ms,frame,car,goal,x,y,z,speed,heading,signal\n";
+    #undef PARK_FIELDS
     if (fd_state.csv < 0 || write(fd_state.csv, header, strlen(header)) != (ssize_t)strlen(header)) {
         fold_drive_fail("csv-open");
         fold_drive_finish(now);
@@ -346,8 +390,14 @@ static void fold_drive_assign(struct fold_drive_call *d, uint64_t now) {
 #include "fold8_pass953.h"
 #endif
 #include "fold8_park.h"
+#ifdef FOLD_STORY
+#include "fold8_story.h"
+#endif
 static void fold_drive_step(struct fold_drive_call *d, uint64_t now) {
     struct fold_drive_state *s=&fd_state;
+#ifdef FOLD_STORY
+    if (s->story) {fold_story_step(d,now);return;}
+#endif
     const float home[] = {892.438f,-499.805f,19.429f};
     const float x=957.025f, y=-634.25f, z=13.28125f;
     const float door[] = {x-2.25f,y-6.75f,z+1.05f};
@@ -476,6 +526,9 @@ static void fold_drive_step(struct fold_drive_call *d, uint64_t now) {
         s->stage=FD_DRIVING; s->start=s->sample=now; s->deadline=now+s->duration_ms+15000;
         memcpy(s->previous,s->pos,sizeof(s->pos));
         if (s->park) {s->next=now;return;}
+        if (s->lap.enabled) {
+            s->lap.since=now; s->lap.x=s->pos[0]; s->lap.y=s->pos[1];
+        }
         fold_drive_assign(d,now);
         fold_drive_note("start",now);
         s->next=now+240; return;
@@ -512,9 +565,17 @@ static void fold_drive_step(struct fold_drive_call *d, uint64_t now) {
     s->sample=now; s->previous_speed=s->speed; s->next=now+240;
     memcpy(s->previous,s->pos,sizeof(s->pos));
     fold_drive_note("drive",now);
+    /* A retry, cycling lights and spinning wheels cannot reset this clock. */
+    if (s->lap.enabled) {
+        if (now-s->lap.since>78000) {fold_drive_fail("no-travel");return;}
+        if (hypotf(s->pos[0]-s->lap.x,s->pos[1]-s->lap.y)>=23.f) {
+            s->lap.since=now; s->lap.x=s->pos[0]; s->lap.y=s->pos[1];
+        }
+    }
     const float *pt=fold_drive_goals[s->goal];
     if (hypotf(s->pos[0]-pt[0],s->pos[1]-pt[1])<23 && now-s->assigned>1800) {
-        s->goal=(s->goal+1)%(sizeof(fold_drive_goals)/sizeof(fold_drive_goals[0]));
+        if (s->lap.enabled && s->goal==6) s->goal=2;
+        else s->goal=(s->goal+1)%(sizeof(fold_drive_goals)/sizeof(fold_drive_goals[0]));
         s->retries=0;
         fold_drive_assign(d,now);
     } else if (s->stopped && now-s->stopped>3*26000) {
@@ -530,9 +591,13 @@ static void fold_drive_step(struct fold_drive_call *d, uint64_t now) {
 }
 static void fold_drive_release(struct fold_drive_call *d) {
     struct fold_drive_state *s=&fd_state;
+#ifdef FOLD_STORY
+    if (s->story) {fold_story_release(d);return;}
+#endif
 #ifdef GTA4_PASS953
     if (s->pass953) fold_pass953_release(d);
 #endif
+    if (s->start && s->impact) fold_impact_release(d);
     if (s->hidden) FD(DO_SCREEN_FADE_IN_UNHACKED,350);
     int alive=s->car && FD(DOES_VEHICLE_EXIST,s->car);
     if (s->tasked && alive && !FD0(GET_MISSION_FLAG) && FD(DOES_CHAR_EXIST,s->ped) &&
@@ -551,6 +616,14 @@ static void fold_drive_release(struct fold_drive_call *d) {
 
 static void fold_drive_poll(CPU *c, uint64_t now) {
     struct fold_drive_state *s=&fd_state;
+#ifdef FOLD_STORY
+    /* A busy script, repeated frame or lost context can bypass the step. */
+    if (s->story && story.held && now-s->sample>=500) {
+        fold_drive_fail("story-gap");
+        fold_drive_finish(now);
+        return;
+    }
+#endif
     if (now<s->next) return;
     uint32_t frame=gta4_d3d9_get_frame_count();
     if (frame==s->frame && now<s->deadline) return;
@@ -580,6 +653,7 @@ static void fold_drive_poll(CPU *c, uint64_t now) {
     wr32(active,thread);
     fold_drive_step(&call,now);
     int finish=s->error || (s->start && now-s->start>=s->duration_ms);
+    if (s->story) finish=s->error || s->story_result;
 #ifdef GTA4_PASS953
     if (s->pass953) finish=s->error || s->complete;
 #endif

@@ -73,7 +73,7 @@ def sources(mode=True):
         for raw in ("3901", "8501", "0f4519"):  # dead CMP/TEST and CMOVNE
             code = lf.lift_function(bytes.fromhex(raw + " 39c0 c3"), TARGET)
             assert "rd32(" in code
-    if mode == "precise-chain":
+    if mode in lift.lift_inputs.SCALAR_CHAINS:
         # A load of an independent lane may intervene. A use or write of
         # XMM0, a control edge, a call or a width change ends the chain.
         for middle, merged in (("f30f1016", True), ("0f28d0", False), ("0f28c2", False),
@@ -106,6 +106,7 @@ def sources(mode=True):
             ins = ins[-4:] + ins[:-4]
         body = lf.emit_function_ir(va, end, ins, labels, tables)
         assert MARKER in body and "RECOMP_TODO" not in body, body
+        assert ("__builtin_assume_separate_storage(c, _gta4_m);" in body) == (mode == "precise-separate")
         if name == "direct":
             assert "gta4_local_push32(" in body and "gta4_local_pop32(" in body, body
             body, count, *_ = lift.devirtualize_chunk_text(body, {TARGET})
@@ -124,7 +125,7 @@ def sources(mode=True):
         if name == "width":
             assert "gta4_sse_addsd(" in body
         if name == "alias":
-            assert body.count("gta4_sse_nan32") == (3 if mode == "precise-chain" else 0)
+            assert body.count("gta4_sse_nan32") == (3 if mode in lift.lift_inputs.SCALAR_CHAINS else 0)
         generated.append(body)
         harness.extend([f'void L_{va:08X}(CPU *);', f'#define test_{name} L_{va:08X}',
                         f'#define pc_{name} 0x{pc:08X}u'])
@@ -318,3 +319,5 @@ if __name__ == "__main__":
     run("precise")
     run("precise-ordered")
     run("precise-chain")
+    run("precise-separate")
+    run("precise-separate")
