@@ -379,6 +379,45 @@ def check(image, dll, memory, n, bind):
     memory[PED+0x398:PED+0x39C] = words(0)
     print("opening offhand, lock, movement, repeated tick and second jab passed")
 
+    # In guard-e2 and builder-h2 the right arm stays down under LT until
+    # the first action. Keep the elbow fixed, then yield to the real clip.
+    for step in (16, 33, 50):
+        memory[MAT:MAT+64] = matrix(0, 0, 0)
+        for move in (0xC43CA0E8, 0xE015DF2B, 0x320C2C27, 0):
+            dll.gta4_stride_guard(0, 0, 0, 0)
+            memory[PED+0x398:PED+0x39C] = words(C)
+            previous = 0
+            for t in range(0, 800, step):
+                dll.gta4_stride_approach(PED, 1000+t, 1)
+                raw = draw(False if t <= 320 else True if t >= 640 else None)
+                if raw[:32+48*8] != mem[OUT][:32+48*8] or raw[32+48*10:] != mem[OUT][32+48*10:]:
+                    raise ValueError("preparation changed more than the low forearm")
+                _, elbow, wrist = free_arm(raw)
+                if (abs(math.dist(elbow, wrist)-math.hypot(.29, .10)) > 1e-5 or
+                        not -.0001 <= wrist[1]-previous < .0011*step):
+                    raise ValueError("forearm snapped or stretched before lock-on attack")
+                previous = wrist[1]
+            _, _, rest = free_arm(mem[OUT])
+            if not (.14 < wrist[1]-rest[1] < .16 and .10 < wrist[2]-rest[2] < .13):
+                raise ValueError(f"unexpected prepared wrist {wrist}")
+            memory[WORLD+9*64:WORLD+10*64] = matrix(12.3, 5, 4.35)
+            draw(False)
+            memory[WORLD:WORLD+n*64] = mem[WORLD]
+            for age in range(0, 201, step):
+                if move:
+                    dll.gta4_stride_guard(PED, 1000+t+step+age, move, 4)
+                else:
+                    memory[PED+0x398:PED+0x39C] = words(0)
+                    dll.gta4_stride_approach(PED, 1000+t+step+age, 0)
+                result = draw(False if move == 0x320C2C27 or age >= 160 else None)
+                _, _, hand = free_arm(result)
+                if move in (0xC43CA0E8, 0xE015DF2B) and not age and result != raw:
+                    raise ValueError("arm jumped on the zero-weight entry frame")
+                if move != 0x320C2C27 and not -.002*step < hand[1]-previous < .0001:
+                    raise ValueError(f"unexpected offhand release at {age} ms")
+                previous = hand[1]
+    print("prepared forearm, early hit, opening block, jab, release and raised hand passed")
+
     if n != 80 or bind:
         return
     # CDrawPedPropsDC compresses out absent slots. Compare world-space

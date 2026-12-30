@@ -56,8 +56,9 @@ static uint64_t pack(uint32_t skel, int mode, float x, float y) {
 
 /* Fit both tilts in the same atomic word. 8 bits per torso component,
  * 7 per arm component, 2 for the pose limit. With arms enabled the
- * unused driver mode selects the free hand on the opening jab. */
-enum { OFFHAND = NECK };
+ * unused driver mode selects the free hand. That mode has no torso
+ * tilt, so one of those bits can distinguish a prepared forearm. */
+enum { OFFHAND = NECK, READY = 1u << 16 };
 static uint64_t pack_arms(uint32_t skel, int mode, float x, float y, float ax, float ay) {
     float swing = hypotf(ax,ay);
     if ((skel & 3) || !(hypotf(x,y) < .18f && swing < .28f && swing >= .005f))
@@ -67,6 +68,12 @@ static uint64_t pack_arms(uint32_t skel, int mode, float x, float y, float ax, f
          | ((uint32_t)(uint8_t)(int8_t)roundf(y*700) << 16)
          | ((uint32_t)(64+roundf(ax*220)) << 9)
          | ((uint32_t)(64+roundf(ay*220)) << 2) | mode;
+}
+
+static uint64_t ready_arm(uint32_t skel, float fx, float fy, float amount) {
+    if (!(amount > .01f)) return 0;
+    uint64_t value = pack_arms(skel, OFFHAND, 0, 0, fx*amount, fy*amount);
+    return value ? value | READY : 0;
 }
 
 unsigned gta4_stride_applied(void) {
@@ -93,7 +100,7 @@ typedef struct {
     float drive;
     uint32_t level_ms, step_ms;
     float step_x, step_y;
-    float fx, fy, rest;
+    float fx, fy, rest, ready;
     Spring bank;
 } Stride;
 
@@ -301,6 +308,19 @@ static uint64_t advance(Stride *s, Vec delta, uint32_t dt, float length, uint32_
         y += remaining*(s->fy*breath-s->fx*roll);
     }
     int mode = (s->flags & GTA4_STRIDE_TURN) ? TURN : NORMAL;
+    /* With LT held IV can leave both hands by the thighs for seconds.
+     * Ease the free forearm forward only after a deliberate stationary
+     * lock. A short lock or braking into combat keeps the previous entry. */
+    if (s->standing && !s->brace && !s->lean_x && !s->lean_y && (s->fx || s->fy)) {
+        s->ready = fminf(1, s->ready+dt/640.f);
+    } else if (s->ready) {
+        s->ready -= dt/320.f;
+        if (s->ready <= .5f) s->ready = 0;
+    }
+    if (s->ready > .5f && (s->fx || s->fy) && !ax && !ay && fabsf(x)+fabsf(y) < .002f) {
+        float u = 2*s->ready-1;
+        return ready_arm(s->skel, s->fx, s->fy, .24f*u*u*(3-2*u));
+    }
     if (s->flags & GTA4_STRIDE_ARMS) {
         /* At a running start IV leans before the arms pick up the stride.
          * Use actual movement, never start a cycle on the controller edge. */
@@ -613,18 +633,28 @@ void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags) {
         guard.offhand = 0;
         /* The jab starts at zero weight. A visible running stop gets
          * priority over the standing start. Measure it from its last sample. */
-        if (jab && (flags & GTA4_GUARD_ENTRY) && ped && walking.ped == ped && walking.skel &&
+        if ((jab || result == 0xe015df2bu) && (flags & GTA4_GUARD_ENTRY) && ped &&
+                walking.ped == ped && walking.skel &&
                 ms-walking.ms < 100 && range_ok(ped, 0x7b8, GTA4_PROT_READ) &&
                 rd32(ped+0x398) && render_skeleton(ped) == walking.skel) {
             uint64_t last = __atomic_load_n(&published, __ATOMIC_RELAXED);
-            if (walking.brace && ms-walking.stop_ms < 280 &&
+            if (walking.standing && (last >> 32) == (walking.skel | ARMS) &&
+                    (last & (READY | 3u)) == (READY | OFFHAND)) {
+                /* Jab and Block_High_Intro both start at zero weight
+                 * and blend at 8/s. Give way over that same interval. */
+                guard.skel = walking.skel;
+                guard.duration = 125;
+                guard.offhand = READY;
+                guard.x = (((last>>9)&127)-64.f)/220.f;
+                guard.y = (((last>>2)&127)-64.f)/220.f;
+            } else if (jab && walking.brace && ms-walking.stop_ms < 280 &&
                     (last >> 32) == (walking.skel | TURN)) {
                 guard.skel = walking.skel;
                 guard.start = walking.ms;
                 guard.duration = 100;
                 guard.x = (int16_t)(last >> 16)*1e-5f;
                 guard.y = (int16_t)last*1e-5f;
-            } else if (walking.standing && !last && !walking.brace && (walking.fx || walking.fy)) {
+            } else if (jab && walking.standing && !last && !walking.brace && (walking.fx || walking.fy)) {
                 /* An actual first jab from rest. The approach is consumed
                  * below, so neither another jab nor a held input re-arms it. */
                 guard.skel = walking.skel;
@@ -640,7 +670,9 @@ void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags) {
     uint32_t age = ms-guard.start;
     if (guard.skel && age < guard.duration) {
         float t = (float)age/guard.duration;
-        if (guard.offhand) {
+        if (guard.offhand == READY) {
+            value = ready_arm(guard.skel, guard.x, guard.y, 1-t);
+        } else if (guard.offhand) {
             float amount = t*(1-t);
             value = pack_arms(guard.skel, OFFHAND, 0, 0, guard.x*amount, guard.y*amount);
         } else if (jab) value = pack(guard.skel, TURN, guard.x*(1-t), guard.y*(1-t));
@@ -689,6 +721,8 @@ static int palette(uint32_t skel, uint32_t dst, uint64_t value, const uint32_t *
     }
     const int driver = !arms && mode == NECK, launch = arms && mode == ARMS;
     const int offhand = arms && mode == OFFHAND;
+    const int ready = offhand && (value & READY);
+    if (ready) x = y = 0;
     Span span = {0};
     if (!readable(&span, skel, 0x24)) return 0;
     const uint32_t data = rd32(skel+4), slots = rd32(skel+0x18);
@@ -792,6 +826,13 @@ static int palette(uint32_t skel, uint32_t dst, uint64_t value, const uint32_t *
                 Vec hinge = sub(point(bones+64*elbow[j]+48), root);
                 if (!(hinge.z < socket.z && socket.z-hinge.z < .5f &&
                       hypotf(hinge.x,hinge.y) < 1.f)) continue;
+                if (ready) {
+                    /* Flex a hanging forearm only. The shoulder, other
+                     * hand, spine and live collision pose stay with IV. */
+                    float a = -2.6f*strength*fminf(1, fmaxf(0, (hinge.z-wrist.z-.08f)*7.f));
+                    if (a < -.002f) bend[j] = (Tilt){ax/strength, ay/strength, sinf(a), cosf(a), hinge};
+                    continue;
+                }
                 float a = strength*fminf(1, (drop-.20f)*10.f);
                 if (a < .002f) continue;
                 swing[j] = (Tilt){ax/strength, ay/strength, sinf(a), cosf(a), socket};
@@ -831,7 +872,7 @@ static int palette(uint32_t skel, uint32_t dst, uint64_t value, const uint32_t *
             swing[j] = (Tilt){sx/a, sy/a, sinf(turn), cosf(turn), socket};
         }
     }
-    if (!angle && !swing[0].sn && !swing[1].sn) return 0;
+    if (!angle && !swing[0].sn && !swing[1].sn && !bend[1].sn) return 0;
     for (unsigned j = props ? 0 : 1; j < (props ? 2 : count); ++j) {
         unsigned i = props ? props[j] : j;
         if (i == UINT32_MAX) continue;
