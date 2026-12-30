@@ -861,6 +861,9 @@ static void fold_pass953_step(struct fold_drive_call *d, uint64_t now, const flo
             pass953.since=rd32(GVA(0x01B035B4u));
             s->stage=FD_DRIVING; s->next=now; s->deadline=now+8000;
             PASS953_LOG("street ms=%u camera=game across=%d",pass953.since,duel.across);
+#ifdef GTA4_MAC_CITY
+            city_detail(pass953.since);
+#endif
             return;
         }
 #endif

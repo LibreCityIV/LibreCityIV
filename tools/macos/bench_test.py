@@ -638,6 +638,19 @@ class BenchTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 duel.view_size(street,height)
 
+    def test_quality_must_reach_the_active_street(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        self.assertIsNone(duel.street_preferences({},None))
+        for texture,aniso,choice in ((0,1,None),(2,1,"textures"),(0,4,"filter"),(2,4,"both")):
+            prefs = dict(ms=12, texture=str(texture), aniso=str(aniso))
+            log = dict(street=[dict(ms=12)], street_detail=[prefs])
+            self.assertEqual(duel.street_preferences(log,choice), dict(texture=texture,aniso=aniso))
+            for rows in ([], [prefs,prefs], [dict(prefs,ms=11)], [dict(prefs,aniso="5")],
+                         [dict(prefs,texture="0")], [dict(prefs,aniso="1")]):
+                with self.assertRaises(ValueError):
+                    duel.street_preferences(dict(log,street_detail=rows),"both")
+
     def test_parked_car_needs_a_real_seat_drive_stop_and_exit(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
             import duel

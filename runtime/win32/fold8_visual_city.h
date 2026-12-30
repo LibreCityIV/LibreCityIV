@@ -43,6 +43,17 @@ static struct fold_city {
 extern unsigned gta4_ff_meter_view(unsigned frames);
 #endif
 
+/* CE 1.2.0.59 only. Read the same two preferences with or without FF.
+ * The Mac loader verifies CE before this street can run. */
+static void city_detail(uint32_t ms) {
+    enum { texture=0x01AF0E8C, aniso=0x01AF0E90 };
+#ifdef GTA4_MAC_FF512
+    _Static_assert(texture==FF_PREF_TEXTURE_QUALITY && aniso==FF_PREF_ANISO_QUALITY,
+                   "mismatched IV and FF graphics settings");
+#endif
+    PASS953_LOG("street_detail ms=%u texture=%u aniso=%u",ms,rd32(GVA(texture)),rd32(GVA(aniso)));
+}
+
 #ifdef FF_EMISSIVE_PHASE
 /* FF 5.1.2 fixes.ixx, renderer material lists 4 and 5. Only change the
  * queued depth write during this visit. Preserve the depth test, other

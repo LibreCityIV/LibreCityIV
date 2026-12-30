@@ -1034,6 +1034,7 @@ def player_preview(paths, out, size, street, opponent, guard_motion=0, *, city=N
 
 
 STREET_HEIGHTS = (540,720,900,1080)
+STREET_DETAIL = ("textures", "filter", "both")
 
 
 def view_size(street, height):
@@ -1043,13 +1044,30 @@ def view_size(street, height):
     return (height*16//9, height)
 
 
+def street_preferences(events, detail):
+    rows = events.get("street_detail", [])
+    if not rows and detail is None:
+        return None  # Older control host.
+    street = events.get("street", [])
+    bench.require(len(rows) == len(street) == 1 and rows[0]["ms"] == street[0]["ms"],
+                  "missing or duplicated street preferences")
+    tex, af = (int(rows[0][key]) for key in ("texture","aniso"))
+    bench.require(0 <= tex <= 2 and 0 <= af <= 4 and
+                  (detail not in ("textures","both") or tex == 2) and
+                  (detail not in ("filter","both") or af == 4),
+                  f"unexpected IV settings for {detail} (texture {tex}, filter {af})")
+    return dict(texture=tex, aniso=af)
+
+
 def run(config, host, out, trial, drill, after_block=False, profile=None, *, adaptive=False,
         street=None, opponent="factory", wave=False, left_only=False, city_mode=None,
         hold_lock=False, guard_motion=0, layer=None, mod_pack=None, watch=None, sunset=False,
         hands_on=False, run_in=False, scene_clock=False, high_shadows=False, foot_frames=False, ff_emissive=False,
         display_glass=False, arm_frames=False, sleeve=False, roam_minutes=0, ff_meter=False, block_drive=None,
-        street_height=None):
+        street_height=None, street_detail=None):
     size = view_size(street,street_height)
+    bench.require(street_detail is None or (street and layer and street_detail in STREET_DETAIL),
+                  "material controls require a street comparison")
     bench.require("GTA4_MAC_MANUAL" not in os.environ, "unset GTA4_MAC_MANUAL")
     bench.require(not out.is_symlink(), "use a new directory")
     out = out.resolve()
@@ -1123,7 +1141,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
                       "trailing spray requires the tyre plume")
     else:
         bench.require(city_mode is None, "unexpected street mode")
-    bench.require(not any(k in os.environ for k in ("GTA4_MAC_STREET", "GTA4_MAC_WAVE", "GTA4_MAC_MODS",
+    bench.require(not any(k in os.environ for k in ("GTA4_MAC_STREET", "GTA4_MAC_STREET_DETAIL",
+                                                   "GTA4_MAC_WAVE", "GTA4_MAC_MODS",
                                                    "GTA4_MAC_LEFT_ONLY", "GTA4_MAC_DUEL_OPPONENT",
                                                    "GTA4_MAC_CITY", "GTA4_MAC_CITY_MODE",
                                                    "GTA4_MAC_HOLD_LOCK", "GTA4_MAC_GUARD_MOTION",
@@ -1172,6 +1191,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     inputs = bench.signature(paths,recipe,None,size)
     inputs.update(mode=mode,dodge=dodge,same_sample=same_sample,drill=drill)
     inputs.update(street=street, opponent=opponent, wave=wave, left_only=left_only)
+    if street_detail:
+        inputs["street_detail"] = street_detail
     inputs.update(hold_lock=hold_lock, guard_motion=guard_motion, run_in=run_in)
     if layer:
         inputs.update(layer=layer, pack=pack)
@@ -1244,6 +1265,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         environment.update(GTA4_MAC_CITY=drill, GTA4_MAC_CITY_MODE=str(city_mode))
     if street:
         environment["GTA4_MAC_STREET"] = street
+    if street_detail:
+        environment["GTA4_MAC_STREET_DETAIL"] = street_detail
     if wave:
         environment["GTA4_MAC_WAVE"] = "1"
     if left_only:
@@ -1259,8 +1282,9 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
                                     display_glass=display_glass, sleeve=sleeve, roam_minutes=roam_minutes,
                                     ff_emissive=ff_emissive, ff_meter=ff_meter)
             if layer and result["status"] == "played":
-                meta["opened"] = city_mods.receipt((out/"main.log").read_text(errors="replace"), pack,
-                                                  size=size, **settings)
+                log = (out/"main.log").read_text(errors="replace")
+                meta["opened"] = city_mods.receipt(log, pack, size=size, **settings)
+                meta["materials"] = street_preferences(iv_trial.parse(log.splitlines()), street_detail)
             meta.update(result)
             return result
         bench.record(paths,out,size,325,False)
@@ -1271,6 +1295,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         if watch:
             meta["member"] = city_mods.selection(log, watch)
         events = iv_trial.parse(log.splitlines())
+        if layer:
+            meta["materials"] = street_preferences(events, street_detail)
         if city:
             summary = city_result(events, street, drill, city_mode, sunset=sunset,
                                   display_glass=display_glass, ff_emissive=ff_emissive, ff_meter=ff_meter,
@@ -1377,6 +1403,8 @@ if __name__ == "__main__":
     p.add_argument("--street", choices=("along", "across"), help="IV camera and normal targeting")
     p.add_argument("--street-height", type=int, choices=STREET_HEIGHTS,
                    help="native 16:9 rendering for --street, default 960 x 540")
+    p.add_argument("--street-detail", choices=STREET_DETAIL,
+                   help="request High textures, 16x filtering or both for one street visit")
     p.add_argument("--opponent", choices=OPPONENTS, default="factory")
     p.add_argument("--wave", action="store_true", help="save the game's OpenAL mix in the private take")
     p.add_argument("--left-only", action="store_true", help="keep stock physics for the right KO B")
@@ -1390,7 +1418,8 @@ if __name__ == "__main__":
     try:
         observed = run(json.loads(args.config.read_text()), args.host, args.out,
                        args.guard, args.input, args.after_block, args.profile, adaptive=args.adaptive,
-                       street=args.street, street_height=args.street_height, opponent=args.opponent,
+                       street=args.street, street_height=args.street_height, street_detail=args.street_detail,
+                       opponent=args.opponent,
                        wave=args.wave, left_only=args.left_only,
                        city_mode=args.city_mode, hold_lock=args.hold_lock, guard_motion=args.guard_motion,
                        layer=args.layer, mod_pack=args.mod_pack, watch=args.watch_member, sunset=args.sunset,

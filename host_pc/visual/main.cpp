@@ -181,6 +181,18 @@ int main(int argc, char **argv) try {
             gta4_trilogy_set_episode(GTA4_EPISODE_IV);
             char cmd[512];
             const char *quality = "";
+            const char *materials = "";
+#ifdef GTA4_MAC_CITY
+            // CE chooses the assets and sampler. Apply only to this launch,
+            // without installing or editing a profile's SETTINGS.CFG.
+            if (const char *detail = getenv("GTA4_MAC_STREET_DETAIL")) {
+                if (!trial || !getenv("GTA4_MAC_STREET")) return false;
+                if (!strcmp(detail,"textures")) materials = " -texturequality 2";
+                else if (!strcmp(detail,"filter")) materials = " -renderquality 4";
+                else if (!strcmp(detail,"both")) materials = " -texturequality 2 -renderquality 4";
+                else return false;
+            }
+#endif
 #ifdef GTA4_MAC_FF512
             // CE selects the render targets and shader settings. Scope the
             // argument to one private trial, without writing SETTINGS.CFG.
@@ -189,7 +201,8 @@ int main(int argc, char **argv) try {
                 quality = " -shadowquality 4";
             }
 #endif
-            snprintf(cmd, sizeof cmd, "\"C:\\GTAIV\\GTAIV.exe\" -rglLanguage=ru-RU -width %d -height %d -windowed --episode=iv%s",width,height,quality);
+            snprintf(cmd, sizeof cmd, "\"C:\\GTAIV\\GTAIV.exe\" -rglLanguage=ru-RU -width %d -height %d "
+                     "-windowed --episode=iv%s%s",width,height,quality,materials);
             gta4_win32_set_command_line(cmd);
             return true;
         };
