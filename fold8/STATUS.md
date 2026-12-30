@@ -27,6 +27,30 @@ In [A38](#lab-selected-cost), three 58.31 ms intervals followed two displaced di
 
 Only A38 had the 16.67 → 50 ms pair within ten requests (±0.1 ms) in 183,595 intervals of 36 short histories. None in 163,294 intervals across sz02, sz05, scene01, joint03 and lap01. These include unsuccessful drives for event detection only. Performance replayed the [clock](../tools/android/fold8_clock.h) on the host. A third off-phase report before reset prevented the three shifts in the reconstruction. A real −4.167 ms phase change and 7.5 ms preparation gave a counterexample, changing a 29.167 ms step to 16.667 → 45.833. Keep the existing behavior. Revisit only if the pattern recurs with internal decision timestamps. The inferred submissions preceded Queue by 125–270 µs.
 
+<a id="lab-cs-blocks"></a>
+## 30 December 2026 · Larger DXVK command blocks on High
+
+Fold8 USB Lab. A [separate USE](#lab-sz-road) `91426cd` (16 KiB). B `d131011` (32 KiB), APK SHA-256 `d0837af931cba25a3c2d244b675ab7ad99573a3213e5a74abc518d9a8e713695`. Same Main IV, 2040×1540 High, Clip Capture off, PS12, R32, paired Z24, Turnip, 60 Hz layer, sleep, reserve, targeted wake and copied slot. 72 quick, 759/762 extended with three private skips and native checks passed. Only `DxvkCsChunkSize` differs in the built DXVK sources. It governs CPU command recording. The [flush thresholds](https://github.com/doitsujin/dxvk/blob/19ed75f1c86109b3a4b9dddf1937d12fc32230e3/src/util/util_flush.cpp) still count chunks. A [desktop precedent](https://github.com/Digger1955/dxvk-all/commit/f089c5f) motivated the trial.
+
+190 s stock AI, scheduler, clocks and FrameTracer with thin SF. Compare 170 s. Wakes are runnable transitions of dxvk-cs attributed to Render in the same process, per display. GPU and CPU cycles estimated.
+
+| Run | Live launch / peak °C | m | Intervals / >49.9 ms / max ms | Wakes | dxvk-cs ms / Mcycles | App ms / Mcycles | GPU Mcycles | Queue → display p99 ms |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 40 A | 33.1 / 39.7 | 755 | 5,100 / 0 / 41.67 | 27.94 | 6.52 / 10.68 | 52.06 / 85.94 | 7.665 | 34.01 |
+| 41 B | 33.4 / 39.7 | 925 | 5,101 / 0 / 41.67 | 16.59 | 6.34 / 10.41 | 50.77 / 83.77 | 7.438 | 33.91 |
+| 42 B | 33.9 / 39.7 | 973 | 5,099 / 1 / 50.00 | 17.02 | 6.42 / 10.41 | 52.22 / 85.32 | 7.377 | 33.95 |
+| 43 A | 34.2 / 39.8 | 978 | 5,099 / 0 / 41.67 | 28.16 | 6.51 / 10.79 | 51.94 / 86.60 | 7.399 | 33.78 |
+
+**First pass.** Rejected 41 for the strict motion clock. Logcat elapsed 190,128 ms vs FoldDrive 190,132. No loss or drift in the separate SF clock pair. At 100–600 m via Present identity, 11 pairs within 5% for draws, states, constants and mean CPU/GPU clocks gave 88.05 → 85.45 estimated Mcycles per display. Only 0.38 came from DXVK and 1.24 from 2004–2006. Whole-window Render to cs runnable transitions fell from 142,506 to 84,645. The cs thread woke submit 8.22 → 6.36 times per display. Queue to acquire p99 23.07 → 23.37 ms. Positive command-thread GPU allocations 45.86 → 62.01 MiB and direct reclaim 18.49 → 27.81 ms in the display range. Sampled resident peak 500,707 → 501,733 pages.
+
+**One late display on 42.** Queue for frame 3372 arrived 1.30 ms after Present returned. Exclude its unmatched bracket. Raw FrameTracer still placed all 5,100 buffers. Without 3372 the Queue to display p99 is 33.99 ms. Between the preceding return and the next Present, Render spent at least 27.5 of 32.67 ms executing. No overlapping reclaim. The separate navigation wait took 0.163 ms over a minute later.
+
+**Reverse order.** On 28 matched moving windows at 100–600 m, 43 → 42 gave 53.12 → 53.74 ms and 88.34 → 86.85 Mcycles, with mean CPU 1,663 → 1,616 MHz. With close CPU/GPU clocks (9 pairs), 53.92 → 54.70 ms and 89.45 → 89.73 Mcycles. Whole-range Queue to acquire p99 22.11 → 23.08 ms. Acquire to display p5 fell 9.76 → 8.81 ms, late relative to latch 115 → 178 of 5,100 buffers. Across the first 34 s, positive dxvk-cs GPU memory changes (A40/B41/B42/A43) totaled 18.19/29.73/31.92/19.26 MiB. Over 170 s, the 128 and 256 KiB steps numbered 184/259/263/229. A single additional Render step of 64 MiB appeared on both 41 and 43. Peak GPU readings 1,563/1,545/1,560/1,544 MiB. Keep CPU chunk size separate from GPU memory allocations. Reclaim in 43 → 42 totaled 31.72 → 59.73 ms on dxvk-cs with maxima 2.08 → 1.24 ms.
+
+**Keep 16 KiB.** The 39–41% reduction in command wakeups reproduced. The gain on the command thread was small and did not consistently reach process CPU time. Whole-history acquire lead p5 also fell 9.11 → 8.64 ms in the first pair. Revisit only with a way to maintain early GPU work and keep submission cost low. No energy measurement. All four reached 30 FPS, max status 0, stable per-run audio counts, no skipped Presents and orderly exits with verified slots, settings, trial, older Lab and reference 150.
+
+**Compiler follow-up on the host.** Runtime also checked 14 hot translation units, 2,603 functions and 25.9% of estimated lifted instructions. With identical ISA the weighted instruction change vs generic was +0.013% for cortex-x3 and +0.777% for neoverse-v2 in NDK 28.2. LLVM 21 oryon-1 vs its own generic was +3.095%. All 46 synthetic audio paths agreed on guest values and access order. Leave tuning unchanged. These are compiler indicators only.
+
 <a id="lab-selected-cost"></a>
 ## 30 December 2026 · Compiler groups under load in both orders
 
