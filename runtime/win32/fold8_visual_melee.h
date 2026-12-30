@@ -29,7 +29,7 @@ static struct fold_duel_state {
     unsigned previous_h, previous_k;
     unsigned presses;
     int pad, button, counter, early, delayed, jab, right, reply, feint, transfer;
-    int street, across, exchange, play, hold_lock, guard_motion, run_in, entered;
+    int street, across, exchange, play, hold_lock, guard_motion, run_in, entered, arm_frames;
 } duel;
 
 /* Only the result (e.g. Block_High) survives into the task. Record the
@@ -130,6 +130,7 @@ static void fold_visual_melee_reset(void) {
 #ifdef GTA4_MAC_CITY
     __atomic_store_n(&duel_receive_npc,0,__ATOMIC_RELEASE);
     __atomic_store_n(&duel_trade,0,__ATOMIC_RELEASE);
+    if (duel.arm_frames) gta4_stride_probe_arm(0,0);
     if (duel.guard_motion) gta4_stride_guard(0,0,0,0);
 #endif
     duel_release_input();
@@ -386,6 +387,13 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
             if (!duel.street || duel.play || strcmp(hold,"1")) {fold_drive_fail("hold-input");return;}
             duel.hold_lock=1;
         }
+#ifdef GTA4_MAC_CITY
+        const char *frames=getenv("GTA4_MAC_ARM_FRAMES");
+        if (frames) {
+            if (!duel.street || duel.play || strcmp(frames,"1")) {fold_drive_fail("arm-input");return;}
+            duel.arm_frames=1;
+        }
+#endif
         const char *guard=getenv("GTA4_MAC_GUARD_MOTION");
         if (guard) {
 #ifdef GTA4_MAC_CITY
@@ -494,6 +502,10 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
     int block=!dead && FD(IS_CHAR_PLAYING_ANIM,npc,out,out+20);
     uint32_t own=duel_result(duel_object(ped)), other=duel_result(duel.object);
 #ifdef GTA4_MAC_CITY
+    /* Read the target's actual draw on the short left and its follow-through,
+     * even if all optional animation edits are off. */
+    if (duel.arm_frames)
+        gta4_stride_probe_arm(own==0x72f4ac31u || own==0x695f51e9u ? duel.object : 0,ms);
     if (duel.guard_motion) {
         /* Use only the first unarmed approach. A reaction also ends it,
          * including a hit the player takes without locking on. */

@@ -858,7 +858,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         street=None, opponent="factory", wave=False, left_only=False, city_mode=None,
         hold_lock=False, guard_motion=0, layer=None, mod_pack=None, watch=None, sunset=False,
         hands_on=False, run_in=False, scene_clock=False, high_shadows=False, foot_frames=False,
-        display_glass=False):
+        display_glass=False, arm_frames=False):
     bench.require("GTA4_MAC_MANUAL" not in os.environ, "unset GTA4_MAC_MANUAL")
     bench.require(not out.is_symlink(), "use a new directory")
     out = out.resolve()
@@ -878,6 +878,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     bench.require(drill != "play" or (street and not wave), "use --input play with --street and no --wave")
     bench.require(not run_in or drill == "play", "use --run-in only with --input play")
     city = drill in CITY_LIMITS
+    bench.require(not arm_frames or (street and not city and drill != "play" and
+                  " T _gta4_stride_probe_arm\n" in symbols), "arm frames require a recorded street fight on a city host")
     bench.require(not foot_frames or (drill == "puddle" and not hands_on),
                   "foot frames require a recorded puddle walk")
     if display_glass:
@@ -924,7 +926,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
                                                    "GTA4_MAC_SUNSET", "GTA4_MAC_RUN_IN", "FOLD_MOD_WATCH",
                                                    "GTA4_MAC_FF_SCENE_CLOCK", "GTA4_MAC_FF_HIGH_SHADOWS",
                                                    "GTA4_MAC_FOOT_TRACE", "GTA4_MAC_DISPLAY_GLASS",
-                                                   "GTA4_MAC_WATCH_PROP")),
+                                                   "GTA4_MAC_WATCH_PROP", "GTA4_MAC_ARM_FRAMES")),
                   "choose street options on the command line")
     if watch is not None:
         city_mods.watch_name(watch)
@@ -973,6 +975,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         inputs["sunset"] = sunset
         inputs["hands_on"] = hands_on
         inputs.update(settings)
+    if arm_frames:
+        inputs["arm_frames"] = True
     if watch:
         inputs["member"] = watch
     if same_sample:
@@ -992,6 +996,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         environment["GTA4_MAC_FF_HIGH_SHADOWS"] = "1"
     if scene_clock:
         environment["GTA4_MAC_FF_SCENE_CLOCK"] = "1"
+    if arm_frames:
+        environment["GTA4_MAC_ARM_FRAMES"] = "1"
     if foot_frames:
         environment["GTA4_MAC_FOOT_TRACE"] = "1"
     if display_glass:
@@ -1053,6 +1059,10 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
             check_view(events, street, opponent, hold_lock, guard_motion)
             if drill == "exchange":
                 summary["watch"] = exchange_watch(events, hold_lock)
+            if arm_frames:
+                summary["arm_frames"] = len({r["host_frame"] for r in events.get("duel_arm", [])})
+            else:
+                bench.require(not events.get("duel_arm"), "unexpected arm recording")
             if guard_motion:
                 summary["guard_palettes"] = int(events["duel_guard"][-1]["applied"])
             if guard_motion & EDGES:
@@ -1097,6 +1107,7 @@ if __name__ == "__main__":
     p.add_argument("--sunset", action="store_true", help="sunny 17:49 control for a dry street")
     p.add_argument("--scene-clock", action="store_true", help="use CE forced time for FF weather too")
     p.add_argument("--foot-frames", action="store_true", help="capture the first valid puddle step, may stall")
+    p.add_argument("--arm-frames", action="store_true", help="trace NPC arm matrices during a short left, may stall")
     p.add_argument("--display-glass", action="store_true",
                    help="try IV shop-window strength on two upper panels in a private Dukes brick scene")
     p.add_argument("--high-shadows", action="store_true", help="request and verify CE Very High shadows")
@@ -1135,7 +1146,8 @@ if __name__ == "__main__":
                        city_mode=args.city_mode, hold_lock=args.hold_lock, guard_motion=args.guard_motion,
                        layer=args.layer, mod_pack=args.mod_pack, watch=args.watch_member, sunset=args.sunset,
                        hands_on=args.hands_on, run_in=args.run_in, scene_clock=args.scene_clock,
-                       high_shadows=args.high_shadows, foot_frames=args.foot_frames, display_glass=args.display_glass)
+                       high_shadows=args.high_shadows, foot_frames=args.foot_frames, display_glass=args.display_glass,
+                       arm_frames=args.arm_frames)
         print(json.dumps(observed, indent=2))
     except (OSError, ValueError, RuntimeError, KeyError, TypeError, IndexError, subprocess.SubprocessError) as error:
         p.error(str(error))
