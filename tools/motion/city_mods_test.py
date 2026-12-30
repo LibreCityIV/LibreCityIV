@@ -9,6 +9,27 @@ import city_mods as mods
 
 
 class Content(unittest.TestCase):
+    def test_member_selection_is_separate_from_open_and_load(self):
+        prefix = "[FoldSelection] "
+        name = "house.wdr"
+        def watch(*rows):
+            return prefix+"watch="+name+"\n"+"\n".join(prefix+"name="+name+" state="+row for row in rows)
+        accepted = "accepted id=7 slot=0 bytes=605 img=Old street.img stream=0"
+        first = accepted.replace("accepted", "retained")
+        last = first[:-1]+"1"
+        result = mods.selection(watch(accepted, "rejected candidate=2", first, last), name)
+        self.assertTrue(result["retained"])
+        self.assertEqual((result["size"], result["stream"]), (605, [0, 1]))
+        for rows in [(accepted,), (first, last), (accepted, first),
+                     (accepted, first, last.replace("605", "606")), (accepted, first, "changed id=7"),
+                     (accepted, "unknown id=7", first, last), ("unconfirmed matches=0",)*2]:
+            self.assertFalse(mods.selection(watch(*rows), name)["retained"])
+        for bad in ("name", "../x.wft", "name.wdr\n", "a"*20+".wtd", "a b.img", ""):
+            with self.assertRaises(ValueError):
+                mods.watch_name(bad)
+        with self.assertRaises(ValueError):
+            mods.selection(watch(first, last), "shop.wdr")
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -78,14 +99,14 @@ class Content(unittest.TestCase):
 
     def test_shader_files_alone_do_not_prove_a_rendered_frame(self):
         root = "update/common/shaders/win32_30/"
-        opened = [root+"gpuptfx_update.fxc", root+"deferred_lighting.fxc"]
+        opened = [root+"gpuptfx_update.fxc", root+"deferred_lighting.fxc", root+"gta_rmptfx_gpurender.fxc"]
         log = ("[FF512] episode=0 shaders=1 dirt=1\n[FF512] pre-alpha R32F 960x540\n"
                "[FF512] CE post 960x540 depth=1\n"
                "[FF512] post=121 depth=121 failed=0 clip=0.05 ratio=30000 tone=1 "
                "softness=3 unclamp=1 filter=1 tree=1 night=1\n")
         mods.check_renderer(log, opened)
         with self.assertRaises(ValueError):
-            mods.check_renderer(log, opened[:1])
+            mods.check_renderer(log, opened[:2])
         for bad in ("", log.split("[FF512] post=")[0], log.replace("tone=1", "tone=0"),
                     log.replace("failed=0", "failed=1"), log.replace("ratio=30000", "ratio=nan")):
             with self.assertRaises(ValueError):

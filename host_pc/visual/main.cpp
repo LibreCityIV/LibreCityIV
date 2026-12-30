@@ -109,6 +109,7 @@ int main(int argc, char **argv) try {
         {"feint", 470455, 0x52b128ef5e7d3317ull},
         {"full-control", 472776, 0x9529dfd3768594c2ull},
         {"full",  472780, 0x1f5b791d24ee1556ull},
+        {"contact", 473080, 0xb9ad48ffa047016dull},
     };
     auto *selected = &rules[0];
     if (trial) {
@@ -197,8 +198,7 @@ int main(int argc, char **argv) try {
             if (!ff_start(0) || !ff_ce.enabled || !ff_ce.shaders ||
                 !visual_asset("common/shaders/win32_30_nv8/deferred_lighting.fxc",
                               111506, 0xf47d37c7b85ef542ull) ||
-                !visual_asset("common/shaders/win32_30_nv8/gpuptfx_update.fxc",
-                              17335, 0xedfa2317e5b964a3ull)) {
+                !gta4_weather_rain_assets(true, true, visual_asset)) {
                 fprintf(stderr, "MacVisual invalid FF 5.1.2 shader inputs\n");
                 return -1;
             }
@@ -227,7 +227,7 @@ int main(int argc, char **argv) try {
                 return -1;
 #endif
             if (!gta4_weather_lighting_asset(ff512, false, wet, wave, visual_asset) ||
-                (gust && !gta4_weather_gust_asset(ff512, visual_asset))) {
+                (gust && !ff512 && !gta4_weather_rain_assets(false, false, visual_asset))) {
                 fprintf(stderr, "MacVisual incompatible weather shader\n");
                 return -1;
             }

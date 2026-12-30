@@ -5,6 +5,8 @@ import re
 import sys
 
 import ce_jit
+from fragment_survey import model_id
+from motion_ce import E, clock
 from motion_dodge import C, DATA, action, floats, reference, words
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/motion"))
@@ -106,13 +108,35 @@ def check_slip_hook(files):
     changed = {**files, "pedpersonality.dat": ",".join(groups).encode("latin1")}
     if rows(guard.generate(changed, "full")) != full:
         raise ValueError("unrelated change in full")
-    try:
-        guard.generate(changed, "contact")
-    except ValueError as exc:
-        if str(exc) != "expected player hooks before counters":
-            raise
-    else:
-        raise ValueError("accepted a possible KO fallback with unavailable hooks")
+    for profile in ("contact", "early-cover"):
+        try:
+            guard.generate(changed, profile)
+        except ValueError as exc:
+            if str(exc) != "expected player hooks before counters":
+                raise
+        else:
+            raise ValueError("accepted a possible KO fallback with unavailable hooks")
+
+
+def check_cover(image, files):
+    """Replay the opponent time check only, with the original task and clock reader."""
+    before, after = (rows(guard.generate(files, k)) for k in ("contact", "early-cover"))
+    expected = before.copy()
+    for name, end, samples in (("MotionGuardJab", 110, (99, 231, 264)),
+                               ("MotionGuardCross", 200, (33, 66, 99, 198, 330))):
+        expected[name] = before[name].copy()
+        expected[name][30] = f"0.0 : {end/1000:.2f}"
+        for rule, limit in ((before[name], 400), (after[name], end)):
+            lo, hi = map(float, rule[30].split(":"))
+            attack = model_id(rule[28])
+            for ms in (*samples, limit-1, limit):
+                case = clock(ms/1000, .033, override=0)
+                case["mem"][E+0x1C] = words(attack)
+                case["mem"][C] = words(0, attack, int(rule[29])) + floats(lo, hi) + words(1, 0)
+                if bool(reference(case, image)["eax"] & 255) != (ms < limit):
+                    raise ValueError(f"{name} unexpected cover window at {ms} ms")
+    if after != expected or guard.options("early-cover") != guard.options("contact"):
+        raise ValueError("unexpected changes outside opponent straight timing")
 
 
 def check(game):
@@ -120,6 +144,7 @@ def check(game):
     files = roster.loose(game)
     check_mac_tables(files)
     check_slip_hook(files)
+    check_cover(image, files)
     stock, reply = rows(files[guard.TABLE]), rows(guard.generate(files, "reply"))
     both, full = (rows(guard.generate(files, mode)) for mode in ("both", "full"))
     for side in ("Left", "Right"):

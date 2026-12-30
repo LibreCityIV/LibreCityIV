@@ -408,6 +408,7 @@ void gta4_vfs_clear_virtual_files(void) {
 
 #ifdef GTA4_MAC_MODS
 #include "fold_modpack.h"
+#include "fold_mod_selection.h"
 #else
 #define pack_read_only(host) 0
 #endif

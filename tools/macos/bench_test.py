@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 import bench
-from ce_hooks import CITY, DIE, DODGE, DUEL, IMG_LIST, visual_hooks
+from ce_hooks import CITY, DIE, DODGE, DUEL, IMG_LIST, IMG_MEMBER, visual_hooks
 import scenes
 
 
@@ -154,10 +154,12 @@ class BenchTest(unittest.TestCase):
             duel.summarize(events,False)
         events["duel"].extend(dict(ms=i+80,moves=m+",00000000",hp="99,99",block="0")
                               for i,m in enumerate(("c43ca0e8","e015df2b","9c896fef","00000000","e015df2b")))
-        for mode, count in (("full",1195), ("full-control",1195), ("guard",1191)):
+        for mode, count in (("full",1195), ("full-control",1195), ("guard",1191), ("contact",1196)):
             events["duel_spawn"][0]["rules"]=str(count)
-            report=duel.summarize(events,*duel.guard.options(mode))
+            report=duel.summarize(events,*duel.guard.options(mode),contact=mode=="contact")
             self.assertEqual(report["straight_to_guard_ms"], [81])
+        with self.assertRaisesRegex(ValueError, "action count"):
+            duel.summarize(events, *duel.guard.options("full"))
 
     def test_passive_knockout_observations(self):
         with patch.object(sys, "path", [str(bench.ROOT / "tools/motion"), *sys.path]):
@@ -278,8 +280,11 @@ class BenchTest(unittest.TestCase):
             visual_hooks(bench.ROOT, mods=True)
         default = visual_hooks(bench.ROOT, duel=True, city=True)
         self.assertNotIn(IMG_LIST, default)
+        self.assertNotIn(IMG_MEMBER, default)
         self.assertEqual(visual_hooks(bench.ROOT, duel=True, city=True, mods=True),
-                         sorted(default + [IMG_LIST]))
+                         sorted(default + [IMG_LIST, IMG_MEMBER]))
+        self.assertEqual(re.findall(r"void __wrap_(L_[0-9A-F]{8})\(",
+                         (bench.ROOT/"runtime/win32/fold_mod_selection.h").read_text()), [IMG_MEMBER])
         self.assertEqual(re.findall(r"void __wrap_(L_[0-9A-F]{8})\(",
                          (bench.ROOT/"runtime/win32/fold_mod_img.h").read_text()), [IMG_LIST])
         manifest = (bench.ROOT / "cmake/MacVisual.cmake").read_text()
