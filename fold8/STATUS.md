@@ -1826,6 +1826,10 @@ substitute for missing phase metadata or a new phone trace.
 * The first dry contact could suppress a later wet one on a diagonal edge. Repeated the counterexample before/after `05730a9` with both foot orders on 65,536 shapes. After the fix 60,416 admit both, 1,280 only wet-first, zero only dry-first and 3,840 neither, with nine probes. Lifted CE contact and render checks passed with and without PASS953. Historical `water5` and `water6` differ by up to 12.8 cm at the compared points and by activated feet. Do not rank the two from the images. Keep the recorded bone height and ripple center separate.
 * Next, assess normal camera fights and wet traffic before spending more time on special cases. No phone use, production table change or Core checkout change.
 
+## 30 December 2026 UTC · Preserve an ordinary miss at the curb
+
+* Mac `b589965` FF2 + VF `ae2a510ca2bb181fd54934`. `hydrant-kerb-a1` speed 11.05 m/s at X 934.635 but heading had drifted from 270 to 266.70 degrees by the pipe. Lateral distance 1.37 m. The car cleared both the phone and support, all four parts stayed, no water event, pedestrian walked, no loss of balance. Full wall p95/max 36/50 ms. Recapture with a glancing 276 degree start, without steering in flight or changing any prop. The earlier traffic and source observations stay readable. 36 Mac checks passed.
+
 ## 30 December 2026 UTC · Broker water and two different stopping points
 
 * Mac CE `a9cdaaa`, west repeat `hydrant-ride-a3`. Frame p95/max 37/71 ms in wall time. Above the roof at offsets +8/+11/+15/+16 the counts were 0/0/0/170 rows, the last interval 34 ms. [Hydrant-01](../docs/immersion-city-mods.ru.md#hydrant) contains five private 14 s clips, one repeated frame in a3 and none in the other four. All five played locally, switch, speed and single steps passed. The private index now lists 15 galleries, checked at six widths. Blind index digest still `e2a5597f2d1c`.

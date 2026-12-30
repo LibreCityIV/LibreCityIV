@@ -41,19 +41,19 @@ static int hydrant_scene(struct fold_drive_call *d,uint32_t ms) {
     }
     if (!s->car) {
         if (!FD(HAS_MODEL_LOADED,duel.model) || !FD(HAS_MODEL_LOADED,s->model)) return 0;
-        /* Drive along the kerb. The angled runs stopped at the payphone
-         * or at the elevated line's support. Leave both objects in play.
-         * Keep the two lanes 2.10 m apart. */
-        float gap=duel.across ? 3.05f : .95f;
-        float v[]={p->x-12.f,p->y-gap,0};
+        /* Aim just inside the easy miss. A straight heading of 270
+         * grazed the kerb early, leaving the car 1.37 m off target.
+         * Set only the start pose. The two lanes stay 2.10 m apart. */
+        float gap=duel.across ? 2.90f : .80f;
+        float v[]={p->x-11.934f,p->y-gap-1.254f,0};
         struct fold_survey_site floor;
         if (!survey_ray(d,v[0],v[1],15.f,v[0],v[1],11.f,&floor) ||
             !(fabsf(floor.z-p->z)<1.f) || !fold_drive_vacant(d,v[0],v[1],floor.z,2.85f,2.25f)) {
             fold_drive_fail("hydrant-lane");return 0;
         }
         v[2]=floor.z;
-        if (!street_driver(d,v,270.f)) return 0;
-        PASS953_LOG("hydrant_site ms=%u x=%.3f y=%.3f z=%.3f mat=%u gap=%.2f heading=270",ms,
+        if (!street_driver(d,v,276.f)) return 0;
+        PASS953_LOG("hydrant_site ms=%u x=%.3f y=%.3f z=%.3f mat=%u gap=%.2f heading=276",ms,
                     v[0],v[1],v[2],floor.material,gap);
         return 0;
     }
