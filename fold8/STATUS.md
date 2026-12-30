@@ -4,6 +4,34 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-r4-held"></a>
+## 30 December 2026 · Static DXT copies are a small part of live memory on the first drive
+
+Fold8 USB Lab3, isolated main IV High 2040×1540, Clip Capture off, private `03c8aa1`, APK SHA-256 `f6122ae2bfd6579b6061196aff9d1c8b07b8962acb3d75c0aa0d0789df4b0eef`. [Surface fix and counters](#lab-surface-data), keep copies (A). Separate training, navigation wake, reserve, absolute sleep, Turnip Legacy, PS12, R32 and Z24. Natural clocks. Both clears reached 20,480. Independent guard armed. A changed owner activity marker before the series prompted a new idle check after 180 s and a protected comparison before installation.
+
+* **Preparation failures.** `r3held01` installed the known APK. The old two-rename helper accepted the stage series but rejected held before the first move. No launch. A separate protected check found the original active, a matching unused copy and no pending move. Left that copy intact. Tested a separate held-only helper in both directions, including rollback on a failed second move, symlinks and invalid paths. `r3held02` reached the apartment without a verified loading screen and closed before driving. Both failures are excluded from road numbers. Shortened only the wait between unknown screens after the second menu selection. Replayed five successful and two rejected histories with identical decisions and inputs.
+* **Reach.** `r3held03`, snapshots near +5.6 and +185.6 s of motion. All attached 2D copies grew 19.55 → 20.28 MiB, cumulative allocation 19.55 → 20.28 MiB. Of 15.95 MiB first DXT uploads, all NOSYSLOCK, 15.56 MiB in 72 levels qualified. 53 reopened, zero level alias locks observed. Eligible capacity still unopened fell 11.58 → 11.22 MiB, peak 11.84 MiB. Mapped bytes grew 134.61 → 445.31 MiB, committed 154.16 → 466.34 MiB. The heap advised 207.0 MiB in 41 calls by the last road sample. Neither cumulative traffic nor requested capacity gives resident savings.
+* **Cost and closure.** RssAnon + VmSwap 1,185.9 → 1,533.8 MiB between the first and last meter samples, peak VmSwap 14.5 MiB, 150,605 minor and 217 major faults. In 190 s, 939.6 m, 119.2 s moving. 5,099 displayed intervals in 100 windows, 30.000 FPS, p99 33.33 ms, two over 49.9 ms, max 54.17 ms, no replacements. 47.05 process CPU ms and 7.264 estimated GPU Mcycles per display. No guest gaps, skips or failures. DMA 6 → 6 over 123 reports. Live SKIN at launch / motion 30.5 / 33.4 °C, peak 38.3, status 0. Both launches closed cleanly via F10. Four settings restored, slots unchanged, original, previous Lab and reference 150 checked, reservation released.
+* **Decision.** Defer releasing copies (B). Peak qualifying capacity was under 0.8% of the sampled combined memory peak. Reopen on larger live retention during revisits or measured allocation stalls. The [direct upload](#r4-host) addresses transfer instead. Runtime reproduced corruption on the real bridge with mock COM when UnlockRect repeated the old copy, and on a first partial alias write without prior level history. Require a verified fresh full lock, preserve history and suppress only the matching second transfer. No evidence that this explains the heat limit.
+
+<a id="r4-resolution"></a>
+## 30 December 2026 · Three resolutions on common moving sections
+
+Host reanalysis of complete recordings including the [interrupted High repeat](#lab-repeat-high). High 1, High 2 and [1224](#lab-low-match) used `1cfe80d`. [1632](#lab-mid-final) used `ff071a1`. Only the two requested dimensions differ in source. The 1,597-file checksum of the last recording matched the handoff. No new endurance run.
+
+| Selection | High 1 | High 2 | 1632 | 1224 |
+| --- | ---: | ---: | ---: | ---: |
+| 39 common windows, estimated GPU Mcycles/display | 7.664 | 7.720 | 6.530 | 5.618 |
+| Same windows, active ms/display | 25.28 | 25.32 | 24.79 | 25.16 |
+| Excluding goal 4, 29 windows, Mcycles/display | 7.609 | 7.655 | 6.501 | 5.606 |
+| +5…1,025 s, all motion and stops, Mcycles/display | 7.817 | 7.739 | 6.532 | 5.662 |
+| Nearest memory samples, RssAnon + VmSwap growth in MiB | 408.2 | 407.7 | 459.6 | 457.8 |
+| Major fault increments in the same span | 177 | 44 | 5,461 | 35 |
+
+Core used actual display endpoints, Present starts for the drive frame clock, and moving windows with 100 ms margins on one goal and visit. [Ordered one-to-one pairing](checks/drive_pairs.py) against 1632 retained 84 common midpoints. Requiring every pair within 10 m, 10°, 3 m/s and 5% each for mean draws, states and constants retained 39. In all 39 both High estimates exceeded 1632, which exceeded 1224. Performance independently found the same order in 27 windows with stricter motion matching. Its 174 / 212 High to 1632 pairs gave −15.9 / −15.5%, with only 1 / 0 pairs within 5 MHz. These are overlapping subsets of four trips. No inference of constant-frequency savings or equilibrium.
+
+Camera and sunlight were absent from these records. Car heading cannot verify either. In +5…1,025 s, valid battery samples were 240/1,019, 255/1,019, 180/1,020 and 180/1,020 respectively. All fresh reports indicated USB. A [stale broadcast](../android/app/src/main/cpp/battery_meter.h) explains every unknown plug flag. None of the 39 groups had valid reports across all four windows with half-second margins. USB power remains unknown. The four clustered late intervals at 1632 shared a roughly ten-second block with 155 major faults. The block with 639 had none. Keep the traffic, clock and memory differences in the record.
+
 <a id="r4-host"></a>
 ## 30 December 2026 · R4 host checks that change the next comparison
 
