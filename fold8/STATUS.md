@@ -4,6 +4,15 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-story-walk"></a>
+## 30 December 2026 · IV walked out of the apartment and stopped on the way to Roman
+
+Fold8 USB Lab, `r3story01`, `0b03c09` (Benchmarks `06ba6dd` on [the integrated build](#lab-mix-heat)), APK `0209d8bd241b419f5713f243ae4d3da134a22b610fa93635011125234fbfbb09`, High, Turnip, 60 Hz, PS12, absolute sleep, reserve, Clip Capture off. Cold load of the copied manual IV slot. No controller, IVPilot, position edits or quest-state edits. The host checks including CE handlers and the simulated approach passed.
+
+The `near2` control asked IV for one walking task toward the depot. Left the apartment with the stick neutral and moved about 102 m along the sampled path, net displacement 58.6 m. Stationary at (863.55, −449.07, 14.24) from 28.73 s. The progress guard ended the trial at 40.03 s (`story-stuck`). 389 walk samples, gaps at most 133 ms. Control stayed on, mission, Roman2 and cutscene indicators stayed off. **Failed approach.** A withheld entry counts only at the destination. Did not run the positive arm. Check the task status at the end of partial paths and bound reissue by observed progress.
+
+Live SKIN 36.3 to 39.8 °C, status 0. Clean guest exit, identical profile and settings, protected packages and reference 150 unchanged.
+
 <a id="lab-mix-scene"></a>
 ## 30 December 2026 · Three passes through the same descent with scene observations
 
