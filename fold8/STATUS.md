@@ -4,6 +4,13 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-story-gap"></a>
+## 30 December 2026 · A gap at the third Roman2 transition
+
+`r3street03`, same Fold8, [build, copied checkpoint and settings](#lab-story-depot), `ride2`. 34.9 to 39.5 °C live, status 0. Six matching goals, 309.56 m, east point at 74.700 s. The last nonzero P1 stick sample was at 80.100 s. A second real intro followed. All 1,137 cinema samples had one Roman2, the mission flag and neutral input. The cutscene clock runs **per segment**. At 123.133 s it changed from 36,883 to 123 ms, at 166.101 s from 42,986 to 113 ms. Require a continuous advancing second for the intro, then observe each segment independently.
+
+**Failed** `story-gap` after 1,959 rows. Last row at 207.167 s, frame 7,475, third segment at 40,700 ms. The two previous intervals were 266 and 334 ms. The next interval hit the 500 ms script sampling guard before a row was written. Present progressed from 7,452 to 7,482 in a second and 7,500 recorded zero draws. A script gap does not establish a display freeze. No return of control, boarding or later checkpoint proved. Normal guest exit, identical slot and settings hashes, original trial, old Lab and reference 150 unchanged. Test a bounded handoff during the neutral cinematic only. Keep strict gaps during input and all driving, preserve the gap as evidence, and require the live mission and a fresh player observation afterwards.
+
 <a id="lab-story-depot"></a>
 ## 30 December 2026 · IV starts Roman2 through the depot trigger
 
