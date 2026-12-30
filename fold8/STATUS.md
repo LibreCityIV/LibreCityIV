@@ -4,6 +4,63 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-r4-range"></a>
+## 30 December 2026 · Does the shadow shortcut actually execute and preserve HDR?
+
+Fold8 USB Lab3, isolated IV CE 1.2.0.59, High 2040×1540, Clip Capture off, native AI, stock shadows, Turnip Adreno 840 Legacy, separate training, navigation wake, reserve and absolute sleep. PS12, R32 and Z24 live. Natural clocks and cooling. The [first range model](#lab-shadow-range) measured possible coverage. To catch [a false positive](#r4-host), tag both branches in a private replay, check every 8×2 range cell and compare all eight bytes of each HDR pixel with the game draw. Require both branches, no invalid tags, no missing observations and a clean state restore. Readback runs have no timing value.
+
+* **Rejected before timing.** `r4gate01`, private `f62e247` from Lab3 `a835cac`, [surface fix](#lab-surface-data) `5f7b5ee` and Graphics `7899eec`, APK SHA-256 `ddfb09203231f70e615376fda03c450ea8d4eb991ebdd518af004d618c86084b`. At frame 2,633 the GPU took 2,486,287 shortcuts and 655,313 fallbacks with zero invalid tags. All 262,144 cells matched, 260,100 usable. **790,127 of 3,141,600 HDR pixels differed.** Stopped at the first rejection. Live SKIN at launch / motion / peak 30.6 / 33.6 / 35.3 °C, guard peak 37.9 °C, status 0.
+* **Cause before the branch.** A new `DEF c14` took precedence over the game's `gViewInverse` input to the cascade selector at word 388. Graphics reproduced wrong results on both paths. Core independently checked static register use on the pinned PS1 and compiled the tagged and untagged paths through the pinned DXVK. Both defective and corrected programs passed SPIR-V validation. Reject any overlap with live constants.
+* **One change.** Graphics `3c29f7d` moved the literal to unused `c16`. Private `855c1e4`, APK SHA-256 `e85b992e9a92ae42e6661ce5329c50d1350ea0137aa2f0252f4399d4caf565d7`. The two packages used the same training, driver, control and guard inputs. On the fixed build 74 quick, 35 targeted, 764/767 extended tests and native checks passed. Three private trace tests skipped.
+
+| `r4gate02` | Goal, elapsed, speed | Shortcut | Twelve samples | Invalid tags | Wrong cells / HDR pixels |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 2,649 | 0, 31.77 s, 12.89 m/s | 2,259,448 | 882,152 | 0 | 0 / 0 |
+| 5,609 | 2, 130.43 s, 4.20 m/s | 2,145,347 | 996,253 | 0 | 0 / 0 |
+
+The shortcut ran for 70.10% of the two tagged draws. Both had 260,100 usable cells. These frames establish actual execution and bitwise agreement in this replay. The untagged path, movement between samples and other scenes remain separate checks. Two display gaps of 120.62 and 112.31 ms ended within 16 ms after those Present starts. A third, 58.32 ms, ended 370 ms after the first. Exclude the run from performance comparisons. Both clears reached 20,480. Live SKIN at launch / motion / peak 28.5 / 31.9 / 36.8 °C, guard peak 37.9 °C, status 0. Both attempts closed through F10. Verified the restored isolated configuration, unchanged profile and slots, protected installs and reference 150. Released the phone after each attempt.
+
+<a id="lab-r4-range-cost"></a>
+## 30 December 2026 · Cost of the full shadow shortcut on the road
+
+Same [Lab3 package and controls](#lab-r4-range) `855c1e4` on Fold8, no readback. The stock path identifies the eligible draw and uses the game shader. The enabled path also builds the two 512² reductions, binds the new shader and restores state. A third launch omits the marker. Judge the full frame against the [5% target](#lab-control) on matched 100–600 m motion. Check the full drives, clock and observer costs. Require both orders before selection.
+
+**Excluded startup.** `r4gate03` reached the initial display poll. The first parser rejected ten unexamined strips before the first eligible draw at frame 1,184. From frame 1,100 through 1,183 each Present reported at most five game draws. Loading completed at 1,335, motion started at 1,658 and sampling began at 1,813. No timing result. Normal exit, configuration restored and data verified. Live SKIN 32.8 → 35.2 °C, max status 0.
+
+**Coverage rule set before repeating.** Permit a recorded prelude only before loading completes, with at most five draws per frame from its first bypass until the first eligible shader. Require zero rejections and a constant bypass count from that first eligible draw. Verify consecutive 512-draw increments against Present numbers. At most one eligible draw can consume each frame's request. Restrict moving comparisons to entire windows between uninterrupted counter reports. Unknown head and tail windows stay in the whole-run summaries.
+
+| Run | Mode | Live °C launch / drive / peak | Road m / moving s | Displays · FPS | Over 49.9 / 66.5 ms | Worst ms | Process CPU ms / display | GPU Mcycles / display |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `r4gate04` | Stock | 31.4 / 34.0 / 38.3 | 1,133 / 154.8 | 5,098 · 29.988 | 4 / 2 | 91.56 | 47.36 | 7.256 |
+| `r4gate05` | On | 33.0 / 35.3 / 38.8 | 927 / 151.5 | 5,100 · 30.000 | 2 / 1 | 66.62 | 50.03 | 7.399 |
+| `r4gate06` | Absent | 33.2 / 35.1 / 38.9 | 1,139 / 154.0 | 5,099 · 30.000 | 2 / 0 | 58.33 | 49.99 | 7.291 |
+
+Stock / on had 5 / 8 early bypasses and no subsequent increment. Both reached 5,632 draws, with exactly one per frame from 512 to 5,632. In both drives windows 5–100 were fully bracketed. At 60 Hz p99 was 33.333 ms. Two replaced buffers on stock, none on. The 91.56 and 66.62 ms stock gaps and the 66.62 ms enabled gap had a late requested display and late third latency field. No guest Present-start interval over 49.9 ms ended from 70 ms before through 20 ms after those gaps. [The third field can be Queue](#lab-road-clock). No fence attribution.
+
+Moving samples use actual display times and the nearest drive frame's monotonic Present clock. Restrict the measured path to 100–600 m with the largest drive sample gap plus 100 ms and another 100 ms for meter skew. Match in order on goal, visit, 10 m, 3 m/s, 10° car heading and 5% each for draws, states and constants. No frequency or performance input to matching.
+
+* The stock / on moving section matched 14 of 29 / 37 windows. GPU 7.666 → 7.684 estimated Mcycles per display (+0.24%). Active 25.89 → 25.73 ms, mean busy clock 296.1 → 298.7 MHz. Eight pairs within 5 MHz gave +0.34%. Performance required the motion tolerances throughout 1.7 s, leaving seven pairs, 7.661 → 7.757 (+1.25%). Core reproduced that result and checked all eight possible individual pairings under those constraints. Even the best saved only 0.69%.
+* Against the absent marker the enabled path was +0.80% over 15 pairs, +0.78% over ten with continuous motion agreement. Seven triplets passed the primary checks between every pair. Stock / on / absent gave 7.679 / 7.677 / 7.605. Across all road goals, 12 such triplets gave 7.361 / 7.352 / 7.356. The 25 full-route stock / on moving pairs gave +0.73%. None support the target.
+* The hotter launches had similar process CPU per display. Presenter CPU differed by +5.1% between stock and on over the initial 14 pairs and −0.34% between absent and on over 15 pairs. No causal CPU penalty established. With no marker, zero gate reports and two 58.3 ms display gaps, both requested late. The first coincided with a 64.7 ms guest interval, 40.2 ms of presenting thread CPU, 20.1 ms in the backend. Those durations can overlap.
+* All three finished 190 s, each with 100 display windows, both clears through 20,480, no failed or missing Presents and unchanged DMA counts (7, 7, 6 in 123 reports each). No order, deadlock or OpenAL errors. Status 0 throughout. Verified normal exit, isolated settings, slots, profile, protected installs and reference 150, then release on each. Signed Lab3 remains installed without the optional marker.
+* **Stop here.** Keep stock lighting. Actual shortcut execution and identical tagged HDR did not translate into a useful full-frame gain. One order, different traffic, unmatched light and camera, and incomplete power samples preclude claims about slowdown, joules or sustained performance. No evidence warrants a reverse-order or long run. If this comparison reopens, RAGE identified PS1 `c17.xyz` as a candidate world-space light axis. Check it against the negative third column of the cascade matrix on the **same** frame. A stale matrix can pass a 0.1° tolerance.
+
+<a id="host-default-kill"></a>
+## 30 December 2026 · The simpler discard test never ran before the first tree
+
+Host only. Graphics found that 24 of 48 distinct MRT programs with a discard share the same screen-door test. In `gta_default` PS4 (FNV64 `aa3a13ada7ea2fb3`) it depends on `c39.x`, pixel position and the green channel of sampler 10. With the verified CE mask at LOD 0 and point filtering, 64 of 64 positions survive at 1 and 240/255. At 239/255 only 58 survive. PS3 also depends on texture and vertex alpha. The pinned DXVK keeps a dynamic demote. Actual Turnip compilation and screen coverage are unknown.
+
+**No reach in the proposed window.** Core classified all 70 distinct four-output programs by the instruction sequence through the first and only discard, resolving swizzled inline definitions. Replayed the [16 High captures](#host-shadow-stream) against shader length and FNV64, with no collisions in the input set. Of 15,046 four-color draws, 317 used this prefix. All 317 came **after** the first tree. No reason to specialize it to improve earlier depth rejection.
+
+**What actually runs.** Before the first tree, 7,146 draws had full color masks, depth writes, no alpha test or blend and a bound sampler 10 texture. Reproduced [6,604 with a discard](#lab-lrz-mask). Four PS3 programs accounted for 6,437 draws and 2,073,644 of 2,735,664 submitted primitives. Shared bytecode prevents inferring a unique material name. The `gta_default` / `gta_cutout_fence` pair accounted for 3,131 draws, `gta_normal` 1,218, `gta_spec` 1,189 and `gta_normal_spec` 899. Two VS signatures account for 4,259 and 2,117 draws with strides 36 and 52. The other 61 used stride 44. All 6,437 were indexed triangle lists with 16-bit indices and one unit-rate stream. Stride and draw count do not prove vertex opacity or screen coverage. These captures lack the full constant, vertex and texture inputs. Preserve unknowns.
+
+<a id="r4-dma"></a>
+## 30 December 2026 · A recovered audio queue hides two different faults
+
+In the [full High control](#lab-cold-high), `r3low02`, 658 reports sampled queue depth 8–10. The cumulative DMA count started at 1 and advanced at reports 296 and 607 (counting from 1), both at depth 10. Ordering, deadlock and OpenAL error counts stayed at zero. In `r3low04`, `r3mid01`, `r3low03`, `r3held03` and `r4gate01` the first report already showed 1–7 and the number stayed fixed.
+
+Runtime used the [same DMA code](../runtime/audio/dsound_openal_shim.c) with a synthetic OpenAL queue under ASan/UBSan. A stale input slice and a 117 ms DMA worker delay both produced a two-second report with depth 10, count 2, −10.3 dBFS and zero errors. Only the second had a stopped source. It added five silence buffers and recovered from six to ten queued on the next tick. Core confirmed two increment sites. Count silence refills on `AL_STOPPED` separately to distinguish them. A stopped source with at least six buffers will not increment this counter. To establish an output underrun check the actual stream's xrun count. Neither the cause on Fold8 nor audibility follows from the present logs.
+
 <a id="lab-r4-held"></a>
 ## 30 December 2026 · Static DXT copies are a small part of live memory on the first drive
 
