@@ -86,10 +86,11 @@ enum { FX_UNCHANGED, FX_ROAD, FX_PUDDLE, FX_MIST, FX_DEBRIS, FX_STEAM, FX_LITTER
 #include "../host/fold8_trial.h"
 #include <string.h>
 
-static unsigned probing, changes[FX_GROUPS];
+static unsigned probing, changes[FX_GROUPS], jet_state;
 
 void gta4_street_fx_probe(int on) {
     if (on) {
+        __atomic_store_n(&jet_state, 0, __ATOMIC_RELAXED);
         for (unsigned i = 0; i < FX_GROUPS; i++)
             __atomic_store_n(changes+i, 0, __ATOMIC_RELAXED);
     }
@@ -102,6 +103,18 @@ static int counting(void) {
 
 static unsigned changed(unsigned group) {
     return __atomic_fetch_add(changes+group, 1, __ATOMIC_RELAXED);
+}
+
+/* CE's vehicle-up callback 015A9080 already cast the ray from this
+ * effect's world position. Other emitters use it too. Observe only
+ * transitions at the Broker hydrant, independently of particle binding. */
+static void jet_result(uint32_t fx, int hit, int bound) {
+    float x = rdf32(fx+0xd0), y = rdf32(fx+0xd4), z = rdf32(fx+0xd8);
+    if (!(fabsf(x-934.642f) < 1 && fabsf(y+562.139f) < 1 && fabsf(z-13.04f) < 1)) return;
+    unsigned state = 1u + 2u*hit + bound;
+    if (__atomic_exchange_n(&jet_state, state, __ATOMIC_RELAXED) != state)
+        GTA4_TRIAL_LOG("city_jet ms=%u hit=%d bound=%d x=%.3f y=%.3f z=%.3f",
+                       rd32(GVA(0x01B035B4u)), hit, bound, x, y, z);
 }
 
 void gta4_street_fx_report(unsigned ms) {
@@ -262,7 +275,9 @@ static void size_plume(uint32_t fx, uint32_t wheel, int mission, float factor) {
 void __wrap_L_00F97490(CPU *c) {
     unsigned group = (street_gusts || wake) ? street_wind(c) : FX_UNCHANGED;
 #ifdef GTA4_MAC_CITY
-    if (group && counting()) {
+    uint32_t caller = rd32(c->esp);
+    int jet = caller == 0x015A905Fu || caller == 0x015A9078u;
+    if ((group || jet) && counting()) {
         /* Changing an argument isn't enough. 00F97490 skips the write
          * without a parameter table or when the effect lacks "wind".
          * 00F974B7 uses the returned index only after both checks. */
@@ -270,7 +285,9 @@ void __wrap_L_00F97490(CPU *c) {
         uint32_t position = c->esp + VENT_POSITION;
         int bound = rule && rd32(rule+0x100);
         __real_L_00F97490(c);
-        if (bound && (int32_t)c->eax >= 0 && rd32(fx+0x1a4+4*c->eax) == value) {
+        int written = bound && (int32_t)c->eax >= 0 && rd32(fx+0x1a4+4*c->eax) == value;
+        if (jet) jet_result(fx, caller == 0x015A905Fu, written);
+        else if (written) {
             unsigned prior_count = changed(group);
             /* A city-wide count cannot place the camera. Reuse the
              * caller's wind sample for the first vent and first wake. */
