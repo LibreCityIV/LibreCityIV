@@ -26,9 +26,11 @@ static enum trial_story scenario;
 static uint32_t walk, cut_start, nav_done;
 static int motion, nav, flag, instances, playing;
 static float cut, yaw;
-enum walk_path { FULL, PARTIAL, NO_MORE, TAKEN, LIMITED };
+enum walk_path { FULL, PARTIAL, NO_MORE, TAKEN, LIMITED, UNSAFE, PREVIOUS };
 static enum walk_path path;
 static uint32_t assigned, first;
+static float nav_point[3];
+static unsigned bypasses;
 
 #ifdef PROBE_STORY
 #include "../../runtime/core/lifted_registers.h"
@@ -37,11 +39,19 @@ static uint32_t assigned, first;
 void gta4_dispatch_ic_slow(CPU *c,uint32_t va,gta4_ic_slot_t *slot) {abort();}
 /* Real TASK_FOLLOW_NAV_MESH_TO_COORD and its expansion to 11 arguments. */
 void L_0154E480(CPU *c) {
-    assert(GTA4_ARG(c,0)==HANDLE && GTA4_ARG(c,1)==fold_drive_float(825.6f));
-    assert(GTA4_ARG(c,2)==fold_drive_float(-255.2f) && GTA4_ARG(c,3)==fold_drive_float(15.4f));
+    assert(GTA4_ARG(c,0)==HANDLE);
+    for (int i=0;i<3;i++) assert(GTA4_ARG(c,i+1)==fold_drive_float(nav_point[i]));
     assert(GTA4_ARG(c,4)==3 && GTA4_ARG(c,5)==140000-(now_ms-first));
     assert(GTA4_ARG(c,6)==fold_drive_float(.8f));
     for (unsigned i=7;i<11;i++) assert(!GTA4_ARG(c,i));
+    GTA4_RET_CDECL_VOID(c);
+}
+/* Keep the real CE pavement handler up to its spatial search. */
+void L_013E2500(CPU *c) {abort();}
+void L_014CED00(CPU *c) {
+    assert(GTA4_ARG(c,2)==fold_drive_float(25.f) && GTA4_ARG(c,3)==3);
+    memcpy(GTA4_PTR(GTA4_ARG(c,1)),GTA4_PTR(GTA4_ARG(c,0)),12);
+    c->eax=path!=UNSAFE;
     GTA4_RET_CDECL_VOID(c);
 }
 #include "story_generated.h"
@@ -55,17 +65,39 @@ void dispatch(CPU *c,uint32_t va) {
     case FD_STORY_NAV:
         assert(!flag && !instances && !playing && rd32(ctx+4)==7);
         if (!nav++) first=now_ms;
-        else assert(path && now_ms-assigned>=10000);
+        else {
+            assert((now_ms-assigned>=200 && fold_drive_distance(at,nav_point)<2.f) ||
+                   (path && now_ms-assigned>=6000));
+            if (fold_drive_distance(at,nav_point)>=2.f) {
+                assert(fold_drive_distance(nav_point,story.target)>=8.f);
+                ++bypasses;
+            }
+        }
         assigned=now_ms;
         wr16(BRAIN+0x2ec,0x1b);wr8(BRAIN+0x2ee,1);
-        assert(rd32(a)==HANDLE && rdf32(a+4)==825.6f && rdf32(a+8)==-255.2f);
+        memcpy(nav_point,GTA4_PTR(a+4),12);
+        assert(rd32(a)==HANDLE && fold_drive_distance(at,nav_point)<=75.f);
+        if (nav==1) assert(nav_point[0]==898 && nav_point[1]==-493);
+        /* Deliberately keep the previous destination under status 1. */
+        wr32(BRAIN+0x74,0x40f900);wr32(0x40f900,0x01871f94);
+        if (path!=PREVIOUS || nav==1) {
+            memcpy(GTA4_PTR(0x40f920),nav_point,12);
+            memcpy(GTA4_PTR(0x40f930),nav_point,12);
+        }
 #ifdef PROBE_STORY
         L_015498C0(c);return;
 #else
         break;
 #endif
+    case FD_STORY_PAVEMENT:
+        assert(!flag && !instances && !playing && rd32(ctx+4)==7 && rd32(a+12)==1);
+#ifdef PROBE_STORY
+        L_0152AB10(c);return;
+#else
+        for (int i=0;i<3;i++) wr32(rd32(a+16+4*i),rd32(a+4*i));
+        wr32(ret,path!=UNSAFE);break;
+#endif
     case FD_STORY_TASK: {
-        assert(path || scenario==STUCK || scenario==JUMP || scenario>=RIDE);
         assert(rd32(a)==HANDLE || (rd32(a)==ROMAN && rd32(a+4)==0xb));
 #ifdef PROBE_STORY
         L_01548C60(c);return;
@@ -200,15 +232,15 @@ static void world(void) {
     if (nav && !nav_done && scenario!=STUCK) {
         if (scenario==LOST_PROGRAM) wr32(SCRIPT,0);
         if (scenario==LOST_THREAD) wr32(TABLE+4,0);
-        float goal[]={825.6f,-255.2f,15.4f};
-        float k=fminf(1,.4f/fold_drive_distance(at,goal));
-        if (path && (now_ms-assigned>(path==LIMITED ? 5000 : 20000) ||
-                     (path==NO_MORE && nav>1))) {
+        float *goal=nav_point;
+        float k=fminf(1,.4f/fmaxf(.01f,fold_drive_distance(at,goal)));
+        if ((nav==2 && path==PREVIOUS) ||
+            (nav==2 && (path==PARTIAL || path==NO_MORE || path==TAKEN) && now_ms-assigned>5000) ||
+            (path==LIMITED && nav>=2 && now_ms-assigned>5000) || (path==NO_MORE && nav>2)) {
             if (path==TAKEN) wr16(BRAIN+0x2ec,0xc);
-            if (path==PARTIAL && nav==2) wr8(BRAIN+0x2ee,7);
         } else for (int i=0;i<3;i++) at[i]+=k*(goal[i]-at[i]);
         if (scenario==JUMP) memcpy(at,goal,sizeof(at));
-        if (fold_drive_distance(at,goal)<.01f) nav_done=now_ms;
+        if (fold_drive_distance(at,goal)<.01f && goal[0]==825.6f && goal[1]==-255.2f) nav_done=now_ms;
     }
     gta4_xinput_state_t p={0};
     if (gta4_sdl_get_xinput_state(0,&p) && (p.thumb_lx || p.thumb_ly)) {
@@ -259,6 +291,7 @@ static void attempt(enum trial_story mode, const char *result) {
     gta4_input_set_pad_connected(0,0);
     if (mode!=START) gta4_input_set_pad_connected(0,1);
     nav=cleared=frames=hidden=motion=cut_start=nav_done=0;
+    bypasses=0;
     yaw=90;
     walk=1;
     if (mode>=RIDE) depot();
@@ -274,15 +307,17 @@ static void attempt(enum trial_story mode, const char *result) {
         if (mode!=GAP) assert(!rd32(0x025454dc));
     }
     assert(fold_trip.done && fd_state.dir<0 && access("fold-drive",F_OK));
-    if (path) {
-        assert(nav==(path==PARTIAL ? 4 : path==NO_MORE ? 2 : path==LIMITED ? 5 : 1));
-        if (path==NO_MORE || path==TAKEN) assert(now_ms-first<=32100);
-    } else assert(nav==(mode!=PREEXISTING && mode!=NO_PROGRAM));
+    assert(bypasses==(path==LIMITED ? 4 : path==NO_MORE || path==PARTIAL ? 1 : 0));
+    if (path==NO_MORE || path==TAKEN) assert(now_ms-first<21000);
+    if (nav_done) assert(nav>=5 && nav<=14);
+    else assert(nav==(path==LIMITED ? 6 : path==NO_MORE ? 3 :
+                      path==TAKEN || path==UNSAFE || path==PREVIOUS ? 2 :
+                      (mode!=PREEXISTING && mode!=NO_PROGRAM)));
     if (mode>=RIDE) {
         assert(!!entered==(mode!=FOREIGN && mode!=OTHER_CAR && mode!=ALIEN_CAR));
         assert(!!tasks==(mode==RIDE || mode>=STOPPED));
         assert(cleared==(tasks && mode!=REPLACED));
-    } else assert(cleared==(mode==STUCK || mode==JUMP || path==NO_MORE || path==LIMITED));
+    } else assert(cleared==(mode==STUCK || mode==JUMP || path==NO_MORE || path==LIMITED || path==UNSAFE));
     gta4_xinput_state_t p={0};
     assert(gta4_sdl_get_xinput_state(0,&p)==(mode!=LOST_PAD && mode!=START));
     assert(!p.thumb_lx && !p.thumb_ly && !p.buttons);
@@ -310,7 +345,7 @@ static void attempt(enum trial_story mode, const char *result) {
         while(fgets(line,sizeof(line),f)) {
             ++rows;intro+=!strncmp(line,"intro,",6);renew+=!strncmp(line,"renew,",6);
         }
-        assert(renew==nav-1);
+        assert(renew==bypasses);
         assert(!fclose(f) && rows>600 && (mode==APPROACH ? !intro : intro>=11));
     }
 }
@@ -351,6 +386,10 @@ int main(void) {
     attempt(APPROACH,"FAIL story-stuck\n");
     path=LIMITED;
     attempt(APPROACH,"FAIL story-stuck\n");
+    path=UNSAFE;
+    attempt(APPROACH,"FAIL story-pavement\n");
+    path=PREVIOUS;
+    attempt(APPROACH,"FAIL story-target\n");
     path=FULL;
     attempt(WRONG_SCRIPT,"FAIL story-timeout\n");
     attempt(NO_FLAG,"FAIL story-timeout\n");

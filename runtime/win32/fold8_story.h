@@ -7,6 +7,7 @@
 
 enum fold_story_native {
     FD_STORY_NAV = 0x015498C0, /* 1B31390E */
+    FD_STORY_PAVEMENT = 0x0152AB10, /* 5D877285 */
     FD_STORY_TASK = 0x01548C60, /* 74C14D31 */
     FD_STORY_INSTANCES = 0x01545FD0, /* 5A1C52C7 */
     FD_STORY_CUT_DONE = 0x0151AB30, /* 4ECE1AD2 */
@@ -20,7 +21,8 @@ static struct fold_story {
     uint32_t packet, intro, last, key, owner, roman, drive_task, boarding;
     uint64_t since;
     float anchor[3];
-    float requested;
+    float requested, target[3];
+    unsigned leg, final_leg, inspected, other_target;
 } story;
 
 static int fold_story_marker(int dir, const char *bytes) {
@@ -63,6 +65,67 @@ static uint32_t fold_story_status(struct fold_drive_call *d, uint32_t task) {
     wr32(out,UINT32_MAX);
     FD(STORY_TASK,fd_state.ped,task,out);
     return d->failed ? UINT32_MAX : rd32(out);
+}
+
+/* Status 1 identifies a task type, not its destination. Follow only
+ * the live movement chain used by GET_NAVMESH_ROUTE_RESULT (0154BC20,
+ * 01510BC0). 016BA990 keeps the supplied point at +30. 016C02F0
+ * initializes the working point at +20 from it. Neither grants arrival. */
+static void fold_story_nav_sample(uint64_t now, uint32_t status) {
+    uint32_t info=fold_trip_player(fd_state.id);
+    uint32_t brain=info ? rd32(rd32(info+0x598)+0x224) : 0;
+    uint32_t t=fold_trip_readable(brain,0x78) ? rd32(brain+0x74) : 0;
+    float given[3]={0}, active[3]={0};
+    int route=-1;
+    for (int i=0;i<8 && fold_trip_readable(t,12);i++,t=rd32(t+8)) {
+        if (rd32(t)!=GVA(0x01871F94u) || !fold_trip_readable(t,0xdc)) continue;
+        memcpy(given,GTA4_PTR(t+0x30),12);
+        memcpy(active,GTA4_PTR(t+0x20),12);
+        route=(rd32(t+0xd8)>>11)&3;
+        break;
+    }
+    float *p=story.target;
+    story.other_target=status==1 && route>=0 && !(fold_drive_distance(p,given)<.25f);
+#if defined(__ANDROID__)
+    __android_log_print(ANDROID_LOG_INFO,"FoldDrive",
+        "story walk ms=%llu leg=%u task=%u route=%d sent=%.1f,%.1f,%.1f given=%.1f,%.1f,%.1f actual=%.1f,%.1f,%.1f",
+        (unsigned long long)(now-fd_state.start),story.leg,status,route,
+        p[0],p[1],p[2],given[0],given[1],given[2],active[0],active[1],active[2]);
+#endif
+}
+
+/* The first two street points were crossed during real IV walks.
+ * Beyond them ask IV for loaded pavement, never for a position change.
+ * On a stall choose a different, lateral target instead of repeating it. */
+static int fold_story_next(struct fold_drive_call *d, const float *east, int bypass) {
+    const float *p=fd_state.pos;
+    float left=fold_drive_distance(p,east), *target=story.target;
+    story.final_leg=0;
+    if (!story.leg) memcpy(target,(float[]){898,-493,15.3f},12);
+    else if (!bypass && story.leg==1) memcpy(target,(float[]){877.7f,-437.3f,14.93f},12);
+    else if (!bypass && left<=66.f) {
+        story.final_leg=1;
+        memcpy(target,east,12);
+    } else {
+        float ux=(east[0]-p[0])/left, uy=(east[1]-p[1])/left;
+        const float side[]={0,17,-17};
+        for (int i=0;i<3;i++) {
+            float along=bypass ? 20.f : 50.f, across=side[(i+bypass)%3];
+            float x=p[0]+along*ux-across*uy, y=p[1]+along*uy+across*ux;
+            uint32_t out=d->ctx+96;
+            if (!FD(STORY_PAVEMENT,FD_F(x),FD_F(y),FD_F(p[2]),1,out,out+4,out+8)) continue;
+            float q[]={rdf32(out),rdf32(out+4),rdf32(out+8)};
+            float rest=fold_drive_distance(q,east), reach=fold_drive_distance(p,q);
+            /* An intermediate point must stay clear of the actual
+             * mission trigger, less than ten metres west of east. */
+            if (!(rest>=20.f && left-rest>=(bypass ? 6.f : 24.f) && reach<=75.f &&
+                  fabsf(q[2]-p[2])<8.f && fold_drive_distance(target,q)>=8.f)) continue;
+            memcpy(target,q,12);
+            return 1;
+        }
+        return 0;
+    }
+    return 1;
 }
 
 static uint32_t fold_story_instances(struct fold_drive_call *d) {
@@ -122,7 +185,7 @@ static void fold_story_release(struct fold_drive_call *d) {
     fold_story_neutral();
     if (story.phase>=CAB_BOARD) {fold_cab_release(d);return;}
     uint32_t ped;
-    if (story.phase!=WALK || !fold_trip_ped(s->id,&ped) || ped!=s->ped ||
+    if (story.phase!=WALK || story.other_target || !fold_trip_ped(s->id,&ped) || ped!=s->ped ||
         FD0(GET_MISSION_FLAG) || fold_story_instances(d) || !FD0(STORY_CUT_DONE) ||
         !FD(IS_PLAYER_CONTROL_ON,s->id) || !FD(DOES_CHAR_EXIST,s->ped) ||
         FD(IS_CHAR_DEAD,s->ped) || !FD(IS_CHAR_ON_FOOT,s->ped)) return;
@@ -213,7 +276,7 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
         }
     }
     float dx=depot[0]-s->pos[0], dy=depot[1]-s->pos[1], distance=hypotf(dx,dy);
-    int renewed=0;
+    int renewed=0, next=0;
     if (story.phase==HOME) {
         if (fold_drive_distance(s->pos,home)>3.f) {fold_drive_fail("story-not-home");return;}
         if (!control || !FD0(IS_INTERIOR_SCENE) || FD(IS_CHAR_WAITING_FOR_WORLD_COLLISION,s->ped)) return;
@@ -227,6 +290,8 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
         s->deadline=now+145000;
         story.since=now;
         memcpy(story.anchor,s->pos,12);
+        story.requested=fold_drive_distance(s->pos,east);
+        next=1;
         story.phase=WALK;
     } else if (story.phase==WALK) {
         if (!control) {fold_drive_fail("story-control");return;}
@@ -234,35 +299,44 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
             memcpy(story.anchor,s->pos,12);
             story.since=now;
         }
-        if (now-story.since>=12000) {fold_drive_fail("story-stuck");return;}
+        if (now-story.since>=12000) {
+            fold_story_nav_sample(now,fold_story_status(d,0x1b));
+            fold_drive_fail(story.other_target ? "story-target" : "story-stuck");return;
+        }
         if (distance<6.f) {fold_drive_fail("story-early");return;}
+        if (!story.inspected && now-s->assigned>=1000) {
+            fold_story_nav_sample(now,fold_story_status(d,0x1b));
+            story.inspected=1;
+        }
         float remaining=fold_drive_distance(s->pos,east);
-        if (remaining<2.f && !FD0(IS_INTERIOR_SCENE)) {
-            if (fold_drive_distance(s->pos,s->previous)<.06f) ++s->stable; else s->stable=0;
-            if (s->stable>=5) {
+        int still=fold_drive_distance(s->pos,s->previous)<.06f;
+        if (fold_drive_distance(s->pos,story.target)<2.f && !FD0(IS_INTERIOR_SCENE) &&
+            !FD(IS_CHAR_WAITING_FOR_WORLD_COLLISION,s->ped)) {
+            if (still) ++s->stable; else s->stable=0;
+            if (!story.final_leg) next=s->stable>=2;
+            else if (s->stable>=5) {
                 story.phase=EAST;
                 story.since=now;
                 s->deadline=now+15000;
             }
         } else s->stable=0;
-        /* A street turn can take five seconds without gaining two
-         * metres. Retry once per real advance, never extend either
-         * the 12 s stuck timer or the original task's time budget. */
-        if (now-story.since>=6000 && s->assigned<story.since && remaining>=2.f &&
-            story.requested-remaining>=12.f && s->retries<4 && now-s->start<139000 &&
-            fold_drive_distance(s->previous,s->pos)<.06f && !FD0(IS_INTERIOR_SCENE) &&
-            !FD(IS_CHAR_WAITING_FOR_WORLD_COLLISION,s->ped)) {
+        /* Do not extend the stuck timer or the overall time budget. */
+        int blocked=!next && still && remaining>=26.f && now-story.since>=6000 &&
+            story.requested-remaining>=12.f && s->retries<4 && !FD0(IS_INTERIOR_SCENE) &&
+            !FD(IS_CHAR_WAITING_FOR_WORLD_COLLISION,s->ped);
+        if (next || blocked) {
             uint32_t status=fold_story_status(d,0x1b);
             uint32_t any=status==7 ? fold_story_status(d,UINT32_MAX) : status;
-            s->assigned=now;
-            renewed=status==1 || status==3 || (status==7 && (any==3 || any==7));
-            if (renewed) ++s->retries;
-#if defined(__ANDROID__)
-            __android_log_print(ANDROID_LOG_INFO,"FoldDrive",
-                "story walk ms=%llu task=%u any=%u left=%.2f gain=%.2f retry=%u",
-                (unsigned long long)(now-s->start),status,any,remaining,
-                story.requested-remaining,renewed ? s->retries : 0);
-#endif
+            next=status==1 || status==3 || (status==7 && (any==3 || any==7));
+            if (next && status==1) {
+                fold_story_nav_sample(now,status);
+                if (story.other_target) {fold_drive_fail("story-target");return;}
+            }
+            if (next && blocked) {
+                renewed=1;
+                ++s->retries;
+                story.requested=remaining;
+            }
         }
     } else if (story.phase==EAST) {
         if (!control || fold_drive_distance(s->pos,east)>=2.f) {fold_drive_fail("story-moved");return;}
@@ -281,9 +355,15 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
         } else if (distance<13.f) fold_story_push(d,dx,dy);
         else fold_drive_fail("story-direction");
     }
-    if (story.phase==WALK && (now==s->start || renewed)) {
-        story.requested=fold_drive_distance(s->pos,east);
-        FD(STORY_NAV,s->ped,FD_F(east[0]),FD_F(east[1]),FD_F(east[2]),3,
+    if (next) {
+        if (now-s->start>=139000 || story.leg>=14) {fold_drive_fail("story-budget");return;}
+        if (!fold_story_next(d,east,renewed)) {fold_drive_fail("story-pavement");return;}
+        s->stable=0;
+        s->assigned=now;
+        story.inspected=story.other_target=0;
+        ++story.leg;
+        float *p=story.target;
+        FD(STORY_NAV,s->ped,FD_F(p[0]),FD_F(p[1]),FD_F(p[2]),3,
            140000-(uint32_t)(now-s->start),FD_F(.8f));
     }
     if (story.phase==WAIT_INTRO) {
