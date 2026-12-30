@@ -22,6 +22,6 @@ python3 -B fold8/checks/iv_ripple_draw_test.py
 - **Optional mods** change the lighting, vegetation, controls or handling. Give each a switch and document conflicts, performance cost and removal.
 - **Engine work** changes how the game schedules frames, renders shadows, streams assets or saves progress. Show a repeatable improvement and preserve a safe fallback.
 
-The [selector for third-party mods](../../RECOMP-PLAN.md#city) is planned. Work on FusionFix compatibility is experimental and separate from this build. The TSV files here describe an older Winlator 150 installation used for comparison.
+The [selector for third-party mods](../../RECOMP-PLAN.md#city) is planned for the main game. The separate [City-01 experiment](../../docs/immersion-city-mods.ru.md) now runs the FusionFix 5.1.2 renderer and Various Fixes 2.5 on Apple Silicon. Its four private profiles keep the choice of game resources separate from the changes to gameplay. The TSV files here describe the older Winlator 150 installation and the first two FF profiles. The Android switches above retain their original shader checks.
 
 [Propose one change](https://github.com/LibreCityIV/LibreCityIV/issues/new?template=scene.yml) with the location, time, weather, action and expected result. For an existing mod, include the author, version and a link to its terms. Leave game files and mod archives out of the report.

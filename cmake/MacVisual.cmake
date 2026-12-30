@@ -40,7 +40,7 @@ if(GTA4_MAC_MODS)
     if(NOT GTA4_MAC_CITY)
         message(FATAL_ERROR "Use a private Mac city host for mod comparisons")
     endif()
-    set_property(SOURCE runtime/win32/kernel32_shim.c host_pc/visual/main.cpp
+    set_property(SOURCE runtime/win32/kernel32_shim.c runtime/win32/user32_gdi32_shim.c host_pc/visual/main.cpp
                  APPEND PROPERTY COMPILE_DEFINITIONS GTA4_MAC_MODS=1)
 endif()
 if(GTA4_MAC_CITY)

@@ -9,6 +9,27 @@ import city_mods as mods
 
 
 class Content(unittest.TestCase):
+    def test_member_selection_is_separate_from_open_and_load(self):
+        prefix = "[FoldSelection] "
+        name = "house.wdr"
+        def watch(*rows):
+            return prefix+"watch="+name+"\n"+"\n".join(prefix+"name="+name+" state="+row for row in rows)
+        accepted = "accepted id=7 slot=0 bytes=605 img=Old street.img stream=0"
+        first = accepted.replace("accepted", "retained")
+        last = first[:-1]+"1"
+        result = mods.selection(watch(accepted, "rejected candidate=2", first, last), name)
+        self.assertTrue(result["retained"])
+        self.assertEqual((result["size"], result["stream"]), (605, [0, 1]))
+        for rows in [(accepted,), (first, last), (accepted, first),
+                     (accepted, first, last.replace("605", "606")), (accepted, first, "changed id=7"),
+                     (accepted, "unknown id=7", first, last), ("unconfirmed matches=0",)*2]:
+            self.assertFalse(mods.selection(watch(*rows), name)["retained"])
+        for bad in ("name", "../x.wft", "name.wdr\n", "a"*20+".wtd", "a b.img", ""):
+            with self.assertRaises(ValueError):
+                mods.watch_name(bad)
+        with self.assertRaises(ValueError):
+            mods.selection(watch(first, last), "shop.wdr")
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

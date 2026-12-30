@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 import bench
-from ce_hooks import CITY, DIE, DODGE, DUEL, IMG_LIST, visual_hooks
+from ce_hooks import CITY, DIE, DODGE, DUEL, IMG_LIST, IMG_MEMBER, visual_hooks
 import scenes
 
 
@@ -280,8 +280,11 @@ class BenchTest(unittest.TestCase):
             visual_hooks(bench.ROOT, mods=True)
         default = visual_hooks(bench.ROOT, duel=True, city=True)
         self.assertNotIn(IMG_LIST, default)
+        self.assertNotIn(IMG_MEMBER, default)
         self.assertEqual(visual_hooks(bench.ROOT, duel=True, city=True, mods=True),
-                         sorted(default + [IMG_LIST]))
+                         sorted(default + [IMG_LIST, IMG_MEMBER]))
+        self.assertEqual(re.findall(r"void __wrap_(L_[0-9A-F]{8})\(",
+                         (bench.ROOT/"runtime/win32/fold_mod_selection.h").read_text()), [IMG_MEMBER])
         self.assertEqual(re.findall(r"void __wrap_(L_[0-9A-F]{8})\(",
                          (bench.ROOT/"runtime/win32/fold_mod_img.h").read_text()), [IMG_LIST])
         manifest = (bench.ROOT / "cmake/MacVisual.cmake").read_text()

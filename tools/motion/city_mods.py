@@ -6,6 +6,7 @@ from hashlib import sha256
 import json
 import math
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -171,6 +172,33 @@ def check_renderer(log, opened):
                 math.isfinite(float(row["ratio"])) and float(row["ratio"]) > 1 and
                 all(float(row[k]) == 1 for k in ("tone", "unclamp", "filter", "tree"))
                 for row in samples), "no verified FF lighting constants on the device")
+
+
+def watch_name(name):
+    require(len(name) <= 23 and re.fullmatch(r"[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.[a-zA-Z0-9]{3}", name),
+            "expected one CE model or texture file name")
+    return name
+
+
+def selection(log, name):
+    """Keep ambiguous selections observable. The stream state says nothing about visibility."""
+    watch_name(name)
+    lines = [line.partition("[FoldSelection] ")[2] for line in log.splitlines() if "[FoldSelection] " in line]
+    require(lines and lines[0] == "watch="+name, "missing or wrong CE member watch")
+    prefix = "name="+name+" state="
+    require(all(line.startswith(prefix) for line in lines[1:]), "mixed CE member watches")
+    samples = [line[len(prefix):] for line in lines[1:]]
+    reports = [s for s in samples if s.split(" ", 1)[0] in ("retained", "unconfirmed", "changed")]
+    stable = re.compile(r"retained id=(\d+) slot=(\d+) bytes=(\d+) img=([^/\\]+\.img) stream=([0-3])", re.I)
+    pair = [stable.fullmatch(s) for s in reports]
+    result = dict(name=name, samples=samples, retained=False)
+    if (len(pair) == 2 and all(pair) and not any(s.startswith("unknown") for s in samples)
+            and pair[0].groups()[:4] == pair[1].groups()[:4]):
+        index, slot, size, image, _ = pair[0].groups()
+        selected = f"accepted id={index} slot={slot} bytes={size} img={image} stream="
+        if any(s.startswith(selected) for s in samples[:samples.index(reports[0])]):
+            result.update(retained=True, image=image, size=int(size), stream=[int(m[5]) for m in pair])
+    return result
 
 
 def receipt(log, pack):

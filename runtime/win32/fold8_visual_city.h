@@ -110,6 +110,9 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
     if (!city.began) {
         city.began=ms;
         PASS953_LOG("city_start ms=%u name=%s mode=%d across=%d",ms,name,city.mode,duel.across);
+#ifdef GTA4_MAC_MODS
+        gta4_win32_mod_selection_report();
+#endif
     }
     const uint32_t t=ms-city.began;
     if (city.scene==CITY_STRIDE) {
@@ -124,6 +127,9 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
         city.previous=ms;
     }
     if (t>=15000) {
+#ifdef GTA4_MAC_MODS
+        gta4_win32_mod_selection_report();
+#endif
         PASS953_LOG("city_end ms=%u t=%u applied=%u",ms,t,gta4_stride_applied());
         s->complete=1;
     }
