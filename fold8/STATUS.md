@@ -11,6 +11,91 @@ The [timed control](#lab-lit-cost) skipped 403,741,100 of 564,081,797 submitted 
 
 Mac ARM64 only. Compared a range test and four-register NEON masks to the original mirror. State, valid and dirty bits and counters matched in 6,000 ASan/UBSan examples including aliases. With about 71% of registers unchanged, four-register calls with scattered changes took 5.40 ns for NEON and 5.31 ns for a range test against 4.25 ns for the original. Sixteen-register calls with whole-range repeats favored NEON at 8.98 vs 14.45 ns. Synthetic inputs do not establish the distribution on the phone. Keep the existing setter until the workload justifies bypassing an entire update or specializing long ranges.
 
+<a id="host-shadow-depth"></a>
+## 30 December 2026 · A shadow color value cannot be recovered from hardware depth alone
+
+Host only. The dominant shader pair on the [two High frames](#lab-sun-axis) covered 2,277 of 2,576 post-initialization cascade draws. It clamps transformed Z for position and passes a different component to R32F. Reducing the color attachment to a depth sample would lose information even before the D24 conversion.
+
+A synthetic sweep used the same vertex program and the 16 different cascade matrices in four earlier [road captures](evidence/scene-passes.csv). Along a light ray near a texel center, step height from 12 by 0.00001 in FP32, 10,000 positions. Every matrix gave neighboring points with the same FP32 depth and texel but different FP16-rounded color values, with separate and fused operations. Example, frame 1812 cascade 1, heights 12.0013304 and 12.0013399, depth 0.40952319, colors −3.8515625 and −3.849609375 after rounding. This rules out a lossless depth-only reconstruction. It does not show a visible regression on a rendered frame.
+
+Turnip in `r3trace38` advertised [sample locations](https://docs.vulkan.org/refpages/latest/refpages/source/VK_EXT_sample_locations.html). A conventional [multisample resolve](https://docs.vulkan.org/refpages/latest/refpages/source/VkSubpassDescription.html) requires matching formats. High converts R32F to R16F after averaging. Keep the four values and reduction order in any tile-local experiment and require a working tile path first.
+
+<a id="host-phase-reset"></a>
+## 30 December 2026 · Keep the two-report display reset
+
+In [A38](#lab-selected-cost), three 58.31 ms intervals followed two displaced displays, a 16.67 ms request step and then a 50 ms one. All three new requests plus 6.25 ms were exactly 199,999,993 ns after the display six frames earlier. The actual acquire fences led the old slots by 15.86, 15.51 and 12.13 ms. Reclaim was absent on those frames. For 3294 separately, Render spent 31.26 ms running and 10.72 ms runnable. Its acquire fence arrived 17.93 ms late. Do not equate SF's ready column with acquire in that case.
+
+Only A38 had the 16.67 → 50 ms pair within ten requests (±0.1 ms) in 183,595 intervals of 36 short histories. None in 163,294 intervals across sz02, sz05, scene01, joint03 and lap01. These include unsuccessful drives for event detection only. Performance replayed the [clock](../tools/android/fold8_clock.h) on the host. A third off-phase report before reset prevented the three shifts in the reconstruction. A real −4.167 ms phase change and 7.5 ms preparation gave a counterexample, changing a 29.167 ms step to 16.667 → 45.833. Keep the existing behavior. Revisit only if the pattern recurs with internal decision timestamps. The inferred submissions preceded Queue by 125–270 µs.
+
+<a id="lab-dusk-edge"></a>
+## 30 December 2026 · A parked car crosses the light threshold in 14 seconds
+
+Fold8 USB Lab `r3dusk02`, `59fdfec` with Benchmarks `77022db` and caster observations. SHA-256 `9a45f6030a1be504b71f5197064a4431573db6cef36e9f703a92f1941a43f747`. Main IV, 2040×1540 High, Clip Capture off, PS12, Turnip, 60 Hz layer, sleep, reserve, copied slot. Stock shadows and the earlier trained build. Host 72 quick, 753/756 extended with three private skips and native checks passed. Verified 6 wrapper entries and 19 calls. Attempt 01 stopped on the host before acquiring a lease due to an unsupported reservation length. Used the normal short-test lease for 02.
+
+One stock time setter moved the real clock from 12:49:58 to 19:08. Script minute remained 889. Same camera (952.58, −637.13, 14.94), orientation, 45° FOV, stationary, weather 0. The light fraction passed 0.25 at 19:15:01 after 14,056 game ms, frame 2,082. The next frame gained 49 draws, 711 states, 293 mirror hits and 2,012 constants. The [long drive](#lab-sz-second) showed a similar change at +781 s. The frequency ceiling had already started falling before that point.
+
+* Captured frames 1,980 and 2,160 at 19:13:21 and 19:16:18. 4,636 → 4,693 draws with zero dropped events. Other vehicle slots 9 → 8. Four shadow groups net +3, MRT −2, #27 +2 PS30 and #28 +54. The latter includes 27 → 72 local PS8 draws and 0 → 4 PS6. Check the changed shader variants elsewhere before attributing cost to the 49 lighting draws alone.
+* Readback and the full observation path invalidate speed comparisons. Of 712 intervals, three exceeded 49.9 ms, max 104.00 ms, six replacements. Live start 33.9 °C, peak guard 37.9, status 0. Clean F10, unchanged slots and settings. Trial, older Lab and reference 150 unchanged.
+
+**Driver times.** On the same build and time step, `r3dusk03/04` crossed at 2,081/2,082 and both gained 49 draws on the next frame. Matched driver and game by total draws on 420/420 nearby frames in each run, allowing one terminal driver draw. Excluded readbacks. Compare relative frames −60 through −6 and +5 through +59, using complete groups only. GPU times are medians, shares are means of per-frame fractions.
+
+* 03, PREFER_SYSMEM, all 49,907 groups in system memory. 55 frames each side. The first HDR group of #28 went from 101 to 150 draws and 2.57 to 4.71 ms (10.3% to 20.6% of measured pass time). The four caster groups held at 3,205 draws, 9.35 to 8.28 ms together. Total 24.48 to 24.44 ms as GPU clocks rose. Further from the switch the HDR group still took 2.57 vs 4.83 ms. Other shader variants change too. This localizes work without pricing individual lights.
+* 04, PROFILED_IMM, 6,153 of 49,826 groups tiled, including this HDR group. 55 and 54 frames, one rejected. 103 to 152 draws and 3.10 to 4.51 ms. Total 26.70 to 25.91 ms. More caster draws than 03, different traffic. Keep the existing policy. No whole-frame advantage demonstrated.
+* 03/04 live starts 33.8/33.6 °C, both peak 37.9 guard, status 0. 4/713 and 3/712 display intervals over 49.9 ms, max 83.23/91.56 ms. Reject CPU accounting at 106.28% on 03. Both clean F10 with unchanged slots, settings and protected installs.
+* **Scale.** Summed estimated GPU cycles per display times interval count in groups of three samples (about 5.1 s), including the last partial group. On `r3sz05`, 19/209 groups above 9 Mcycles contained 11.82% of cycles. Removing all excess over 9 in those groups would save 1.54% over the route. Same calculation 0.61%, 0.99%, 1.79%, 2.11% on `r3sz02/joint03/scene01/lap01`. This is a hypothetical cut to peaks, neither a bound on all lighting work nor an energy measurement. Target recurring work across ordinary scenes. Check the original goal 4 camera before attributing the full parked burst to sunset.
+
+<a id="lab-zlight-stop"></a>
+## 30 December 2026 · Daylight depth substitution stopped at the first check
+
+Fold8 USB Lab `r3zlight01`, Graphics `b0841f3`, SHA-256 `3dd0343d158dcb7139e984a73bc5f3fb1d42f6d3c8c2418bd4c9fca406ad7ae9`. Main IV, 2040×1540 High, Clip Capture off, PS12, Turnip, 60 Hz layer, sleep, reserve and copied slot. Stock shadows and the earlier training profile. The host mock needed `672ce82` for its template and buffer size. 72 quick, 746/749 extended with three private skips and native checks passed on that test fix.
+
+At frame 2,545 the first verification stopped at `depth_history` before the private replay. An INTZ read after the copy and another after the intervening local lights disagreed on depth or stencil. The current code conflates these counters. Preserve the existing passes and check if the surface really changed or if the read path explains it. No equivalence, cost or image claim. The controller ended the route before the second comparison, 74.9 s sampled, live start 33.9 °C, peak guard 39.0, status 0. F10 closed cleanly. Verified exact High/off, original slot, trial, older Lab and reference 150.
+
+<a id="lab-cs-blocks"></a>
+## 30 December 2026 · Larger DXVK command blocks on High
+
+Fold8 USB Lab. A [separate USE](#lab-sz-road) `91426cd` (16 KiB). B `d131011` (32 KiB), APK SHA-256 `d0837af931cba25a3c2d244b675ab7ad99573a3213e5a74abc518d9a8e713695`. Same Main IV, 2040×1540 High, Clip Capture off, PS12, R32, paired Z24, Turnip, 60 Hz layer, sleep, reserve, targeted wake and copied slot. 72 quick, 759/762 extended with three private skips and native checks passed. Only `DxvkCsChunkSize` differs in the built DXVK sources. It governs CPU command recording. The [flush thresholds](https://github.com/doitsujin/dxvk/blob/19ed75f1c86109b3a4b9dddf1937d12fc32230e3/src/util/util_flush.cpp) still count chunks. A [desktop precedent](https://github.com/Digger1955/dxvk-all/commit/f089c5f) motivated the trial.
+
+190 s stock AI, scheduler, clocks and FrameTracer with thin SF. Compare 170 s. Wakes are runnable transitions of dxvk-cs attributed to Render in the same process, per display. GPU and CPU cycles estimated.
+
+| Run | Live launch / peak °C | m | Intervals / >49.9 ms / max ms | Wakes | dxvk-cs ms / Mcycles | App ms / Mcycles | GPU Mcycles | Queue → display p99 ms |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 40 A | 33.1 / 39.7 | 755 | 5,100 / 0 / 41.67 | 27.94 | 6.52 / 10.68 | 52.06 / 85.94 | 7.665 | 34.01 |
+| 41 B | 33.4 / 39.7 | 925 | 5,101 / 0 / 41.67 | 16.59 | 6.34 / 10.41 | 50.77 / 83.77 | 7.438 | 33.91 |
+| 42 B | 33.9 / 39.7 | 973 | 5,099 / 1 / 50.00 | 17.02 | 6.42 / 10.41 | 52.22 / 85.32 | 7.377 | 33.95 |
+| 43 A | 34.2 / 39.8 | 978 | 5,099 / 0 / 41.67 | 28.16 | 6.51 / 10.79 | 51.94 / 86.60 | 7.399 | 33.78 |
+
+**First pass.** Rejected 41 for the strict motion clock. Logcat elapsed 190,128 ms vs FoldDrive 190,132. No loss or drift in the separate SF clock pair. At 100–600 m via Present identity, 11 pairs within 5% for draws, states, constants and mean CPU/GPU clocks gave 88.05 → 85.45 estimated Mcycles per display. Only 0.38 came from DXVK and 1.24 from 2004–2006. Whole-window Render to cs runnable transitions fell from 142,506 to 84,645. The cs thread woke submit 8.22 → 6.36 times per display. Queue to acquire p99 23.07 → 23.37 ms. Positive command-thread GPU allocations 45.86 → 62.01 MiB and direct reclaim 18.49 → 27.81 ms in the display range. Sampled resident peak 500,707 → 501,733 pages.
+
+**One late display on 42.** Queue for frame 3372 arrived 1.30 ms after Present returned. Exclude its unmatched bracket. Raw FrameTracer still placed all 5,100 buffers. Without 3372 the Queue to display p99 is 33.99 ms. Between the preceding return and the next Present, Render spent at least 27.5 of 32.67 ms executing. No overlapping reclaim. The separate navigation wait took 0.163 ms over a minute later.
+
+**Reverse order.** On 28 matched moving windows at 100–600 m, 43 → 42 gave 53.12 → 53.74 ms and 88.34 → 86.85 Mcycles, with mean CPU 1,663 → 1,616 MHz. With close CPU/GPU clocks (9 pairs), 53.92 → 54.70 ms and 89.45 → 89.73 Mcycles. Whole-range Queue to acquire p99 22.11 → 23.08 ms. Acquire to display p5 fell 9.76 → 8.81 ms, late relative to latch 115 → 178 of 5,100 buffers. Across the first 34 s, positive dxvk-cs GPU memory changes (A40/B41/B42/A43) totaled 18.19/29.73/31.92/19.26 MiB. Over 170 s, the 128 and 256 KiB steps numbered 184/259/263/229. A single additional Render step of 64 MiB appeared on both 41 and 43. Peak GPU readings 1,563/1,545/1,560/1,544 MiB. Keep CPU chunk size separate from GPU memory allocations. Reclaim in 43 → 42 totaled 31.72 → 59.73 ms on dxvk-cs with maxima 2.08 → 1.24 ms.
+
+**Keep 16 KiB.** The 39–41% reduction in command wakeups reproduced. The gain on the command thread was small and did not consistently reach process CPU time. Whole-history acquire lead p5 also fell 9.11 → 8.64 ms in the first pair. Revisit only with a way to maintain early GPU work and keep submission cost low. No energy measurement. All four reached 30 FPS, max status 0, stable per-run audio counts, no skipped Presents and orderly exits with verified slots, settings, trial, older Lab and reference 150.
+
+**Compiler follow-up on the host.** Runtime also checked 14 hot translation units, 2,603 functions and 25.9% of estimated lifted instructions. With identical ISA the weighted instruction change vs generic was +0.013% for cortex-x3 and +0.777% for neoverse-v2 in NDK 28.2. LLVM 21 oryon-1 vs its own generic was +3.095%. All 46 synthetic audio paths agreed on guest values and access order. Leave tuning unchanged. These are compiler indicators only.
+
+<a id="lab-selected-cost"></a>
+## 30 December 2026 · Compiler groups under load in both orders
+
+Fold8 USB Lab. [Separate USE](#lab-sz-road) A and [selected USE](#lab-selected-training) B, same `91426cd`, previous APK hashes and settings. The training drives also differ. Main IV, 2040×1540 High, Clip Capture off, PS12, R32, paired Z24, Turnip, 60 Hz layer, sleep, reserve, targeted wake and copied slot. 190 s stock AI, thin SF and Perfetto scheduler with clocks, no CPU sampling. Compare the contiguous 170 s range. Cycles are estimates.
+
+| Trial | Live launch / peak °C | m | Intervals / >49.9 ms / max ms | Scheduler ms / Mcycles per display | GPU Mcycles |
+| --- | --- | --- | --- | --- | --- |
+| 35 A | 32.9 / 39.3 | 939 | 5,100 / 0 / 41.67 | 51.36 / 84.59 | 7.390 |
+| 36 B | 33.4 / 39.6 | 940 | 5,099 / 0 / 41.67 | 50.69 / 83.07 | 7.412 |
+| 37 B | 33.9 / 39.9 | 752 | 5,100 / 0 / 41.67 | 50.70 / 83.13 | 7.598 |
+| 38 A rejected | 34.1 / 39.7 | 1,092 | 5,099 / 3 / 58.31 | 51.69 / 84.66 | 7.316 |
+| 40 A | 33.1 / 39.7 | 755 | 5,100 / 0 / 41.67 | 52.06 / 85.94 | 7.665 |
+
+**Failures.** A34 (34.1 °C) left selection without the required loading evidence. No motion comparison. A38 failed aggregate CPU accounting (107.34%), a drive clock endpoint and the Queue bracket for 3294. Preserve all three failures. That Queue followed a 0.023 ms Present by 0.754 ms. Its display interval was 45.83 ms. The three 58.31 ms gaps were separate. For 2632, 4934 and 5896 the new buffer was ready at +34.14/+34.49/+37.89 ms after the preceding display. All three requested +43.75 ms and latched at +42.22 to +42.36 ms. Check the preceding missed deadline before changing the limiter. A39 (30.8 → 38.2 °C) traveled 58 m and stopped at a turn. Both AI retries failed. Road blocked at 98.366 s. The 5,099 intervals at 30 FPS include a long standstill and time after failure. Exclude from comparisons. All six closed cleanly. Settings, slots, trial, older Lab and reference 150 verified.
+
+**Keep separate compilation for now.** Across both orders B used fewer estimated cycles. On matched motion at 100–600 m the drive clock gave 85.03 → 82.62 Mcycles (25 pairs) and 86.20 → 85.56 (20). The second pair spent 52.45 → 52.81 ms on CPU. Joining motion via Present and requiring draws, states, constants, mean CPU and GPU MHz within 5% leaves 12 and 3 matched pairs. B saved 2.55 and 2.44 Mcycles but 2.36 and 0.00 ms respectively. A/A on the same filters varied by 2.66 Mcycles over 11 pairs, 1.88 from workers 2004–2006 alone. B/B varied by 0.45 over four. The signal does not separate grouping from the scenes and training. Revisit with a common training input or a larger, repeatable workload gain. No energy claim.
+
+**Host results from Runtime.** [The CE visibility map](https://github.com/xoxor4d/gta4-rtx/blob/08e228fd69f9a53f2b0ba39049767ae092393e76/docs/rage_visibility_culling.md#per-entity-pipeline) fits `01477990` better than the [sector name](https://github.com/haha2345/gta4-recomp/blob/f8f64a1695ad2cebecfe876c8eede07deea95e8a/runtime/native_overrides/rage_vis_neon.cpp#L814-L900). All 33.17 M profiled calls selected distance and LOD before phase traversal. An atomic stamp already suppresses repeated cells. A one-ULP occluder change between phases changed mask 1 to 2 on swapping them. Reusing the first result gave 3. Preserve phase-specific tests.
+
+In the training profile 197,087 short sleeps accompanied 19,284 audio updates. Extending the sleep changed a guest time step from 6 to 15 ms in a host example. Leave worker 2009 unchanged. Removing register transfers across direct calls on 13 translation units moved estimated instructions by +0.23% separate and −0.14% grouped, grew text in both and added spills. Leave this version out.
+
 <a id="lab-store-end"></a>
 ## 30 December 2026 · Keep the depth stores and retire the old support shortcut
 
