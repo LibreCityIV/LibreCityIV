@@ -59,7 +59,7 @@ void gta4_dispatch_ic_slow(CPU *c, uint32_t target, gta4_ic_slot_t *slot) {
     c->eax = rd32(c->esp + 4);
 #ifdef GTA4_PASS953
     if (rd32(c->esp) == 0x015E45DF || rd32(c->esp) == 0x015E4C77) {
-        wrf32(c->eax, 0); wrf32(c->eax+4, passing_speed); wrf32(c->eax+8, 0);
+        wrf32(c->eax, rdf32(WHEEL+0x110)); wrf32(c->eax+4, passing_speed); wrf32(c->eax+8, 0);
     }
 #endif
     c->esp += 8;
@@ -125,7 +125,8 @@ static void witness(void) {
     wrf32(0x1978790, 1.f/12); wrf32(0x19787a4, 1.f/8);
     wr32(0x1978fa0, 0x80000000);
     /* Body centre at x=6.2, wheel at 7, near pavement at 8.5. */
-    wrf32(0x2a030, 6.2f); wrf32(0x2a034, 22);
+    wrf32(0x2a000, 1); wrf32(0x2a014, 1);
+    wrf32(0x2a030, 6.2f); wrf32(0x2a034, 22); wrf32(0x2a038, 3.25f);
     wrf32(WHEEL+0xc8, 1); wrf32(WHEEL+0x114, 10);
     passing_speed = 10; road_wet = 1;
     assert(passing(CAR, ROAD, 8.5f, 4, 140));
@@ -151,6 +152,27 @@ static void witness(void) {
         wr32(WHEEL+0xd8, m);
         assert(passing(CAR, WATER_FX, 8.5f, 4, 140) == (m != 98));
     }
+    /* Front wheel 1.3 m ahead of the axle midpoint. The spray turns
+     * with the slide, but the car still shields the opposite pavement. */
+    wrf32(0x2a034, 20.7f);
+    wr32(WHEEL+0xd8, 97);
+    for (int dir = -1; dir <= 1; dir += 2) {
+        passing_speed = dir * 10.f;
+        wrf32(WHEEL+0x114, passing_speed);
+        wrf32(WHEEL+0x110, passing_speed);
+        assert(!passing(CAR, ROAD, 5, 4, 140));
+        assert(passing(CAR, ROAD, 8.5f, 4, 140));
+        assert(!passing(CAR, WATER_FX, 5, 4, 140));
+        assert(passing(CAR, WATER_FX, 8.5f, 4, 140));
+    }
+    /* Turn the body 45 degrees. The same right wheel is now west of
+     * the body centre, so a world X comparison would reverse the sides. */
+    wrf32(0x2a000, .707107f); wrf32(0x2a004, .707107f);
+    wrf32(0x2a010, -.707107f); wrf32(0x2a014, .707107f);
+    wrf32(0x2a030, 7.35355f); wrf32(0x2a034, 20.51508f);
+    wrf32(WHEEL+0x110, -passing_speed);
+    assert(!passing(CAR, ROAD, 5, 4, 140));
+    assert(passing(CAR, ROAD, 8.5f, 4, 140));
 }
 #endif
 
