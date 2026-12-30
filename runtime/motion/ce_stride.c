@@ -585,14 +585,14 @@ int gta4_stride_receive(uint32_t player, uint32_t actor, uint32_t result,
     return 1;
 }
 
-static int blend_jab(uint32_t task, uint32_t attacker) {
+static int blend_hit(uint32_t task, uint32_t attacker, uint32_t expected) {
     if (!range_ok(task, 0x50, GTA4_PROT_RW) || rd32(task) != GVA(0x0186a96cu)
             || rd32(task+0x1c) != attacker || !rd8(task+0x21) || rd32(task+0x24)
             || rd32(task+0x34) == UINT32_MAX || rd32(task+0x38) == UINT32_MAX
             || rd32(task+0x3c) || rdf32(task+0x40) != 0 || rdf32(task+0x44) != 1
             || rdf32(task+0x4c) != 1000.f) return 0;
     uint32_t result = rd32(task+0x14);
-    if (!range_ok(result, 4, GTA4_PROT_READ) || rd32(result) != 0x320c2c27u) return 0;
+    if (!range_ok(result, 4, GTA4_PROT_READ) || rd32(result) != expected) return 0;
     /* CE passes the task's rate to the mixer at 0166581A. Editing the
      * incoming clip afterwards would still drop the outgoing pose at 1000. */
     wrf32(task+0x4c, 16.f); /* Hit_stun's blend-in. */
@@ -602,7 +602,7 @@ static int blend_jab(uint32_t task, uint32_t attacker) {
 int gta4_stride_receive_start(uint32_t player, uint32_t actor, uint32_t task,
                               uint32_t opponent, uint32_t opponent_result) {
     return opponent && player != opponent && receiving_jab(player, actor, opponent_result)
-        && blend_jab(task, opponent);
+        && blend_hit(task, opponent, 0x320c2c27u);
 }
 
 int gta4_stride_jab_target(uint32_t player, uint32_t actor, uint32_t task,
@@ -616,7 +616,33 @@ int gta4_stride_jab_target(uint32_t player, uint32_t actor, uint32_t task,
         && !(rd8(player+0x26c)&4) && rdf32(player+0x1f0) > 0
         && readable(&span, actor, 0x270) && !rd8(actor+0x219)
         && !(rd8(actor+0x26c)&4) && rdf32(actor+0x1f0) > 99.f
-        && blend_jab(task, player);
+        && blend_hit(task, player, 0x320c2c27u);
+}
+
+/* Two simultaneous swings often produce just one hit. Keep that reaction
+ * intact. At the next task start either fighter may already have switched
+ * to the new reaction, so do not depend on their update order. */
+uint32_t gta4_stride_trade(uint32_t own, uint32_t other, unsigned h, unsigned k,
+                           unsigned previous_h, unsigned previous_k) {
+    if (h <= 99 || k <= 99 || h >= previous_h || k >= previous_k) return 0;
+    if (own == 0x9c896fefu && other == 0xf8ca225du) return own; /* two right crosses */
+    if (own == 0x31f6bfedu && other == 0xec7d2427u) return own; /* hook vs uppercut */
+    return 0;
+}
+
+int gta4_stride_trade_start(uint32_t player, uint32_t actor, uint32_t task,
+                            uint32_t opponent, uint32_t trade) {
+    uint32_t hit;
+    if (trade == 0x9c896fefu) hit = 0x027479cau;
+    else if (trade == 0x31f6bfedu) hit = actor == player ? 0x94a590b3u : 0x41b7e5cdu;
+    else return 0;
+    if (player == opponent || (actor != player && actor != opponent)) return 0;
+    Span span = {0};
+    return readable(&span, player, 0x39c) && rd8(player+0x219)
+        && rd32(player+0x398) == opponent && !(rd8(player+0x26c)&4) && rdf32(player+0x1f0) > 99.f
+        && readable(&span, opponent, 0x270) && !rd8(opponent+0x219)
+        && !(rd8(opponent+0x26c)&4) && rdf32(opponent+0x1f0) > 99.f
+        && blend_hit(task, actor == player ? opponent : player, hit);
 }
 
 void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags) {
