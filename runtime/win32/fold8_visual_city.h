@@ -28,7 +28,7 @@ static void city_usage(uint32_t ms) {
 enum { CITY_STRIDE=1, CITY_SIGN=2, CITY_RAIN=3, CITY_SHELTER=4, CITY_DUKES=5, CITY_CROSSING=6,
        CITY_AVENUE=7, CITY_PUDDLE=8, CITY_HYDRANT=9, CITY_PARKED=10 };
 static struct fold_city {
-    int scene, mode, run, task, play, clearing;
+    int scene, mode, run, task, play, clearing, night_clock;
     unsigned commands, island_cap, island_event, pad_stage;
     uint32_t island_ms;
     uint32_t began, previous, usage, roam_ms;
@@ -178,6 +178,11 @@ static void shelter_walk(struct fold_drive_call *d,uint32_t ms,uint32_t elapsed)
     ++city.commands;
     city.task=leg;
     PASS953_LOG("shelter_walk ms=%u leg=%d x=%.3f y=%.3f",ms,leg,target[0],target[1]);
+}
+
+static void city_clock_sample(const char *event, uint32_t ms) {
+    PASS953_LOG("%s ms=%u hour=%u minute=%u wet=%.6f",event,ms,
+                rd32(GVA(0x01C25848u)),rd32(GVA(0x01C2584Cu)),rdf32(GVA(0x01C6DE98u)));
 }
 
 static void city_input(float x, float y, int run) {
@@ -529,6 +534,7 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
                         ms,city_loaded(0x01C722A4u),city_loaded(0x02246F1Cu),
                         rdf32(GVA(0x019CFFACu)),rdf32(GVA(0x019CFFB0u)));
             gta4_street_fx_report(ms);
+            if (city.night_clock) city_clock_sample("night_clock",ms);
             if (city.clearing && t<=150000)
                 PASS953_LOG("clearing ms=%u hour=%u minute=%u old=%u next=%u blend=%.6f wet=%.6f",
                             ms,rd32(GVA(0x01C25848u)),rd32(GVA(0x01C2584Cu)),

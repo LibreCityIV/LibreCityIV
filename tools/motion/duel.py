@@ -585,7 +585,7 @@ def parked_result(events, start, end, hands_on, block_drive=None):
 
 
 def city_result(events, street, name, mode, *, hands_on=False, sunset=False, display_glass=False,
-                roam_minutes=0, ff_emissive=False, ff_meter=False, block_drive=None, clearing=None):
+                roam_minutes=0, ff_emissive=False, ff_meter=False, block_drive=None, clearing=None, night_clock=False):
     bench.require(not roam_minutes or (hands_on and name == "avenue" and roam_minutes in (1,5,15)),
                   "free drive requires a playable avenue")
     bench.require(display_glass == bool(events.get("dukes_display")) and
@@ -658,6 +658,23 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False, dis
                           all(r["foot"] == "1" and math.hypot(float(r["x"])-1272.,
                               float(r["y"])-32.5) <= .05 for r in samples),
                           "moved away from the clearing comparison point")
+    clocks = events.get("night_clock", [])
+    bench.require(bool(clocks) == bool(events.get("night_start")) == night_clock, "wrong clock selection")
+    if night_clock:
+        night, = events["night_start"]
+        bench.require(name in ("avenue","parked") and street == "along" and not clearing and
+                      night["ms"] == camera["ms"] < start["ms"] and
+                      (int(night["hour"]),int(night["minute"])) == (21,49) and
+                      [r["ms"] for r in clocks] == [r["ms"] for r in events["avenue"]],
+                      "missing night before the first street frame")
+        for r in clocks:
+            h, m = int(r["hour"]), int(r["minute"])
+            elapsed = ((h-21)*60 + m-49) % 1440
+            bench.require(0 <= h < 24 and 0 <= m < 60 and 0 <= float(r["wet"]) <= 1 and
+                          abs(elapsed*2000 - (r["ms"]-night["ms"])) <= 2300,
+                          "night clock drifted or stopped")
+        summary["night_clock"] = dict(samples=len(clocks), last=[int(clocks[-1][k]) for k in ("hour","minute")],
+                                      wet=float(clocks[-1]["wet"]))
     meter = events.get("street_meter", [])
     views = events.get("meter_view", [])
     bench.require(bool(meter) == bool(views) == ff_meter, "unexpected or missing FF view reset")
@@ -1027,7 +1044,7 @@ def check_view(events, street, opponent, hold_lock=False, guard_motion=0, run_in
 
 def player_preview(paths, out, size, street, opponent, guard_motion=0, *, city=None, mode=None, sunset=False,
                    run_in=False, display_glass=False, sleeve=False, roam_minutes=0, ff_emissive=False,
-                   ff_meter=False, clearing=None):
+                   ff_meter=False, clearing=None, night_clock=False):
     """Keep SDL input. No video, mix recording or scheduled player actions."""
     env = dict(os.environ, GTA4_MAC_WATCH="1")
     for k in ("GTA4_MAC_FD", "DXVK_CONFIG", "DXVK_CONFIG_FILE", "DXVK_HUD", "DXVK_FILTER_DEVICE_NAME"):
@@ -1058,7 +1075,7 @@ def player_preview(paths, out, size, street, opponent, guard_motion=0, *, city=N
         return dict(status="played", observed=city_result(events, street, city, mode,
                                                          hands_on=True, sunset=sunset, display_glass=display_glass,
                                                          roam_minutes=roam_minutes, ff_emissive=ff_emissive,
-                                                         ff_meter=ff_meter, clearing=clearing))
+                                                         ff_meter=ff_meter, clearing=clearing, night_clock=night_clock))
     check_view(events, street, opponent, guard_motion=guard_motion, run_in=run_in, sleeve=sleeve)
     bench.require(len(events["duel_play"]) == 1 and not events["duel_key"],
                   "expected the player to control the fight")
@@ -1099,7 +1116,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         hold_lock=False, guard_motion=0, layer=None, mod_pack=None, watch=None, sunset=False,
         hands_on=False, run_in=False, scene_clock=False, high_shadows=False, foot_frames=False, ff_emissive=False,
         display_glass=False, arm_frames=False, sleeve=False, roam_minutes=0, ff_meter=False, block_drive=None,
-        street_height=None, street_detail=None, clearing=None):
+        street_height=None, street_detail=None, clearing=None, night_clock=False):
     size = view_size(street,street_height)
     bench.require(street_detail is None or (street and layer and street_detail in STREET_DETAIL),
                   "material controls require a street comparison")
@@ -1122,6 +1139,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     bench.require(drill != "play" or (street and not wave), "use --input play with --street and no --wave")
     bench.require(not run_in or drill == "play", "use --run-in only with --input play")
     city = drill in CITY_LIMITS
+    bench.require(not night_clock or (drill in ("avenue","parked") and street == "along" and layer
+                  and not (clearing or scene_clock or sunset)), "select one avenue clock")
     bench.require(not clearing or (clearing in ("stock","fade") and drill == "avenue" and
                   street == "along" and layer and not scene_clock and not sunset and
                   (not hands_on or roam_minutes in (5,15))),
@@ -1192,7 +1211,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
                                                    "GTA4_MAC_FOOT_TRACE", "GTA4_MAC_DISPLAY_GLASS",
                                                    "GTA4_MAC_WATCH_PROP", "GTA4_MAC_ARM_FRAMES",
                                                    "GTA4_MAC_SLEEVE", "GTA4_MAC_ROAM_MINUTES",
-                                                   "GTA4_MAC_CLEARING")),
+                                                   "GTA4_MAC_CLEARING", "GTA4_MAC_NIGHT_CLOCK")),
                   "choose street options on the command line")
     if watch is not None:
         city_mods.watch_name(watch)
@@ -1236,6 +1255,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         inputs["street_detail"] = street_detail
     if clearing:
         inputs["clearing"] = clearing
+    if night_clock:
+        inputs["night_clock"] = True
     inputs.update(hold_lock=hold_lock, guard_motion=guard_motion, run_in=run_in)
     if layer:
         inputs.update(layer=layer, pack=pack)
@@ -1295,6 +1316,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         environment["GTA4_MAC_ROAM_MINUTES"] = str(roam_minutes)
     if clearing:
         environment["GTA4_MAC_CLEARING"] = clearing
+    if night_clock:
+        environment["GTA4_MAC_NIGHT_CLOCK"] = "1"
     if foot_frames:
         environment["GTA4_MAC_FOOT_TRACE"] = "1"
     if display_glass:
@@ -1325,7 +1348,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
             result = player_preview(paths,out,size,street,opponent,guard_motion,
                                     city=drill if city else None, mode=city_mode, sunset=sunset, run_in=run_in,
                                     display_glass=display_glass, sleeve=sleeve, roam_minutes=roam_minutes,
-                                    ff_emissive=ff_emissive, ff_meter=ff_meter, clearing=clearing)
+                                    ff_emissive=ff_emissive, ff_meter=ff_meter, clearing=clearing,
+                                    night_clock=night_clock)
             if layer and result["status"] == "played":
                 log = (out/"main.log").read_text(errors="replace")
                 meta["opened"] = city_mods.receipt(log, pack, size=size, **settings)
@@ -1345,7 +1369,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         if city:
             summary = city_result(events, street, drill, city_mode, sunset=sunset,
                                   display_glass=display_glass, ff_emissive=ff_emissive, ff_meter=ff_meter,
-                                  block_drive=block_drive, clearing=clearing)
+                                  block_drive=block_drive, clearing=clearing, night_clock=night_clock)
             if "GTA4_MAC_WATCH_PROP" in environment:
                 summary["placements"] = street_props(events, watch)
             if drill == "puddle":
@@ -1414,6 +1438,7 @@ if __name__ == "__main__":
     p.add_argument("--watch-member", help="observe one CE archive member at both ends of a city take")
     p.add_argument("--sunset", action="store_true", help="sunny 17:49 control for a dry street")
     p.add_argument("--scene-clock", action="store_true", help="use CE forced time for FF weather too")
+    p.add_argument("--night-clock", action="store_true", help="start IV's live street clock at 21:49 before fade-in")
     p.add_argument("--clearing", choices=("stock","fade"),
                    help="let the 21:49 rain end on IV's clock, standing still unless playing manually")
     p.add_argument("--ff-emissive", action="store_true", help="use FF's emissive depth rule during the street")
@@ -1466,7 +1491,7 @@ if __name__ == "__main__":
         observed = run(json.loads(args.config.read_text()), args.host, args.out,
                        args.guard, args.input, args.after_block, args.profile, adaptive=args.adaptive,
                        street=args.street, street_height=args.street_height, street_detail=args.street_detail,
-                       opponent=args.opponent, clearing=args.clearing,
+                       opponent=args.opponent, clearing=args.clearing, night_clock=args.night_clock,
                        wave=args.wave, left_only=args.left_only,
                        city_mode=args.city_mode, hold_lock=args.hold_lock, guard_motion=args.guard_motion,
                        layer=args.layer, mod_pack=args.mod_pack, watch=args.watch_member, sunset=args.sunset,

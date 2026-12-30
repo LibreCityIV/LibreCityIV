@@ -850,6 +850,21 @@ static void fold_pass953_step(struct fold_drive_call *d, uint64_t now, const flo
 #endif
             FD(SET_CHAR_HEADING,ped,FD_F(heading));
             FD(SET_CAM_BEHIND_PED,ped);
+#ifdef GTA4_MAC_CITY
+            /* The forced clock alone leaves the underlying city hour
+             * unchanged. Start the real night before the first street view. */
+            const char *night=getenv("GTA4_MAC_NIGHT_CLOCK");
+            if (night) {
+                if (!avenue || duel.across || strcmp(night,"1") || getenv("GTA4_MAC_CLEARING")) {
+                    fold_drive_fail("night-clock");return;
+                }
+                FD(SET_TIME_OF_DAY,21,49);
+                FD0(RELEASE_TIME_OF_DAY);
+                if (d->failed) return;
+                city.night_clock=1;
+                city_clock_sample("night_start",rd32(GVA(0x01B035B4u)));
+            }
+#endif
 #if defined(GTA4_MAC_FF512) && defined(GTA4_MAC_CITY)
             const char *meter=getenv("GTA4_MAC_FF_METER");
             if (meter) {

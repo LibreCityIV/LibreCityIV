@@ -609,6 +609,16 @@ class BenchTest(unittest.TestCase):
         report = duel.city_result(events, "along", "avenue", 39)
         self.assertEqual(report["loaded_cars"], 9)
         self.assertEqual(report["street_effects"]["plume"], 3)
+        live = dict(ms=11,hour="21",minute="49",wet="1")
+        clock = dict(night_start=[live],night_clock=[dict(live,ms=55),dict(live,ms=15080,minute="56")])
+        def night(enabled=True,**changes):
+            return duel.city_result({**events, **clock, **changes}, "along", "avenue", 39, night_clock=enabled)
+        self.assertEqual(night()["night_clock"]["last"],[21,56])
+        for bad in (dict(night_start=[]),dict(enabled=False),dict(night_start=[dict(live,ms=55)]),
+                    dict(night_clock=clock["night_clock"][:1]),dict(night_clock=[dict(live,ms=55),dict(live,ms=15080)])):
+            with self.assertRaises(ValueError):
+                night(**bad)
+
         # scenes_test covers the clock and wet pass. Keep the two
         # scripted viewpoints together without constraining free play.
         here = dict(clearing=[{}], city_pos=[dict(ms=t,foot="1",x="1272",y="32.5")
