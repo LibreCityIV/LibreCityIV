@@ -120,47 +120,75 @@ def vehicle_clips(image):
 
 
 def receive(image, dll, memory):
-    """Run the same CE weight update on the original and the edited player."""
+    """Ask CE to replace one full-weight clip, then update both players."""
+    import motion_avoid_task as anim
+
     hit, jab, recoil = 0x320C2C27, 0xFB079A68, 0x12BF2C27
-    clip = DATA+0x44000
-    raw = bytearray(0x78)
-    raw[:4], raw[0x2C:0x30] = words(0x185B7CC), floats(-1)
-    raw[0x40:0x48] = words(F, 0x200001)
-    raw[0x5C:0x64] = floats(1, 1000)
-    memory[PED+0x219] = 1
-    memory[PED+0x1F0:PED+0x1F4] = floats(196)
-    change = dll.gta4_stride_receive
-    for actor, result, other, at, patch in (
-            (B, hit, jab, 0, b""), (PED, 0x2A8B556E, jab, 0, b""),
-            (PED, hit, 0x8F6D27BF, 0, b""), (PED, hit, 0, 0, b""),
-            (PED, hit, jab, PED+0x1F0, floats(99)), (PED, hit, jab, PED+0x26C, b"\x04"),
-            *((PED, hit, jab, clip+off, data) for off, data in (
-                (0, words(0)), (0x40, words(0)), (0x44, words(1)), (0x4C, floats(.04)),
-                (0x58, floats(.1)), (0x5C, floats(0)), (0x60, floats(32))))):
-        memory[clip:clip+len(raw)] = raw
-        old = memory[at:at+len(patch)]
+    player, task, npc, result = B, E, H, anim.EVENT
+    change = dll.gta4_stride_receive_start
+    # Reuse two neighbouring slots with synthetic one-second clips.
+    # This exercises the real melee task and mixer without a character.
+    mem = anim.registry(image)
+    for i in range(8):
+        mem[anim.CLIPS+0x500+i*128+12] = floats(1)
+    mem.update({player+0x78: words(anim.MIXER), player+0x219: b"\1", player+0x1F0: floats(196),
+                result: words(hit), task: words(0x186A96C), task+0x14: words(result),
+                task+0x1C: words(npc), task+0x21: b"\1",
+                task+0x34: words(137, 175, 0)+floats(0, 1, 1, 8, -2)})
+    first = dict(name="incoming jab", va=0x1665730, ecx=task, args=[player, 1], mem=mem, out=anim.ARENA)
+    arena, = reference(first, image)["out"]
+    old = anim.u32(arena, task+0x24)
+    if old != anim.ANIM:
+        raise ValueError("missing first animation player")
+    memory[A:A+len(arena)] = arena
+    memory[old+0x58:old+0x5C] = floats(1)
+    memory[task+0x24:task+0x28] = words(0)
+    memory[task+0x38:task+0x3C] = words(176)
+    memory[task+0x4C:task+0x50] = floats(1000)
+    stock = memory[A:A+len(arena)]
+    for actor, other, at, patch in (
+            (npc, jab, 0, b""), (player, 0x8F6D27BF, 0, b""), (player, 0, 0, b""),
+            (player, jab, result, words(0x2A8B556E)), (player, jab, player+0x1F0, floats(99)),
+            (player, jab, player+0x26C, b"\x04"),
+            *((player, jab, task+off, data) for off, data in (
+                (0, words(0)), (0x14, words(0)), (0x1C, words(C)), (0x21, b"\0"),
+                (0x24, words(old)), (0x34, words(0xFFFFFFFF)), (0x38, words(0xFFFFFFFF)),
+                (0x3C, words(1)), (0x40, floats(.04)), (0x44, floats(.8)), (0x4C, floats(32))))):
         memory[at:at+len(patch)] = patch
-        before = memory[PED:clip+len(raw)]
-        if change(PED, actor, result, clip, other) or memory[PED:clip+len(raw)] != before:
+        before = memory[A:A+len(arena)]
+        if change(player, actor, task, npc, other) or memory[A:A+len(arena)] != before:
             raise ValueError(f"unrelated reaction edited at {at:#x}")
-        memory[at:at+len(patch)] = old
+        memory[A:A+len(arena)] = stock
     for other in (jab, recoil):
-        memory[clip:clip+len(raw)] = raw
-        if not change(PED, PED, hit, clip, other) or change(PED, PED, hit, clip, other):
+        memory[A:A+len(arena)] = stock
+        if not change(player, player, task, npc, other) or change(player, player, task, npc, other):
             raise ValueError("incoming jab must be edited exactly once")
-        edited = memory[clip:clip+len(raw)]
-        if edited != raw[:0x60]+floats(16)+raw[0x64:]:
-            raise ValueError("changed more than the blend rate")
-    for hz in (20, 30, 60):
-        for rate, state in ((1000, bytes(raw)), (16, edited)):
+        edited = memory[A:A+len(arena)]
+        offset = task+0x4C-A
+        if edited != stock[:offset]+floats(16)+stock[offset+4:]:
+            raise ValueError("changed more than the pending blend rate")
+
+    for state, fade_out, fade_in in ((stock, 1000, 1000), (stock, 1000, 16), (edited, 16, 16)):
+        start = anim.resume(first, state, first["va"], task, first["args"])
+        pair, = reference(start, image)["out"]
+        new = anim.u32(pair, task+0x24)
+        if new != old+0x100 or anim.u32(pair, new) != 0x185B7CC:
+            raise ValueError("missing second animation player")
+        if fade_in != fade_out:  # At 01664590 only the new track saw 16.
+            k = new+0x60-A
+            pair = pair[:k]+floats(16)+pair[k+4:]
+        for hz in (20, 30, 60):
+            frame = pair
             for tick in range(1, 5):
-                case = dict(name="receive", va=0x15F2EE0, ecx=clip, args=[],
-                            mem={clip: state, 0x1B035BC: floats(1/hz)}, out=[(clip, len(raw))])
-                state, = reference(case, image)["out"]
-                weight, = struct.unpack_from("<f", state, 0x58)
-                if not math.isclose(weight, min(1., tick*rate/hz), abs_tol=1e-6):
-                    raise ValueError(f"unexpected CE jab reaction at {hz} Hz")
-    print("player jab reaction, stock, weapon, KO threshold and CE blend 20/30/60 Hz passed")
+                for clip, rate in ((old, fade_out), (new, fade_in)):
+                    call = anim.resume(first, frame, 0x15F2EE0, clip, [], {0x1B035BC: floats(1/hz)})
+                    frame, = reference(call, image)["out"]
+                    weight, = struct.unpack_from("<f", frame, clip-A+0x58)
+                    progress = min(1., tick*rate/hz)
+                    expected = progress if clip == new else 1-progress
+                    if not math.isclose(weight, expected, abs_tol=1e-6):
+                        raise ValueError(f"unexpected CE jab reaction at {hz} Hz")
+    print("jab reaction, stock, late edit, other task, KO and both CE tracks at 20/30/60 Hz passed")
 
 
 def check(image, dll, memory, n, bind):
