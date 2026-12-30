@@ -687,7 +687,9 @@ static void fold_pass953_step(struct fold_drive_call *d, uint64_t now, const flo
     int hour=14, weather=4;
 #ifdef GTA4_MAC_CITY
     const char *route=getenv("GTA4_MAC_CITY");
-    int rain=pass953.actors && route && (!strcmp(route,"rain") || !strcmp(route,"crossing")) &&
+    int avenue=pass953.actors && route && !strcmp(route,"avenue") &&
+               getenv("GTA4_MAC_DUEL") && getenv("GTA4_MAC_STREET");
+    int rain=pass953.actors && route && (!strcmp(route,"rain") || !strcmp(route,"crossing") || avenue) &&
              getenv("GTA4_MAC_DUEL") && getenv("GTA4_MAC_STREET");
     if (rain) {
         rain_stand(stand);
@@ -760,7 +762,15 @@ static void fold_pass953_step(struct fold_drive_call *d, uint64_t now, const flo
          * independent values before streaming in the street. */
         pass953.random_density=rd32(GVA(0x019CFFACu));
         pass953.parked_density=rd32(GVA(0x019CFFB0u));
-        FD(SET_CAR_DENSITY_MULTIPLIER,FD_F(0.f)); pass953.traffic=1;
+#ifdef GTA4_MAC_CITY
+        /* Only the on-foot avenue uses the world's traffic. It never
+         * plays a vehicle recording or clears a lane for a staged car. */
+        if (!avenue)
+#endif
+        {
+            FD(SET_CAR_DENSITY_MULTIPLIER,FD_F(0.f));
+            pass953.traffic=1;
+        }
         memcpy(GTA4_PTR(d->ctx+112),"SULTAN",7);
         s->model=FD(GET_HASH_KEY,d->ctx+112);
         if (s->model!=0x39DA2754u) {fold_drive_fail("model");return;}
@@ -803,7 +813,7 @@ static void fold_pass953_step(struct fold_drive_call *d, uint64_t now, const flo
             float heading=duel.across ? 90.f : 0.f;
 #ifdef GTA4_MAC_CITY
             if (duel.across && route && !strcmp(route,"sign")) heading=26.f;
-            if (rain) heading=31.f;
+            if (rain) heading=avenue && !duel.across ? 0.f : 31.f;
             if (shelter || dukes) heading=duel.across ? 90.f : 270.f;
 #endif
             FD(SET_CHAR_HEADING,ped,FD_F(heading));
