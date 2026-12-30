@@ -11,6 +11,15 @@ The [timed control](#lab-lit-cost) skipped 403,741,100 of 564,081,797 submitted 
 
 Mac ARM64 only. Compared a range test and four-register NEON masks to the original mirror. State, valid and dirty bits and counters matched in 6,000 ASan/UBSan examples including aliases. With about 71% of registers unchanged, four-register calls with scattered changes took 5.40 ns for NEON and 5.31 ns for a range test against 4.25 ns for the original. Sixteen-register calls with whole-range repeats favored NEON at 8.98 vs 14.45 ns. Synthetic inputs do not establish the distribution on the phone. Keep the existing setter until the workload justifies bypassing an entire update or specializing long ranges.
 
+<a id="lab-batch-bound"></a>
+## 30 December 2026 · Bound the return from batching before touching High
+
+Host only. No additional device trials. The 1024² guard in FoldBatch excludes all four 2048² cascades in the [two High descents](#lab-high-cascades). Replay of the recorded states with only the target size widened in the model found at most 556 of 3,020 and 857 of 3,868 scene draws combinable under the tested grouping rule. It requires the shader pair, layout, one 36-byte stream, R32F/INTZ, the matching depth and blend state, 16-bit indices, bounded runs, and only indices then stream setters between draws. Every joined boundary changes the binding pair. Merely emitting [multi-draw](https://docs.vulkan.org/refpages/latest/refpages/source/vkCmdDrawMultiIndexedEXT.html) with the old buffers cannot implement that grouping. [DXVK already groups compatible commands](https://github.com/doitsujin/dxvk/blob/19ed75f1c86109b3a4b9dddf1937d12fc32230e3/src/dxvk/dxvk_context.cpp#L1600-L1670).
+
+The two frames gave 222 and 361 groups. Deduplicating runs by recorded IDs, layouts and counts within a frame would still involve about 5.3 and 6.7 MB of packed geometry. The records cannot prove immutable bytes, resource lifetimes or eligibility. Four older road frames at 1024² gave limits of 762–777. The [separate fixed-view trial](evidence/README.md) actually saved 728 draws per frame on average at **+0.705 ms** render CPU. In [the CPU profile](#lab-mix-cpu) the draw, index and stream paths through `00DB6180` together account for 2,242 of 66,832 samples across **all** passes, including driver work. Only a fraction is avoidable here.
+
+Keep the size guard. Prefer eliminating redundant submissions before D3D9. Revisit packing if asset lifetime and reuse justify the memory and whole-frame cost. `ec030c9` computes [stage CPU per saved draw](https://github.com/LibreCityIV/LibreCityIV/issues/4) across the same retained samples including unsuccessful work. Synthetic check 6,000 ns / 48 = 125 ns. Zero savings gives no estimate. Core quick 74, extended 758/761 with three private skips and native checks passed.
+
 <a id="lab-lookout"></a>
 ## 30 December 2026 · IV recognizes a replay skip and reaches the lookout
 
