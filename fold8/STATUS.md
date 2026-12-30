@@ -20,6 +20,27 @@ A synthetic sweep used the same vertex program and the 16 different cascade matr
 
 Turnip in `r3trace38` advertised [sample locations](https://docs.vulkan.org/refpages/latest/refpages/source/VK_EXT_sample_locations.html). A conventional [multisample resolve](https://docs.vulkan.org/refpages/latest/refpages/source/VkSubpassDescription.html) requires matching formats. High converts R32F to R16F after averaging. Keep the four values and reduction order in any tile-local experiment and require a working tile path first.
 
+<a id="lab-selected-cost"></a>
+## 30 December 2026 · Compiler groups under load in both orders
+
+Fold8 USB Lab. [Separate USE](#lab-sz-road) A and [selected USE](#lab-selected-training) B, same `91426cd`, previous APK hashes and settings. The training drives also differ. Main IV, 2040×1540 High, Clip Capture off, PS12, R32, paired Z24, Turnip, 60 Hz layer, sleep, reserve, targeted wake and copied slot. 190 s stock AI, thin SF and Perfetto scheduler with clocks, no CPU sampling. Compare the contiguous 170 s range. Cycles are estimates.
+
+| Trial | Live launch / peak °C | m | Intervals / >49.9 ms / max ms | Scheduler ms / Mcycles per display | GPU Mcycles |
+| --- | --- | --- | --- | --- | --- |
+| 35 A | 32.9 / 39.3 | 939 | 5,100 / 0 / 41.67 | 51.36 / 84.59 | 7.390 |
+| 36 B | 33.4 / 39.6 | 940 | 5,099 / 0 / 41.67 | 50.69 / 83.07 | 7.412 |
+| 37 B | 33.9 / 39.9 | 752 | 5,100 / 0 / 41.67 | 50.70 / 83.13 | 7.598 |
+| 38 A rejected | 34.1 / 39.7 | 1,092 | 5,099 / 3 / 58.31 | 51.69 / 84.66 | 7.316 |
+| 40 A | 33.1 / 39.7 | 755 | 5,100 / 0 / 41.67 | 52.06 / 85.94 | 7.665 |
+
+**Failures.** A34 (34.1 °C) left selection without the required loading evidence. No motion comparison. A38 failed aggregate CPU accounting (107.34%), a drive clock endpoint and the Queue bracket for 3294. Preserve all three failures. That Queue followed a 0.023 ms Present by 0.754 ms. Its display interval was 45.83 ms. The three 58.31 ms gaps were separate. For 2632, 4934 and 5896 the new buffer was ready at +34.14/+34.49/+37.89 ms after the preceding display. All three requested +43.75 ms and latched at +42.22 to +42.36 ms. Check the preceding missed deadline before changing the limiter. A39 (30.8 → 38.2 °C) traveled 58 m and stopped at a turn. Both AI retries failed. Road blocked at 98.366 s. The 5,099 intervals at 30 FPS include a long standstill and time after failure. Exclude from comparisons. All six closed cleanly. Settings, slots, trial, older Lab and reference 150 verified.
+
+**Keep separate compilation for now.** Across both orders B used fewer estimated cycles. On matched motion at 100–600 m the drive clock gave 85.03 → 82.62 Mcycles (25 pairs) and 86.20 → 85.56 (20). The second pair spent 52.45 → 52.81 ms on CPU. Joining motion via Present and requiring draws, states, constants, mean CPU and GPU MHz within 5% leaves 12 and 3 matched pairs. B saved 2.55 and 2.44 Mcycles but 2.36 and 0.00 ms respectively. A/A on the same filters varied by 2.66 Mcycles over 11 pairs, 1.88 from workers 2004–2006 alone. B/B varied by 0.45 over four. The signal does not separate grouping from the scenes and training. Revisit with a common training input or a larger, repeatable workload gain. No energy claim.
+
+**Host results from Runtime.** [The CE visibility map](https://github.com/xoxor4d/gta4-rtx/blob/08e228fd69f9a53f2b0ba39049767ae092393e76/docs/rage_visibility_culling.md#per-entity-pipeline) fits `01477990` better than the [sector name](https://github.com/haha2345/gta4-recomp/blob/f8f64a1695ad2cebecfe876c8eede07deea95e8a/runtime/native_overrides/rage_vis_neon.cpp#L814-L900). All 33.17 M profiled calls selected distance and LOD before phase traversal. An atomic stamp already suppresses repeated cells. A one-ULP occluder change between phases changed mask 1 to 2 on swapping them. Reusing the first result gave 3. Preserve phase-specific tests.
+
+In the training profile 197,087 short sleeps accompanied 19,284 audio updates. Extending the sleep changed a guest time step from 6 to 15 ms in a host example. Leave worker 2009 unchanged. Removing register transfers across direct calls on 13 translation units moved estimated instructions by +0.23% separate and −0.14% grouped, grew text in both and added spills. Leave this version out.
+
 <a id="lab-store-end"></a>
 ## 30 December 2026 · Keep the depth stores and retire the old support shortcut
 
