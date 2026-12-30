@@ -593,9 +593,13 @@ int gta4_stride_receive(uint32_t player, uint32_t actor, uint32_t result,
     return 1;
 }
 
+static const uint32_t hit_cross_r = 0x027479cau;
+static const uint32_t hit_hook_l = 0xbfeb0ffbu, hit_hook_r = 0x41b7e5cdu;
+static const uint32_t hit_upper_l = 0xc9a8d740u, hit_upper_r = 0x94a590b3u;
+
 static int blend_hit(uint32_t task, uint32_t attacker, uint32_t expected) {
     /* Hit_Hook_R plays at 1.2 in IV. Preserve its authored speed. */
-    const float playback = expected == 0x41b7e5cdu ? 1.2f : 1.f;
+    const float playback = expected == hit_hook_r ? 1.2f : 1.f;
     if (!range_ok(task, 0x50, GTA4_PROT_RW) || rd32(task) != GVA(0x0186a96cu)
             || rd32(task+0x1c) != attacker || !rd8(task+0x21) || rd32(task+0x24)
             || rd32(task+0x34) == UINT32_MAX || rd32(task+0x38) == UINT32_MAX
@@ -634,15 +638,16 @@ int gta4_stride_jab_target(uint32_t player, uint32_t actor, uint32_t task,
 uint32_t gta4_stride_trade(uint32_t own, uint32_t other, unsigned h, unsigned k,
                            unsigned previous_h, unsigned previous_k) {
     if (h <= 99 || k <= 99 || h >= previous_h || k > previous_k) return 0;
+    if (own == 0x9c896fefu && other == 0xf8ca225du)
+        return k == previous_k ? hit_cross_r : own; /* interrupted cross or both hit */
     if (k == previous_k) {
         /* Player only. Return the expected reaction, never the NPC's swing.
-         * A standing hit or the first hook of a chain keeps its stock rate. */
-        if (own == 0xbfeb0ffbu && other == 0xec7d2427u) return 0x94a590b3u; /* L hook, R uppercut */
-        if (own == 0x41b7e5cdu && other == 0x220ddb00u) return 0xc9a8d740u; /* R hook, L uppercut */
-        if (own == 0x9c896fefu && other == 0xf8ca225du) return 0x027479cau; /* interrupted cross */
+         * The first hit from a standing guard keeps its stock rate. */
+        if (own == hit_cross_r && other == 0xe7ed0493u) return hit_hook_l;
+        if (own == hit_hook_l && other == 0xec7d2427u) return hit_upper_r;
+        if (own == hit_hook_r && other == 0x220ddb00u) return hit_upper_l;
         return 0;
     }
-    if (own == 0x9c896fefu && other == 0xf8ca225du) return own; /* two right crosses */
     if (own == 0x31f6bfedu && other == 0xec7d2427u) return own; /* hook vs uppercut */
     return 0;
 }
@@ -650,10 +655,10 @@ uint32_t gta4_stride_trade(uint32_t own, uint32_t other, unsigned h, unsigned k,
 int gta4_stride_trade_start(uint32_t player, uint32_t actor, uint32_t task,
                             uint32_t opponent, uint32_t trade) {
     uint32_t hit;
-    if (trade == 0x9c896fefu) hit = 0x027479cau;
-    else if (trade == 0x31f6bfedu) hit = actor == player ? 0x94a590b3u : 0x41b7e5cdu;
-    else if (actor == player && (trade == 0x94a590b3u || trade == 0xc9a8d740u ||
-                                 trade == 0x027479cau)) hit = trade;
+    if (trade == 0x9c896fefu) hit = hit_cross_r;
+    else if (trade == 0x31f6bfedu) hit = actor == player ? hit_upper_r : hit_hook_r;
+    else if (actor == player && (trade == hit_upper_r || trade == hit_upper_l ||
+                                 trade == hit_cross_r || trade == hit_hook_l)) hit = trade;
     else return 0;
     if (player == opponent || (actor != player && actor != opponent)) return 0;
     Span span = {0};
