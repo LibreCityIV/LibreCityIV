@@ -89,6 +89,8 @@ class TeamTest(unittest.TestCase):
         self.cli(self.src, "brief", "--at", base, "--local", code=2)
         self.assertEqual(self.git(self.src, "status", "--short", "--branch"), state)
         self.assertEqual(self.git(self.src, "rev-parse", "HEAD"), base)
+        self.git(self.src, "checkout", "-qb", "team/demo/graphics-ps3")
+        self.assertIn("new priority", self.cli(self.src, "brief"))
 
     def test_missing_round_does_not_silently_read_old_plan(self):
         self.git(self.src, "checkout", "-qb", "team/r1/graphics")

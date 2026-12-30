@@ -209,7 +209,7 @@ def brief(anchors, revision, local=False):
     """Keep the caller's code in place and use one revision for both documents."""
     current = git(ROOT, "branch", "--show-current")
     head = git(ROOT, "rev-parse", "HEAD")
-    team = re.fullmatch(r"team/([a-z0-9][a-z0-9-]{0,39})/([^/]+)", current)
+    team = re.fullmatch(r"team/([a-z0-9][a-z0-9-]{0,39})/([a-z]+)(?:[-/].+)?", current)
     if team and team[2] not in (*ROLES, "rage"):
         team = None
     if team and not local and revision is None:
