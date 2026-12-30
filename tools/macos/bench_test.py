@@ -161,6 +161,21 @@ class BenchTest(unittest.TestCase):
         def verify(**change):
             return duel.city_result({**events, **change}, "along", "sign", 2, hands_on=True, sunset=True)
         self.assertEqual(verify()["elapsed_ms"], 60025)
+        obj = dict(model="4bca75ef",state="found",x="1817.158",y="638.186",z="27.746")
+        dukes = dict(events, city_start=[dict(events["city_start"][0], name="dukes", mode="1")],
+                     shelter_instance=[dict(obj,ms=55),dict(obj,ms=60080)],
+                     dukes_brick=[dict(ms=60,x="1815.758", y="637.436", z="27.75")])
+        parts = [dict(ms=100+j*300,event=k) for j,k in enumerate(("ready","held","contact","after"))]
+        def replay(**kw):
+            sample = dict(dukes, shelter_parts=parts)
+            return duel.city_result({**sample, **kw}, "along", "dukes", 1, hands_on=True, sunset=True)
+        self.assertTrue(replay()["brick_contact"])
+        self.assertFalse(replay(shelter_parts=parts[:1])["brick_contact"])
+        for change in (dict(shelter_visit=[{}]), dict(dukes_brick=[]),
+                       dict(shelter_parts=[parts[0],parts[2]]), dict(shelter_parts=parts[1:]),
+                       dict(dukes_brick=[dict(dukes["dukes_brick"][0],x="1818.55")])):
+            with self.assertRaises(ValueError):
+                replay(**change)
         end = events["city_end"][0]
         for change in (dict(city_play=[]), dict(city_light=[]), dict(duel_key=[{}]), dict(sign_approach=[{}]),
                        dict(city_end=[{**end, "commands":"1"}]),

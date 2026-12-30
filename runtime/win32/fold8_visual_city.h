@@ -4,6 +4,7 @@
 #include "../motion/ce_stride.h"
 #include "fold8_visual_sign.h"
 #include "fold8_visual_shelter.h"
+#include "fold8_visual_shelter_throw.h"
 #include "../weather/iv_shelter_drips.h"
 
 #ifdef GTA4_MAC_MODS
@@ -24,7 +25,7 @@ static void city_usage(uint32_t ms) {
 }
 #endif
 
-enum { CITY_STRIDE=1, CITY_SIGN=2, CITY_RAIN=3, CITY_SHELTER=4 };
+enum { CITY_STRIDE=1, CITY_SIGN=2, CITY_RAIN=3, CITY_SHELTER=4, CITY_DUKES=5 };
 static struct fold_city {
     int scene, mode, run, task, play;
     unsigned commands, island_cap, island_event;
@@ -144,7 +145,7 @@ static void city_input(float x, float y, int run) {
 }
 
 static void city_release(struct fold_drive_call *d) {
-    if (city.scene==CITY_SHELTER && city.mode==1) {
+    if ((city.scene==CITY_SHELTER && city.mode==1) || (city.scene==CITY_DUKES && (city.mode&2))) {
         int started=!!shelter_drips.fx;
         gta4_shelter_drips_release(d);
         PASS953_LOG("shelter_drips_end active=%d cleared=%d",started,!d->failed && !shelter_drips.fx);
@@ -218,9 +219,11 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
         else if (!strcmp(name,"rain") && city.mode<=127 &&
                  (!(city.mode&64) || (city.mode&8))) city.scene=CITY_RAIN;
         else if (!strcmp(name,"shelter") && city.mode<=1) city.scene=CITY_SHELTER;
+        else if (!strcmp(name,"dukes") && city.mode<=3) city.scene=CITY_DUKES;
         else {fold_drive_fail("city-name");return;}
         const char *input=getenv("GTA4_MAC_DUEL_INPUT");
         city.play=input && !strcmp(input,"play");
+        if (city.scene==CITY_DUKES && (city.mode&1) && !city.play) {fold_drive_fail("dukes-input");return;}
         s->deadline=now+(city.play ? 90000 : 36000);
         duel.weapon=fold_drive_out(d,FD_GET_CURRENT_CHAR_WEAPON,s->ped);
         if (duel.weapon) FD(SET_CURRENT_CHAR_WEAPON,s->ped,0,1);
@@ -272,6 +275,11 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
         fold_shelter_glass(d,ms);
         if (city.mode==1) gta4_shelter_drips_step(d,duel.across);
     }
+    if (city.scene==CITY_DUKES) {
+        int state=fold_dukes_step(d,ms,t,duel.across,city.mode&1);
+        if (state<0) {fold_drive_fail("dukes-shelter");return;}
+        if (city.mode&2) gta4_shelter_drips_step(d,duel.across);
+    }
 #ifdef GTA4_MAC_MODS
     if (!city.usage || ms-city.usage>=1000 || t>=limit) {
         city_usage(ms);
@@ -292,6 +300,10 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
     if (t>=limit) {
         if (city.scene==CITY_SHELTER) {
             fold_shelter_observe(d,ms);
+            fold_shelter_glass(d,ms);
+        }
+        if (city.scene==CITY_DUKES) {
+            fold_shelter_observe_at(d,ms,&fold_dukes_stop);
             fold_shelter_glass(d,ms);
         }
 #ifdef GTA4_MAC_MODS

@@ -196,7 +196,7 @@ def input_hooks(symbols, mode, adaptive):
 
 
 OPPONENTS = {"factory": "M_M_FACTORY_01", "bouncer": "M_Y_BOUNCER_01", "builder": "M_Y_CONSTRUCT_01"}
-CITY_LIMITS = {"stride": 31, "sign": 4, "rain": 127, "shelter": 1}
+CITY_LIMITS = {"stride": 31, "sign": 4, "rain": 127, "shelter": 1, "dukes": 3}
 
 
 def city_result(events, street, name, mode, *, hands_on=False, sunset=False):
@@ -291,15 +291,59 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False):
                             any(p["ms"] <= r["ms"] and p["handle"] == r["handle"] for p in physical))),
                           "invalid bus shelter contact")
         summary["listed_contact"] = any(r.get("list") == "1" for r in contacts)
+    if name == "dukes":
+        bench.require(not any(events.get("shelter_"+k) for k in ("visit", "leave", "arrival", "walk"))
+                      and end["commands"] == "0", "unexpected scripted Dukes action")
+        samples = events["shelter_instance"]
+        bench.require(2 <= len(samples) <= 3 and samples[0]["ms"] == start["ms"] and
+                      samples[-1]["ms"] == end["ms"] and all(p["model"] == "4bca75ef" for p in samples),
+                      "wrong Dukes shelter")
+        physical = [p for p in samples if p["state"] == "found"]
+        parts = events.get("shelter_parts", [])
+        brick = events.get("dukes_brick", [])
+        bench.require(len(brick) <= 1 and (not (brick or parts) or (mode & 1 and hands_on and brick)),
+                      "unexpected loose brick")
+        for r in brick:
+            side = 1 if street == "across" else -1
+            bench.require(any(p["ms"] <= r["ms"] <= end["ms"] for p in physical)
+                          and abs(float(r["x"])-1817.1581-side*1.40) < .02
+                          and abs(float(r["y"])-638.1862-side*.75) < .02
+                          and abs(float(r["z"])-27.7458) < .5, "unexpected brick placement")
+        sequence = [p["event"] for p in parts]
+        bench.require(not sequence or (sequence[0] == "ready" and sequence.count("ready") == 1
+                      and all(brick[0]["ms"] <= p["ms"] <= end["ms"] for p in parts)),
+                      "no ready brick")
+        held = contact = False
+        for event in sequence:
+            if event == "held":
+                held = True
+            elif event == "contact":
+                bench.require(held, "contact before pickup")
+                held, contact = False, True
+            elif event == "after":
+                bench.require(contact, "missing brick contact")
+                contact = False
+            else:
+                bench.require(event == "ready", "unknown brick state")
+        bench.require(all(abs(float(p[k])-v) < .02 for p in physical
+                          for k,v in (("x",1817.1581),("y",638.1862),("z",27.7458))),
+                      "unexpected Dukes placement")
+        summary["physical_shelter"] = bool(physical)
+        summary["brick_ready"] = any(p["event"] == "ready" for p in parts)
+        summary["brick_held"] = any(p["event"] == "held" for p in parts)
+        summary["brick_contact"] = any(p["event"] == "contact" for p in parts)
+    if name in ("shelter", "dukes"):
         drips, stops = events.get("shelter_drips", []), events.get("shelter_drips_end", [])
-        if mode == 1:
+        dukes = name == "dukes"
+        if mode & (2 if dukes else 1):
             bench.require(len(stops) == 1 and stops[0]["cleared"] == "1" and len(drips) <= 1,
                           "incomplete shelter emitter cleanup")
             for r in drips:
-                lip = 130.8008 + (.93 if street == "across" else -.93)
+                x,y,z,offset = (1817.1581,638.1862,27.7458,.75) if dukes else (130.8008,895.4729,13.71104,.93)
+                lip = x + (offset if street == "across" else -offset)
                 bench.require(any(p["ms"] == r["ms"] for p in physical) and r["started"] in ("0","1")
-                              and abs(float(r["x"])-lip) < .02 and abs(float(r["y"])-896.7229) < .02
-                              and 16.05 <= float(r["roof_z"]) <= 16.35, "unexpected roof position")
+                              and abs(float(r["x"])-lip) < .02 and abs(float(r["y"])-y-1.25) < .02
+                              and 2.33 <= float(r["roof_z"])-z <= 2.64, "unexpected roof position")
             summary["started_drips"] = bool(drips and drips[0]["started"] == "1")
             bench.require(stops[0]["active"] == "0" or
                           (stops[0]["active"] == "1" and summary["started_drips"]), "unknown shelter emitter")
@@ -420,7 +464,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     bench.require(not (hands_on and drill == "shelter"), "shelter is a scripted map comparison")
     bench.require(not hands_on or (city and street and not wave and not watch),
                   "use --hands-on only on a street without --wave or --watch-member")
-    bench.require(not sunset or drill in ("sign", "stride", "shelter"), "use --sunset for a dry street")
+    bench.require(not sunset or drill in ("sign", "stride", "shelter", "dukes"), "use --sunset for a dry street")
     bench.require(not hold_lock or (street and drill != "play" and not city),
                   "hold LT only in a scripted street fight")
     bench.require(not guard_motion or (guard_motion in range(1,16) and street and not city and
@@ -434,6 +478,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
                       and city_mode is not None and 0 <= city_mode <= CITY_LIMITS[drill],
                       "use --street with stock melee and an explicit street mode")
         bench.require(all(" T ___wrap_"+h+"\n" in symbols for h in CITY), "build --duel --city")
+        bench.require(drill != "dukes" or not city_mode & 1 or hands_on, "use --hands-on for the loose brick")
         bench.require(drill != "rain" or not city_mode & 64 or city_mode & 8,
                       "early glance requires pedestrian reactions")
     else:
@@ -582,7 +627,7 @@ if __name__ == "__main__":
     p.add_argument("--city-mode", type=int, help="stride bits 1 stop, 2 curb, 4 turn, 8 breathing, 16 arms. "
                    "Sign 0 off, 1 fixed, 2 mounted, 3 free, 4 miss. Rain bits 1 gust, 2 spray, 4 wake, "
                    "8 look, 16 IV wet reflections and contact ripples, 32 tyre plume, 64 early look with 8. "
-                   "Shelter 0 original, 1 roof drips")
+                   "Shelter 0 original, 1 roof drips. Dukes bits 1 loose brick with --hands-on, 2 roof drips")
     p.add_argument("--street", choices=("along", "across"), help="IV camera and normal targeting at 960 x 540")
     p.add_argument("--opponent", choices=OPPONENTS, default="factory")
     p.add_argument("--wave", action="store_true", help="save the game's OpenAL mix in the private take")
