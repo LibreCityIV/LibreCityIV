@@ -39,6 +39,9 @@ enum phone_trial { NONE, PICK, SWAPPED, NO_RING, PRECALL, IGNORED, OTHER_CALLER,
 static enum phone_trial phone;
 enum { AUDIO=0x01c14a60 };
 static uint32_t answered;
+enum skip_trial { WATCH, ACKNOWLEDGE, IGNORED_SKIP, STALE_SKIP, SKIP_GAP, SKIP_FOCUS };
+static enum skip_trial fast;
+static unsigned tap;
 
 #ifdef PROBE_STORY
 #include "../../runtime/core/lifted_registers.h"
@@ -146,6 +149,13 @@ void dispatch(CPU *c,uint32_t va) {
         L_0151AB20(c);assert(rd32(ret)==(uint32_t)cut);return;
 #else
         wr32(ret,cut);break;
+#endif
+    case FD_STORY_SKIPPED:
+        assert(fast && flag && instances && !entered);
+#ifdef PROBE_STORY
+        L_0151AC50(c);return;
+#else
+        wr32(ret,rd8(0x01c2576f));break;
 #endif
     case FD_IS_INTERIOR_SCENE: wr32(ret,!nav);break;
     case FD_IS_PLAYER_CONTROL_ON: wr32(ret,!arrived || (phone && now_ms-arrived>=4000));break;
@@ -340,7 +350,18 @@ static void world(void) {
     }
     flag=(cut_start && scenario!=NO_FLAG);
     instances=(cut_start && scenario!=WRONG_SCRIPT) || scenario==PREEXISTING;
-    playing=cut_start && (scenario<RIDE || now_ms-cut_start<2000);
+    playing=cut_start && (scenario<RIDE || now_ms-cut_start<(fast ? 5000 : 2000));
+    if (fast && cut_start) {
+        if (!entered && p.buttons) {
+            assert(p.buttons==GTA4_XINPUT_A && !tap && playing && now_ms-cut_start==1600);
+            tap=now_ms;
+            if (fast==SKIP_FOCUS) gta4_input_clear_injected();
+        }
+        if (tap && fast==ACKNOWLEDGE) {
+            wr8(0x01c2576f,1);
+            playing=0;
+        }
+    }
     if (scenario>=RIDE && entered) {
         if (now_ms==entered+1000) {
             wr32(VEHICLE+0xf50,PED);wr8(PED+0x26c,4);wr32(PED+0xb30,VEHICLE);
@@ -375,7 +396,8 @@ static void attempt(enum trial_story mode, const char *result) {
     if (mode!=START) gta4_input_set_pad_connected(0,1);
     nav=cleared=frames=hidden=motion=cut_start=nav_done=0;
     bypasses=arrived=0;
-    answered=0;
+    answered=tap=0;
+    wr8(0x01c2576f,fast==STALE_SKIP);
     wr8(PED+0xd30,0xff);wr8(AUDIO+8,0);
     gta4_input_set_user_swap(phone==SWAPPED);
     yaw=90;
@@ -384,11 +406,12 @@ static void attempt(enum trial_story mode, const char *result) {
     memcpy(at,home,sizeof(home));
     unlink("fold-drive.csv");unlink("fold-drive.result");
     FILE *f=fopen("fold-drive","w");
-    assert(f && fputs(mode==APPROACH ? "near2" : phone ? "pick2" : mode>=DROP ? "drop2" :
+    assert(f && fputs(mode==APPROACH ? "near2" : fast ? "fast2" : phone ? "pick2" : mode>=DROP ? "drop2" :
                       mode>=RIDE ? "ride2" : "call2",f)>=0 && !fclose(f));
     for (now_ms=300;now_ms<240000 && !fold_trip.done;now_ms+=100) {
         ++frames;
         world();
+        if (fast==SKIP_GAP && tap) now_ms+=500;
         if (transition && cut_start) {
             unsigned elapsed=now_ms-cut_start;
             if (elapsed==1700 && transition!=ACTIVE) {
@@ -422,7 +445,8 @@ static void attempt(enum trial_story mode, const char *result) {
     else assert(nav==(path==LIMITED ? 6 : path==NO_MORE ? 3 :
                       path==TAKEN || path==UNSAFE || path==PREVIOUS ? 2 :
                       (mode!=PREEXISTING && mode!=NO_PROGRAM)));
-    if (transition>LOAD) assert(!entered && !tasks && !cleared);
+    assert(!!tap==(fast && fast!=STALE_SKIP));
+    if (transition>LOAD || fast>=STALE_SKIP) assert(!entered && !tasks && !cleared);
     else if (mode>=RIDE) {
         assert(!!entered==(mode!=FOREIGN && mode!=OTHER_CAR && mode!=ALIEN_CAR));
         assert(!!tasks==(mode==RIDE || mode>=STOPPED));
@@ -431,21 +455,26 @@ static void attempt(enum trial_story mode, const char *result) {
     gta4_xinput_state_t p={0};
     assert(gta4_sdl_get_xinput_state(0,&p)==(mode!=LOST_PAD && mode!=START));
     assert(!p.thumb_lx && !p.thumb_ly && !p.buttons);
-    assert(!!answered==(phone && phone!=NO_RING && phone!=PRECALL));
+    assert(!!answered==(phone && phone!=NO_RING && phone!=PRECALL && fast<STALE_SKIP));
     char line[256];
     f=fopen("fold-drive.result","r");
     assert(f && fgets(line,sizeof(line),f) && !fclose(f));
     if (strncmp(result,line,strlen(result))) fprintf(stderr,"trial %d expected %s got %s",mode,result,line);
     assert(!strncmp(result,line,strlen(result)));
     if (mode>=RIDE) {
-        printf("%s trial %d %s",phone ? "pick2" : mode>=DROP ? "drop2" : "ride2",phone ? phone : mode,line);
-        if ((mode==RIDE && transition<=LOAD) || (mode==DROP && phone<=SWAPPED)) {
+        printf("%s trial %d %s",fast ? "fast2" : phone ? "pick2" : mode>=DROP ? "drop2" : "ride2",
+               fast ? fast : phone ? phone : mode,line);
+        if ((mode==RIDE && transition<=LOAD) || (mode==DROP && phone<=SWAPPED && fast<STALE_SKIP)) {
             f=fopen("fold-drive.csv","r");
             unsigned n=0,m=0,a=0,left=0,gaps=0;
             unsigned ring=0,press=0,talk=0,end=0;
+            unsigned taps=0,ack=0,ignored=0;
             assert(f && fgets(line,sizeof(line),f));
             while (fgets(line,sizeof(line),f)) {
                 ++n;
+                taps+=!strncmp(line,"skip-a,",7);
+                ack+=!strncmp(line,"skip-ok,",8);
+                ignored+=!strncmp(line,"skip-unconfirmed,",17);
                 if (!strncmp(line,"load-gap,",9)) {
                     assert(strstr(line,",,,,-1,1,1,0,0,0\n"));
                     ++gaps;
@@ -459,6 +488,9 @@ static void attempt(enum trial_story mode, const char *result) {
                 if (!strncmp(line,"ended,",6)) end=n;
             }
             assert(!fclose(f) && m && gaps==(transition==LOAD));
+            assert(taps==!!fast && ack==(fast==ACKNOWLEDGE) && ignored==(fast==IGNORED_SKIP));
+            if (fast==IGNORED_SKIP) assert(entered-cut_start>=5000);
+            if (fast==ACKNOWLEDGE) assert(entered>tap && entered-cut_start<5000);
             if (mode==RIDE) assert(m==n && car[0]==840 && !a && !left);
             else if (phone) assert(m<a && a<left && left<ring && ring<press && press<talk &&
                                    talk<end && end==n && now_ms-answered>=3600);
@@ -575,6 +607,13 @@ int main(void) {
     phone=LOST_LINE;attempt(DROP,"FAIL phone-line-gap\n");
     phone=FOCUS;attempt(DROP,"FAIL story-pad-change\n");
     phone=BUTTON_GAP;attempt(DROP,"FAIL story-gap\n");
+    phone=SWAPPED;
+    fast=ACKNOWLEDGE;attempt(DROP,"OK Roman2 intro ");
+    fast=IGNORED_SKIP;attempt(DROP,"OK Roman2 intro ");
+    fast=STALE_SKIP;attempt(DROP,"FAIL skip-window\n");
+    fast=SKIP_GAP;attempt(DROP,"FAIL story-gap\n");
+    fast=SKIP_FOCUS;attempt(DROP,"FAIL story-pad-change\n");
+    fast=WATCH;
     phone=NONE;
     attempt(LOST_PROGRAM,"FAIL story-program\n");
     attempt(NO_PROGRAM,"FAIL story-program\n");
