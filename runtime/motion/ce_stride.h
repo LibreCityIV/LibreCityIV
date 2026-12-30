@@ -32,16 +32,18 @@ void gta4_stride_seated(uint32_t ped, uint32_t ms, float speed, int flags);
  * selector's candidate. Disable on loss of control or exit. */
 enum {
     GTA4_GUARD_IMPACT = 1, GTA4_GUARD_SLIP = 2,
-    GTA4_GUARD_ENTRY = 4,  /* Release a running stop into the opening jab. */
+    GTA4_GUARD_ENTRY = 4,  /* Opening jab from a running stop or a low guard. */
     GTA4_GUARD_RECEIVE = 8 /* Separate live task call below. */
 };
 void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags);
 
-/* Optional duel only. Before L_01664590, on the player's first frame
- * of Hit_Jab with the current unarmed opponent's task result. Returns
- * one if the live animation player's blend-in rate changed. */
+/* Choose one site per unarmed duel comparison. The existing L_01664590
+ * site edits the incoming clip. Before L_01665730, actor at sp+4 and
+ * task in ecx, the mixer can still set both rates. Return one on edit. */
 int gta4_stride_receive(uint32_t player, uint32_t actor, uint32_t result,
                         uint32_t clip, uint32_t opponent_result);
+int gta4_stride_receive_start(uint32_t player, uint32_t actor, uint32_t task,
+                              uint32_t opponent, uint32_t opponent_result);
 
 /* Count changed render palettes, not stops or simulation ticks. */
 unsigned gta4_stride_applied(void);

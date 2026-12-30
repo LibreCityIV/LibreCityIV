@@ -34,6 +34,9 @@ static struct fold_duel_state {
  * exact winning action before that conversion. Do not query a second time:
  * the selector consumes a random number. The archive owns the original. */
 static uint32_t duel_participants[2];
+#ifdef GTA4_MAC_CITY
+static uint32_t duel_receive_npc;
+#endif
 
 int gta4_fall_tracked(uint32_t task, uint32_t ped);
 void __real_L_0165BE90(CPU *c);
@@ -98,6 +101,7 @@ static void duel_release_input(void) {
 static void fold_visual_melee_reset(void) {
     __atomic_store_n(&duel_participants[1],0,__ATOMIC_RELEASE);
 #ifdef GTA4_MAC_CITY
+    __atomic_store_n(&duel_receive_npc,0,__ATOMIC_RELEASE);
     if (duel.guard_motion) gta4_stride_guard(0,0,0,0);
 #endif
     duel_release_input();
@@ -158,6 +162,14 @@ void __wrap_L_01664590(CPU *c) {
     const int live=clip && fold_trip_readable(clip,0x78) && rd16(clip+0x44)==1 && rd32(clip+0x40);
     const uint32_t events=live ? rd32(clip+0x74) : 0;
     const float t=live ? rdf32(clip+0x4c) : -1.f, w=live ? rdf32(clip+0x58) : 0.f;
+#ifdef GTA4_MAC_CITY
+    if (actor==player && live && !t && !w && id==0x320c2c27u &&
+        __atomic_load_n(&duel_receive_npc,__ATOMIC_ACQUIRE)==npc) {
+        uint32_t action=duel_result(npc);
+        int changed=gta4_stride_receive(player,actor,id,clip,action);
+        PASS953_LOG("duel_receive ms=%u other=%08x changed=%d rate=%.2f",ms,action,changed,rdf32(clip+0x60));
+    }
+#endif
     __real_L_01664590(c);
     PASS953_LOG("duel_clip ms=%u npc=%d result=%08x phase=%.5f weight=%.5f events=%08x applied=%u,%u",
                 ms,actor==npc,id,t,w,events,before,(unsigned)(rd8(task+0x5c)>>7));
@@ -322,10 +334,11 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
         const char *guard=getenv("GTA4_MAC_GUARD_MOTION");
         if (guard) {
 #ifdef GTA4_MAC_CITY
-            if (!duel.street || strlen(guard)!=1 || *guard<'1' || *guard>'7') {
+            if (!duel.street || !*guard || strlen(guard)>2 ||
+                strspn(guard,"0123456789")!=strlen(guard) || *guard=='0' || atoi(guard)>15) {
                 fold_drive_fail("guard-motion");return;
             }
-            duel.guard_motion=*guard-'0';
+            duel.guard_motion=atoi(guard);
 #else
             fold_drive_fail("guard-host");return;
 #endif
@@ -437,6 +450,9 @@ static void fold_visual_melee_step(struct fold_drive_call *d, uint64_t now, uint
                  !fold_drive_out(d,FD_GET_CURRENT_CHAR_WEAPON,ped) &&
                  !fold_drive_out(d,FD_GET_CURRENT_CHAR_WEAPON,npc);
         uint32_t player=duel_object(ped);
+        if (duel.guard_motion & GTA4_GUARD_RECEIVE)
+            __atomic_store_n(&duel_receive_npc,live && !d->failed && !approach ?
+                             duel.object : 0,__ATOMIC_RELEASE);
         if (approach && live && !d->failed) gta4_stride_approach(player,ms,lock);
         else gta4_stride_guard(player,ms,own,live && !d->failed ? duel.guard_motion : 0);
         PASS953_LOG("duel_guard ms=%u live=%d applied=%u approach=%d",ms,live,gta4_stride_applied(),approach);

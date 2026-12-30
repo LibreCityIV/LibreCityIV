@@ -120,47 +120,87 @@ def vehicle_clips(image):
 
 
 def receive(image, dll, memory):
-    """Run the same CE weight update on the original and the edited player."""
+    """Ask CE to replace one full-weight clip, then update both players."""
+    import motion_avoid_task as anim
+
     hit, jab, recoil = 0x320C2C27, 0xFB079A68, 0x12BF2C27
-    clip = DATA+0x44000
-    raw = bytearray(0x78)
-    raw[:4], raw[0x2C:0x30] = words(0x185B7CC), floats(-1)
-    raw[0x40:0x48] = words(F, 0x200001)
-    raw[0x5C:0x64] = floats(1, 1000)
-    memory[PED+0x219] = 1
-    memory[PED+0x1F0:PED+0x1F4] = floats(196)
-    change = dll.gta4_stride_receive
-    for actor, result, other, at, patch in (
-            (B, hit, jab, 0, b""), (PED, 0x2A8B556E, jab, 0, b""),
-            (PED, hit, 0x8F6D27BF, 0, b""), (PED, hit, 0, 0, b""),
-            (PED, hit, jab, PED+0x1F0, floats(99)), (PED, hit, jab, PED+0x26C, b"\x04"),
-            *((PED, hit, jab, clip+off, data) for off, data in (
-                (0, words(0)), (0x40, words(0)), (0x44, words(1)), (0x4C, floats(.04)),
-                (0x58, floats(.1)), (0x5C, floats(0)), (0x60, floats(32))))):
-        memory[clip:clip+len(raw)] = raw
-        old = memory[at:at+len(patch)]
+    player, task, npc, result = B, E, H, anim.EVENT
+    change = dll.gta4_stride_receive_start
+    # Reuse two neighbouring slots with synthetic one-second clips.
+    # This exercises the real melee task and mixer without a character.
+    mem = anim.registry(image)
+    for i in range(8):
+        mem[anim.CLIPS+0x500+i*128+12] = floats(1)
+    mem.update({player+0x78: words(anim.MIXER), player+0x219: b"\1", player+0x1F0: floats(196),
+                result: words(hit), task: words(0x186A96C), task+0x14: words(result),
+                task+0x1C: words(npc), task+0x21: b"\1",
+                task+0x34: words(137, 175, 0)+floats(0, 1, 1, 8, -2)})
+    first = dict(name="incoming jab", va=0x1665730, ecx=task, args=[player, 1], mem=mem, out=anim.ARENA)
+    arena, = reference(first, image)["out"]
+    old = anim.u32(arena, task+0x24)
+    if old != anim.ANIM:
+        raise ValueError("missing first animation player")
+    memory[A:A+len(arena)] = arena
+    memory[old+0x58:old+0x5C] = floats(1)
+    memory[task+0x24:task+0x28] = words(0)
+    memory[task+0x38:task+0x3C] = words(176)
+    memory[task+0x4C:task+0x50] = floats(1000)
+    stock = memory[A:A+len(arena)]
+    for actor, other, at, patch in (
+            (npc, jab, 0, b""), (player, 0x8F6D27BF, 0, b""), (player, 0, 0, b""),
+            (player, jab, result, words(0x2A8B556E)), (player, jab, player+0x1F0, floats(99)),
+            (player, jab, player+0x26C, b"\x04"),
+            *((player, jab, task+off, data) for off, data in (
+                (0, words(0)), (0x14, words(0)), (0x1C, words(C)), (0x21, b"\0"),
+                (0x24, words(old)), (0x34, words(0xFFFFFFFF)), (0x38, words(0xFFFFFFFF)),
+                (0x3C, words(1)), (0x40, floats(.04)), (0x44, floats(.8)), (0x4C, floats(32))))):
         memory[at:at+len(patch)] = patch
-        before = memory[PED:clip+len(raw)]
-        if change(PED, actor, result, clip, other) or memory[PED:clip+len(raw)] != before:
+        before = memory[A:A+len(arena)]
+        if change(player, actor, task, npc, other) or memory[A:A+len(arena)] != before:
             raise ValueError(f"unrelated reaction edited at {at:#x}")
-        memory[at:at+len(patch)] = old
+        memory[A:A+len(arena)] = stock
     for other in (jab, recoil):
-        memory[clip:clip+len(raw)] = raw
-        if not change(PED, PED, hit, clip, other) or change(PED, PED, hit, clip, other):
+        memory[A:A+len(arena)] = stock
+        if not change(player, player, task, npc, other) or change(player, player, task, npc, other):
             raise ValueError("incoming jab must be edited exactly once")
-        edited = memory[clip:clip+len(raw)]
-        if edited != raw[:0x60]+floats(16)+raw[0x64:]:
-            raise ValueError("changed more than the blend rate")
-    for hz in (20, 30, 60):
-        for rate, state in ((1000, bytes(raw)), (16, edited)):
+        edited = memory[A:A+len(arena)]
+        offset = task+0x4C-A
+        if edited != stock[:offset]+floats(16)+stock[offset+4:]:
+            raise ValueError("changed more than the pending blend rate")
+
+    for state, fade_out, fade_in in ((stock, 1000, 1000), (stock, 1000, 16), (edited, 16, 16)):
+        start = anim.resume(first, state, first["va"], task, first["args"])
+        pair, = reference(start, image)["out"]
+        new = anim.u32(pair, task+0x24)
+        if new != old+0x100 or anim.u32(pair, new) != 0x185B7CC:
+            raise ValueError("missing second animation player")
+        if fade_in == 16:
+            late = dll.gta4_stride_receive
+            memory[A:A+len(pair)] = pair
+            if (late(player, npc, hit, new, jab) or late(player, player, hit, new, 0x8F6D27BF)
+                    or late(player, player, 0x2A8B556E, new, jab) or late(player, player, hit, old, jab)
+                    or memory[A:A+len(pair)] != pair):
+                raise ValueError("unrelated track changed in the late jab trial")
+            if late(player, player, hit, new, recoil) != (fade_in != fade_out):
+                raise ValueError("late trial failed or overwrote the earlier task edit")
+            k = new+0x60-A
+            pair = pair[:k]+floats(16)+pair[k+4:]
+            if late(player, player, hit, new, recoil) or memory[A:A+len(pair)] != pair:
+                raise ValueError("late edit changed more than one incoming rate")
+        # The first Hit_Jab update in street-factory-b1 spans two 30 Hz
+        # intervals. Even the slower blend reaches full weight in one tick.
+        for hz in (15, 20, 30, 60):
+            frame = pair
             for tick in range(1, 5):
-                case = dict(name="receive", va=0x15F2EE0, ecx=clip, args=[],
-                            mem={clip: state, 0x1B035BC: floats(1/hz)}, out=[(clip, len(raw))])
-                state, = reference(case, image)["out"]
-                weight, = struct.unpack_from("<f", state, 0x58)
-                if not math.isclose(weight, min(1., tick*rate/hz), abs_tol=1e-6):
-                    raise ValueError(f"unexpected CE jab reaction at {hz} Hz")
-    print("player jab reaction, stock, weapon, KO threshold and CE blend 20/30/60 Hz passed")
+                for clip, rate in ((old, fade_out), (new, fade_in)):
+                    call = anim.resume(first, frame, 0x15F2EE0, clip, [], {0x1B035BC: floats(1/hz)})
+                    frame, = reference(call, image)["out"]
+                    weight, = struct.unpack_from("<f", frame, clip-A+0x58)
+                    progress = min(1., tick*rate/hz)
+                    expected = progress if clip == new else 1-progress
+                    if not math.isclose(weight, expected, abs_tol=1e-6):
+                        raise ValueError(f"unexpected CE jab reaction at {hz} Hz")
+    print("jab reaction, stock, late edit, other task, KO and both CE tracks at 15/20/30/60 Hz passed")
 
 
 def check(image, dll, memory, n, bind):
@@ -229,37 +269,41 @@ def check(image, dll, memory, n, bind):
           "head %.1f to %.1f mm" % (1000*min(travel), 1000*max(travel)),
           "run, walk, restart, other actor and off passed")
 
+    def free_arm(raw):
+        for k in (7, 8, 9):
+            row = struct.unpack_from("<12f", raw, 32+48*k)
+            yield [row[i+3]+(.5*row[i+2] if bind else 0) for i in (0, 4, 8)]
+
     # First two starts in city-stride-a1, speeds per 132 ms interval.
     # The log doesn't include gait or foot spacing. Vary them independently.
     for step in (16, 33, 50):
-        for foot, gait, delay, lock, flags in ((-.30, 3, 0, False, 16), (.30, 4, 0, False, 31),
-                                               (-.30, 3, 150, False, 16), (0., 3, 0, False, 16),
-                                               (.30, 2, 0, False, 16), (.30, 3, 0, True, 16),
-                                               (.30, 3, 0, False, 15)):
+        for foot, gait, delay, lock, flags, end in (
+                (-.30, 3, 0, False, 16, 580), (.30, 4, 0, False, 31, 580),
+                (-.30, 3, 150, False, 16, 580), (0., 3, 0, False, 16, 580),
+                (.30, 2, 0, False, 16, 580), (.30, 3, 0, True, 16, 580),
+                (.30, 3, 0, False, 15, 580), (-.30, 3, 0, False, 16, 220)):
             dll.gta4_stride_sample(0, 0, 0)
             memory[WORLD+6*64:WORLD+7*64] = matrix(12.2, 5+foot, 3.1)
             memory[PED+0x398:PED+0x39C] = words(C if lock else 0)
             y = peak = previous = 0.
             eligible = foot and gait >= 3 and not lock and flags & 16
             for t in range(-10*step, 580, step):
-                speed = .02 if t <= 0 else (.44, 1.33, 1.93, 2.44, 2.88)[(t-1)//132]
+                speed = .02 if t <= 0 or t > end else (.44, 1.33, 1.93, 2.44, 2.88)[(t-1)//132]
                 y += speed*step*.001
                 memory[MAT:MAT+64] = matrix(0, y, 0)
                 memory[PED+0xB80:PED+0xB84] = words(gait if t > delay else 1)
                 dll.gta4_stride_sample(PED, 1100+t, flags)
-                result = draw(None if eligible and delay < t < 440 else False)
+                result = draw(None if eligible and delay < t < min(440, end+150) else False)
                 if result[:32+48*7] != mem[OUT][:32+48*7] or result[32+48*10:] != mem[OUT][32+48*10:]:
                     raise ValueError("running start changed the trunk, feet or raised arm")
 
-                def joint(k):
-                    row = struct.unpack_from("<12f", result, 32+48*k)
-                    return [row[i+3]+(.5*row[i+2] if bind else 0) for i in (0, 4, 8)]
-
-                a, b, hand = map(joint, (7, 8, 9))
+                a, b, hand = free_arm(result)
                 if (abs(math.dist(a, b)-math.hypot(.25, .10)) > 1e-5 or
                         abs(math.dist(b, hand)-math.hypot(.29, .10)) > 1e-5 or
                         abs(hand[1]-previous) > .00155*step):
-                    raise ValueError("arm stretched or snapped into a late running start")
+                    raise ValueError(f"arm stretched or snapped at {t} ms of a {end} ms start")
+                if t > end and hand[1] > previous + 1e-5:
+                    raise ValueError("arm swung forward again after a cancelled start")
                 previous = hand[1]
                 peak = max(peak, -math.copysign(1, foot)*hand[1])
             if eligible and not (.08 if foot < 0 else .04) < peak < .18:
@@ -267,6 +311,41 @@ def check(image, dll, memory, n, bind):
     memory[PED+0xB80:PED+0xB84] = words(0)
     memory[WORLD:WORLD+n*64] = mem[WORLD]
     print("first step, mirrored feet, delayed gait, walk, target, raised hand and off passed")
+
+    # The first Jab_Res from idle lifts the right hand while hitting
+    # with the left. Never re-arm on a held jab or on the next press.
+    for flags, lock, speed in ((4, True, 0), (7, True, .2), (3, True, 0),
+                               (4, False, 0), (4, True, 1.)):
+        dll.gta4_stride_guard(0, 0, 0, 0)
+        memory[PED+0x398:PED+0x39C] = words(C)
+        for i in range(-4, 0):
+            memory[MAT:MAT+64] = matrix(0, i*speed*.033, 0)
+            dll.gta4_stride_approach(PED, 1000+i*33, lock)
+            draw(False)
+        for age in (0, 33, 66, 66, 99, 132, 165, 198, 231, 264, 297):
+            feint = flags == 7 and 132 <= age < 231
+            result = 0xE015DF2B if feint else 0 if age == 231 else 0xC43CA0E8
+            dll.gta4_stride_guard(PED, 1000+age, result, flags)
+            active = bool(flags & 4 and lock and speed < .5 and 0 < age < 165 and not feint)
+            if active and age == 33:
+                # Already raised, no elbow correction.
+                memory[WORLD+9*64:WORLD+10*64] = matrix(12.3, 5, 4.35)
+                draw(False)
+                memory[WORLD:WORLD+n*64] = mem[WORLD]
+            raw = draw(active)
+            if not active:
+                continue
+            if raw[:32+48*7] != mem[OUT][:32+48*7] or raw[32+48*10:] != mem[OUT][32+48*10:]:
+                raise ValueError("opening jab changed the striking side, head or feet")
+            a, b, hand = free_arm(raw)
+            wrist = struct.unpack_from("<12f", raw, 32+48*9)
+            if (not -.067 < hand[1] < -.025 or
+                    abs(math.dist(a, b)-math.hypot(.25, .10)) > 1e-5 or
+                    abs(math.dist(b, hand)-math.hypot(.29, .10)) > 1e-5 or
+                    abs(wrist[6])+abs(wrist[9]) > 1e-6):
+                raise ValueError("unexpected offhand travel, length or twist")
+    memory[PED+0x398:PED+0x39C] = words(0)
+    print("opening offhand, lock, movement, repeated tick and second jab passed")
 
     if n != 80 or bind:
         return

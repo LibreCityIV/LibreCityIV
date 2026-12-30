@@ -60,6 +60,16 @@ class BenchTest(unittest.TestCase):
         changes["duel_guard"].reverse()
         with self.assertRaisesRegex(ValueError, "repeated approach"):
             duel.check_view({**events, **changes}, "along", "factory", guard_motion=7, run_in=True)
+        jab = dict(ms=1370, other="fb079a68", changed="1", rate="16.00")
+        for mode, change in [(8, {}), (8, {"other":"12bf2c27"}), (3, {}), (8, {"other":"0"}),
+                             (8, {"rate":"1000.00"})]:
+            take = dict(events, duel_spawn=[dict(spawn, guard=str(mode), run_in="0")],
+                        duel_receive=[dict(jab, **change)])
+            if mode == 8 and (not change or change.get("other") == "12bf2c27"):
+                duel.check_view(take, "along", "factory", guard_motion=mode)
+            else:
+                with self.assertRaisesRegex(ValueError, "incoming jab"):
+                    duel.check_view(take, "along", "factory", guard_motion=mode)
 
     def test_street_activity_needs_real_start_end_and_matched_mode(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
@@ -86,19 +96,47 @@ class BenchTest(unittest.TestCase):
         lines = [
             "weather gusts=0 reflections=0", "ripple_start enabled=0", "getup_start enabled=0",
             "street ms=11 camera=game across=0", "city_start ms=55 name=shelter mode=0 across=0",
+            "shelter_visit prior=4 active=0", "shelter_leave active=0 restored=4",
+            "shelter_arrival ms=88 stars=6 active=0", "shelter_arrival ms=1108 stars=6 active=0",
             "shelter_floor x=127.800 y=895.470", "shelter_line east=0", "shelter_line east=1",
             "shelter_walk leg=1 x=133.800 y=895.470", "shelter_walk leg=2 x=127.800 y=895.470",
             "city_end ms=15080 t=15025 applied=0"]
         events = scenes.iv_trial.parse("IvTrial: "+s for s in lines)
         obj = dict(ms=55, state="found", model="d52508a6", index="3", handle="4", matrix="1",
                    x="130.801", y="895.473", z="13.711", m10="-1")
+        events["city_pos"] = [dict(t=t,x=127.8,y=895.47) for t in range(0,15001,125)]
         def verify(**change):
             events["shelter_instance"] = [obj, {**obj, "ms":15080, **change}]
             return duel.city_result(events, "along", "shelter", 0)["shelter_side"]
         self.assertEqual(verify(), -1)
+        events["city_pos"][-1]["x"] = 133.8
+        with self.assertRaisesRegex(ValueError, "discontinuous"):
+            verify()
+        events["city_pos"][-1]["x"] = 127.8
+        events["shelter_leave"][0]["restored"]="0"
+        with self.assertRaisesRegex(ValueError, "island"):
+            verify()
+        events["shelter_leave"][0]["restored"]="4"
+        events["shelter_arrival"].append(events["shelter_arrival"][0])
+        with self.assertRaisesRegex(ValueError, "island"):
+            verify()
+        events["shelter_arrival"].pop()
         for mismatch in (dict(state="unavailable"), dict(m10="1"), dict(matrix="0"), dict(handle="7"),
                          dict(x="129"), dict(m10="nan")):
             self.assertIsNone(verify(**mismatch))
+        dummy = dict(obj, state="dummy")
+        live = dict(obj, ms=1550, handle="865")
+        watch = dict(events, shelter_instance=[dummy, live, dict(live, ms=15080)],
+                     shelter_contact=[dict(ms=1550, handle="865", list="0", ref="1")])
+        report = duel.city_result(watch, "along", "shelter", 0)
+        self.assertIsNone(report["shelter_side"])
+        self.assertEqual(report["placement_side"], -1)
+        self.assertFalse(report["listed_contact"])
+        watch["shelter_contact"][0]["list"] = "1"
+        self.assertTrue(duel.city_result(watch, "along", "shelter", 0)["listed_contact"])
+        watch["shelter_contact"][0]["handle"] = dummy["handle"]
+        with self.assertRaisesRegex(ValueError, "contact"):
+            duel.city_result(watch, "along", "shelter", 0)
         events["shelter_walk"].reverse()
         with self.assertRaisesRegex(ValueError, "route"):
             verify()

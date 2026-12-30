@@ -5,7 +5,11 @@ and check the [decisions on the existing fixtures](../../docs/motion-reuse.ru.md
 Start with native IV behavior, working implementations and one observation
 that would distinguish them. Limit new work to the remaining gap.
 
-### Reviewing matched street clips
+Isolated experiments on original stand-ins and optional read-only checks of
+private files. See [the opt-in Android comparison](#dodge) for the separate
+runtime feature. Do not copy game inputs, translated code or recordings into Git.
+
+## Reviewing matched street clips
 
 Use the [local comparison page](view/compare.html) *after* collecting the
 first impression. It uses the browser's video player, stepping by 1/30 s
@@ -35,10 +39,6 @@ manifest = json.dumps(deck, allow_nan=False).replace("<", r"\u003c")
 with (export_dir / "guide.html").open("x") as page:
     page.write(template.replace("__LIBERTY_REVIEW__", manifest))
 ```
-
-Isolated experiments on original stand-ins and optional read-only checks of
-private files. See [the opt-in Android comparison](#dodge) for the separate
-runtime feature. Do not copy game inputs, translated code or recordings into Git.
 
 ## Rigid sole and leg
 

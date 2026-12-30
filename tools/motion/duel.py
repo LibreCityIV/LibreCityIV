@@ -241,9 +241,25 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False):
     summary = dict(elapsed_ms=duration, palettes=moves, sign_contacts=len(events.get("sign_touch", [])),
                    detached=bool(events.get("sign_release")), departed=bool(events.get("sign_departed")))
     if name == "shelter":
+        entry, = events["shelter_visit"]
+        leave, = events["shelter_leave"]
+        arrival = events.get("shelter_arrival", [])
+        bench.require(entry["active"] == leave["active"] == "0" and
+                      entry["prior"] == leave["restored"] == "4" and len(arrival) <= 17 and
+                      (not arrival or arrival[0]["ms"]-start["ms"] <= 500) and
+                      all(b["ms"]-a["ms"] >= 900 for a,b in zip(arrival,arrival[1:])) and
+                      all(e["stars"] == "6" and e["active"] == "0" and
+                          start["ms"] <= e["ms"] <= end["ms"] for e in arrival),
+                      "incomplete island visit")
         floor, = events["shelter_floor"]
-        first, last = events["shelter_instance"]
+        samples = events["shelter_instance"]
+        bench.require(2 <= len(samples) <= 3, "missing bus shelter observations")
+        first, last = samples[0], samples[-1]
         visits = events.get("shelter_walk", [])
+        steps = [(int(r["t"]),float(r["x"]),float(r["y"])) for r in events["city_pos"]]
+        bench.require(steps and steps[0][0] == 0 and 0 <= duration-steps[-1][0] <= 180 and
+                      all(0 < b[0]-a[0] <= 180 and math.dist(a[1:], b[1:]) <= 1.2
+                          for a,b in zip(steps,steps[1:])), "discontinuous bus shelter walk")
         start_x, goal_x = ("133.800", "127.800") if street == "across" else ("127.800", "133.800")
         bench.require(floor["x"] == start_x and floor["y"] == "895.470" and
                       [r["east"] for r in events["shelter_line"]] == ["0","1"] and
@@ -251,13 +267,30 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False):
                       ([] if hands_on else [("1",goal_x,"895.470"), ("2",start_x,"895.470")]),
                       "wrong bus shelter route")
         bench.require(first["ms"] == start["ms"] and last["ms"] == end["ms"] and
-                      first["model"] == last["model"] == "d52508a6", "missing bus shelter observations")
-        same = (first["state"] == last["state"] == "found" and
-                first["matrix"] == last["matrix"] == "1" and first["handle"] == last["handle"] and
-                first["index"] == last["index"] and
-                all(abs(float(first[k])-float(last[k])) < .01 for k in ("x","y","z","m10")))
-        side = float(first["m10"]) if same else 0
-        summary["shelter_side"] = (1 if side > 0 else -1) if .99 <= abs(side) <= 1.001 else None
+                      all(p["model"] == "d52508a6" for p in samples) and
+                      all(a["ms"] <= b["ms"] for a,b in zip(samples,samples[1:])),
+                      "missing bus shelter observations")
+        # A CDummyObject can become a CObject. Pool keys may never be
+        # compared across the pools, even if they happen to match.
+        pose = all(p["state"] in ("found","dummy") and p["matrix"] == "1" and
+                   p["index"] == first["index"] and
+                   all(abs(float(p[k])-val) < .01 for k,val in
+                       (("x",130.8008),("y",895.4729),("z",13.71104))) and
+                   .99 <= abs(float(p["m10"])) <= 1.001 and
+                   abs(float(first["m10"])-float(p["m10"])) < .01 for p in samples)
+        side = (1 if float(first["m10"]) > 0 else -1) if pose else None
+        same = pose and all(p["state"] == "found" and p["handle"] == first["handle"] for p in samples)
+        summary["shelter_side"] = side if same else None
+        summary["placement_side"] = side
+        physical = [p for p in samples if p["state"] == "found"]
+        contacts = events.get("shelter_contact", [])
+        for r in contacts:
+            bench.require(first["ms"] <= r["ms"] <= last["ms"] and
+                          (r.get("state") in ("unavailable","lost") or
+                           (r["list"] in ("-1","0","1") and r["ref"] in ("-1","0","1") and
+                            any(p["ms"] <= r["ms"] and p["handle"] == r["handle"] for p in physical))),
+                          "invalid bus shelter contact")
+        summary["listed_contact"] = any(r.get("list") == "1" for r in contacts)
     if name == "rain":
         hits = events.get("rain_splash", [])
         approach = events.get("rain_glance", [])
@@ -291,6 +324,10 @@ def check_view(events, street, opponent, hold_lock=False, guard_motion=0, run_in
         approach = [int(g.get("approach", "0")) for g in events["duel_guard"]]
         bench.require(all(a in (0, 1) for a in approach) and approach == sorted(approach, reverse=True) and
                       (guard_motion & 4 or not any(approach)), "unexpected repeated approach")
+    for r in events.get("duel_receive", []):
+        bench.require(guard_motion & 8 and r["changed"] in ("0", "1") and
+                      (r["changed"] == "0" or (r["other"] in ("fb079a68", "12bf2c27") and
+                                               float(r["rate"]) == 16)), "wrong incoming jab")
     if hold_lock and events.get("duel_fall"):
         targets = events.get("duel_target", [])
         bench.require(len(targets) == len(events["duel_fall"]) and
@@ -366,12 +403,14 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     bench.require(drill != "play" or (street and not wave), "use --input play with --street and no --wave")
     bench.require(not run_in or drill == "play", "use --run-in only with --input play")
     city = drill in CITY_LIMITS
+    bench.require(not (hands_on and drill == "shelter"), "shelter is a scripted map comparison")
     bench.require(not hands_on or (city and street and not wave and not watch),
                   "use --hands-on only on a street without --wave or --watch-member")
     bench.require(not sunset or drill in ("sign", "stride", "shelter"), "use --sunset for a dry street")
     bench.require(not hold_lock or (street and drill != "play" and not city),
                   "hold LT only in a scripted street fight")
-    bench.require(not guard_motion or (guard_motion in range(1,8) and street and not city and
+    bench.require(not guard_motion or (guard_motion in range(1,16) and street and not city and
+                  (not guard_motion & 8 or " T _gta4_stride_receive\n" in symbols) and
                   (not guard_motion & 4 or " T _gta4_stride_approach\n" in symbols) and
                   all(" T ___wrap_"+h+"\n" in symbols for h in CITY) and
                   " T _gta4_stride_guard\n" in symbols), "use a --duel --city host for guard motion")
@@ -528,15 +567,15 @@ if __name__ == "__main__":
                                        "play", *CITY_LIMITS), default="close", help="play gives control to the player in a visible window")
     p.add_argument("--city-mode", type=int, help="stride bits 1 stop, 2 curb, 4 turn, 8 breathing, 16 arms. "
                    "Sign 0 off, 1 fixed, 2 mounted, 3 free, 4 miss. Rain bits 1 gust, 2 spray, 4 wake, "
-                   "8 look, 16 IV wet reflections and contact ripples, 32 tyre plume")
+                   "8 look, 16 IV wet reflections and contact ripples, 32 tyre plume, 64 early look with 8")
     p.add_argument("--street", choices=("along", "across"), help="IV camera and normal targeting at 960 x 540")
     p.add_argument("--opponent", choices=OPPONENTS, default="factory")
     p.add_argument("--wave", action="store_true", help="save the game's OpenAL mix in the private take")
     p.add_argument("--left-only", action="store_true", help="keep stock physics for the right KO B")
     p.add_argument("--hold-lock", action="store_true", help="keep the scripted LT down during the fall")
     p.add_argument("--run-in", action="store_true", help="start a playable duel 5.2 metres apart")
-    p.add_argument("--guard-motion", type=int, choices=range(8), default=0,
-                   help="street guard recoil (1), dodge lean (2), approach (4) or their sum")
+    p.add_argument("--guard-motion", type=int, choices=range(16), default=0,
+                   help="street guard recoil (1), dodge lean (2), approach (4), incoming jab (8) or their sum")
     p.add_argument("--adaptive", action="store_true", help="use recent intervals in the Mac reply trial")
     args = p.parse_args()
     try:
