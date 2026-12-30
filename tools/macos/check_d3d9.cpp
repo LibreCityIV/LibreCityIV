@@ -100,6 +100,23 @@ int main(int argc, char** argv) {
     draw(dev, 0.9f); // Must fail the depth test, or red will increase.
     D3D(dev->SetRenderState(D3DRS_STENCILFUNC, D3DCMP_NOTEQUAL));
     draw(dev, 0.1f); // Must fail the stencil test.
+    // The fixed-function quad alone never exercises dxbc-spirv. Render a
+    // separate green patch through a minimal ps_3_0 "mov oC0, c0".
+    constexpr DWORD ps[] = {D3DPS_VERSION(3, 0), 0x02000001u,
+                            0x800f0800u, 0xa0e40000u, D3DPS_END()};
+    IDirect3DPixelShader9* shader = nullptr;
+    D3D(dev->CreatePixelShader(ps, &shader));
+    D3D(dev->SetPixelShader(shader));
+    constexpr float color[] = {0.f, 0.5f, 0.f, 1.f};
+    D3D(dev->SetPixelShaderConstantF(0, color, 1));
+    D3D(dev->SetRenderState(D3DRS_STENCILFUNC, D3DCMP_EQUAL));
+    const RECT patch{90, 60, 110, 80};
+    D3D(dev->SetScissorRect(&patch));
+    D3D(dev->SetRenderState(D3DRS_SCISSORTESTENABLE, TRUE));
+    draw(dev, 0.1f);
+    D3D(dev->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE));
+    D3D(dev->SetPixelShader(nullptr));
+    shader->Release();
     D3D(dev->EndScene());
 
     D3D(dev->GetRenderTargetData(target, readback));
@@ -112,6 +129,7 @@ int main(int argc, char** argv) {
     };
     const float r = sample(160, 90, 0), b = sample(160, 90, 2);
     const float corner_r = sample(10, 10, 0), corner_b = sample(10, 10, 2);
+    const float green = sample(100, 70, 1);
     D3D(readback->UnlockRect());
     D3D(dev->SetRenderTarget(0, back));
     D3D(dev->StretchRect(target, nullptr, back, nullptr, D3DTEXF_NONE));
@@ -126,7 +144,8 @@ int main(int argc, char** argv) {
     SDL_DestroyWindow(win);
     SDL_Quit();
     const bool match = std::fabs(r - 0.5f) < 0.01f && std::fabs(b - 0.5f) < 0.01f &&
-                       corner_r == 0.0f && corner_b == 1.0f;
+                       corner_r == 0.0f && corner_b == 1.0f && std::fabs(green - 0.5f) < 0.01f;
+    std::printf("D3D9 ps_3_0 green %.5f\n", green);
     std::printf("D3D9 FP16 + alpha + D24S8 + Present, center RB %.5f %.5f, corner RB %.5f %.5f, %s\n",
                 r, b, corner_r, corner_b, match ? "PASS" : "FAIL");
     return match ? 0 : 1;
