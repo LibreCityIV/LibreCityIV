@@ -157,7 +157,21 @@ static void two_vents(void) {
     wrf32(WHEEL+0x94, 0);
     run(0, .75f, 2, 1, hard_wet);
     assert(steam(0, -.25f) == .5f);
+    /* The WATER group has only friction FX. Pass within 13 cm of
+     * the vent with deflection off, as on a straight 10 m/s pass. */
+    wrf32(WHEEL+0x130, 4.f);
+    wr32(WHEEL+0xd8, 98);
+    run(0, .88f, 10, 1, water);
+    assert(steam(0, -.25f) == .5f);
+    wr32(WHEEL+0xd8, 97);
+    run(0, .88f, 2.5f, 1, water);
+    assert(steam(0, -.25f) == .5f);
+    run(0, .88f, 10, 1, water);
+    assert(steam(0, -.25f) > .9f);
     gta4_street_wake_start(0);
+    run(1, .88f, 10, 1, water);
+    assert(steam(0, -.25f) == .5f);
+    wr32(WHEEL+0xd8, 8);
     run(0, .75f, 10, 1, hard_wet);
     assert(steam(0, -.25f) == .5f);
 }
