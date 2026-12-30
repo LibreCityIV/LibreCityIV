@@ -48,6 +48,13 @@ Host only. The measured [256² composite](#lab-mini-road) has nine texture opera
 
 Used the eight archived [register sets](evidence/post-frames.csv) from the apartment and road. In an analytical subcase of the original arithmetic, use equal RGB, zero depth, mask alpha 0.5, zero bloom, adapted luminance 1. At synthetic output texel (128, 127), each of the five bilinear footprints on 2040×1540 had a private texel. Set the background to 0.125 or 0.25, another tap's private texel to 0.75, and vary only the selected tap's texel between 0 and 8. For all 40 tap and constant combinations some change moved an 8-bit RGB channel by at least three codes. The coordinates and colors are constructed examples. No device pixel or timing claim. Reject simply omitting any one of these reads. The separate question remains whether [the entire write](#lab-front-order) is known to have no consumer.
 
+<a id="host-light-radius"></a>
+## 30 December 2026 · IV already shortens the local light volume
+
+Host only. Tested the idea of reducing a PS8 light sphere to the distance where its RGB attenuation vanishes. The exact deferred lighting pair in the four archived road frames occurred 72 times. For all 72, the VS and PS centers agreed and squared input radius times the PS factor was within 0.00001 of one. The fourth-power cutoff gives 0.661558 of the input radius. The VS **already** uses 0.662, times a separate hull factor of 1.0449 for 56 draws at radius 11 and 1.07109 for 16 at radius 30. The same shader pair occurred in all 396 PS8 calls on eight more recent [dusk frames](#lab-dusk-edge). Those frames do not establish the per-draw constants.
+
+A smaller volume also needs to account for the facets and alpha. At the two sides of the light transition in `r3dusk03`, all 27 and 72 PS8 draws last set the RGBA write mask to 15. The shader sets its intermediate alpha to one even outside the RGB cutoff, before later material scaling. No basis to shrink the volume again or discard all zero-RGB fragments.
+
 <a id="lab-cold-high"></a>
 ## 30 December 2026 · A cooler start finishes the full-size drive with two DMA warnings
 
