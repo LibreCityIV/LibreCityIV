@@ -2,9 +2,12 @@
 
 All commands run from the repository root. Start with `python3 -B tools/check.py` in a fresh clone. These tests run on synthetic inputs or compact measurements. No phone is contacted.
 
+Staging changes to the team helper, native comparison tools or Front-Order reader selects extra tests in `tools/check.py`. Changes to the checker itself and GitHub Actions runs select all three groups. Tests read the working tree. Review unstaged edits before handing off a commit.
+
 | What do you want to check? | Command |
 | --- | --- |
 | [Team worktrees](../../RECOMP-PLAN.md#team) and handoffs in temporary Git repositories | `python3 -B tools/team_test.py` |
+| Native control and variant on the same boot | [Build identity](native_identity.py) and [series eligibility](native_series.py). Run `python3 -B fold8/checks/native_identity_test.py` and `python3 -B fold8/checks/native_series_test.py` |
 | Display gaps from overlapping SurfaceFlinger samples | `python3 -B fold8/checks/cadence_test.py` |
 | SurfaceFlinger Queue, acquire and display fence checks | `python3 -B fold8/checks/sf_frames_test.py` |
 | Scheduler split for a gap and recorded clock decisions | `python3 -B fold8/checks/deadline_runqueue_test.py` and `python3 -B fold8/checks/deadline_audit_test.py` |
@@ -24,6 +27,8 @@ All commands run from the repository root. Start with `python3 -B tools/check.py
 | Extra native probes and sanitizers on macOS | `python3 -B fold8/checks/verify.py --host` |
 
 The larger suite discovers `*_test.py` in this directory. Some checks need optional tools or libraries and may skip. Keep the final test and skip counts with the host version. A simulated failure in the test log is expected for recovery cases. Use the exit code and final summary to judge the suite.
+
+For native comparisons, [the existing contract](native_series.py) covers 100 complete display windows within a 190 s drive for `none`, `stream_wait` or `pgo`. Exit 0 means the supplied evidence is eligible for that comparison, 1 rejects it and 2 means evidence is missing. Other switches need their own activation and identity checks. Keep the full-route `21min` drive separate from [Lab repeated laps](lab_laps.md) requested with `lap21`. A short comparison cannot establish sustained performance.
 
 To check [DirectSound playback](dma_play.c) on macOS, point `OPENAL` to an installed OpenAL Soft 1.24.3 prefix with a shared library. The loopback check runs without a sound device or game inputs.
 
