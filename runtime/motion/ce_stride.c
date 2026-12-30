@@ -305,18 +305,21 @@ static uint64_t advance(Stride *s, Vec delta, uint32_t dt, float length, uint32_
         /* At a running start IV leans before the arms pick up the stride.
          * Use actual movement, never start a cycle on the controller edge. */
         if (locked) s->still_ms = s->launch_ms = 0;
-        else if (speed < .25f) {
-            if (s->still_ms < 120) s->still_ms += dt;
-            s->launch_ms = 0;
-        } else {
-            if (s->still_ms >= 120) {
-                s->launch_ms = s->ms;
-                s->drive = 0;
+        else {
+            if (speed < .25f) {
+                if (s->still_ms < 120) s->still_ms += dt;
+            } else {
+                if (s->still_ms >= 120) {
+                    s->launch_ms = s->ms;
+                    s->drive = 0;
+                }
+                s->still_ms = 0;
             }
-            s->still_ms = 0;
             uint32_t elapsed = s->ms+dt-s->launch_ms;
             if (s->launch_ms && elapsed < 440 && !ax && !ay) {
-                uint32_t gait = rd32(s->ped+0xb80);
+                /* On a cancelled first step, release through the existing
+                 * rate limit even if IV still reports a running gait. */
+                uint32_t gait = s->still_ms ? 0 : rd32(s->ped+0xb80);
                 Vec f = point(mat+16);
                 float t = elapsed/440.f, pulse = 4.f*t*(1.f-t);
                 int running = (gait == 3 || gait == 4) && f.x*delta.x+f.y*delta.y > .85f*length;
