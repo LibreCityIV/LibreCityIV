@@ -11,6 +11,13 @@ The [timed control](#lab-lit-cost) skipped 403,741,100 of 564,081,797 submitted 
 
 Mac ARM64 only. Compared a range test and four-register NEON masks to the original mirror. State, valid and dirty bits and counters matched in 6,000 ASan/UBSan examples including aliases. With about 71% of registers unchanged, four-register calls with scattered changes took 5.40 ns for NEON and 5.31 ns for a range test against 4.25 ns for the original. Sixteen-register calls with whole-range repeats favored NEON at 8.98 vs 14.45 ns. Synthetic inputs do not establish the distribution on the phone. Keep the existing setter until the workload justifies bypassing an entire update or specializing long ranges.
 
+<a id="lab-link-callers"></a>
+## 30 December 2026 · Check the actual callers of the link pool
+
+Host only. The [self-lock fix](#lab-link-pool) needs all six direct calls and both dispatch entries. [An internal call can bypass --wrap](https://sourceware.org/binutils/docs/ld/Options.html). In a small Android ARM64 test Clang inlined the original in all six same-file builds (O1/O2/O3, native and ThinLTO). Separate compilation reached the wrapper in all six. Core `5fee1cb` now requires external references from the CE callers and the table before linking and the exact hook pair afterwards. Eight private archives passed. Merged, missing and extra imports were rejected in host tests. Use `--lab --entity-links` to try it. Default builds keep original locking.
+
+Two **host builds only** from this commit and the same trained archive. Stock `823f73a7eb9c7f0556eb378c28f11f6cf6ffb86b6868ac3220f12b227b720616`, enabled `939ace0aaebb0ae038aa2be664ab7825666fef737c31b757262edde4e9494fe1`. Rejected mismatched private DXVK recipe, then used the matching dependency tree and verified cached jars. Only the game library changed inside the payload. Checked both dispatch relocations, three callers per wrapper and no direct bypass in the packaged ARM64 text. Runtime ThinLTO on, lifted archive ThinLTO off. 74 quick, 760/763 host, three private skips and native checks passed. Includes `da81586` with [the Roman2 checkpoints](checks/README.md) verified separately with CE handlers under ASan/UBSan. The independent Lab3 device build has its own identity.
+
 <a id="lab-high-clear"></a>
 ## 30 December 2026 · A typed High shadow clear in both road orders
 
