@@ -19,7 +19,8 @@ enum { HOME, WALK, EAST, STICK, WAIT_INTRO, CAB_CUT, CAB_FIND, CAB_BOARD,
 static struct fold_story {
     int phase, held, added;
     uint32_t packet, intro, last, key, owner, roman, drive_task, boarding, rider;
-    uint64_t since;
+    uint64_t since, loading;
+    uint32_t cinema_frame, plateau;
     float anchor[3];
     float requested, target[3];
     unsigned leg, final_leg, inspected, other_target;
@@ -229,7 +230,10 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
                         story.phase==CAB_STOP ? "cab-no-exit" : "story-timeout");
         return;
     }
-    if (s->start && now-s->sample>=500) {fold_drive_fail("story-gap");return;}
+    int gap=s->start && now-s->sample>=500;
+    if (gap && (story.phase!=CAB_CUT || story.held || !story.owner || !story.plateau)) {
+        fold_drive_fail("story-gap");return;
+    }
     gta4_xinput_state_t pad={0};
     int connected=gta4_sdl_get_xinput_state(0,&pad);
     if (s->start && (!connected || pad.packet_number!=story.packet)) {
@@ -250,10 +254,36 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
     int control=-1;
     if (story.phase>=CAB_CUT) {
         if (!mission || count!=1) {fold_drive_fail("cab-script");return;}
+        /* Script polls can pause while IV loads the street. Require two
+         * equal positive cut times before the gap, the same Roman2 owner
+         * above, neutral P1 and continued 30 Hz frame counts. A gap is
+         * never evidence for a new scene, a smooth frame or boarding. */
+        if (story.phase==CAB_CUT) {
+            if (gap) {
+                uint64_t dt=now-s->sample;
+                int64_t frames=(int64_t)s->frame-story.cinema_frame;
+#if defined(__ANDROID__)
+                __android_log_print(ANDROID_LOG_INFO,"FoldDrive",
+                    "cinema gap=%llu frames=%lld cut=%u next=%u playing=%d owner=%u",
+                    (unsigned long long)dt,(long long)frames,story.plateau,cut,playing,story.owner);
+#endif
+                if (dt>5000 || llabs(100*frames-3*(int64_t)dt)>300) {
+                    fold_drive_fail("story-gap");return;
+                }
+                if (!story.loading) story.loading=s->sample;
+            }
+            if (story.loading) {
+                if (now-story.loading>5000 || (playing && (!story.last || cut!=story.plateau))) {
+                    fold_drive_fail("story-gap");return;
+                }
+            } else story.plateau=playing && cut==story.last ? cut : 0;
+            story.last=cut;
+            story.cinema_frame=s->frame;
+        }
 #if defined(__ANDROID__)
         int before=story.phase;
 #endif
-        control=fold_cab_step(d,now,playing);
+        if (!gap) control=fold_cab_step(d,now,playing);
         if (s->error) return;
 #if defined(__ANDROID__)
         if (story.phase!=before && story.phase>=CAB_BOARD)
@@ -396,7 +426,8 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
     char line[180], pos[64]=",,";
     if (control>=0) snprintf(pos,sizeof(pos),"%.3f,%.3f,%.3f",s->pos[0],s->pos[1],s->pos[2]);
     int n=snprintf(line,sizeof(line),"%s,%llu,%u,%s,%d,%u,%u,%u,%d,%d\n",
-                   renewed ? "renew" : names[story.phase],(unsigned long long)(now-s->start),s->frame,
+                   gap ? "load-gap" : renewed ? "renew" : names[story.phase],
+                   (unsigned long long)(now-s->start),s->frame,
                    pos,control,mission,count,cut,pad.thumb_lx,pad.thumb_ly);
     if (n<=0 || n>=(int)sizeof(line) || write(s->csv,line,n)!=n) fold_drive_fail("csv-write");
     else ++s->observations;
