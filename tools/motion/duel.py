@@ -196,7 +196,7 @@ def input_hooks(symbols, mode, adaptive):
 
 
 OPPONENTS = {"factory": "M_M_FACTORY_01", "bouncer": "M_Y_BOUNCER_01", "builder": "M_Y_CONSTRUCT_01"}
-CITY_LIMITS = {"stride": 31, "sign": 4, "rain": 127, "shelter": 1, "dukes": 8,
+CITY_LIMITS = {"stride": 31, "sign": 4, "rain": 127, "shelter": 1, "dukes": 16,
                "crossing": 47, "avenue": 39}
 WET_STREETS = ("rain", "crossing", "avenue")
 
@@ -247,6 +247,58 @@ def dukes_probe(events, mode, start, end, across, physical):
     return dict(test_contact=confirmed, test_parts_changed=parts[0]["live"] != parts[-1]["live"],
                 test_opening=confirmed and after["-1"]["state"] == "miss" and
                 after["0"].get("mat") == "55" and after["1"].get("tag") == "6143")
+
+
+def dukes_replay(pad, parts, start, end):
+    """Keep recorded controller input distinct from the direct velocity tests."""
+    stages = [int(p["stage"]) for p in pad]
+    bench.require(stages in ([1,2,3,4,8], [1,2,3,4,5,8], list(range(1,9)))
+                  and all(start <= p["ms"] <= end for p in pad)
+                  and all(a["ms"] < b["ms"] for a,b in zip(pad,pad[1:]))
+                  and parts and parts[0]["event"] == "ready" and parts[0]["ms"] <= pad[0]["ms"],
+                  "incomplete brick replay")
+    for p in pad:
+        if int(p["stage"]) in (5,6):
+            history = [q["event"] for q in parts if q["ms"] <= p["ms"]]
+            bench.require(p["held"] == "1" and history[-1:] == ["held"], "empty hand at aim or release")
+    if any(p["event"] == "contact" for p in parts):
+        bench.require(6 in stages and any(q["event"] == "released" and q["ms"] >= pad[5]["ms"] for q in parts),
+                      "no throw before contact")
+
+
+def dukes_glass(parts, panes, end):
+    """Assess one ordinary hand throw, including a final check on both neighbours."""
+    hit, after = parts[-2:]
+    bench.require(hit["event"] == "contact" and after["event"] == "after" and
+                  int(hit["ms"])+250 <= after["ms"] < end and len({p["handle"] for p in parts}) == 1,
+                  "missing follow-up for the thrown brick")
+    rays = [r for r in panes if r["handle"] == hit["handle"] and r["east"] == "1"]
+    before = [r for r in rays if r["ms"] < hit["ms"]]
+    bench.require(before, "missing glass before the throw")
+    def row(t):
+        found = [r for r in rays if r["ms"] == t]
+        bench.require(len(found) == 3 and {p["bay"] for p in found} == {"-1","0","1"},
+                      "incomplete shelter panels")
+        return {p["bay"]:p for p in found}
+    original = row(before[-1]["ms"])
+    samples = [row(t) for t in (after["ms"], end)]
+    base = original["-1"]
+    bench.require(base.get("tag") == "6512" and base.get("mat") == "74" and
+                  all(r["0"].get("mat") == "55" and r["1"].get("tag") == "6143" and
+                      r["1"].get("mat") == "74" for r in (original,*samples)), "wrong neighbour")
+    # A missing collision shape by itself does not identify a broken pane.
+    lost = int(parts[0]["live"],16) & ~int(after["live"],16)
+    opening = bool(lost and all(r["-1"]["state"] == "miss" for r in samples))
+    result = dict(brick_opening=opening)
+    for bay, key in (("-1","pane"), ("1","neighbour")):
+        final = samples[-1][bay]
+        if final.get("tag") == original[bay].get("tag") and final.get("mat") == "74" and "hp" in final:
+            capacity, hp = float(original[bay]["base_hp"]), float(final["hp"])
+            bench.require(0 <= hp <= capacity < math.inf and capacity == float(final["base_hp"]),
+                          "invalid panel strength")
+            result[key+"_capacity"] = capacity
+            result[key+"_remaining"] = hp
+    return result
 
 
 def city_result(events, street, name, mode, *, hands_on=False, sunset=False):
@@ -344,11 +396,14 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False):
                           "invalid bus shelter contact")
         summary["listed_contact"] = any(r.get("list") == "1" for r in contacts)
     testing = name == "dukes" and mode in (4,8)
-    bench.require(not events.get("dukes_test") or (name == "dukes" and (testing or mode & 1 and hands_on)),
+    replay = name == "dukes" and mode == 16 and not hands_on
+    bench.require(not events.get("dukes_pad") or replay, "unexpected controller script")
+    bench.require(not events.get("dukes_test") or (name == "dukes" and (testing or replay or mode & 1 and hands_on)),
                   "unexpected test launch")
     if name == "dukes":
         bench.require(not any(events.get("shelter_"+k) for k in ("visit", "leave", "arrival", "walk"))
-                      and end["commands"] == "0", "unexpected scripted Dukes action")
+                      and (int(end["commands"]) == len(events.get("dukes_pad", []))),
+                      "unexpected scripted Dukes action")
         samples = events["shelter_instance"]
         bench.require(2 <= len(samples) <= 3 and samples[0]["ms"] == start["ms"] and
                       samples[-1]["ms"] == end["ms"] and all(p["model"] == "4bca75ef" for p in samples),
@@ -363,7 +418,9 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False):
         elif events.get("dukes_test"):
             bench.require(brick and parts, "incomplete brick setup")
             dukes_body(events["dukes_test"], brick[0]["ms"], parts[0]["ms"])
-        bench.require(len(brick) <= 1 and (not (brick or parts) or (mode & 1 and hands_on and brick)),
+        if replay:
+            dukes_replay(events.get("dukes_pad", []), parts, start["ms"], end["ms"])
+        bench.require(len(brick) <= 1 and (not (brick or parts) or ((mode & 1 and hands_on or replay) and brick)),
                       "unexpected loose brick")
         for r in brick:
             side = 1 if street == "across" else -1
@@ -401,6 +458,8 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False):
         summary["brick_held"] = any(p["event"] == "held" for p in parts)
         summary["brick_released"] = "released" in sequence
         summary["brick_contact"] = any(p["event"] == "contact" for p in parts)
+        if replay and summary["brick_contact"]:
+            summary.update(dukes_glass(parts, events["shelter_pane"], end["ms"]))
     if name in ("shelter", "dukes"):
         drips, stops = events.get("shelter_drips", []), events.get("shelter_drips_end", [])
         dukes = name == "dukes"
@@ -641,8 +700,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
             bench.require(mode == "stock" and not (dodge or same_sample or left_only), "use stock melee")
         bench.require(all(" T ___wrap_"+h+"\n" in symbols for h in CITY), "build --duel --city")
         bench.require(drill != "dukes" or not city_mode & 1 or hands_on, "use --hands-on for the loose brick")
-        bench.require(drill != "dukes" or city_mode <= 3 or (city_mode in (4,8) and not hands_on),
-                      "Dukes 4 and 8 only support separate recorded tests")
+        bench.require(drill != "dukes" or city_mode <= 3 or (city_mode in (4,8,16) and not hands_on),
+                      "Dukes 4, 8 and 16 only support separate recorded tests")
         bench.require(drill != "rain" or not city_mode & 64 or city_mode & 8,
                       "early glance requires pedestrian reactions")
     else:
@@ -663,11 +722,13 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
                       "use an isolated IV street copy without overlays")
     changes = (city_mode != (3 if drill == "sign" else 0)) if city else (
         mode != "stock" or dodge or same_sample or left_only or guard_motion)
-    if drill == "dukes" and city_mode in (4,8):
+    if drill == "dukes" and city_mode in (4,8,16):
         changes = False  # same staged input tests the native solver with or without the mod assets
     pack = city_mods.layer_inputs(layer, mod_pack, changes)
     if pack:
         bench.require(" T ___wrap_"+IMG_LIST+"\n" in symbols, "build --duel --city --mods")
+        bench.require(pack.get("effect") not in city_mods.RAIN or drill in WET_STREETS,
+                      "the rain comparison needs a wet street")
     bench.require((" T _ff_start\n" in symbols) == bool(pack and pack["tier"] == "shaders"),
                   "shader pack and --ff512 host must be selected together")
     bench.require(not (scene_clock or high_shadows) or (city and pack and pack["tier"] == "shaders"),
@@ -808,7 +869,7 @@ if __name__ == "__main__":
                    "Sign 0 off, 1 fixed, 2 mounted, 3 free, 4 miss. Rain bits 1 gust, 2 spray, 4 wake, "
                    "8 look, 16 IV wet reflections and contact ripples, 32 tyre plume, 64 early look with 8. "
                    "Shelter 0 original, 1 roof drips. Dukes bits 1 loose brick with --hands-on, 2 roof drips, "
-                   "or a recorded IV collision test (4 slow, 8 fast). "
+                   "or a recorded IV collision test (4 slow, 8 fast, 16 controller replay). "
                    "Crossing 0 original, 47 rain plus gait and contact melee. Both use a free sign. "
                    "Avenue with native traffic and no staged actors: 0 original, 39 enhanced")
     p.add_argument("--street", choices=("along", "across"), help="IV camera and normal targeting at 960 x 540")

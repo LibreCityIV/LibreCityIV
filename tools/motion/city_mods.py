@@ -28,6 +28,14 @@ INDICES = {
 }
 LAYERS = ("vanilla", "enhanced", "experimental", "remake")
 SETTINGS = "plugins/GTAIV.EFLC.FusionFix.cfg"
+VISUAL = "update/common/data/visualsettings.dat"
+# Isolate one FF rain parameter. Keep its GPU update and draw shaders paired.
+# The final pack index pins the modified data bytes as well as their length.
+RAIN = {
+    "rain-8192": ("NumberParticles", "8192", "9f0b8129312222779a11541718b99191e93d3f7341bdefa36abf8b7fa279bc66"),
+    "rain-16384": ("NumberParticles", "16384", "94ac7a0bf8d574b46505d309f341f6c520b269da3c88dd24bb163463eb591b36"),
+    "rain-bright": ("diffuse", "1.15", "47051caf95abac9ac1530f6b05005408e190c85b73c6b593fef099ba5399c6a5"),
+}
 # One byte in a private copy of FF2. Pin the resulting IV + VF index too.
 # Inverse controls remove one enabled FF2 setting. Keep Bloom on.
 EFFECTS = {
@@ -122,8 +130,22 @@ def single_effect(raw, effect):
     return changed
 
 
+def rain_setting(raw, effect):
+    key, value, _ = RAIN[effect]
+    original = b"4096" if key == "NumberParticles" else b"1.00"
+    # .win32 overrides the generic key. Do not edit the PS3 entry.
+    prefix = b"rain." + key.encode("ascii")
+    keys = [r.split()[0].lower() for r in raw.splitlines() if r.strip()]
+    require(keys.count(prefix.lower()) == 1 and prefix.lower()+b".win32" not in keys,
+            "ambiguous FF rain settings")
+    pattern = rb"(?m)^(%s\t)%s(?=[ \t]*\r?$)" % (re.escape(prefix), re.escape(original))
+    data, count = re.subn(pattern, lambda m: m[1]+value.encode("ascii"), raw)
+    require(count == 1, "expected the original FF rain value")
+    return data
+
+
 def verify(root):
-    variants = {digest: name for name, (_, _, digest) in EFFECTS.items()}
+    variants = {digest: name for name, (_, _, digest) in (EFFECTS | RAIN).items()}
     variants[XENON_INDEX] = "xenon"
     editions = {value: pair for pair, value in INDICES.items()}
     key, rows = indexed(root, editions.keys() | variants.keys())
@@ -147,7 +169,7 @@ def verify(root):
 
 def select(ff2, update, tier, provider, supplement, effect=None, archive=None):
     require((tier, provider) in INDICES, "shader tier requires FusionFix")
-    require(effect is None or (effect in (*EFFECTS, "xenon") and (tier, provider) == ("shaders", "both")),
+    require(effect is None or (effect in (*EFFECTS, *RAIN, "xenon") and (tier, provider) == ("shaders", "both")),
             "individual FF effects require the complete FF2 + VF shader pack")
     require((effect == "xenon") == (archive is not None), "provide --ff-zip only with --effect xenon")
     items = []
@@ -161,10 +183,11 @@ def select(ff2, update, tier, provider, supplement, effect=None, archive=None):
             if tier == "data" and (kind == "config" or name.startswith("update/common/shaders/")):
                 continue
             src = ff2/"modpack"/name
-            if name == SETTINGS and effect in EFFECTS:
+            if (name == SETTINGS and effect in EFFECTS) or (name == VISUAL and effect in RAIN):
                 data = regular(src).read_bytes()
                 require(sha256(data).hexdigest() == digest, "changed FF2 source settings")
-                src = single_effect(data, effect)
+                src = rain_setting(data, effect) if name == VISUAL else single_effect(data, effect)
+                size = str(len(src))
                 digest = sha256(src).hexdigest()
             items.append(((kind, size, digest, name), src))
     if effect == "xenon":
@@ -191,7 +214,7 @@ def select(ff2, update, tier, provider, supplement, effect=None, archive=None):
     index = ("\n".join([header] + ["\t".join(row) for row, _ in items]) + "\n").encode("ascii")
     expected = INDICES[tier, provider]
     if effect:
-        expected = XENON_INDEX if effect == "xenon" else EFFECTS[effect][2]
+        expected = XENON_INDEX if effect == "xenon" else (EFFECTS | RAIN)[effect][2]
     require(sha256(index).hexdigest() == expected, "unexpected IV selection or order")
     return items, index
 
@@ -209,6 +232,7 @@ def build(out, ff2, update, tier="data", provider="both", supplement=None, effec
             dst.parent.mkdir(parents=True, exist_ok=True)
             if isinstance(src, bytes):
                 require((row[3] == SETTINGS and effect in EFFECTS) or
+                        (row[3] == VISUAL and effect in RAIN) or
                         (row[3] == XENON and effect == "xenon" and sha256(src).hexdigest() == XENON_SHA),
                         "unexpected generated payload")
                 dst.write_bytes(src)
@@ -261,6 +285,14 @@ def check_renderer(log, opened, effect=None, *, scene_hour=None, high_shadows=Fa
         active, ended, _ = tail.partition("IvTrial: city_end ")
         samples = post_rows(active)
         require(ended and samples, "missing FF samples during city scene")
+    if effect in RAIN:
+        require(city and VISUAL in opened, "missing FF rain scene or data")
+        rain = [dict(p.split("=", 1) for p in line.split() if "=" in p)
+                for line in active.splitlines() if "IvTrial: rain " in line]
+        rows = {"rain-bright":32, "rain-8192":64, "rain-16384":128}[effect]
+        require(len(rain) >= 2 and all(r.get("grid_w") == "128" and r.get("grid_h") == str(rows)
+                                      and r.get("mission") == "0" for r in rain),
+                "FF rain grid differs from the selected visual settings")
     last = samples[-1]
     for row in samples if city else [last]:
         if scene_hour is not None or "clock" in row:
@@ -292,7 +324,7 @@ def check_renderer(log, opened, effect=None, *, scene_hour=None, high_shadows=Fa
                 float(last.get("chss", "nan")) == int(effect == "chss"),
                 "FF tone or shadow constants do not match the selected variant")
     if effect or "volume" in samples[-1]:
-        require(effect is None or effect in (*EFFECTS, "xenon"), "unknown FF setting")
+        require(effect is None or effect in (*EFFECTS, *RAIN, "xenon"), "unknown FF setting")
         # A late sample must show actual pass executions, including a depth
         # input. The first AO call can legitimately defer during loading.
         cfg = [line.split("[FF512] ", 1)[1] for line in log.splitlines() if "[FF512] episode=" in line]
@@ -369,7 +401,7 @@ def main():
     parser.add_argument("--supplement", type=Path, help="unmodified VF 2.5 interior tables under update/")
     parser.add_argument("--tier", choices=("data", "shaders"), default="data")
     parser.add_argument("--provider", choices=("both", "ff", "vf", "iv27"), default="both")
-    parser.add_argument("--effect", choices=(*EFFECTS, "xenon"), help="change one FF effect in a new private pack")
+    parser.add_argument("--effect", choices=(*EFFECTS, *RAIN, "xenon"), help="change one FF effect in a new private pack")
     parser.add_argument("--ff-zip", type=Path, help="local FusionFix 5.1.2 release, only for the Xenon pass")
     parser.add_argument("--verify", action="store_true", help="rehash an existing pack without writing")
     a = parser.parse_args()

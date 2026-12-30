@@ -69,6 +69,23 @@ class Content(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "changed mod"):
             mods.verify(self.root)
 
+    def test_rain_edits_one_generic_value_in_the_private_pack(self):
+        baseline = (b"rain.NumberParticles.ps3\t4096\t\t\r\n"
+                    b"rain.NumberParticles\t4096\t\t\r\n"
+                    b"rain.diffuse\t1.00\t\t\r\n")
+        for variant, (key, value, _) in mods.RAIN.items():
+            old = b"rain." + key.encode() + b"\t" + (b"1.00" if key=="diffuse" else b"4096")
+            new = b"rain." + key.encode() + b"\t" + value.encode()
+            self.assertEqual(mods.rain_setting(baseline,variant), baseline.replace(old,new))
+            for bad in (baseline*2, baseline.replace(old,new),
+                        baseline+b"rain."+key.encode()+b".win32\t2048\n"):
+                with self.assertRaises(ValueError):
+                    mods.rain_setting(bad,variant)
+            with patch.dict(mods.INDICES, {("shaders", "ff"): self.key}):
+                for tier, provider in (("data","both"), ("shaders","ff")):
+                    with self.assertRaisesRegex(ValueError, "complete FF2"):
+                        mods.select(None,None,tier,provider,None,variant)
+
     def test_isolated_profile_changes_only_one_digit(self):
         baseline = (b"[FOG]\r\nVolumetricFog=0\r\n[MISC]\r\nSunShafts=0\r\n"
                     b"AmbientOcclusion= 0\r\nAntialiasing=0\r\nToneMapping=1\r\n"
@@ -146,6 +163,17 @@ class Content(unittest.TestCase):
         city, end = "IvTrial: city_start ms=55\n", "IvTrial: city_end ms=15055\n"
         restored = timed.splitlines(keepends=True)[-1].replace("scene_h=21", "scene_h=4294967295")
         mods.check_renderer(city+timed+end+restored, opened, **options)
+        for variant, h in (("rain-bright",32), ("rain-8192",64), ("rain-16384",128)):
+            active = f"IvTrial: rain ms=210 mission=0 grid_w=128 grid_h={h}\n"
+            files = [*opened,mods.VISUAL]
+            take = city+base+active+active.replace("210","560")+end
+            mods.check_renderer(take, files, variant)
+            for bad in (take.replace("128 grid","127 grid",1), take.replace("mission=0","mission=1",1),
+                        take.replace("grid_h=","wrong="), city+base+end+active*2, base+active*2):
+                with self.assertRaises(ValueError):
+                    mods.check_renderer(bad, files, variant)
+            with self.assertRaises(ValueError):
+                mods.check_renderer(take, opened, variant)
         for bad in (city+end+timed, city+timed, city+restored+timed+end,
                     city+timed+end+restored.replace("failed=0","failed=1")):
             with self.assertRaises(ValueError):
