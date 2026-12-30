@@ -178,6 +178,15 @@ def generate(files, profile="guard"):
     roster.check_bindings(files["default.dat"])
     if sha256(files[TABLE]).hexdigest() != BASE or sha256(files["meleeanims.dat"]).hexdigest() != GROUPS:
         raise ValueError("expected the reviewed base IV CE action table and melee groups")
+    if profile == "contact":
+        # CE requires each earlier player group to be ready too. If a mod
+        # reverses these, a missing hook can let a lower priority KO win.
+        if roster.stances(files) is None:
+            raise ValueError("expected the player personality for contact")
+        groups = [row[11:18] for row in roster.people(files["pedpersonality.dat"]) if row[0] == "player"]
+        if (len(groups) != 1 or "unarmed_player" not in groups[0] or "counters_player" not in groups[0]
+                or groups[0].index("unarmed_player") > groups[0].index("counters_player")):
+            raise ValueError("expected player hooks before counters")
     result = insert(files[TABLE], profile)
     if sha256(result).hexdigest() != (TABLES | PRIVATE)[profile]:
         raise ValueError("unverified melee output")
