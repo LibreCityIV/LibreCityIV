@@ -40,6 +40,7 @@ static struct fold_city {
 #include "fold8_visual_alarm.h"
 #ifdef GTA4_MAC_FF512
 #include "iv_ce_bindings.h"
+extern unsigned gta4_ff_meter_view(unsigned frames);
 #endif
 
 #ifdef FF_EMISSIVE_PHASE
@@ -206,6 +207,9 @@ static void city_throw_replay(uint32_t t, uint32_t ms) {
 }
 
 static void city_release(struct fold_drive_call *d) {
+#ifdef GTA4_MAC_FF512
+    gta4_ff_meter_view(0);
+#endif
 #ifdef FF_EMISSIVE_PHASE
     __atomic_store_n(&ff_emissive_enabled,0,__ATOMIC_RELEASE);
 #endif
@@ -215,14 +219,14 @@ static void city_release(struct fold_drive_call *d) {
         PASS953_LOG("shelter_drips_end active=%d cleared=%d",started,!d->failed && !shelter_drips.fx);
     }
     shelter_leave(d);
+    if (fold_parked_handle) {
+        parked_release_pad();
+        fold_parked_finish(d);
+    }
     if (!city.scene) return;
     if (city.pad_stage) city_throw_pad(0,0);
     if (!city.play && (city.scene==CITY_STRIDE || city.scene==CITY_AVENUE || city.scene==CITY_PUDDLE))
         city_input(0,0,0);
-    if (city.scene==CITY_PARKED) {
-        parked_release_pad();
-        fold_parked_finish(d);
-    }
     if (city.scene==CITY_AVENUE || city.scene==CITY_PARKED) gta4_street_fx_probe(0);
     if (city.scene==CITY_RAIN || city.scene==CITY_CROSSING || city.scene==CITY_HYDRANT) rain_release(d);
     if (city.scene==CITY_HYDRANT) hydrant=(struct hydrant_take){0};
@@ -324,7 +328,7 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
     if ((!on_foot && !city_roaming()) || FD0(GET_MISSION_FLAG)) {fold_drive_fail("city-control");return;}
     /* FoldDrive has just sampled the car. Preserve that position before
      * querying the player, who may still be on the pavement. */
-    if (city.scene==CITY_PARKED && s->car) memcpy(parked.car,s->pos,sizeof(parked.car));
+    if (fold_parked_handle && fold_parked_handle==s->car) memcpy(parked.car,s->pos,sizeof(parked.car));
     fold_drive_position(d,0);
     if (s->error) return;
     if (!city.scene) {

@@ -576,6 +576,23 @@ class BenchTest(unittest.TestCase):
         report = duel.city_result(events, "along", "avenue", 39)
         self.assertEqual(report["loaded_cars"], 9)
         self.assertEqual(report["street_effects"]["plume"], 3)
+        reset = dict(ms=50, left="0")
+        first = dict(frame="111", adapt="1", draw="0", restore="0")
+        second = dict(first, frame="112", adapt="1.0000001")
+        def metered(enabled=True, **changes):
+            trial = dict(events, street_meter=[reset], meter_view=[first,second])
+            return duel.city_result({**trial, **changes}, "along", "avenue", 39, ff_meter=enabled)
+        self.assertEqual(metered()["metered_frames"], 2)
+        with self.assertRaises(ValueError):
+            metered(False)
+        for bad in (dict(street_meter=[]), dict(street_meter=[dict(reset, ms=10)]),
+                    dict(street_meter=[dict(reset, ms=56)]), dict(street_meter=[dict(reset, left="1")]),
+                    dict(meter_view=[]), dict(meter_view=[first]), dict(meter_view=[first, first]),
+                    dict(meter_view=[first, dict(second, restore="1")]),
+                    dict(meter_view=[first, dict(second, draw="1")]),
+                    dict(meter_view=[first, dict(second, adapt="nan")])):
+            with self.assertRaises(ValueError):
+                metered(**bad)
         narrow = dict(events, city_start=[dict(events["city_start"][0],mode="7")],
                       city_fx=[dict(v,plume="0") for v in events["city_fx"]])
         self.assertEqual(duel.city_result(narrow,"along","avenue",7)["street_effects"]["plume"],0)

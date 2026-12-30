@@ -545,7 +545,7 @@ def parked_result(events, start, end, hands_on):
 
 
 def city_result(events, street, name, mode, *, hands_on=False, sunset=False, display_glass=False,
-                roam_minutes=0, ff_emissive=False):
+                roam_minutes=0, ff_emissive=False, ff_meter=False):
     bench.require(not roam_minutes or (hands_on and name == "avenue" and roam_minutes in (1,5,15)),
                   "free drive requires a playable avenue")
     bench.require(display_glass == bool(events.get("dukes_display")) and
@@ -601,6 +601,17 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False, dis
                   "unexpected skin changes")
     summary = dict(elapsed_ms=duration, palettes=moves, sign_contacts=len(events.get("sign_touch", [])),
                    detached=bool(events.get("sign_release")), departed=bool(events.get("sign_departed")))
+    meter = events.get("street_meter", [])
+    views = events.get("meter_view", [])
+    bench.require(bool(meter) == bool(views) == ff_meter, "unexpected or missing FF view reset")
+    if ff_meter:
+        reset, = meter
+        one,two = views
+        bench.require(name in ("parked", "avenue") and camera["ms"] < reset["ms"] <= start["ms"] and
+                      reset.get("left") == "0" and 0 < int(one["frame"]) < int(two["frame"]) and
+                      all(v["draw"] == v["restore"] == "0" and 1 <= float(v["adapt"]) < 100 for v in views),
+                      "incomplete FF exposure at the start of the street")
+        summary["metered_frames"] = len(views)
     depth = events.get("ff_emissive", [])
     bench.require(bool(depth) == ff_emissive, "unexpected or missing FF emissive trial")
     if ff_emissive:
@@ -946,7 +957,8 @@ def check_view(events, street, opponent, hold_lock=False, guard_motion=0, run_in
 
 
 def player_preview(paths, out, size, street, opponent, guard_motion=0, *, city=None, mode=None, sunset=False,
-                   run_in=False, display_glass=False, sleeve=False, roam_minutes=0, ff_emissive=False):
+                   run_in=False, display_glass=False, sleeve=False, roam_minutes=0, ff_emissive=False,
+                   ff_meter=False):
     """Keep SDL input. No video, mix recording or scheduled player actions."""
     env = dict(os.environ, GTA4_MAC_WATCH="1")
     for k in ("GTA4_MAC_FD", "DXVK_CONFIG", "DXVK_CONFIG_FILE", "DXVK_HUD", "DXVK_FILTER_DEVICE_NAME"):
@@ -973,7 +985,8 @@ def player_preview(paths, out, size, street, opponent, guard_motion=0, *, city=N
     if city:
         return dict(status="played", observed=city_result(events, street, city, mode,
                                                          hands_on=True, sunset=sunset, display_glass=display_glass,
-                                                         roam_minutes=roam_minutes, ff_emissive=ff_emissive))
+                                                         roam_minutes=roam_minutes, ff_emissive=ff_emissive,
+                                                         ff_meter=ff_meter))
     check_view(events, street, opponent, guard_motion=guard_motion, run_in=run_in, sleeve=sleeve)
     bench.require(len(events["duel_play"]) == 1 and not events["duel_key"],
                   "expected the player to control the fight")
@@ -987,7 +1000,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         street=None, opponent="factory", wave=False, left_only=False, city_mode=None,
         hold_lock=False, guard_motion=0, layer=None, mod_pack=None, watch=None, sunset=False,
         hands_on=False, run_in=False, scene_clock=False, high_shadows=False, foot_frames=False, ff_emissive=False,
-        display_glass=False, arm_frames=False, sleeve=False, roam_minutes=0):
+        display_glass=False, arm_frames=False, sleeve=False, roam_minutes=0, ff_meter=False):
     bench.require("GTA4_MAC_MANUAL" not in os.environ, "unset GTA4_MAC_MANUAL")
     bench.require(not out.is_symlink(), "use a new directory")
     out = out.resolve()
@@ -1065,7 +1078,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
                                                    "GTA4_MAC_HOLD_LOCK", "GTA4_MAC_GUARD_MOTION",
                                                    "GTA4_MAC_SUNSET", "GTA4_MAC_RUN_IN", "FOLD_MOD_WATCH",
                                                    "GTA4_MAC_FF_SCENE_CLOCK", "GTA4_MAC_FF_HIGH_SHADOWS",
-                                                   "GTA4_MAC_FF_EMISSIVE",
+                                                   "GTA4_MAC_FF_EMISSIVE", "GTA4_MAC_FF_METER",
                                                    "GTA4_MAC_FOOT_TRACE", "GTA4_MAC_DISPLAY_GLASS",
                                                    "GTA4_MAC_WATCH_PROP", "GTA4_MAC_ARM_FRAMES",
                                                    "GTA4_MAC_SLEEVE", "GTA4_MAC_ROAM_MINUTES")),
@@ -1085,6 +1098,9 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
     bench.require(not ff_emissive or (city and pack and pack["tier"] == "shaders" and
                   " T _gta4_ff_emissive_depth\n" in symbols),
                   "use an --ff-emissive lift with a FusionFix street and its shaders")
+    bench.require(not ff_meter or (drill in ("parked", "avenue") and pack and pack["tier"] == "shaders" and
+                  " T _gta4_ff_meter_view\n" in symbols),
+                  "use --ff-meter on a FusionFix avenue or parked visit with its shaders")
     if pack:
         bench.require(" T ___wrap_"+IMG_LIST+"\n" in symbols, "build --duel --city --mods")
         bench.require(pack.get("effect") not in city_mods.RAIN_EFFECTS or drill in WET_STREETS,
@@ -1121,6 +1137,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         inputs["hands_on"] = hands_on
         if ff_emissive:
             inputs["ff_emissive"] = True
+        if ff_meter:
+            inputs["ff_meter"] = True
         if roam_minutes:
             inputs["roam_minutes"] = roam_minutes
         inputs.update(settings)
@@ -1149,6 +1167,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         environment["GTA4_MAC_FF_SCENE_CLOCK"] = "1"
     if ff_emissive:
         environment["GTA4_MAC_FF_EMISSIVE"] = "1"
+    if ff_meter:
+        environment["GTA4_MAC_FF_METER"] = "1"
     if arm_frames:
         environment["GTA4_MAC_ARM_FRAMES"] = "1"
     if sleeve:
@@ -1183,7 +1203,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
             result = player_preview(paths,out,size,street,opponent,guard_motion,
                                     city=drill if city else None, mode=city_mode, sunset=sunset, run_in=run_in,
                                     display_glass=display_glass, sleeve=sleeve, roam_minutes=roam_minutes,
-                                    ff_emissive=ff_emissive)
+                                    ff_emissive=ff_emissive, ff_meter=ff_meter)
             if layer and result["status"] == "played":
                 meta["opened"] = city_mods.receipt((out/"main.log").read_text(errors="replace"), pack, **settings)
             meta.update(result)
@@ -1198,7 +1218,7 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         events = iv_trial.parse(log.splitlines())
         if city:
             summary = city_result(events, street, drill, city_mode, sunset=sunset,
-                                  display_glass=display_glass, ff_emissive=ff_emissive)
+                                  display_glass=display_glass, ff_emissive=ff_emissive, ff_meter=ff_meter)
             if "GTA4_MAC_WATCH_PROP" in environment:
                 summary["placements"] = street_props(events, watch)
             if drill == "puddle":
@@ -1268,6 +1288,7 @@ if __name__ == "__main__":
     p.add_argument("--sunset", action="store_true", help="sunny 17:49 control for a dry street")
     p.add_argument("--scene-clock", action="store_true", help="use CE forced time for FF weather too")
     p.add_argument("--ff-emissive", action="store_true", help="use FF's emissive depth rule during the street")
+    p.add_argument("--ff-meter", action="store_true", help="measure the new view twice during the initial FF fade")
     p.add_argument("--foot-frames", action="store_true", help="capture the first valid puddle step, may stall")
     p.add_argument("--arm-frames", action="store_true", help="trace NPC arms during contact and low-health exits, may stall")
     p.add_argument("--sleeve", action="store_true", help="repair a bilateral arm draw reset on the street opponent")
@@ -1314,7 +1335,7 @@ if __name__ == "__main__":
                        layer=args.layer, mod_pack=args.mod_pack, watch=args.watch_member, sunset=args.sunset,
                        hands_on=args.hands_on, run_in=args.run_in, scene_clock=args.scene_clock,
                        high_shadows=args.high_shadows, foot_frames=args.foot_frames, display_glass=args.display_glass,
-                       ff_emissive=args.ff_emissive,
+                       ff_emissive=args.ff_emissive, ff_meter=args.ff_meter,
                        arm_frames=args.arm_frames, sleeve=args.sleeve, roam_minutes=args.roam_minutes)
         print(json.dumps(observed, indent=2))
     except (OSError, ValueError, RuntimeError, KeyError, TypeError, IndexError, subprocess.SubprocessError) as error:
