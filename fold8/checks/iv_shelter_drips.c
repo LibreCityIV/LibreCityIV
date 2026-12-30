@@ -1,0 +1,92 @@
+/* CE START_PTFX / STOP_PTFX, chunks 183, 101, 038, 208 and rage_hash_math.
+ * Substitute roof hits, particle allocation and the script owner's list. */
+#include "cpu.h"
+#include <assert.h>
+#include <stdio.h>
+
+uint8_t *g_gta4_mem_base;
+uint32_t g_image_delta;
+static int starts, stops, registered, rays, side, roof, missing;
+static uint32_t handle;
+struct fold_drive_call { uint32_t ctx; int failed; };
+struct fold_survey_site { float z; };
+static int survey_ray(struct fold_drive_call *d, float x, float y, float z,
+                      float ex, float ey, float ez, struct fold_survey_site *p) {
+    assert(!d->failed && x==ex && y==ey && z>ez && y==21.25f && (x-10)*side>0);
+    ++rays;
+    p->z=roof==2 ? 5.3f : 5.5f;
+    return roof && fabsf(x-10)<(roof==3 ? 1.f : .9f);
+}
+static int gta4_dispatch_lookup(int va) { return va!=missing; }
+static uint32_t bits(float f) { uint32_t u; memcpy(&u,&f,4); return u; }
+static uint32_t call(uint32_t ctx, int va, const uint32_t *args, unsigned count);
+#define GTA4_MAC_CITY 1
+#define FD_F(f) bits(f)
+#define FD(key,...) call(d->ctx,FD_##key,(uint32_t[]){__VA_ARGS__},sizeof((uint32_t[]){__VA_ARGS__})/4)
+#include "iv_shelter_drips.h"
+
+void L_01564350(CPU *);
+void L_015644A0(CPU *);
+static uint32_t call(uint32_t ctx, int va, const uint32_t *args, unsigned count) {
+    static CPU cpu;
+    assert((va==0x01564350 && count==8) || (va==0x015644A0 && count==1));
+    memset(GTA4_PTR(ctx),0,96);
+    wr32(ctx,ctx+16); wr32(ctx+4,count); wr32(ctx+8,ctx+32);
+    memcpy(GTA4_PTR(ctx+32),args,count*4);
+    cpu.esp=ctx;
+    push32(&cpu,ctx); push32(&cpu,0);
+    (count==8 ? L_01564350 : L_015644A0)(&cpu);
+    assert(cpu.esp==ctx-4);
+    return rd32(ctx+16);
+}
+void L_01430B90(CPU *c) {
+    uint32_t sp=c->esp,p=rd32(sp+12),r=rd32(sp+16);
+    assert(rd32(sp+4)==0x35f1dfd1 && !rd32(sp+8)); /* ambient_water_drips */
+    assert(rdf32(p)==10+side*.93f && rdf32(p+4)==21.25f && rdf32(p+8)==5.5f-.06f);
+    assert(!rdf32(r) && !rdf32(r+4) && !rdf32(r+8) && rdf32(sp+24)==1);
+    ++starts; c->eax=handle; c->esp+=28;
+}
+void L_01430D10(CPU *c) {
+    assert(handle && rd32(c->esp+4)==handle);
+    ++stops; c->esp+=8;
+}
+void L_012DB860(CPU *c) { c->eax=7; c->esp+=4; }
+static void owner(CPU *c) {
+    assert(handle && rd32(c->esp+4)==handle && rd32(c->esp+8)==5 && rd32(c->esp+12)==7);
+}
+void L_013996D0(CPU *c) { owner(c); ++registered; c->esp+=24; }
+void L_0139B1E0(CPU *c) { owner(c); --registered; c->esp+=20; }
+
+int main(void) {
+    g_gta4_mem_base=calloc(1,0x2000000);
+    assert(g_gta4_mem_base);
+    struct fold_drive_call d={0x10000,0};
+    for (side=-1;side<=1;side+=2) {
+        wrf32(0x01C6DE98,.69f);
+        assert(!gta4_shelter_drips_start(&d,10,20,3,side>0));
+        wrf32(0x01C6DE98,1);
+        wr8(0x01B6923C,1);
+        assert(!gta4_shelter_drips_start(&d,10,20,3,side>0));
+        wr8(0x01B6923C,0);
+        missing=FD_STOP_PTFX;
+        assert(!gta4_shelter_drips_start(&d,10,20,3,side>0));
+        missing=0;
+        assert(!rays);
+        for (roof=0;roof<4;++roof) {
+            if (roof==1) continue;
+            assert(!gta4_shelter_drips_start(&d,10,20,3,side>0));
+        }
+        assert(!starts);
+        roof=1;
+        for (handle=0;handle<=1;++handle) {
+            uint32_t fx=gta4_shelter_drips_start(&d,10,20,3,side>0);
+            assert(fx==handle && registered==(int)handle);
+            gta4_shelter_drips_stop(&d,fx);
+            assert(!registered);
+        }
+        assert(starts==2 && stops==1 && rays==8);
+        starts=stops=rays=0;
+    }
+    free(g_gta4_mem_base);
+    puts("IV shelter drip handlers passed");
+}
