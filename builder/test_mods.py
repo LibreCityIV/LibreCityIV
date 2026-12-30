@@ -16,7 +16,7 @@ class CatalogTests(unittest.TestCase):
         for key, name, _, ru, en in mods.LABELS:
             self.assertTrue(name and ru and en and mods.select([key]))
         self.assertEqual(set.union(*(set(a.owners) for a in mods.assets())), set(mods.IDS))
-        self.assertEqual(len(mods.select(["various"])), 30)
+        self.assertEqual(len(mods.select(["various"])), 29)
         ff, = mods.select(["fusionfix"])
         self.assertTrue(ff.path.endswith("/GTAIV.EFLC.FusionFix.img"))
         for ids in (mods.DEFAULTS, mods.IDS):
@@ -29,6 +29,12 @@ class CatalogTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             mods.select(["missing"])
         self.assertEqual(mods.expected(mods.select([])), {})
+
+    def test_keep_iv_pedestrian_reactions(self):
+        for ids in (["various"], mods.DEFAULTS, mods.IDS):
+            paths = {a.path.casefold() for a in mods.select(ids)}
+            self.assertNotIn("update/common/data/shockingevents.dat", paths)
+            self.assertIn("update/various fixes/iv/ivwpl.img", paths)
 
     def test_shared_ides_have_four_states(self):
         combined = {a.path for a in mods.assets() if len(a.owners) == 2}
