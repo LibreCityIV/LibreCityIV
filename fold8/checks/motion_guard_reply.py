@@ -98,6 +98,21 @@ def check_slip_hook(files):
     if (hook[27:31:2] != ["L_HAND", "L_FOREARM"] or hook[24] != "0"
             or trial[hook[34]][8] != "1" or trial["Hit_counter_Left_Act"][28] == hook[0]):
         raise ValueError("expected contact recoil without the paired damage response")
+    people = roster.people(files["pedpersonality.dat"])
+    player, = (r for r in people if r[0] == "player")
+    groups = list(player)
+    a, b = (groups.index(k, 11, 18) for k in ("unarmed_player", "counters_player"))
+    groups[a], groups[b] = groups[b], groups[a]
+    changed = {**files, "pedpersonality.dat": ",".join(groups).encode("latin1")}
+    if rows(guard.generate(changed, "full")) != full:
+        raise ValueError("unrelated change in full")
+    try:
+        guard.generate(changed, "contact")
+    except ValueError as exc:
+        if str(exc) != "expected player hooks before counters":
+            raise
+    else:
+        raise ValueError("accepted a possible KO fallback with unavailable hooks")
 
 
 def check(game):
