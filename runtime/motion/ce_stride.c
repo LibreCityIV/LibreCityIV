@@ -754,8 +754,10 @@ void gta4_stride_guard(uint32_t ped, uint32_t ms, uint32_t result, int flags) {
                 guard.offhand = READY;
                 guard.x = (((last>>9)&127)-64.f)/220.f;
                 guard.y = (((last>>2)&127)-64.f)/220.f;
-            } else if (opening && walking.brace && ms-walking.stop_ms < 280 &&
-                    (last >> 32) == (walking.skel | TURN)) {
+            } else if (opening && (last >> 32) == (walking.skel | TURN) &&
+                    (walking.brace ? ms-walking.stop_ms < 280 : fabsf(walking.bank.angle) >= .002f)) {
+                /* The first swing can start while still turning, before
+                 * the speed drops enough for a stop. Fade in world space. */
                 guard.skel = walking.skel;
                 guard.start = walking.ms;
                 guard.duration = 100;
