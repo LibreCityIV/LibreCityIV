@@ -217,16 +217,16 @@ int main(int argc, char **argv) try {
 #endif
             auto has = [&](const char *name) { return fs::is_regular_file(files / name); };
             unsigned rain = 0;
-            bool foot_wave = false;
+            int foot_wave = 0;
 #ifdef GTA4_MAC_CITY
             const char *place = getenv("GTA4_MAC_CITY");
             if (place && !strcmp(place,"puddle")) {
                 const char *value = getenv("GTA4_MAC_CITY_MODE");
                 const char *axis = getenv("GTA4_MAC_STREET");
                 if (!trial || !axis || strcmp(axis,"along") || !value ||
-                    (strcmp(value,"0") && strcmp(value,"1")) || has("iv-contact-ripples") ||
+                    (strcmp(value,"0") && strcmp(value,"1") && strcmp(value,"2")) || has("iv-contact-ripples") ||
                     has("iv-wet-reflections") || has("iv-rain-gusts")) return -1;
-                foot_wave = *value == '1';
+                foot_wave = *value == '2' ? GTA4_RIPPLE_CONTRAST : *value == '1';
             }
             if (place && (!strcmp(place, "rain") || !strcmp(place, "crossing") || !strcmp(place, "avenue"))) {
                 const char *value = getenv("GTA4_MAC_CITY_MODE");
@@ -259,7 +259,7 @@ int main(int argc, char **argv) try {
                 return -1;
             }
             gta4_weather_start(wet, gust);
-            gta4_ripples_start(wave);
+            gta4_ripples_start(foot_wave ? foot_wave : int(wave));
             gta4_getup_start(0);
             fprintf(stderr, "MacVisual CE imports=%u/%u wet=%d gust=%d wave=%d wall=0\n",
                     pe.resolved_imports,pe.total_imports,wet,gust,wave);

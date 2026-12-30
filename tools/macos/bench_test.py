@@ -149,6 +149,11 @@ class BenchTest(unittest.TestCase):
         def result():
             return duel.city_result(events, "along", "puddle", 1)["foot"]
         self.assertTrue(result()["observed"])
+        with patch.dict(events["city_start"][0], mode="2"):
+            with self.assertRaisesRegex(ValueError,"contrast"):
+                duel.city_result(events, "along", "puddle", 2)
+            with patch.dict(events["ripple_start"][0], contrast="1"):
+                self.assertTrue(duel.city_result(events, "along", "puddle", 2)["foot"]["observed"])
         for kind, change in (("puddle_end", dict(crossed="0")), ("puddle_start", dict(site="22")),
                              ("ripple_submit", dict(vertices="12")), ("weather", dict(reflections="1")),
                              ("weather", dict(gusts="1")), ("ripple_start", dict(enabled="0"))):

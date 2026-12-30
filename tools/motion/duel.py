@@ -197,7 +197,7 @@ def input_hooks(symbols, mode, adaptive):
 
 OPPONENTS = {"factory": "M_M_FACTORY_01", "bouncer": "M_Y_BOUNCER_01", "builder": "M_Y_CONSTRUCT_01"}
 CITY_LIMITS = {"stride": 31, "sign": 4, "rain": 127, "shelter": 1, "dukes": 16,
-               "crossing": 47, "avenue": 39, "puddle": 1}
+               "crossing": 47, "avenue": 39, "puddle": 2}
 RAIN_ACTORS = ("rain", "crossing")
 WET_STREETS = (*RAIN_ACTORS, "avenue", "puddle")
 
@@ -309,9 +309,11 @@ def city_result(events, street, name, mode, *, hands_on=False, sunset=False):
         expected = ("17", "49", "1") if sunset else ("21" if rain else "14", "49", "4")
         bench.require((light["hour"], light["minute"], light["weather"]) == expected, "wrong city light")
     if name == "puddle":
-        bench.require(not hands_on and not sunset and street == "along" and mode in (0,1),
+        bench.require(not hands_on and not sunset and street == "along" and mode in (0,1,2),
                       "record the puddle walk along the lane")
         iv_trial.startup(events, "ripples" if mode else "stock")
+        bench.require(events["ripple_start"][0].get("contrast", "0") == str(int(mode == 2)),
+                      "wrong ripple contrast")
     elif rain:
         weather, = events["weather"]
         ripple, = events["ripple_start"]

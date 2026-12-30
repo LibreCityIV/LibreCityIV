@@ -286,7 +286,7 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
         else if (!strcmp(name,"dukes") && (city.mode<=4 || city.mode==8 || city.mode==16)) city.scene=CITY_DUKES;
         else if (!strcmp(name,"crossing") && (!city.mode || city.mode==47)) city.scene=CITY_CROSSING;
         else if (!strcmp(name,"avenue") && (!city.mode || city.mode==39)) city.scene=CITY_AVENUE;
-        else if (!strcmp(name,"puddle") && !duel.across && city.mode<=1) city.scene=CITY_PUDDLE;
+        else if (!strcmp(name,"puddle") && !duel.across && city.mode<=2) city.scene=CITY_PUDDLE;
         else {fold_drive_fail("city-name");return;}
         const char *input=getenv("GTA4_MAC_DUEL_INPUT");
         city.play=input && !strcmp(input,"play");
