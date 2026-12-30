@@ -177,7 +177,9 @@ def receive(image, dll, memory):
         if fade_in != fade_out:  # At 01664590 only the new track saw 16.
             k = new+0x60-A
             pair = pair[:k]+floats(16)+pair[k+4:]
-        for hz in (20, 30, 60):
+        # The first Hit_Jab update in street-factory-b1 spans two 30 Hz
+        # intervals. Even the slower blend reaches full weight in one tick.
+        for hz in (15, 20, 30, 60):
             frame = pair
             for tick in range(1, 5):
                 for clip, rate in ((old, fade_out), (new, fade_in)):
@@ -188,7 +190,7 @@ def receive(image, dll, memory):
                     expected = progress if clip == new else 1-progress
                     if not math.isclose(weight, expected, abs_tol=1e-6):
                         raise ValueError(f"unexpected CE jab reaction at {hz} Hz")
-    print("jab reaction, stock, late edit, other task, KO and both CE tracks at 20/30/60 Hz passed")
+    print("jab reaction, stock, late edit, other task, KO and both CE tracks at 15/20/30/60 Hz passed")
 
 
 def check(image, dll, memory, n, bind):
