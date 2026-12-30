@@ -2,10 +2,16 @@
 #include "fold8_batch_draw.h"
 #include "fold8_shadow_check.h"
 #include "fold8_shadow_timer.h"
+#include <cstdlib>
+#include <memory>
 #include <optional>
 #include <unordered_set>
+#ifdef __ANDROID__
+#include <android/log.h>
+#endif
 
 namespace fold_batch {
+namespace range { struct Maps; }
 // A pass is confined to one device and thread under Submitter::gate. The
 // attachment pair was checked on entry. Only keep decisions about state,
 // never ownership of shaders or geometry. Both a hit and a rejection expire
@@ -210,6 +216,26 @@ class Submitter {
 public:
     std::atomic<bool> active{false}, inside{false}, phaseActive{false};
     std::atomic<uint32_t> postCheckFrame{0};
+    std::atomic<bool> rangeCheck{false};
+    enum class Range { Off, Proof, Live, Stock };
+    std::atomic<Range> rangeMode{Range::Off};
+    std::shared_ptr<range::Maps> maps;
+    unsigned rangeDraws = 0, rangeMisses = 0;
+    std::atomic<unsigned> rangeBypasses{0};
+    // Called with gate held before disarming a request. A blocked strip
+    // cannot be identified safely and another strip may still match PS1.
+    void finishRangeProof() {
+        if (rangeMode != Range::Proof || !postCheckFrame) return;
+        ++rangeMisses;
+#ifdef __ANDROID__
+        __android_log_print(ANDROID_LOG_ERROR,"FoldGate","frame=%u unverified=%u unmatched=1",
+                            postCheckFrame.load(),rangeMisses);
+#endif
+    }
+    void dropMaps() {
+        std::lock_guard lock(gate);
+        maps.reset();
+    }
     template<class F> bool comparePost(uint32_t n, F compare) {
         std::lock_guard lock(gate);
         // A replay would change an open occlusion query. Hold the existing
@@ -242,18 +268,38 @@ public:
         if (!root || !*root) return;
         const auto path = std::string(root) + "/fold-gpu";
         FILE *config = std::fopen(path.c_str(), "r");
+        // The separate Lab marker leaves the real R32/Z24 path eligible.
+        bool map = false;
+        if (!config && errno == ENOENT && std::string_view(root).ends_with("/com.gta4recomp.fold8.lab3/files")) {
+            const char *turnip = std::getenv("GTA4_FOLD8_TURNIP");
+            if (turnip && !std::strcmp(turnip,"1"))
+                config = std::fopen((std::string(root) + "/fold-range").c_str(),"r");
+            map = true;
+        }
         if (!config) return;
         char buf[16]{};
         const size_t n = std::fread(buf, 1, sizeof buf, config);
         std::fclose(config);
         std::string_view value(buf, n);
         if (value.ends_with('\n')) value.remove_suffix(1);
-        if (value == "check") mode = Mode::Check;
+        Range which = Range::Off;
+        if (map) {
+            if (value == "proof") which = Range::Proof;
+            else if (value == "on") which = Range::Live;
+            else if (value == "stock") which = Range::Stock;
+            else return;
+            mode = Mode::Post;
+        } else if (value == "check") mode = Mode::Check;
         else if (value == "abba") mode = Mode::Abba;
         else if (value == "on") mode = Mode::On;
         else if (value == "post") mode = Mode::Post;
+        else if (value == "range" &&
+                 std::string_view(root).ends_with("/com.gta4recomp.fold8.lab3/files"))
+            mode = Mode::Post;
         else return;
         if (recorder.active || !access((std::string(root) + "/fold-watch").c_str(), F_OK)) return;
+        rangeCheck = value == "range";
+        rangeMode = which;
         request = std::string(root) + "/fold-measure";
         // Post uses query tracking but never enables shadow batching.
         if (mode == Mode::Check || mode == Mode::Abba) {
@@ -303,6 +349,12 @@ public:
     }
     void close() {
         std::lock_guard lock(gate);
+        finishRangeProof();
+        rangeCheck = false;
+        rangeMode = Range::Off;
+        rangeDraws = rangeMisses = 0;
+        rangeBypasses = 0;
+        maps.reset();
         postCheckFrame.store(0, std::memory_order_release);
         // Keep Dispatch taking the gate through the last deferred draw.
         end(false);
@@ -334,6 +386,7 @@ public:
         mode = Mode::Off;
     }
     template<class F> void update(F f) {
+        if (rangeMode != Range::Off) return;
         std::lock_guard lock(resources);
         if (active) f(cache);
     }
@@ -354,6 +407,9 @@ public:
         if (!active) return;
         std::lock_guard lock(gate);
         if (!active) return;
+        finishRangeProof();
+        if (rangeCheck || rangeMode != Range::Off) postCheckFrame = 0;
+        maps.reset();
         end(false);
         if (phases && measuring) ++errors;
         if (sample || window) ++errors;
@@ -578,7 +634,10 @@ public:
         std::lock_guard lock(gate);
         if (!active) return;
         if (mode == Mode::Post) {
-            postCheckFrame.store(n && called && !hr && requested(n) ? n + 1 : 0,
+            const auto m = rangeMode.load();
+            finishRangeProof();
+            const bool armed = m == Range::Live || m == Range::Stock;
+            postCheckFrame.store(n && called && !hr && (armed || requested(n)) ? n + 1 : 0,
                                  std::memory_order_release);
             return;
         }
