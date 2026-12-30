@@ -108,39 +108,69 @@ static void fold_warn_curb(struct fold_drive_call *d, uint64_t now) {
 #endif
 }
 
-/* CE DISPLAY_TEXT (0151E760) queues a bounded label on a specific
- * render target. Match only the phone softkeys and two expected choices.
- * Use the main dictionary's read-only lookup (01256C30 -> 01255960).
- * Calling the full translator would write its last-used table index. */
+/* The normal translator (01255BE0 -> 01255AE0) writes its last bank
+ * at +25c. Follow its search order without changing that shared state.
+ * 01256C30 returns a byte offset, including a valid offset of zero. */
 enum { UI_MENU=1, UI_SELECT=2, UI_BOOK=4, UI_ROMAN=8, UI_CALL=16 };
-static unsigned fold_warn_label(struct fold_drive_call *d, uint32_t label) {
-    uint32_t g=GVA(0x01AFBFF0u), table=rd32(g), lo=0, hi=rd32(g+4), text=rd32(g+8);
-    if (!text || hi>65536 || !fold_trip_readable(table,8*hi) ||
-        !rd8(label) || !memchr(GTA4_PTR(label),0,16)) return 0;
-    uint32_t key=FD(GET_HASH_KEY,label);
-    while (lo<hi) {
-        uint32_t i=(lo+hi)/2, row=table+8*i, k=rd32(row+4);
-        if (key<k) hi=i;
-        else if (key>k) lo=i+1;
-        else {
-            uint32_t p=text+rd32(row);
-            uint16_t word[20]={0};
-            if (p<text || !fold_trip_readable(p,sizeof(word))) return 0;
-            for (unsigned j=0;j<20;j++) {
-                uint16_t c=rd16(p+2*j);
-                word[j]=((c>='A' && c<='Z') || (c>=0x410 && c<=0x42f)) ? c+32 : c;
-                if (!c) break;
+enum { UI_MAIN=1, UI_BANK=2, UI_WIDE=4, UI_SLOT=8, UI_FORMAT=16, UI_MISSING=32 };
+static uint32_t fold_warn_text(uint32_t key, unsigned *sources) {
+    uint32_t g=GVA(0x01AFBFF0u);
+    for (int i=-1;i<14;i++) {
+        if (i>=0 && (!rd8(g+0x261) || !rd8(g+0xf0+i))) continue;
+        uint32_t index=i<0 ? g : g+0x10+8*i;
+        uint32_t table=rd32(index), lo=0, hi=rd32(index+4);
+        if (!hi) continue;
+        if (hi>65536 || !fold_trip_readable(table,8*hi)) return 0;
+        while (lo<hi) {
+            uint32_t mid=(lo+hi)/2, row=table+8*mid, k=rd32(row+4);
+            if (key<k) hi=mid;
+            else if (key>k) lo=mid+1;
+            else {
+                uint32_t base=rd32(i<0 ? g+8 : g+0x80+8*i), p=base+rd32(row);
+                *sources|=i<0 ? UI_MAIN : UI_BANK;
+                return base && p>=base ? p : 0;
             }
-#define MATCH(w) (!memcmp(word,u##w,sizeof(u##w)))
-            if (MATCH("menu") || MATCH("меню")) return UI_MENU;
-            if (MATCH("select") || MATCH("выбрать") || MATCH("выбор")) return UI_SELECT;
-            if (MATCH("phonebook") || MATCH("телефонная книга") || MATCH("контакты")) return UI_BOOK;
-            if (MATCH("roman") || MATCH("роман")) return UI_ROMAN;
-            if (MATCH("call") || MATCH("вызов") || MATCH("позвонить")) return UI_CALL;
-#undef MATCH
-            return 0;
         }
     }
+    return 0;
+}
+
+/* 012DAD40 renders the translated label at +48, then substitutes wide
+ * strings (+58) and literal slots (+74) through 0128B560 and 012DB8C0.
+ * Only accept a whole word or one complete ~a~/~e~ substitution. Never
+ * search arbitrary arguments for a name, or log text, keys or hashes. */
+static unsigned fold_warn_label(struct fold_drive_call *d, uint32_t q, unsigned *sources) {
+    if (!memchr(GTA4_PTR(q+0x48),0,16)) return 0;
+    uint32_t p=fold_warn_text(FD(GET_HASH_KEY,q+0x48),sources);
+    if (!fold_trip_readable(p,8)) {*sources|=UI_MISSING;return 0;}
+    if ((rd16(p)&0x7fff)=='~') {
+        uint16_t token=rd16(p+2)&0x7fff;
+        if ((token!='a' && token!='e') || (rd16(p+4)&0x7fff)!='~' || rd16(p+6)) {
+            *sources|=UI_FORMAT;return 0;
+        }
+        uint32_t wide=rd32(q+0x58), slot=rd32(q+0x74);
+        if (wide && !rd32(q+0x5c) && slot==UINT32_MAX) {
+            p=wide;
+            *sources|=UI_WIDE;
+        } else if (!wide && slot<192 && rd32(q+0x78)==UINT32_MAX) {
+            p=GVA(0x01B6B280u)+slot*200;
+            *sources|=UI_SLOT;
+        } else {*sources|=UI_FORMAT;return 0;}
+    }
+    uint16_t word[20]={0};
+    if (!fold_trip_readable(p,sizeof(word))) {*sources|=UI_MISSING;return 0;}
+    for (unsigned j=0;j<20;j++) {
+        uint16_t c=rd16(p+2*j);
+        word[j]=((c>='A' && c<='Z') || (c>=0x410 && c<=0x42f)) ? c+32 : c;
+        if (!c) break;
+    }
+#define MATCH(w) (!memcmp(word,u##w,sizeof(u##w)))
+    if (MATCH("menu") || MATCH("меню")) return UI_MENU;
+    if (MATCH("select") || MATCH("выбрать") || MATCH("выбор")) return UI_SELECT;
+    if (MATCH("phonebook") || MATCH("телефонная книга") || MATCH("контакты")) return UI_BOOK;
+    if (MATCH("roman") || MATCH("роман")) return UI_ROMAN;
+    if (MATCH("call") || MATCH("вызов") || MATCH("позвонить")) return UI_CALL;
+#undef MATCH
     return 0;
 }
 
@@ -154,32 +184,40 @@ static void fold_warn_menu(struct fold_drive_call *d, uint64_t now) {
         fold_drive_fail("warn-screen");return;
     }
     uint32_t tick=rd32(GVA(0x01B761C0u)), contact=0;
-    unsigned ui=0, labels=0;
+    unsigned ui=0, labels=0, phone=0, sources=0;
     int fresh=tick==rd32(GVA(0x01B03604u)) && tick!=story.warn.tick;
     if (active && fresh) {
         story.warn.tick=tick;
+        /* GET_MOBILE_PHONE_RENDER_ID has an out parameter. The CE
+         * registration at 00F7694D uses 011FFD40 directly. */
+        uint32_t out=d->ctx+96;
+        wr32(out,UINT32_MAX);
+        FD(STORY_PHONE_RENDER,out);
+        target=rd32(out);
         for (unsigned i=0;i<count;i++) {
             uint32_t q=GVA(0x01B7E5B0u)+i*0x7c, render=rd32(q+0xc);
             if (render==rd32(hud+0x540) || !rd8(q+0x48)) continue;
             ++labels;
-            unsigned label=fold_warn_label(d,q+0x48);
+            if (target==UINT32_MAX || render!=target) continue;
+            ++phone;
+            unsigned label=fold_warn_label(d,q,&sources);
             if (!label) continue;
-            if ((ui && target!=render) || (label==UI_ROMAN && contact)) {
+            if (label==UI_ROMAN && contact) {
                 fold_drive_fail("warn-ambiguous");return;
             }
             if (label==UI_ROMAN) contact=q;
-            target=render; ui|=label;
+            ui|=label;
         }
     }
     if (s->error) return;
-    uint32_t screen=ui|(active<<8)|(fresh<<9)|(!!labels<<10);
+    uint32_t screen=ui|(active<<8)|(fresh<<9)|(!!labels<<10)|(!!phone<<11)|(sources<<12);
     if (screen!=story.warn.screen) {
+        if ((screen^story.warn.screen)&0xfff) s->stable=0;
         story.warn.screen=screen;
-        s->stable=0;
 #if defined(__ANDROID__)
         __android_log_print(ANDROID_LOG_INFO,"FoldDrive",
-            "warn2 screen=%u phase=%d entries=%u labels=%u active=%u fresh=%d",
-            ui,story.phase,count,labels,active,fresh);
+            "warn2 screen=%u phase=%d entries=%u labels=%u active=%u fresh=%d phone=%u sources=%u",
+            ui,story.phase,count,labels,active,fresh,phone,sources);
 #endif
     }
     unsigned expected=story.phase==PHONE_UP ? UI_MENU :
@@ -195,7 +233,7 @@ static void fold_warn_menu(struct fold_drive_call *d, uint64_t now) {
         uint32_t q=GVA(0x01B7E5B0u)+i*0x7c;
         if (q==contact || rd32(q+0xc)!=target || !rd8(q+0x48) ||
             rd32(q+0x40)!=rd32(contact+0x40)) continue;
-        if (!fold_warn_label(d,q+0x48)) {fold_drive_fail("warn-contacts");return;}
+        if (!fold_warn_label(d,q,&sources)) {fold_drive_fail("warn-contacts");return;}
     }
     if (s->error || ++s->stable<2 || now-story.since<300) return;
     story.warn.render=target;

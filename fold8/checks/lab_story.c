@@ -43,7 +43,8 @@ enum skip_trial { WATCH, ACKNOWLEDGE, IGNORED_SKIP, STALE_SKIP, SKIP_GAP, SKIP_F
 static enum skip_trial fast;
 static unsigned tap;
 enum { ORDINARY, WARN, TRAFFIC_ONLY, EMPTY_SEATS, OTHER_UI, HUD_ONLY, NO_TONE, RING_AGAIN,
-       OTHER_VOICE, NO_RETURN, UP_GAP, TWO_ROWS, STALE_MENU, CAR_JUMP };
+       OTHER_VOICE, NO_RETURN, UP_GAP, TWO_ROWS, STALE_MENU, CAR_JUMP, PHONE_BANK,
+       OTHER_TARGET, SHADOWED, SLOT_OVERFLOW, FOREIGN_NAME, COMPOSITE };
 static unsigned warning, presses, selected;
 enum { ORIGINAL, BACK_OK, HIDDEN, WRONG_OWNER, FAR_AWAY, EARLY_WIN, LOST_CONTROL,
        RIDER_GONE, NEW_TASK, WENT_DARK, MID_WIN, NO_WIN, FAILED, STILL_MARKED };
@@ -189,9 +190,11 @@ void dispatch(CPU *c,uint32_t va) {
              (!reached || now_ms-reached>=800) && (!arrived || (phone && now_ms-arrived>=4000)));
         break;
 #ifdef PROBE_STORY
+    case FD_STORY_PHONE_RENDER: L_00F772C0(c);return;
     case FD_STORY_PHONE: L_0135BE20(c);return;
     case FD_STORY_LINE: L_0135BBE0(c);return;
 #else
+    case FD_STORY_PHONE_RENDER: wr32(rd32(a),rd32(0x2246ef4));break;
     case FD_STORY_PHONE: wr32(ret,rd8(AUDIO+8) && rd8(AUDIO+10));break;
     case FD_STORY_LINE: wr32(ret,(int16_t)rd16(AUDIO+0x2bd0));break;
 #endif
@@ -318,15 +321,39 @@ static void depot(void) {
 
 static void display(unsigned i, const uint16_t *value) {
     uint32_t q=0x1b7e5b0+i*0x7c;
-    wr32(q+0xc,warning==HUD_ONLY ? 1 : 7);wrf32(q+0x40,i ? .2f : .45f);
+    wr32(q+0xc,warning==HUD_ONLY ? 1 : warning==OTHER_TARGET ? 8 : 7);
+    wr32(q+0x58,0);wr32(q+0x5c,0);wr32(q+0x74,-1);wr32(q+0x78,-1);
+    wrf32(q+0x40,i ? .2f : .45f);
     char *key=GTA4_PTR(q+0x48);
     strcpy(key,i ? "two" : "one");
-    uint32_t k=gta4_at_string_hash(key,0), t=DICT+0x100, offset=80*i;
-    if (i && k<rd32(t+4)) {memcpy(GTA4_PTR(t+8),GTA4_PTR(t),8);i=0;}
-    wr32(t+8*i,offset);wr32(t+8*i+4,k);
-    uint32_t dst=DICT+0x200+offset;
+    uint32_t k=gta4_at_string_hash(key,0), t=DICT+0x100, offset=80*i, row=t+8*i;
+    if (i && k<rd32(t+4)) {memcpy(GTA4_PTR(t+8),GTA4_PTR(t),8);row=t;}
+    wr32(row,offset);wr32(row+4,k);
+    uint32_t dst=DICT+0x200+offset, g=0x1afbff0;
+    if (warning>=PHONE_BANK) {
+        /* One key on the phone points to a single substitution. Use
+         * both a direct wide argument and a literal-pool index. */
+        uint32_t slot=0x1b6b280+(191-i)*200;
+        if (presses==1 || i) {
+            memcpy(GTA4_PTR(dst),u"~a~",sizeof(u"~a~"));
+            if (warning==COMPOSITE) memcpy(GTA4_PTR(dst),u"~a~!",sizeof(u"~a~!"));
+            if (presses==2 || warning==SLOT_OVERFLOW)
+                wr32(q+0x74,warning==SLOT_OVERFLOW ? 192 : 191-i);
+            else wr32(q+0x58,slot);
+            dst=slot;
+        }
+        wr8(g+0x261,1);wr8(g+0xf0+13,1);
+        wr32(g+0x10+13*8,t);wr32(g+0x14+13*8,presses==1 ? 1 : 2);
+        wr32(g+0x80+13*8,DICT+0x200);
+        wr32(g+4,0);
+        if (warning==SHADOWED) {
+            wr32(g,t);wr32(g+4,1);wr32(g+8,DICT+0x380);
+            memcpy(GTA4_PTR(DICT+0x380),u"Other",sizeof(u"Other"));
+        }
+    } else {
+        wr32(g,t);wr32(g+4,rd32(0x1b6b230));wr32(g+8,DICT+0x200);
+    }
     do {wr16(dst,*value);dst+=2;} while (*value++);
-    wr32(0x1afbff0,t);wr32(0x1afbff4,rd32(0x1b6b230));wr32(0x1afbff8,DICT+0x200);
 }
 
 static void lookout(unsigned elapsed) {
@@ -368,10 +395,19 @@ static void lookout(unsigned elapsed) {
     wr32(0x1b1d804,DICT);wr32(DICT+0x540,1);
     wr32(0x1b761c0,frames);wr32(0x1b03604,frames+(warning==STALE_MENU));
     wr32(0x1b6b230,presses==1 ? 1 : 2);
-    if (presses==1) display(0,u"Menu");
+    if (presses==1) {
+        display(0,warning>=PHONE_BANK ? u"МЕНЮ" : u"Menu");
+        if (warning>=PHONE_BANK) {
+            wr32(0x1b6b230,6);
+            for (unsigned i=1;i<6;i++) {
+                uint32_t q=0x1b7e5b0+i*0x7c;
+                wr32(q+0xc,7);strcpy(GTA4_PTR(q+0x48),"other");
+            }
+        }
+    }
     else if (presses==2) {display(0,u"Select");display(1,u"Phonebook");}
     else if (presses==3) {
-        display(0,u"Call");display(1,warning==OTHER_UI ? u"Other" : u"Roman");
+        display(0,u"Call");display(1,warning==OTHER_UI || warning==FOREIGN_NAME ? u"Other" : u"Roman");
         if (warning==TWO_ROWS) {
             wr32(0x1b6b230,3);
             uint32_t row=0x1b7e5b0+0x7c;
@@ -566,6 +602,8 @@ static void attempt(enum trial_story mode, const char *result) {
     wr32(PASSED_STAT,1);wr32(FAILED_STAT,3);
     if (warning) {
         presses=selected=0;
+        wr32(0x2246ef4,7);
+        wr8(0x1afbff0+0x261,0);
         wr32(AUDIO+0x3ab0,0);
         wr32(SCRIPT_POOL+8,2);wr8(SLOT+1,1);
         wr32(SCRIPT+16,PHONE_SCRIPT);wr32(SCRIPT+20,1);
@@ -647,9 +685,12 @@ static void attempt(enum trial_story mode, const char *result) {
         printf("%s trial %d %s",back ? "back2" : warning ? "warn2" : fast ? "fast2" : phone ? "pick2" : mode>=DROP ? "drop2" : "ride2",
                back ? back : warning ? warning : fast ? fast : phone ? phone : mode,line);
         if (warning) assert(presses==(warning==TRAFFIC_ONLY || warning==EMPTY_SEATS || warning==CAR_JUMP ? 0 :
-                                    warning==HUD_ONLY || warning==UP_GAP || warning==STALE_MENU ? 1 :
-                                    warning==OTHER_UI || warning==TWO_ROWS ? 3 : 4));
-        if ((mode==RIDE && transition<=LOAD) || (mode==DROP && phone<=SWAPPED && fast<STALE_SKIP && warning<=WARN && back<=BACK_OK)) {
+                                    warning==HUD_ONLY || warning==UP_GAP || warning==STALE_MENU ||
+                                    warning==OTHER_TARGET || warning==SHADOWED || warning==SLOT_OVERFLOW ||
+                                    warning==COMPOSITE ? 1 :
+                                    warning==OTHER_UI || warning==TWO_ROWS || warning==FOREIGN_NAME ? 3 : 4));
+        if ((mode==RIDE && transition<=LOAD) || (mode==DROP && phone<=SWAPPED && fast<STALE_SKIP &&
+            (warning<=WARN || warning==PHONE_BANK) && back<=BACK_OK)) {
             f=fopen("fold-drive.csv","r");
             unsigned n=0,m=0,a=0,left=0,gaps=0;
             unsigned ring=0,press=0,talk=0,end=0;
@@ -874,8 +915,15 @@ int main(void) {
     warning=TWO_ROWS;attempt(DROP,"FAIL warn-contacts\n");
     warning=STALE_MENU;attempt(DROP,"FAIL warn-no-menu\n");
     warning=CAR_JUMP;attempt(DROP,"FAIL warn-jump\n");
-    warning=WARN;fast=ACKNOWLEDGE;
+    warning=PHONE_BANK;attempt(DROP,"OK Roman2 return ");
+    warning=OTHER_TARGET;attempt(DROP,"FAIL warn-no-menu\n");
+    warning=SHADOWED;attempt(DROP,"FAIL warn-no-menu\n");
+    warning=SLOT_OVERFLOW;attempt(DROP,"FAIL warn-no-menu\n");
+    warning=FOREIGN_NAME;attempt(DROP,"FAIL warn-no-roman\n");
+    warning=COMPOSITE;attempt(DROP,"FAIL warn-no-menu\n");
+    warning=PHONE_BANK;fast=ACKNOWLEDGE;phone=PICK;
     back=BACK_OK;attempt(DROP,"OK Roman2 passed 253=2 254=3 ");
+    warning=WARN;attempt(DROP,"OK Roman2 passed 253=2 254=3 ");
     back=HIDDEN;attempt(DROP,"FAIL back-no-goal\n");
     back=WRONG_OWNER;attempt(DROP,"FAIL back-no-goal\n");
     back=FAR_AWAY;attempt(DROP,"FAIL back-destination\n");
