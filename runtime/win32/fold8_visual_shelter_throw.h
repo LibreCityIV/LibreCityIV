@@ -166,7 +166,7 @@ static inline int fold_dukes_test(struct fold_drive_call *d, uint32_t ms, uint32
     }
     if (s->mode!=mode || fold_shelter_seen.site.model!=site->model) return -1;
     if (s->phase==3) return 1;
-    if (elapsed<2500) return 0;
+    if (elapsed<5000) return 0; /* Allow the stock street fade to finish. */
     /* A stationary observer at +/-3 m never crosses the walking gate. */
     if (!fold_shelter_seen.object && !fold_shelter_seen.retried) {
         fold_shelter_seen.retried=1;
@@ -196,49 +196,42 @@ static inline int fold_dukes_test(struct fold_drive_call *d, uint32_t ms, uint32
         if (FD0(GET_MISSION_FLAG) || !FD(IS_CHAR_ON_FOOT,fd_state.ped) ||
             fold_drive_out(d,FD_GET_CURRENT_CHAR_WEAPON,fd_state.ped) || d->failed) return -1;
         fold_shelter_glass(d,ms);
-        /* Prefer the middle bay. Reject a post or a grazing hit on a
-         * side window. Compare only takes with the same logged target. */
-        float side=east ? 1.f : -1.f, x=site->x, z=site->probe_z;
-        for (int i=0;i<3;i++) {
-            int bay=i==0 ? 0 : i==1 ? -1 : 1;
-            float y=site->y+bay*site->bay;
-            struct fold_shelter_hit hit;
-            int r=fold_shelter_ray(d,x+side*1.5f,y,z,x,y,z,&hit);
-            if (r==-1) return -1;
-            if (r!=1 || (hit.x-x)*side>=.85f) continue;
-            int group,bone;
-            uint32_t type;
-            int tag=fold_shelter_tag(hit.body,hit.part,&group,&bone,&type);
-            if (group<=0 || (tag!=6143 && tag!=6512)) continue;
-            int clear=1;
-            for (int j=-1;j<=1;j+=2) {
-                struct fold_shelter_hit edge;
-                float v=y+j*.10f;
-                r=fold_shelter_ray(d,x+side*1.5f,v,z,x,v,z,&edge);
-                if (r==-1) return -1;
-                if (r!=1 || edge.part!=hit.part || fabsf(edge.x-hit.x)>.03f) clear=0;
-            }
-            if (!clear) continue;
-            if (!fold_drive_vacant(d,x,y,site->z,1.8f,.75f)) return -1;
-            fold_shelter_parts(ms,"test_before");
-            if (!fold_sign_spawn(d,p,hit.x+side*.50f,y,z-.035f)) return -1;
-            fold_sign_unpin(d,p->handle);
-            FD(SIGN_RECORD,p->handle,1);
-            if (d->failed || !fold_trip_readable(p->object,0x16c) ||
-                rd8(p->object+0x150) || fold_shelter_contact(p->object,obj)!=0) return -1;
-            /* IDE length .215 m, centre .035 above origin. Aim for the
-             * same height over ~.39 m of free travel at either speed. */
-            float speed=mode==4 ? 3.f : 6.f;
-            FD(SIGN_VELOCITY,p->handle,FD_F(-side*speed),FD_F(0.f),FD_F(1.92f/speed));
-            if (d->failed) return -1;
-            PASS953_LOG("dukes_test ms=%u event=launch speed=%.1f east=%d bay=%d "
-                        "part=%u tag=%d x=%.4f",ms,speed,east,bay,hit.part,tag,hit.x);
-            s->began=s->last=ms;
-            s->phase=1;
-            return 1;
+        /* The back wall is .70 m east of the centre. The walking survey
+         * deliberately stops halfway, so aim across the full width here.
+         * Never substitute the central post or the other pane. */
+        float side=east ? 1.f : -1.f, x=site->x, y=site->y-site->bay, z=site->probe_z;
+        float from=x+side*1.5f, to=x-side*1.5f;
+        struct fold_shelter_hit hit;
+        int group,bone;
+        uint32_t type;
+        if (fold_shelter_ray(d,from,y,z,to,y,z,&hit)!=1 || fabsf(hit.x-x)>.85f ||
+            fold_shelter_tag(hit.body,hit.part,&group,&bone,&type)!=6512 || group<=0) {
+            PASS953_LOG("dukes_test ms=%u event=no_target east=%d",ms,east);
+            return -1;
         }
-        PASS953_LOG("dukes_test ms=%u event=no_target east=%d",ms,east);
-        return -1;
+        for (int j=-1;j<=1;j+=2) {
+            struct fold_shelter_hit edge;
+            float v=y+j*.10f;
+            if (fold_shelter_ray(d,from,v,z,to,v,z,&edge)!=1 ||
+                edge.part!=hit.part || fabsf(edge.x-hit.x)>.03f) return -1;
+        }
+        if (!fold_drive_vacant(d,x,y,site->z,1.8f,.75f)) return -1;
+        fold_shelter_parts(ms,"test_before");
+        if (!fold_sign_spawn(d,p,hit.x+side*.50f,y,z-.035f)) return -1;
+        fold_sign_unpin(d,p->handle);
+        FD(SIGN_RECORD,p->handle,1);
+        if (d->failed || !fold_trip_readable(p->object,0x16c) ||
+            rd8(p->object+0x150) || fold_shelter_contact(p->object,obj)!=0) return -1;
+        /* IDE length .215 m, centre .035 above origin. Aim for the
+         * same height over ~.39 m of free travel at either speed. */
+        float speed=mode==4 ? 3.f : 6.f;
+        FD(SIGN_VELOCITY,p->handle,FD_F(-side*speed),FD_F(0.f),FD_F(1.92f/speed));
+        if (d->failed) return -1;
+        PASS953_LOG("dukes_test ms=%u event=launch speed=%.1f east=%d bay=-1 "
+                    "part=%u tag=6512 x=%.4f",ms,speed,east,hit.part,hit.x);
+        s->began=s->last=ms;
+        s->phase=1;
+        return 1;
     }
     if (!fold_sign_owned(d,p) || !fold_trip_readable(p->object,0x16c)) return -1;
     uint32_t age=ms-s->began;
