@@ -91,17 +91,24 @@ def check_mac_tables(files):
 def check_slip_hook(files):
     """Keep long and armed dodges on IV's shared counter, including both KOs."""
     full = rows(guard.generate(files, "full"))
-    trial = rows(guard.generate(files, "contact"))
-    dodge = full["Dodge_L_Res"].copy()
-    strike = full[dodge[34]].copy()
-    dodge[34] = strike[0] = "MotionSlipHook"
-    strike[39] = "hook_L_Res"
-    if "MotionSlipHook" in full or trial != {**full, dodge[0]: dodge, strike[0]: strike}:
-        raise ValueError("unexpected changes outside the ordinary left response")
-    hook = trial[strike[39]]
-    if (hook[27:31:2] != ["L_HAND", "L_FOREARM"] or hook[24] != "0"
-            or trial[hook[34]][8] != "1" or trial["Hit_counter_Left_Act"][28] == hook[0]):
-        raise ValueError("expected contact recoil without the paired damage response")
+    previous = full
+    for profile, side, command in (("contact", "Left", "MotionSlipHook"),
+                                   ("contact-both", "Right", "MotionSlipHookR")):
+        trial = rows(guard.generate(files, profile))
+        arm = side[0]
+        dodge = full[f"Dodge_{arm}_Res"].copy()
+        strike = full[f"Counter_{side}_Act"].copy()
+        dodge[34] = strike[0] = command
+        strike[39] = f"hook_{arm}_Res"
+        if command in previous or trial != {**previous, dodge[0]: dodge, command: strike}:
+            raise ValueError(f"{profile} changed more than the ordinary {side} response")
+        hook = trial[strike[39]]
+        if (hook[27:31:2] != [f"{arm}_HAND", f"{arm}_FOREARM"] or hook[24] != "0"
+                or trial[hook[34]][8] != "1"
+                or trial[f"Hit_counter_{side}_Act"][28].lower() == hook[0].lower()
+                or trial[f"Hit_Hook_{arm}_Front_Act"][28].lower() != hook[0].lower()):
+            raise ValueError("expected contact recoil without the paired damage response")
+        previous = trial
     people = roster.people(files["pedpersonality.dat"])
     player, = (r for r in people if r[0] == "player")
     groups = list(player)

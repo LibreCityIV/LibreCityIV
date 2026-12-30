@@ -20,11 +20,12 @@ TABLES = {
 # and live action count. Never send new bytes under the existing full pin.
 PRIVATE = {
     "contact": "748963b676abf3552c5d32fb0466aa89fa7c99ca7ae2c2dacab6fd60a7e1652d",
+    "contact-both": "fb02a757c9a0c16a891445b96cbb2e7cb84bfe44f8293bfed569af9ade539523",
     "early-cover": "3e692e356e6f2f84fed1df41cea68619324c6324120a35193ef03b9689de8395",
     "hook-blend": "c55ba911c519f25b4d8e8f7f1cc4c7d72f0b33faeb4e9e4c0053253aad69d9e4",
     "long-hook": "893cbb09fb4607c12631e80a642c4e04f8004758d7cbdd16b2a39d03933cd92e",
 }
-SLIP_HOOK = ("contact", "early-cover", "hook-blend", "long-hook")
+SLIP_HOOK = ("contact", "contact-both", "early-cover", "hook-blend", "long-hook")
 # These are names of existing decisions. Borrow the opponent move, time
 # window and relative height. The defender never receives the player's inputs.
 MOVES = (("HookL", "Hook_L_Long", "1.0 : 1.4"), ("HookR", "Hook_R_Long", "1.0 : 1.4"),
@@ -161,18 +162,18 @@ def insert(raw, profile="guard"):
         if cancel:
             early.append(feint(fields, rows, check))
     if profile in SLIP_HOOK:
-        # The long and club dodges share the same command. Keep those, both
-        # KO slots and the original opponent/press checks. Only the ordinary
-        # left dodge gets a hook that can miss, hit a guard or enter recoil.
-        dodge = fields("Dodge_L_Res")
-        i = rows.index(encode(dodge))
-        if dodge[34] != "Counter_Left_Act":
-            raise ValueError("unexpected left dodge continuation")
-        strike = fields(dodge[34])
-        strike[0] = dodge[34] = "MotionSlipHook"
-        strike[39] = fields("hook_L_Act")[39]
-        rows[i] = encode(dodge)
-        early.append(strike)
+        # Clone just the first follow-up of the ordinary dodge. Long and
+        # armed dodges share the original command. Both KO slots stay put.
+        for side in (("Left", "Right") if profile == "contact-both" else ("Left",)):
+            dodge = fields(f"Dodge_{side[0]}_Res")
+            i = rows.index(encode(dodge))
+            if dodge[34] != f"Counter_{side}_Act":
+                raise ValueError(f"unexpected {side} dodge continuation")
+            strike = fields(dodge[34])
+            strike[0] = dodge[34] = "MotionSlipHook" if side == "Left" else "MotionSlipHookR"
+            strike[39] = fields(f"hook_{side[0]}_Act")[39]
+            rows[i] = encode(dodge)
+            early.append(strike)
     if guard:
         check, actions, cover = high_guard(fields, early=profile == "early-cover")
         early.append(check)
