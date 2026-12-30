@@ -4,6 +4,17 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-mix-scene"></a>
+## 30 December 2026 · Three passes through the same descent with scene observations
+
+Fold8 USB Lab, `r3scene01`, `17ceb0a`, APK `416823d0fcae90fb3501e5a7ac9fcfe4fe20517ab47ced8ce7ce2dece7d8af6f`. Same IV High, Clip Capture off, PS12, Turnip, 60 Hz, reserve, absolute sleep and copied slot as the [earlier drive](#lab-mix-heat). Added sparse camera, weather and occupancy observations and FoldTrace frame counters on `lap21`. No Perfetto. The signal never held for the requested 3.2 s, so no frame capture was requested. The 33,892 per-frame draw counts agree with the profiler including startup.
+
+* Planned diagnostic stop at 628 consecutive 1.7 s windows. 32,029 display intervals in 1,067.63 s, 30.000 FPS, p99 33.333 ms. Five over 49.9 ms, maximum 58.313 ms. No failed or skipped Presents. Audio counter stayed at six. Process 55.56 CPU ms per display, GPU 77.02% active, estimated 8.50 Mcycles per display. Live SKIN 31.6 °C at startup, peak 43.8 °C. Status 1 and 2 at +256 and +656 s from driving. Different initial temperature and CPU ceilings from `r3lap01`. This was a shorter diagnostic than the 21 min test. No thermal pass or efficiency claim.
+* The three ends of goal 6 match at six camera samples each within 0.68 m and 0.12° of the first, with weather 0, minute 889 and FOV 45°. Other occupied vehicle slots 38–41, 31–33 and 37–40. Corresponding 17 s windows each had 510 displays, maximum 33.334 ms. GPU 8.17/8.36/9.07 Mcycles per display. Median draws over the 510 frames ending at the last camera samples 2,751/2,954/3,043. No repeat of the earlier large first-descent stall.
+* At goal 4 near +506 and +783 s, camera positions 0.41 m apart with angles within 0.08°, median draws over 15 frames 4,228 and 5,620, other occupied vehicle slots 42 and 40. GPU estimates reached 13.41 Mcycles per display in the third turn. A global vehicle count cannot establish visibility or pass cost. Compare frame contents at matched camera positions without waiting for a long red light.
+
+Clean exit. Checked for owner activity and verified the protected profile, High settings, old Lab, original trial and reference 150. The private preflight now distinguishes an empty cached reference container left by a package event from a live session. It checks the package identity, sole process and stable empty state twice without waking or closing the reference.
+
 <a id="lab-campaign-control"></a>
 ## 30 December 2026 · Use game state to drive campaign checks
 
