@@ -203,6 +203,190 @@ static void check_dynamic_buffers() {
     std::puts("PASS: dynamic VB/IB order, retry, readback, capacity, DISCARD and slot reuse");
 }
 
+#ifdef GTA4_FOLD8_CE
+// The texture and the surface expose the same mapping, even after either
+// guest wrapper has been released. Only the COM provider is synthetic.
+template<class Base>
+struct MappedResource : Base {
+    Interface refs;
+    explicit MappedResource(Owner &o) : refs(o) {}
+    HRESULT QueryInterface(REFIID, void **) override { std::abort(); }
+    ULONG AddRef() override { return refs.AddRef(); }
+    ULONG Release() override { return refs.Release(); }
+    HRESULT GetDevice(IDirect3DDevice9 **) override { std::abort(); }
+    HRESULT SetPrivateData(REFGUID, const void *, DWORD, DWORD) override { std::abort(); }
+    HRESULT GetPrivateData(REFGUID, void *, DWORD *) override { std::abort(); }
+    HRESULT FreePrivateData(REFGUID) override { std::abort(); }
+    DWORD SetPriority(DWORD) override { std::abort(); }
+    DWORD GetPriority() override { std::abort(); }
+    void PreLoad() override { std::abort(); }
+    D3DRESOURCETYPE GetType() override { std::abort(); }
+};
+
+struct Surface final : MappedResource<IDirect3DSurface9> {
+    D3DSURFACE_DESC desc{};
+    std::vector<uint8_t> bytes;
+    DWORD last_flags = 0;
+    bool locked = false;
+    Surface(Owner &o, D3DFORMAT fmt, UINT side)
+        : MappedResource(o), bytes(side * side * (fmt == D3DFMT_DXT5 ? 1 : 4), 0x85) {
+        desc.Width = desc.Height = side;
+        desc.Format = fmt;
+        desc.Pool = D3DPOOL_MANAGED;
+    }
+    HRESULT GetDesc(D3DSURFACE_DESC *out) override { *out = desc; return D3D_OK; }
+    HRESULT GetContainer(REFIID, void **) override { std::abort(); }
+    HRESULT GetDC(HDC *) override { std::abort(); }
+    HRESULT ReleaseDC(HDC) override { std::abort(); }
+    HRESULT LockRect(D3DLOCKED_RECT *out, const RECT *rect, DWORD flags) override {
+        assert(!locked);
+        locked = true;
+        last_flags = flags;
+        out->Pitch = desc.Width * 4;
+        const int block = desc.Format == D3DFMT_DXT5 ? 4 : 1;
+        out->pBits = bytes.data() + (rect ? rect->top / block * out->Pitch + rect->left * 4 : 0);
+        return D3D_OK;
+    }
+    HRESULT UnlockRect() override { assert(locked); locked = false; return D3D_OK; }
+    HRESULT get(IDirect3DSurface9 **out) { AddRef(); *out = this; return D3D_OK; }
+};
+
+template<class Base>
+struct MappedTexture : MappedResource<Base> {
+    Surface top, mip;
+    unsigned desc_calls = 0;
+    MappedTexture(Owner &o, D3DFORMAT fmt) : MappedResource<Base>(o), top(o, fmt, 32), mip(o, fmt, 16) {}
+    DWORD SetLOD(DWORD) override { std::abort(); }
+    DWORD GetLOD() override { std::abort(); }
+    DWORD GetLevelCount() override { return 2; }
+    HRESULT SetAutoGenFilterType(D3DTEXTUREFILTERTYPE) override { std::abort(); }
+    D3DTEXTUREFILTERTYPE GetAutoGenFilterType() override { std::abort(); }
+    void GenerateMipSubLevels() override { std::abort(); }
+    Surface &level(UINT i) { assert(i < 2); return i ? mip : top; }
+    HRESULT GetLevelDesc(UINT i, D3DSURFACE_DESC *d) override { ++desc_calls; return level(i).GetDesc(d); }
+};
+
+struct Texture final : MappedTexture<IDirect3DTexture9> {
+    using MappedTexture::MappedTexture;
+    HRESULT GetSurfaceLevel(UINT i, IDirect3DSurface9 **s) override { return level(i).get(s); }
+    HRESULT LockRect(UINT i, D3DLOCKED_RECT *r, const RECT *p, DWORD f) override { return level(i).LockRect(r, p, f); }
+    HRESULT UnlockRect(UINT i) override { return level(i).UnlockRect(); }
+    HRESULT AddDirtyRect(const RECT *) override { std::abort(); }
+};
+
+struct Cube final : MappedTexture<IDirect3DCubeTexture9> {
+    Surface other;
+    explicit Cube(Owner &o) : MappedTexture(o, D3DFMT_A8R8G8B8), other(o, D3DFMT_A8R8G8B8, 16) {}
+    Surface &face(D3DCUBEMAP_FACES f, UINT i) { return f == D3DCUBEMAP_FACE_POSITIVE_Z ? level(i) : other; }
+    HRESULT GetCubeMapSurface(D3DCUBEMAP_FACES f, UINT i, IDirect3DSurface9 **s) override { return face(f, i).get(s); }
+    HRESULT LockRect(D3DCUBEMAP_FACES f, UINT i, D3DLOCKED_RECT *r, const RECT *p, DWORD flags) override {
+        return face(f, i).LockRect(r, p, flags);
+    }
+    HRESULT UnlockRect(D3DCUBEMAP_FACES f, UINT i) override { return face(f, i).UnlockRect(); }
+    HRESULT AddDirtyRect(D3DCUBEMAP_FACES, const RECT *) override { std::abort(); }
+};
+
+static void check_texture_levels() {
+    constexpr uint32_t lr = 4096, rect = 4112;
+    auto data = [] { return static_cast<uint8_t *>(GTA4_PTR(rd32(lr + 4))); };
+    Owner owner;
+    Texture tex(owner, D3DFMT_DXT5);
+    auto t = wrap_new_obj(&tex, GTA4_D3D9_KIND_TEXTURE, 32, 32, D3DFMT_DXT5);
+    auto &bytes = tex.top.bytes;
+    uint32_t s, again;
+    assert(!gta4_dxvk_tex_get_surface_level(t, 0, &s));
+    assert(!gta4_dxvk_tex_get_surface_level(t, 0, &again) && s == again);
+    assert(gta4_dxvk_release(again) == 2);
+    // Merely obtaining the surface must not force a copy on the first upload.
+    assert(!gta4_dxvk_tex_lock_rect(t, 0, lr, 0, 0));
+    assert(!tex.desc_calls && !tex.top.last_flags && data()[0] != bytes[0]);
+    std::memset(data(), 0x23, bytes.size());
+    assert(!gta4_dxvk_tex_unlock_rect(t, 0));
+    assert(!gta4_dxvk_surf_lock_rect(s, lr, 0, D3DLOCK_READONLY));
+    assert(tex.top.last_flags == D3DLOCK_READONLY && !std::memcmp(data(), bytes.data(), bytes.size()));
+    data()[0] = 0;
+    assert(!gta4_dxvk_surf_unlock_rect(s) && bytes[0] == 0x23);
+    assert(gta4_dxvk_release(s) == 1);
+    assert(!gta4_dxvk_tex_get_surface_level(t, 0, &s));
+    // A whole lock can update just one block. A subrect can also leave holes.
+    assert(!gta4_dxvk_surf_lock_rect(s, lr, 0, 0));
+    std::memset(data(), 0x56, 16);
+    assert(!gta4_dxvk_surf_unlock_rect(s));
+    std::vector<uint8_t> expected(bytes.size(), 0x23);
+    std::memset(expected.data(), 0x56, 16);
+    assert(bytes == expected);
+    RECT region{4, 4, 12, 12};
+    std::memcpy(GTA4_PTR(rect), &region, sizeof(region));
+    // Managed and partial locks ignore DISCARD in the pinned DXVK.
+    assert(!gta4_dxvk_surf_lock_rect(s, lr, rect, D3DLOCK_DISCARD));
+    data()[rd32(lr)] = 0x77;
+    expected[2 * 128 + 16] = 0x77;
+    assert(!gta4_dxvk_surf_unlock_rect(s) && bytes == expected);
+    assert(!gta4_dxvk_tex_lock_rect(t, 0, lr, 0, D3DLOCK_READONLY));
+    assert(!std::memcmp(data(), expected.data(), bytes.size()) && !gta4_dxvk_tex_unlock_rect(t, 0));
+    // Surface first, then a partial edit on a previously unlocked mip.
+    uint32_t mip;
+    assert(!gta4_dxvk_tex_get_surface_level(t, 1, &mip));
+    assert(!gta4_dxvk_surf_lock_rect(mip, lr, 0, 0) && data()[0] != 0x85);
+    std::memset(data(), 0x6a, tex.mip.bytes.size());
+    assert(!gta4_dxvk_surf_unlock_rect(mip) && gta4_dxvk_release(mip) == 2);
+    assert(!gta4_dxvk_tex_lock_rect(t, 1, lr, 0, 0));
+    data()[0] = 0x63;
+    assert(!gta4_dxvk_tex_unlock_rect(t, 1) && tex.mip.bytes.back() == 0x6a);
+    assert(gta4_dxvk_release(t) == 1);
+    // GetTexture can rewrap the same resource while a surface is still alive.
+    tex.AddRef();
+    t = wrap_real_obj(&tex, GTA4_D3D9_KIND_TEXTURE);
+    assert(!gta4_dxvk_tex_lock_rect(t, 0, lr, 0, 0));
+    assert(!std::memcmp(data(), expected.data(), bytes.size()) && !gta4_dxvk_tex_unlock_rect(t, 0));
+    assert(!gta4_dxvk_tex_get_surface_level(t, 0, &again) && again == s);
+    assert(gta4_dxvk_release(again) == 2 && gta4_dxvk_release(t) == 1 && !gta4_dxvk_release(s));
+
+    // A first read via the cached level-zero descriptor has no Pool/Usage.
+    Owner system_owner;
+    Texture existing(system_owner, D3DFMT_A8R8G8B8);
+    existing.top.desc.Pool = D3DPOOL_SYSTEMMEM;
+    t = wrap_new_obj(&existing, GTA4_D3D9_KIND_TEXTURE, 32, 32, D3DFMT_A8R8G8B8);
+    assert(!gta4_dxvk_tex_lock_rect(t, 0, lr, 0, D3DLOCK_READONLY));
+    assert(!existing.desc_calls && data()[0] == 0x85 && !gta4_dxvk_tex_unlock_rect(t, 0));
+    existing.top.bytes[0] = 0xef;
+    assert(!gta4_dxvk_tex_lock_rect(t, 0, lr, 0, D3DLOCK_DISCARD));
+    assert(data()[0] == 0xef && !gta4_dxvk_tex_unlock_rect(t, 0));
+    assert(!gta4_dxvk_release(t));
+
+    Owner dynamic;
+    Texture upload(dynamic, D3DFMT_A8R8G8B8);
+    upload.top.desc.Pool = D3DPOOL_DEFAULT;
+    upload.top.desc.Usage = D3DUSAGE_DYNAMIC;
+    t = wrap_new_obj(&upload, GTA4_D3D9_KIND_TEXTURE, 32, 32, D3DFMT_A8R8G8B8, 0, 0, D3DUSAGE_DYNAMIC);
+    assert(!gta4_dxvk_tex_lock_rect(t, 0, lr, 0, D3DLOCK_READONLY));
+    assert(!gta4_dxvk_tex_unlock_rect(t, 0));
+    upload.top.bytes[0] = 0xa2;
+    assert(!gta4_dxvk_tex_lock_rect(t, 0, lr, 0, D3DLOCK_DISCARD) && data()[0] != 0xa2);
+    std::memset(data(), 0x86, upload.top.bytes.size());
+    assert(!gta4_dxvk_tex_unlock_rect(t, 0) && upload.top.bytes[0] == 0x86 && !gta4_dxvk_release(t));
+
+    Owner cube_owner;
+    Cube cube(cube_owner);
+    auto c = wrap_new_obj(&cube, GTA4_D3D9_KIND_CUBETEXTURE, 32, 32, D3DFMT_A8R8G8B8);
+    auto face = D3DCUBEMAP_FACE_POSITIVE_Z;
+    assert(!gta4_dxvk_cube_get_cubemap_surface(c, face, 1, &s));
+    assert(!gta4_dxvk_surf_lock_rect(s, lr, 0, 0) && data()[0] != 0x85);
+    std::memset(data(), 0x47, cube.mip.bytes.size());
+    assert(!gta4_dxvk_surf_unlock_rect(s) && gta4_dxvk_release(s) == 1);
+    assert(!gta4_dxvk_cube_lock_rect(c, face, 1, lr, 0, 0));
+    data()[1] = 0x58;
+    assert(!gta4_dxvk_cube_unlock_rect(c, face, 1));
+    assert(cube.mip.bytes[0] == 0x47 && cube.mip.bytes[1] == 0x58 && cube.mip.bytes.back() == 0x47);
+    assert(!gta4_dxvk_cube_lock_rect(c, face, 0, lr, 0, 0) && data()[0] != 0x85);
+    assert(!gta4_dxvk_cube_unlock_rect(c, face, 0));
+    assert(!gta4_dxvk_cube_lock_rect(c, 0, 1, lr, 0, 0) && data()[0] != 0x85);
+    assert(!gta4_dxvk_cube_unlock_rect(c, 0, 1));
+    assert(!gta4_dxvk_release(c) && allocations.empty());
+    std::puts("PASS: texture/surface data, first upload, READONLY, DISCARD, partial DXT and cube face/mip");
+}
+#endif
+
 int main() {
     g_gta4_mem_base = static_cast<uint8_t *>(std::calloc(test_limit, 1));
     assert(g_gta4_mem_base);
@@ -257,6 +441,9 @@ int main() {
         d3d9.Release();
     }
     check_dynamic_buffers();
+#ifdef GTA4_FOLD8_CE
+    check_texture_levels();
+#endif
     {
         Owner owner;
         Interface resource(owner);
