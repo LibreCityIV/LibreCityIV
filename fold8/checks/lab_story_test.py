@@ -1,0 +1,69 @@
+"""Exercise the IV Lab walk, withheld stick and independent mission checks."""
+import argparse
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+HERE = Path(__file__).resolve().parent
+RUNTIME = HERE.parents[1] / "runtime"
+
+
+def bindings(chunks, work):
+    header = (RUNTIME / "win32/fold8_story.h").read_text()
+    expected = dict(re.findall(r"FD_STORY_\w+ = 0x(\w{8}), /\* (\w{8}) \*/", header))
+    order = ("00D9BA60 01264E50 012DB5A0 011FC6D0 0156E840 01511B80 015119F0 "
+             "01546060 01545FD0 012DCF80 01526480 015245F0 013537D0 0151ACF0 "
+             "0151AB30 0151ACE0 0151AB20 0154E420 015498C0 00E29D20 014E1120 "
+             "0154BE30 01548C60 01526320 01524520").split()
+    bodies = {}
+    for path in chunks.glob("gta4_chunk_*.c"):
+        src = path.read_text()
+        for va in order:
+            start = src.find(f"void L_{va}(")
+            if start >= 0:
+                bodies[va] = src[start:src.index("\n}", start)+2]
+        if "L_011FE820(c);" in src:
+            for m in re.finditer(r"push32\(c, GVA\(0x(\w+)\)\);.*\n"
+                                 r"\s*push32\(c, 0x(\w+)u\);.*\n"
+                                 r"[^\n]*L_011FE820\(c\);", src):
+                if expected.get(m[1]) == m[2].zfill(8):
+                    del expected[m[1]]
+    if expected or set(bodies) != set(order):
+        raise ValueError(f"unverified CE story functions {expected}")
+    (work / "story_generated.h").write_text("\n".join(bodies[v] for v in order))
+
+
+def simulate(work, chunks=None):
+    flags = ["-O1", "-DGTA4_FOLD8_CE", "-fsanitize=address,undefined",
+             "-fno-sanitize-recover=all", "-fvisibility=hidden"]
+    if chunks:
+        bindings(chunks, work)
+        flags += ["-DPROBE_STORY", "-I", work]
+    compiler = ["xcrun", "clang", *flags]
+    for src, extra, obj in [(RUNTIME / "input/sdl_rp6_input.c", ["-D__ANDROID__"], "pad.o"),
+                            (RUNTIME / "native_overrides/rage_hash_math.cpp", ["-std=c++17"], "hash.o")]:
+        subprocess.run([*compiler, *extra, "-c", src, "-o", obj], cwd=work, check=True)
+    subprocess.run([*compiler, "-std=gnu11", HERE / "lab_story.c", RUNTIME / "core/mem.c",
+                    "pad.o", "hash.o", "-Wl,-dead_strip", "-o", "story"], cwd=work, check=True)
+    subprocess.run([work / "story"], cwd=work, check=True, timeout=20)
+
+
+@unittest.skipUnless(shutil.which("xcrun"), "Apple Clang and ASan required")
+class LabStory(unittest.TestCase):
+    def test_entrance(self):
+        with tempfile.TemporaryDirectory(prefix="lab-story-") as tmp:
+            simulate(Path(tmp))
+
+
+if __name__ == "__main__":
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--chunks", type=Path)
+    args = cli.parse_args()
+    if args.chunks:
+        with tempfile.TemporaryDirectory(prefix="lab-story-ce-") as tmp:
+            simulate(Path(tmp), args.chunks)
+    else:
+        unittest.main()
