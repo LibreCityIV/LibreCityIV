@@ -2,7 +2,7 @@
 /* One unmodified base IV mission entrance. No script launch or checkpoint.
  * The current player walks to the east side of the depot on IV's navmesh.
  * Only near2 withholds P1 for the last few metres. Taxi trials
- * continue past the observed intro. Only fast2 requests a normal P1 skip. */
+ * continue past the observed intro. fast2 and warn2 request a normal P1 skip. */
 #include "../input/sdl_rp6_input.h"
 
 enum fold_story_native {
@@ -16,10 +16,12 @@ enum fold_story_native {
     FD_STORY_PHONE = 0x0135BE20, /* 698F6172 */
     FD_STORY_LINE = 0x0135BBE0, /* 0DE30821 */
 };
-enum { STORY_NEAR=1, STORY_CALL, STORY_RIDE, STORY_DROP, STORY_PICK, STORY_FAST };
+enum { STORY_NEAR=1, STORY_CALL, STORY_RIDE, STORY_DROP, STORY_PICK, STORY_FAST, STORY_WARN };
 enum { HOME, WALK, EAST, STICK, WAIT_INTRO, CAB_CUT, CAB_FIND, CAB_BOARD,
-       CAB_PAIR, CAB_DRIVE, CAB_MOVED, CAB_STOP, CAB_LEFT, RING, ANSWER, TALK, ENDED };
-enum { HOLD_STICK=1, HOLD_A };
+       CAB_PAIR, CAB_DRIVE, CAB_MOVED, CAB_STOP, CAB_LEFT, RING, ANSWER, TALK, ENDED,
+       LOOKOUT, APPROACHING, PARKED, PHONE_UP, PHONE_MENU, PHONE_BOOK, PHONE_SELECT,
+       DIAL, REPLY, REJOIN, RETURNED };
+enum { HOLD_STICK=1, HOLD_A, HOLD_UP };
 enum { SKIP_WAIT, SKIP_SENT, SKIP_OBSERVED, SKIP_UNCONFIRMED };
 static struct fold_story {
     int phase, held, added;
@@ -31,12 +33,18 @@ static struct fold_story {
     unsigned leg, final_leg, inspected, other_target;
     int button, skip;
     unsigned line, lines, voices;
+    struct {
+        uint32_t car, ped[2], handle[2], screen, render, tick, seen;
+        float distance, previous[3];
+        uint64_t stopped;
+    } warn;
 } story;
 
 static int fold_story_marker(int dir, const char *bytes) {
     int mode=!memcmp(bytes,"near2",5) ? STORY_NEAR : !memcmp(bytes,"call2",5) ? STORY_CALL :
              !memcmp(bytes,"ride2",5) ? STORY_RIDE : !memcmp(bytes,"drop2",5) ? STORY_DROP :
-             !memcmp(bytes,"pick2",5) ? STORY_PICK : !memcmp(bytes,"fast2",5) ? STORY_FAST : 0;
+             !memcmp(bytes,"pick2",5) ? STORY_PICK : !memcmp(bytes,"fast2",5) ? STORY_FAST :
+             !memcmp(bytes,"warn2",5) ? STORY_WARN : 0;
     const char *path=getenv("GTA4_FOLD_FILES");
     static const char suffix[]="/com.gta4recomp.fold8.lab3/files";
     size_t n=path ? strlen(path) : 0;
@@ -54,6 +62,10 @@ static void fold_story_press_a(void) {
     gta4_input_inject_pad_button(0,story.button,1);
     ++story.packet;
     story.held=HOLD_A;
+}
+
+static unsigned fold_story_buttons(void) {
+    return story.held==HOLD_A ? GTA4_XINPUT_A : story.held==HOLD_UP ? GTA4_XINPUT_DPAD_UP : 0;
 }
 
 static void fold_story_neutral(void) {
@@ -145,10 +157,12 @@ static int fold_story_next(struct fold_drive_call *d, const float *east, int byp
     return 1;
 }
 
-static uint32_t fold_story_instances(struct fold_drive_call *d) {
+static uint32_t fold_story_count(struct fold_drive_call *d, int phone) {
     uint32_t name=d->ctx+112;
-    memcpy(GTA4_PTR(name),"Roman2",7);
-    if (!story.key) story.key=FD(GET_HASH_KEY,name);
+    if (phone) memcpy(GTA4_PTR(name),"spcellphonemain",16);
+    else memcpy(GTA4_PTR(name),"Roman2",7);
+    if (!phone && !story.key) story.key=FD(GET_HASH_KEY,name);
+    uint32_t key=phone ? 0xf1d7116fu : story.key;
     /* L_012DB5A0 resolves by name. With a nonzero reference count,
      * L_0156E840 follows the program pointer even if it is null. */
     uint32_t pool=rd32(GVA(0x0200F594u));
@@ -158,7 +172,7 @@ static uint32_t fold_story_instances(struct fold_drive_call *d) {
             fold_trip_readable(tags,count) && fold_trip_readable(base,count*stride)) {
             for (uint32_t i=0;i<count;i++) {
                 uint32_t record=base+i*stride;
-                if ((rd8(tags+i)&0x80) || rd32(record+8)!=story.key) continue;
+                if ((rd8(tags+i)&0x80) || rd32(record+8)!=key) continue;
                 uint32_t program=rd32(record);
                 if (!program && !rd32(record+4)) return 0;
                 if (!fold_trip_readable(program,0x1a)) {
@@ -179,7 +193,7 @@ static uint32_t fold_story_instances(struct fold_drive_call *d) {
                         rd32(t+8)==rd32(program+4)) owner=rd32(t+4);
                 }
                 uint32_t instances=FD(STORY_INSTANCES,name);
-                if (fd_state.story>=STORY_RIDE && instances==1) {
+                if (!phone && fd_state.story>=STORY_RIDE && instances==1) {
                     if (!owner || (story.owner && story.owner!=owner)) {
                         fold_drive_fail("cab-thread");return UINT32_MAX;
                     }
@@ -192,6 +206,10 @@ static uint32_t fold_story_instances(struct fold_drive_call *d) {
     }
     fold_drive_fail("story-pool");
     return UINT32_MAX;
+}
+
+static uint32_t fold_story_instances(struct fold_drive_call *d) {
+    return fold_story_count(d,0);
 }
 
 #include "fold8_cab.h"
@@ -236,10 +254,12 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
     const float depot[]={816.2f,-253.3f,14.5f};
     static const char *const names[]={"home","walk","east","stick","intro",
                                      "cinema","taxi","board","pair","drive","moved","arrive","onfoot",
-                                     "ring","answer","talk","ended"};
+                                     "ring","answer","talk","ended","lookout","willard","parked",
+                                     "phone-up","menu","book","select","dial","reply","wait-return","return"};
     s->next=now+100;
     if (now>=s->deadline) {
-        fold_drive_fail(story.phase==CAB_FIND ? "cab-unmarked" :
+        fold_drive_fail(story.phase>=LOOKOUT ? fold_warn_timeout() :
+                        story.phase==CAB_FIND ? "cab-unmarked" :
                         story.phase==CAB_BOARD ? "cab-not-seated" :
                         story.phase==CAB_PAIR ? "cab-no-goal" :
                         story.phase==CAB_DRIVE ? "cab-stalled" :
@@ -252,7 +272,7 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
     }
     int gap=s->start && now-s->sample>=500;
     if (gap && (story.phase!=CAB_CUT || story.held || !story.owner || !story.plateau ||
-                (s->story==STORY_FAST && story.skip<=SKIP_SENT))) {
+                (s->story>=STORY_FAST && story.skip<=SKIP_SENT))) {
         fold_drive_fail("story-gap");return;
     }
     gta4_xinput_state_t pad={0};
@@ -260,12 +280,12 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
     if (s->start && (!connected || pad.packet_number!=story.packet)) {
         fold_drive_fail("story-pad-change");return;
     }
-    if (pad.buttons!=(story.held==HOLD_A ? GTA4_XINPUT_A : 0) || pad.left_trigger ||
+    if (pad.buttons!=fold_story_buttons() || pad.left_trigger ||
         pad.right_trigger || pad.thumb_rx || pad.thumb_ry ||
         (story.held!=HOLD_STICK && (pad.thumb_lx || pad.thumb_ly))) {
         fold_drive_fail("story-pad-busy");return;
     }
-    int release=story.held==HOLD_A;
+    int release=story.held==HOLD_A || story.held==HOLD_UP;
     if (release) fold_story_neutral();
     if (FD0(GET_CURRENT_EPISODE) || FD0(IS_PAUSE_MENU_ACTIVE)) {
         fold_drive_fail("story-world");return;
@@ -283,7 +303,7 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
         if (!mission || count!=1) {fold_drive_fail("cab-script");return;}
         /* One edge during the first confirmed intro. 0151AE60 reads
          * the game's skip latch. A quick fade alone proves nothing. */
-        if (s->story==STORY_FAST && story.phase==CAB_CUT && story.skip<=SKIP_SENT) {
+        if (s->story>=STORY_FAST && story.phase==CAB_CUT && story.skip<=SKIP_SENT) {
             uint32_t skipped=FD0(STORY_SKIPPED);
             if (s->error) return;
             if (story.skip==SKIP_WAIT) {
@@ -341,7 +361,7 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
         if (story.phase!=before && story.phase>=CAB_BOARD)
             __android_log_print(ANDROID_LOG_INFO,"FoldDrive",
                 "%s %s owner=%u car=%u roman=%u goal=%u speed=%.2f boarding=%u",
-                s->story==STORY_FAST ? "fast2" : s->story==STORY_PICK ? "pick2" :
+                s->story==STORY_WARN ? "warn2" : s->story==STORY_FAST ? "fast2" : s->story==STORY_PICK ? "pick2" :
                 s->story==STORY_DROP ? "drop2" : "ride2",names[story.phase],
                 story.owner,s->car,story.roman,s->goal,s->speed,story.boarding);
 #endif
@@ -473,7 +493,7 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
     memcpy(s->previous,s->pos,12);
     if (story.held || release || story.phase==WAIT_INTRO || story.phase>=ANSWER) {
         if (!gta4_sdl_get_xinput_state(0,&pad) || pad.packet_number!=story.packet ||
-            pad.buttons!=(story.held==HOLD_A ? GTA4_XINPUT_A : 0) ||
+            pad.buttons!=fold_story_buttons() ||
             !!(pad.thumb_lx || pad.thumb_ly)!=(story.held==HOLD_STICK)) {
             fold_drive_fail("story-pad");return;
         }

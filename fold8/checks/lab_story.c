@@ -42,6 +42,11 @@ static uint32_t answered;
 enum skip_trial { WATCH, ACKNOWLEDGE, IGNORED_SKIP, STALE_SKIP, SKIP_GAP, SKIP_FOCUS };
 static enum skip_trial fast;
 static unsigned tap;
+enum { ORDINARY, WARN, TRAFFIC_ONLY, EMPTY_SEATS, OTHER_UI, HUD_ONLY, NO_TONE, RING_AGAIN,
+       OTHER_VOICE, NO_RETURN, UP_GAP, TWO_ROWS, STALE_MENU, CAR_JUMP };
+static unsigned warning, presses, selected;
+enum { WILLARD=0x505, SEDAN=VEHICLE+0x1400, FIRST=0x420000, SECOND=0x421000,
+       PHONE_SCRIPT=0x422000, PHONE_THREAD=0x422100, DICT=0x423000 };
 
 #ifdef PROBE_STORY
 #include "../../runtime/core/lifted_registers.h"
@@ -119,6 +124,14 @@ void dispatch(CPU *c,uint32_t va) {
 #endif
     }
     case FD_STORY_INSTANCES:
+        if (!strcmp(GTA4_PTR(rd32(a)),"spcellphonemain")) {
+            assert(warning);
+#ifdef PROBE_STORY
+            L_01545FD0(c);return;
+#else
+            wr32(ret,!!presses);break;
+#endif
+        }
         assert(!strcmp(GTA4_PTR(rd32(a)),"Roman2"));
 #ifdef PROBE_STORY
         L_01545FD0(c);assert(rd32(ret)==instances);return;
@@ -126,11 +139,11 @@ void dispatch(CPU *c,uint32_t va) {
         wr32(ret,instances);break;
 #endif
     case FD_GET_HASH_KEY:
-        assert(!strcmp(GTA4_PTR(rd32(a)),"Roman2"));
+        assert(warning || !strcmp(GTA4_PTR(rd32(a)),"Roman2"));
 #ifdef PROBE_STORY
-        L_01524520(c);assert(rd32(ret)==rd32(SCRIPT+8));return;
+        L_01524520(c);assert(rd32(ret)==gta4_at_string_hash(GTA4_PTR(rd32(a)),0));return;
 #else
-        wr32(ret,gta4_at_string_hash("Roman2",0));break;
+        wr32(ret,gta4_at_string_hash(GTA4_PTR(rd32(a)),0));break;
 #endif
     case FD_GET_MISSION_FLAG:
 #ifdef PROBE_STORY
@@ -168,6 +181,14 @@ void dispatch(CPU *c,uint32_t va) {
 #endif
     case FD_IS_CHAR_ON_FOOT:
     case FD_GET_CHAR_COORDINATES:
+        if (warning && (rd32(a)>>8)>=29) {
+            assert(va==FD_IS_CHAR_ON_FOOT);
+#ifdef PROBE_STORY
+            L_0152FC80(c);return;
+#else
+            wr32(ret,!(rd8(FIRST+0x26c)&4));break;
+#endif
+        }
         if (rd32(a)!=ROMAN) {drive_dispatch(c,va);return;}
         assert(arrived && scenario>=DROP);
 #ifdef PROBE_STORY
@@ -184,6 +205,9 @@ void dispatch(CPU *c,uint32_t va) {
         assert(!playing && (scenario<RIDE ? !flag && !instances :
                tasks && rd16(BRAIN+0x2ec)==0xf && rd32(a)==HANDLE));
         ++cleared;break;
+    case FD_GET_CAR_SPEED:
+        if (rd32(a)!=WILLARD) {drive_dispatch(c,va);return;}
+        wrf32(rd32(a+4),now_ms-answered<6000 ? 8.f : 0);break;
     case FD_TASK_ENTER_CAR_AS_DRIVER:
         assert(scenario>=RIDE && !entered && flag && instances && !playing);
         if (transition) assert(transition==LOAD && now_ms-cut_start>=2800);
@@ -210,13 +234,13 @@ void dispatch(CPU *c,uint32_t va) {
     case FD_CAB_BLIP_TYPE: wr32(ret,rd32(BLIP+0x48));break;
     case FD_CAB_BLIP_CAR: wr32(ret,rd32(BLIP+0x24));break;
     case FD_CAB_MISSION: wr32(ret,rd8(VEHICLE+0x10b8)==2);break;
-    case FD_IMPACT_MODEL: wr32(rd32(a+4),rd32(CAR_MODEL+0x3c));break;
-    case FD_IMPACT_PASSENGERS: wr32(rd32(a+4),!!rd32(VEHICLE+0xf5c));break;
+    case FD_IMPACT_MODEL: wr32(rd32(a+4),rd32((rd32(a)==WILLARD ? DICT : CAR_MODEL)+0x3c));break;
+    case FD_IMPACT_PASSENGERS: wr32(rd32(a+4),!!rd32(rd32(a)==WILLARD ? SEDAN+0xf54 : VEHICLE+0xf5c));break;
     case FD_CAB_PASSENGER:
         assert(rd32(a+4)==2 && rd32(VEHICLE+0xf5c));wr32(rd32(a+8),ROMAN);break;
     case FD_CAB_MODEL: wr32(rd32(a+4),rd32(PED_MODEL+0x3c));break;
     case FD_GET_DRIVER_OF_CAR: wr32(rd32(a+4),HANDLE);break;
-    case FD_IS_CHAR_SITTING_IN_CAR: wr32(ret,rd32(a)==HANDLE || rd32(a)==ROMAN);break;
+    case FD_IS_CHAR_SITTING_IN_CAR: wr32(ret,rd32(a)==HANDLE || rd32(a)==ROMAN || rd32(a+4)==WILLARD);break;
 #endif
     case FD_SET_CHAR_COORDINATES_NO_OFFSET: case FD_CREATE_CAR: case FD_SET_RANDOM_SEED:
     case FD_FORCE_WEATHER_NOW: case FD_FORCE_TIME_OF_DAY: case FD_MARK_CAR_AS_NO_LONGER_NEEDED: abort();
@@ -234,7 +258,8 @@ static void register_item(uint32_t kind, uint32_t handle, uint32_t owner) {
     L_013996D0(&tmp);
     assert(tmp.esp==cpu.esp);
 #else
-    uint32_t e=LIST+4+kind*44;
+    uint32_t e=LIST+4;
+    while (rd8(e)) e+=44;
     wr8(e,kind);wr32(e+4,handle);wr32(e+8,rd32(owner+4));
 #endif
 }
@@ -263,6 +288,82 @@ static void depot(void) {
     wr32(PED_MODEL+0x3c,gta4_at_string_hash(scenario==OTHER_PED ? "ig_vlad" : "ig_roman",0));
     wr16(BRAIN+0x2ec,7);
     wr16(OTHER_BRAIN+0x2ec,0xb);wr8(OTHER_BRAIN+0x2ee,path==PARTIAL ? 1 : 7);
+}
+
+static void display(unsigned i, const uint16_t *value) {
+    uint32_t q=0x1b7e5b0+i*0x7c;
+    wr32(q+0xc,warning==HUD_ONLY ? 1 : 7);wrf32(q+0x40,i ? .2f : .45f);
+    char *key=GTA4_PTR(q+0x48);
+    strcpy(key,i ? "two" : "one");
+    uint32_t k=gta4_at_string_hash(key,0), t=DICT+0x100, offset=80*i;
+    if (i && k<rd32(t+4)) {memcpy(GTA4_PTR(t+8),GTA4_PTR(t),8);i=0;}
+    wr32(t+8*i,offset);wr32(t+8*i+4,k);
+    uint32_t dst=DICT+0x200+offset;
+    do {wr16(dst,*value);dst+=2;} while (*value++);
+    wr32(0x1afbff0,t);wr32(0x1afbff4,rd32(0x1b6b230));wr32(0x1afbff8,DICT+0x200);
+}
+
+static void lookout(unsigned elapsed) {
+    if (elapsed<4000) return;
+    if (elapsed==4000) {
+        wr32(VEH_POOL+8,6);wr8(VEH_TAG+5,5);wr16(SEDAN+0x2e,3);
+        wr32(0x01c25cd8+12,DICT);wr32(DICT+0x3c,gta4_at_string_hash("willard",0));
+        wr8(SEDAN+0x10b8,2);wr8(SEDAN+0x1070,3);wr32(SEDAN+0x20,SEDAN+0x100);
+        wr32(POOL+8,31);
+        register_item(1,WILLARD,warning==TRAFFIC_ONLY ? THREAD : MISSION_THREAD);
+        for (unsigned i=0;i<2;i++) {
+            uint32_t p=i ? SECOND : FIRST;
+            wr8(TAGS+29+i,5);wr16(p+0x2e,2);wr32(p+0x20,p+0x100);
+            wr32(p+0x224,OTHER_BRAIN);wr8(p+0x26c,4);wr32(p+0xb30,SEDAN);
+            wr32(SEDAN+0xf50+4*i,p); register_item(2,((29+i)<<8)|5,MISSION_THREAD);
+        }
+    }
+    float stop=car[0]+12+(warning==CAR_JUMP && elapsed>4000 ? 20 : 0);
+    for (unsigned p=0;p<3;p++) {
+        uint32_t m=(!p ? SEDAN : p==1 ? FIRST : SECOND)+0x130;
+        memcpy(GTA4_PTR(m),car,12);
+        wrf32(m,stop+(p ? p : elapsed<6000 ? (6000-elapsed)*.008f : 0));
+    }
+    if (elapsed<6600) return;
+    wr32(SEDAN+0xf50,0);wr32(SEDAN+0xf54,0);
+    if (warning!=EMPTY_SEATS) {
+        wr8(FIRST+0x26c,0);wr8(SECOND+0x26c,0);wr32(FIRST+0xb30,0);wr32(SECOND+0xb30,0);
+    }
+    gta4_xinput_state_t p={0};
+    assert(gta4_sdl_get_xinput_state(0,&p));
+    if (p.buttons) {
+        assert(elapsed>=6700 && presses<4);
+        assert(p.buttons==(presses ? GTA4_XINPUT_A : GTA4_XINPUT_DPAD_UP));
+        assert(!selected || now_ms-selected>=300);
+        ++presses;selected=now_ms;
+    }
+    if (!presses) return;
+    wr32(PHONE_THREAD+12,1);
+    wr32(0x1b1d804,DICT);wr32(DICT+0x540,1);
+    wr32(0x1b761c0,frames);wr32(0x1b03604,frames+(warning==STALE_MENU));
+    wr32(0x1b6b230,presses==1 ? 1 : 2);
+    if (presses==1) display(0,u"Menu");
+    else if (presses==2) {display(0,u"Select");display(1,u"Phonebook");}
+    else if (presses==3) {
+        display(0,u"Call");display(1,warning==OTHER_UI ? u"Other" : u"Roman");
+        if (warning==TWO_ROWS) {
+            wr32(0x1b6b230,3);
+            uint32_t row=0x1b7e5b0+0x7c;
+            memcpy(GTA4_PTR(row+0x7c),GTA4_PTR(row),0x7c);
+            strcpy(GTA4_PTR(row+0x7c+0x48),"another");
+        }
+    }
+    else {
+        unsigned dt=now_ms-selected;
+        if (warning==RING_AGAIN) wr8(PED+0xd30,2);
+        wr32(AUDIO+0x3ab0,dt<800 && warning!=NO_TONE ? DICT : 0);
+        wr8(AUDIO+8,dt>=800 && dt<3800);
+        wr16(AUDIO+0x2bd0,dt>=800 ? (dt-800)/1000 : 0);
+        if (warning==OTHER_VOICE) memcpy(GTA4_PTR(AUDIO+0x2e78),"Other",6);
+        if (warning!=NO_RETURN && dt>=5000) {
+            wr32(VEHICLE+0xf5c,OTHER);wr8(OTHER+0x26c,4);wr32(OTHER+0xb30,VEHICLE);
+        }
+    }
 }
 
 static void incoming(void) {
@@ -303,6 +404,7 @@ static void delivery(void) {
         return;
     }
     if (!arrived) arrived=now_ms;
+    if (warning && answered && now_ms-answered>=4000) {lookout(now_ms-answered);return;}
     if (phone) incoming();
     velocity=0;
     wr16(BRAIN+0x2ec,7);
@@ -397,6 +499,16 @@ static void attempt(enum trial_story mode, const char *result) {
     nav=cleared=frames=hidden=motion=cut_start=nav_done=0;
     bypasses=arrived=0;
     answered=tap=0;
+    if (warning) {
+        presses=selected=0;
+        wr32(AUDIO+0x3ab0,0);
+        wr32(SCRIPT_POOL+8,2);wr8(SLOT+1,1);
+        wr32(SCRIPT+16,PHONE_SCRIPT);wr32(SCRIPT+20,1);
+        wr32(SCRIPT+24,gta4_at_string_hash("spcellphonemain",0));
+        wr32(PHONE_SCRIPT+4,45);wr16(PHONE_SCRIPT+0x18,1);
+        wr32(PHONE_THREAD+4,334);wr32(PHONE_THREAD+8,45);wr32(PHONE_THREAD+12,2);
+        wr32(TABLE+8,PHONE_THREAD);wr16(0x024daf08,3);
+    }
     wr8(0x01c2576f,fast==STALE_SKIP);
     wr8(PED+0xd30,0xff);wr8(AUDIO+8,0);
     gta4_input_set_user_swap(phone==SWAPPED);
@@ -406,11 +518,12 @@ static void attempt(enum trial_story mode, const char *result) {
     memcpy(at,home,sizeof(home));
     unlink("fold-drive.csv");unlink("fold-drive.result");
     FILE *f=fopen("fold-drive","w");
-    assert(f && fputs(mode==APPROACH ? "near2" : fast ? "fast2" : phone ? "pick2" : mode>=DROP ? "drop2" :
+    assert(f && fputs(mode==APPROACH ? "near2" : warning ? "warn2" : fast ? "fast2" : phone ? "pick2" : mode>=DROP ? "drop2" :
                       mode>=RIDE ? "ride2" : "call2",f)>=0 && !fclose(f));
     for (now_ms=300;now_ms<240000 && !fold_trip.done;now_ms+=100) {
         ++frames;
         world();
+        if (warning==UP_GAP && presses) now_ms+=500;
         if (fast==SKIP_GAP && tap) now_ms+=500;
         if (transition && cut_start) {
             unsigned elapsed=now_ms-cut_start;
@@ -463,13 +576,17 @@ static void attempt(enum trial_story mode, const char *result) {
     assert(!strncmp(result,line,strlen(result)));
     unsigned long observations=strtoul(line+strlen(result),NULL,10);
     if (mode>=RIDE) {
-        printf("%s trial %d %s",fast ? "fast2" : phone ? "pick2" : mode>=DROP ? "drop2" : "ride2",
-               fast ? fast : phone ? phone : mode,line);
-        if ((mode==RIDE && transition<=LOAD) || (mode==DROP && phone<=SWAPPED && fast<STALE_SKIP)) {
+        printf("%s trial %d %s",warning ? "warn2" : fast ? "fast2" : phone ? "pick2" : mode>=DROP ? "drop2" : "ride2",
+               warning ? warning : fast ? fast : phone ? phone : mode,line);
+        if (warning) assert(presses==(warning==TRAFFIC_ONLY || warning==EMPTY_SEATS || warning==CAR_JUMP ? 0 :
+                                    warning==HUD_ONLY || warning==UP_GAP || warning==STALE_MENU ? 1 :
+                                    warning==OTHER_UI || warning==TWO_ROWS ? 3 : 4));
+        if ((mode==RIDE && transition<=LOAD) || (mode==DROP && phone<=SWAPPED && fast<STALE_SKIP && warning<=WARN)) {
             f=fopen("fold-drive.csv","r");
             unsigned n=0,m=0,a=0,left=0,gaps=0;
             unsigned ring=0,press=0,talk=0,end=0;
             unsigned taps=0,ack=0,ignored=0;
+            unsigned stopped=0,up=0,select=0,dial=0,reply=0,waiting=0,back=0;
             assert(f && fgets(line,sizeof(line),f));
             while (fgets(line,sizeof(line),f)) {
                 ++n;
@@ -487,14 +604,26 @@ static void attempt(enum trial_story mode, const char *result) {
                 if (!strncmp(line,"answer,",7)) press=n;
                 if (!strncmp(line,"talk,",5)) talk=n;
                 if (!strncmp(line,"ended,",6)) end=n;
+                if (!strncmp(line,"parked,",7)) stopped=n;
+                if (!strncmp(line,"phone-up,",9)) up=n;
+                if (!strncmp(line,"select,",7)) select=n;
+                if (!strncmp(line,"dial,",5)) dial=n;
+                if (!strncmp(line,"reply,",6)) reply=n;
+                if (!strncmp(line,"wait-return,",12)) waiting=n;
+                if (!strncmp(line,"return,",7)) back=n;
             }
             assert(!fclose(f) && m && n==observations && gaps==(transition==LOAD));
             assert(taps==!!fast && ack==(fast==ACKNOWLEDGE) && ignored==(fast==IGNORED_SKIP));
             if (fast==IGNORED_SKIP) assert(entered-cut_start>=5000);
             if (fast==ACKNOWLEDGE) assert(entered>tap && entered-cut_start<5000);
             if (mode==RIDE) assert(m==n && car[0]==840 && !a && !left);
-            else if (phone) assert(m<a && a<left && left<ring && ring<press && press<talk &&
-                                   talk<end && end==n && now_ms-answered>=3600);
+            else if (phone) {
+                assert(m<a && a<left && left<ring && ring<press && press<talk && talk<end && now_ms-answered>=3600);
+                if (warning) assert(end<stopped && stopped<up && up<select && select<dial &&
+                                    dial<reply && reply<waiting && waiting<back && back==n &&
+                                    rd32(VEHICLE+0xf5c)==OTHER);
+                else assert(end==n && !up);
+            }
             else assert(m<a && a<left && left==n && arrived && now_ms-arrived>=3600);
         }
     }
@@ -615,8 +744,25 @@ int main(void) {
     fast=STALE_SKIP;attempt(DROP,"FAIL skip-window\n");
     fast=SKIP_GAP;attempt(DROP,"FAIL story-gap\n");
     fast=SKIP_FOCUS;attempt(DROP,"FAIL story-pad-change\n");
+    assert(!gta4_mem_commit(0x420000,0x10000,GTA4_PROT_RW));
+    fast=ACKNOWLEDGE;phone=PICK;
+    warning=WARN;attempt(DROP,"OK Roman2 return ");
+    phone=SWAPPED;fast=IGNORED_SKIP;attempt(DROP,"OK Roman2 return ");
+    warning=TRAFFIC_ONLY;attempt(DROP,"FAIL warn-no-car\n");
+    warning=EMPTY_SEATS;attempt(DROP,"FAIL warn-no-exit\n");
+    warning=OTHER_UI;attempt(DROP,"FAIL warn-no-roman\n");
+    warning=HUD_ONLY;attempt(DROP,"FAIL warn-no-menu\n");
+    warning=NO_TONE;attempt(DROP,"FAIL warn-overlap\n");
+    warning=RING_AGAIN;attempt(DROP,"FAIL warn-overlap\n");
+    warning=OTHER_VOICE;attempt(DROP,"FAIL phone-speaker\n");
+    warning=NO_RETURN;attempt(DROP,"FAIL warn-no-return\n");
+    warning=UP_GAP;attempt(DROP,"FAIL story-gap\n");
+    warning=TWO_ROWS;attempt(DROP,"FAIL warn-contacts\n");
+    warning=STALE_MENU;attempt(DROP,"FAIL warn-no-menu\n");
+    warning=CAR_JUMP;attempt(DROP,"FAIL warn-jump\n");
     fast=WATCH;
     phone=NONE;
+    warning=ORDINARY;
     attempt(LOST_PROGRAM,"FAIL story-program\n");
     attempt(NO_PROGRAM,"FAIL story-program\n");
 }
