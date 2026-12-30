@@ -11,6 +11,14 @@ The [timed control](#lab-lit-cost) skipped 403,741,100 of 564,081,797 submitted 
 
 Mac ARM64 only. Compared a range test and four-register NEON masks to the original mirror. State, valid and dirty bits and counters matched in 6,000 ASan/UBSan examples including aliases. With about 71% of registers unchanged, four-register calls with scattered changes took 5.40 ns for NEON and 5.31 ns for a range test against 4.25 ns for the original. Sixteen-register calls with whole-range repeats favored NEON at 8.98 vs 14.45 ns. Synthetic inputs do not establish the distribution on the phone. Keep the existing setter until the workload justifies bypassing an entire update or specializing long ranges.
 
+<a id="lab-gather-proof"></a>
+## 30 December 2026 · A single gather reproduced the four shadow samples in the parked check
+
+Fold8 USB Lab `r3gather01`, `cd6b6c9`, APK SHA-256 `392bf172b861426612aa62fa3a5fe709b59782b5b8e9e8befa5965ba19005bd3`. Main IV, copied save, 2040×1540 High, Clip Capture off, PS12, Turnip, R32F, known stencil, reserve and absolute sleep. The original reduced each 2048² shadow into its 1024² tile. Only the private [paired replica](#lab-z-proof) used DXVK's Fetch4 lowering to [gather](https://docs.vulkan.org/glsl/latest/chapters/builtinfunctions.html#texture-functions). Compensate for the original texel offset and DXVK lane remap before the unchanged sum. Preserve 32-bit samples. Early 16-bit rounding changed 1,440 of 6,561 constructed outputs. Host checks covered 4,384 input mutations, SPIR-V validation, 72 quick, 755/758 extended (three private skips) and native tests.
+
+* **Device proof.** All eight reduction draws activated on parked frames 1,801–1,802. Each frame drew 242/309/539/657 commands per cascade. Zero differing R32F, depth or stencil samples, zero differing final R16F atlas samples across all four tiles. Two adjacent views at one location only. No timing inference with readback. Test real cost without duplication before any adoption.
+* **Exit.** 36.6→38.8 °C, max status 0. Clean F10, unchanged slots and settings. Original trial, old Lab and reference 150 unchanged.
+
 <a id="lab-sz-heat"></a>
 ## 30 December 2026 · The High drive lost the car 24 seconds short of 20 minutes
 
