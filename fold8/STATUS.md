@@ -55,6 +55,13 @@ Host only. Tested the idea of reducing a PS8 light sphere to the distance where 
 
 A smaller volume also needs to account for the facets and alpha. At the two sides of the light transition in `r3dusk03`, all 27 and 72 PS8 draws last set the RGBA write mask to 15. The shader sets its intermediate alpha to one even outside the RGB cutoff, before later material scaling. No basis to shrink the volume again or discard all zero-RGB fragments.
 
+<a id="host-ps-prefix"></a>
+## 30 December 2026 · Shader layout can avoid a small PS upload
+
+Host replay and existing samples. [DXVK](https://github.com/doitsujin/dxvk/blob/19ed75f1c86109b3a4b9dddf1937d12fc32230e3/src/d3d9/d3d9_device.cpp#L8065-L8091) tests the first register against the highest accessed float index plus one. Its [packed layout](https://github.com/doitsujin/dxvk/blob/19ed75f1c86109b3a4b9dddf1937d12fc32230e3/src/d3d9/d3d9_shader_analysis.cpp#L45-L78) knows the first external source index too. Replayed that analysis with the pinned SM3 parser (ASan/UBSan, 413 PS and 241 VS programs, no dynamic PS indexing). Eight hash-checked older command and register traces covered 13,878 draws. Counting a fresh upload on each nonempty PS change and otherwise only changes below the high bound, 1,658 of 4,286 modeled uploads changed only floats **below** the first external read. On the four roads 1,470 of 3,098, totaling 143,552 unpadded bytes. Draw snapshots miss intermediate changes, state blocks and integer updates.
+
+Of those 1,470, 1,464 also changed statically read VS data and six switched VS. In a [merged layout](https://github.com/doitsujin/dxvk/blob/19ed75f1c86109b3a4b9dddf1937d12fc32230e3/src/dxvk/dxvk_pipelayout.cpp#L914-L935) both update the same buffer descriptor set. Independent layouts differ. In the archived High profile `r3corelive02`, 144 of 65,608 process samples hit the inlined PS update or calls from it (verified AArch64 `PrepareDraw` 0x181d84…0x181e3f), 472 hit VS. All PS uploads together account for about 0.11 CPU ms/display on Render under proportional sampling. No estimate of driver work avoided. Defer a separate APK. If a larger change reopens this path, keep the full API mirror and existing dirty bits, skip setting a new bit only for a proven unused prefix in a static layout. Deferral in the bridge lost an unrelated write on a partial state block Apply in Runtime's host test.
+
 <a id="lab-low-match"></a>
 ## 30 December 2026 · A second pixel contrast separates skin temperature and CPU caps
 
