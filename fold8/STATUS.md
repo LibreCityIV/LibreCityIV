@@ -67,6 +67,15 @@ Of those 1,470, 1,464 also changed statically read VS data and six switched VS. 
 
 [Existing analyzer](checks/composition.py) with the isolated package identifier and Trace Processor 60. In each of `r3corelive02` and `r3ready01` all 5,101 game display times including the initial point matched DisplayFrames. Largest skew 27,735 and 79 ns. No DisplayFrame in either measured set marked GPU composition. [AOSP](https://android.googlesource.com/platform/frameworks/native/+/refs/heads/main/services/surfaceflinger/FrameTimeline/FrameTimeline.cpp#1360) derives the display flag from the GPU fence. No positive control within either whole trace, per-layer SurfaceFrames, latch or HWC snapshot. This does not establish a specific composition mode for the app. Keep the final rotation and presentation path. Revisit gralloc or an extra compositor pass only with layer evidence.
 
+<a id="host-shadow-stream"></a>
+## 30 December 2026 · Which shadow geometry could use positions alone?
+
+Mac reanalysis of sixteen private High snapshots, two each from r3sun01, r3mask01, r3caster01, r3capture01 and r3dusk02–05. The CE vertex program 448 (c9880dc0d7d68030) reads POSITION0.xyz and matrices c0–3 and c60–63. For the matching pixel program 156 (3b27af987d770fca), [DXVK](https://github.com/doitsujin/dxvk/blob/19ed75f1c86109b3a4b9dddf1937d12fc32230e3/src/d3d9/d3d9_device.cpp#L7635-L7715) filters unused attributes but retains the input stride. [Android](https://developer.android.com/agi/frame-trace/vertex-formats) suggests splitting streams. [meshoptimizer](https://github.com/zeux/meshoptimizer#shadow-indexing) also remaps equivalent vertices in shadow draws.
+
+Across four cascades, 35,820 of 39,266 submissions and 11,966,721 of 14,318,319 triangles (83.6%) passed a first screen. Require a successful indexed triangle list, that shader pair, zero base, minimum index, start and byte offset, one unit-rate stream of stride 36, 52, 68 or 76, 1–65,536 vertices and room for the declared 16-bit indices. On the roads that covers 3,659,089 of 4,675,005 triangles. Stride 36 alone covers 2,394,401. At dusk the respective counts are 8,307,632 of 9,643,314 and 7,782,560.
+
+Summing vertex count × stride per draw gives 19.4–32.4 MB on the roads and 54.7–58.6 MB at dusk, against 5.65–9.55 and 17.81–19.09 MB at 12 bytes per position. Counting each within-frame buffer pair, declaration, stride and size tuple once gives 1.83–2.59 and 5.47–5.77 MB of XYZ before remapping. These are nominal spans. Buffer generations, actual referenced positions, declaration types, fetch traffic and time saved are still unknown. Count exact bytes beside the existing conservative [shadow observations](#lab-mask-light) in two costly views. Reject misses and unknown layouts. A permanent second mesh cache needs evidence of reuse, bounded memory and a gain after setup and invalidation.
+
 <a id="lab-native-pair"></a>
 ## 30 December 2026 · The paired shadow clears lower work at full size before a blocked return
 
