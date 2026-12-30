@@ -4,6 +4,44 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-ps3-driver"></a>
+## 30 December 2026 · Turnip exposes only the modified PS3 copies
+
+Fold8 USB Lab3 `r4gate13`, private `47b875d` over `ea4706c`, APK SHA-256 `847f216b352a90ccfd339f5c03cef14d87fe096a66ce5374b071bfe83a7a033c`. Same IV High 2040×1540 [control](#lab-alpha-samples) and libraries except for the main game library. Replaced the sample queries with `fold-ps3-driver`. Watch and alpha enabled, neither accelerated clear, no frame request. Verified pipeline tracking and executable capture. Created unbound copies of the four observed fragment programs in two forms. Never bound a modified program or repeated a draw.
+
+Each shader module had both demotes. Mask 1 suppresses the first (material), 2 the second (DXVK alpha test), 3 both. All 32 pipeline creations succeeded. Final NIR and IR3 agreed with the discard metadata on all **24 modified copies**. Each cell below describes all four programs.
+
+| Fragment pipeline | Unmodified | Mask 1 | Mask 2 | Mask 3 |
+| --- | --- | --- | --- | --- |
+| Specialized, alpha ALWAYS | unavailable | absent | present | absent |
+| Library, dynamic alpha | unavailable | present | present | absent |
+
+Observed indexed draws for all eight probed instances. **Zero complete comparisons.** The eight control copies returned neither representation. The independent reader rejected all pairs. Test whether a cache hit hides the control. Require a readable equivalent original before inferring a change in the driver. This test cannot establish early depth writes, image equivalence or savings. Maximum live SKIN 37.8 °C, guard 37.9 °C, status 0. Clean F10, unchanged profile, isolated settings restored. No change to the stock path.
+
+<a id="lab-peak-sections"></a>
+## 30 December 2026 · Separate the first road peak from the early geometry
+
+Fold8 USB Lab3 `r4gate12`, [unchanged APK, settings and observers](#lab-alpha-samples) from `r4gate11`. Requested two frames by route distance on the first visit. Interpolated brackets were 266.36–266.75 and 319.63–321.97 m. Zero lost events out of 41,329 and 54,734. Matched all 2,307 original geometry draws to successful sample queries. Maximum live SKIN 36.2 °C, guard 37.9 °C, status 0. Seven stale pulls by the first of 122 reports, no further increments, reported stops or silence requests. Clean F10 and verified restoration, slots and reference 150 unchanged.
+
+| High frame | 2,929 | 3,440 |
+| --- | ---: | ---: |
+| Draws in the frame | 2,708 | 3,680 |
+| Four cascades, near to far | 177 / 251 / 333 / 565 | 176 / 230 / 534 / 786 |
+| Cascade primitives | 710,689 | 817,895 |
+| [VS448 + PS156 screen](#host-shadow-stream), draws / triangles | 1,077 / 577,058 | 1,502 / 681,362 |
+| Geometry before first tree, selected / all draws | 356 / 600 | 489 / 636 |
+| Selected / all passing samples before first tree | 2,242,228 / 3,457,229 | 2,365,326 / 3,516,368 |
+| Selected draws passing zero samples | 124 | 158 |
+| Tree program, draws / passing samples | 80 / 168,835 | 124 / 1,015,571 |
+| Later PS3, draws / passing samples | 165 / 258,825 | 535 / 267,883 |
+| Other draws from first tree, draws / passing samples | 81 / 32,200 | 86 / 17,151 |
+
+419 of the 455 extra geometry draws were at or after the first tree. Of 535 later PS3 draws, 428 passed zero samples. The tree program alone added 846,736 passing samples. The earlier selection is large in both views (64.86% and 67.27% of passing samples before the tree). It cannot explain the peak by itself. Counts include overdraw. Zero survivors do not authorize a skip.
+
+**Independent timing evidence.** The 300–330 m peak recurs in [both pass traces](#lab-road-passes) and four other High drives. Against the adjacent 30 m sections, elapsed time × mean active MHz per window divided by Present count rose by 1.545 / 1.011 estimated Mcycles per Present, including 0.741 / 0.599 in cascades and 0.509 / 0.252 in geometry. Active clocks also rose by 49–50 MHz. Substituting the neighboring mean for this peak changes the four High averages by just 0.26–1.03% over the sampled section. These are different views with possible waits. Count referenced vertices and verify generations before proposing a second stream.
+
+**Meter correction.** Performance found a mixed time base in the private pass summary. The earlier active-ms column used the display span with a busy fraction measured over the meter span. Recomputed all 200 windows from 19 clock-state deltas per window divided by displayed intervals. Absolute corrections exceeded 0.01 ms in 60 / 41 windows and reached 0.632 / 0.526 ms. Verified every active MHz, estimated Mcycles per display and long interval count unchanged. The original measurements are preserved.
+
 <a id="lab-alpha-samples"></a>
 ## 30 December 2026 · Count passing samples on the original High geometry
 
