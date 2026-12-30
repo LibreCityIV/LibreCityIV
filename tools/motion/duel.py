@@ -126,6 +126,25 @@ def fall_summary(events):
                 wrist_step=wrist_step(fall, events["duel_pose"]))
 
 
+def street_props(events, name):
+    """Keep live objects distinct from apparent placements in the dummy pool."""
+    model = f"{model_id(name[:-4]):08x}"
+    scans = events.get("street_scan", [])
+    limits = [events[k][0]["ms"] for k in ("city_start", "city_end")]
+    bench.require([r["ms"] for r in scans] == limits and all(
+        r["model"] == model and r["objects"] == r["dummies"] == "1" for r in scans),
+        "incomplete street prop observation")
+    seen = set()
+    props = events.get("street_prop", [])
+    for row in props:
+        key = row["ms"], row["dummy"], row["handle"]
+        bench.require(row["ms"] in limits and row["model"] == model and row["dummy"] in ("0", "1")
+                      and key not in seen and all(math.isfinite(float(row[k])) for k in "xyz"),
+                      "invalid street prop placement")
+        seen.add(key)
+    return props
+
+
 def exchange_watch(events, hold_lock=False):
     """Audit the recording cue separately from IV's zero-health or death path."""
     rows = events["duel"]
@@ -822,7 +841,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
                                                    "GTA4_MAC_HOLD_LOCK", "GTA4_MAC_GUARD_MOTION",
                                                    "GTA4_MAC_SUNSET", "GTA4_MAC_RUN_IN", "FOLD_MOD_WATCH",
                                                    "GTA4_MAC_FF_SCENE_CLOCK", "GTA4_MAC_FF_HIGH_SHADOWS",
-                                                   "GTA4_MAC_FOOT_TRACE", "GTA4_MAC_DISPLAY_GLASS")),
+                                                   "GTA4_MAC_FOOT_TRACE", "GTA4_MAC_DISPLAY_GLASS",
+                                                   "GTA4_MAC_WATCH_PROP")),
                   "choose street options on the command line")
     if watch is not None:
         city_mods.watch_name(watch)
@@ -882,6 +902,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         environment["GTA4_MAC_MODS"] = str(mod_pack.resolve())
     if watch:
         environment["FOLD_MOD_WATCH"] = watch
+        if drill == "stride" and watch.lower().endswith(".wft"):
+            environment["GTA4_MAC_WATCH_PROP"] = f"{model_id(watch[:-4]):08x}"
     if sunset:
         environment["GTA4_MAC_SUNSET"] = "1"
     if high_shadows:
@@ -930,6 +952,8 @@ def run(config, host, out, trial, drill, after_block=False, profile=None, *, ada
         events = iv_trial.parse(log.splitlines())
         if city:
             summary = city_result(events, street, drill, city_mode, sunset=sunset, display_glass=display_glass)
+            if "GTA4_MAC_WATCH_PROP" in environment:
+                summary["placements"] = street_props(events, watch)
             if drill == "puddle":
                 if not foot_frames:
                     bench.require(not events.get("foot_capture") and not events.get("ripple_pixels")

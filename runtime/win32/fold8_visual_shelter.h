@@ -49,9 +49,9 @@ static void fold_shelter_filter(uint32_t obj, uint32_t ms) {
                 ms,rd32(a+0x10),rd32(a+0x14));
 }
 
-static int fold_shelter_pool(uint32_t ms, uint32_t pool, int dummy) {
+static int fold_street_pool(uint32_t ms, uint32_t pool, int dummy, uint32_t watch) {
     const struct fold_shelter_site *site=&fold_shelter_seen.site;
-    const uint32_t model=site->model;
+    const uint32_t model=watch ? watch : site->model;
     if (!model || !fold_trip_readable(pool,16)) return 0;
     uint32_t base=rd32(pool), tags=rd32(pool+4), n=rd32(pool+8), step=rd32(pool+12);
     if (!base || !n || n>65536 || step<0x30 || !fold_trip_readable(tags,n) ||
@@ -83,6 +83,15 @@ static int fold_shelter_pool(uint32_t ms, uint32_t pool, int dummy) {
         if (m && !fold_trip_readable(m,0x40)) continue;
         uint32_t pos=m ? m+0x30 : obj+0x10;
         float px=rdf32(pos), py=rdf32(pos+4), pz=rdf32(pos+8);
+        if (watch) {
+            const float *ped=fd_state.pos;
+            float dx=px-ped[0], dy=py-ped[1], dz=pz-ped[2];
+            uint32_t key=(i<<8)|tag;
+            if (dx*dx+dy*dy+dz*dz<32.f*32.f && pass953_object(pool,key)==obj)
+                PASS953_LOG("street_prop ms=%u model=%08x index=%u dummy=%d handle=%u "
+                            "x=%.5f y=%.5f z=%.5f",ms,watch,id,dummy,key,px,py,pz);
+            continue;
+        }
         float dx=px-site->x, dy=py-site->y, dz=pz-site->z;
         if (!(dx*dx+dy*dy+dz*dz<1.f)) continue;
         if (chosen) {
@@ -92,6 +101,7 @@ static int fold_shelter_pool(uint32_t ms, uint32_t pool, int dummy) {
         chosen=obj; handle=(i<<8)|tag; index=id; matrix=m;
         x=px; y=py; z=pz;
     }
+    if (watch) return 1;
     if (!chosen || pass953_object(pool,handle)!=chosen) return 0;
     float side=matrix ? rdf32(matrix+0x10) : 0.f;
     int valid=matrix && isfinite(side) && fabsf(side)<=1.001f;
@@ -109,6 +119,24 @@ static int fold_shelter_pool(uint32_t ms, uint32_t pool, int dummy) {
     if (!dummy) fold_shelter_filter(chosen,ms);
     return 1;
 }
+
+static int fold_shelter_pool(uint32_t ms, uint32_t pool, int dummy) {
+    return fold_street_pool(ms,pool,dummy,0);
+}
+
+#ifdef GTA4_MAC_MODS
+/* Only at the two ends of a walk with --watch-member. Looking up
+ * the resource name alone cannot show where IV placed the prop. */
+static void fold_street_watch(uint32_t ms) {
+    const char *s=getenv("GTA4_MAC_WATCH_PROP");
+    if (!s || strlen(s)!=8 || strspn(s,"0123456789abcdef")!=8) return;
+    uint32_t model=(uint32_t)strtoul(s,NULL,16);
+    if (!model) return;
+    int objects=fold_street_pool(ms,rd32(GVA(0x01FC2C60u)),0,model);
+    int dummies=fold_street_pool(ms,rd32(GVA(0x01FFD9ECu)),1,model);
+    PASS953_LOG("street_scan ms=%u model=%08x objects=%d dummies=%d",ms,model,objects,dummies);
+}
+#endif
 
 static void fold_shelter_observe_at(struct fold_drive_call *d, uint32_t ms,
                                     const struct fold_shelter_site *site) {

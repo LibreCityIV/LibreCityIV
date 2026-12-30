@@ -362,6 +362,7 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
         if (city.play) PASS953_LOG("city_play ms=%u",ms);
 #ifdef GTA4_MAC_MODS
         gta4_win32_mod_selection_report();
+        if (city.scene==CITY_STRIDE) fold_street_watch(ms);
 #endif
     }
     const uint32_t t=ms-city.began;
@@ -428,6 +429,7 @@ static void city_step(struct fold_drive_call *d,uint64_t now,uint32_t ms,const c
         }
 #ifdef GTA4_MAC_MODS
         gta4_win32_mod_selection_report();
+        if (city.scene==CITY_STRIDE) fold_street_watch(ms);
 #endif
         PASS953_LOG("city_end ms=%u t=%u applied=%u commands=%u",ms,t,gta4_stride_applied(),city.commands);
         s->complete=1;

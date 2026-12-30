@@ -93,6 +93,22 @@ class BenchTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 duel.check_trades(dict(take, duel=[rows[0],dict(rows[1],hp=hp),rows[2]]), 16)
 
+    def test_street_placement_uses_both_pools_at_both_ends(self):
+        with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
+            import duel
+        name = "BM_NY_FIRE_H.wft"
+        scans = [dict(ms=t,model="57f336ca",objects="1",dummies="1") for t in (220,15250)]
+        prop = dict(ms=220,model="57f336ca",dummy="1",handle="230",x="10",y="11",z="12")
+        events = dict(city_start=[dict(ms=220)],city_end=[dict(ms=15250)],street_scan=scans)
+        self.assertEqual(duel.street_props(events,name), [])
+        repeat = [prop,dict(prop,dummy="0"),dict(prop,ms=15250)]
+        self.assertEqual(duel.street_props(dict(events, street_prop=repeat),name), repeat)
+        for bad in (dict(street_scan=scans[:1]), dict(street_scan=[scans[0],dict(scans[1],objects="0")]),
+                    dict(street_prop=[prop]*2), dict(street_prop=[dict(prop,ms=302)]),
+                    dict(street_prop=[dict(prop,x="nan")]), dict(street_prop=[dict(prop,model="c1981076")])):
+            with self.assertRaises(ValueError):
+                duel.street_props({**events, **bad}, name)
+
     def test_recorded_exchange_stops_at_low_health_only_after_breaking_combat(self):
         with patch.object(sys, "path", [str(bench.ROOT/"tools/motion"), *sys.path]):
             import duel
