@@ -4,6 +4,28 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-wave-accum"></a>
+## 31 December 2026 · Wave gain on the integrated High road
+
+Fold8 USB Lab3 High 2040×1540. Private `0138668`, APK SHA-256 `e94fe7a7af29bf56cb6414f01496863d95e12b54173e249a9923e6558a0a90d1`. Runtime diagnostic `0f38d25` on [C](#lab-integrated-road) with its contact training, WVP and mixer. Same Turnip, PS12, R32, Z24, navigation wake, reserve, absolute sleep and profiler. `r4gate57` armed one wave trial. Stock path outside sampled quartets. The alternative keeps eight-sample block and store order, reuses a proven constant gain and retains the original ramp for other rows. A fifth call witnesses gain separately.
+
+* 19,426 groups through call 5,038,412 at 190.109 s. All 77,704 timed calls had 512 × 2 shape. No FPCR change. Fixed gain in 29,743/38,852 audited rows. Across 14,558 mixed quartets the means were 587.52/487.96 ns. B/A 0.831 by totals, 0.8145/0.8163 by order. Median of 24 chronological blocks 0.808, ordered positions 7 and 18 at 0.789/0.841. Identical paths within 2,430 AAAA and 2,438 BBBB quartets gave 1.006/1.011. Timer estimate 63.46 ns. At that call rate the difference scales to **2.64 ms/s** of local elapsed time or 0.088 ms per 30 Hz interval. No measured whole-process, power or fidelity gain.
+* 100 road windows at 39–855 m. 5,099 displays at 30.000 FPS with no replacements or intervals over 49.9 ms, max 33.334 ms. GPU 7.347 million cycles, process/Render 47.35/9.94 ms per display. All 122 DMA reports had depth 7–10, startup underruns 7→7, no new ordering errors, deadlocks or AL errors. This build lacks [separate stale and refill counters](#lab-dma-observed). SKIN 31.6→38.4 °C peak, status 0. Both guards, clean F10 and guest exit, settings, slot set, prior profiles and reference 150 verified.
+* Host ARM64 replay matched in 3,341 cases under two modes. Preserve row dependencies on overlapping inputs. Only the standalone change `5df62a6` merits the next integrated comparison with fresh DMA checks. Keep this instrumented APK out of timing baselines. Revert that one change for the stock loop.
+
+<a id="r4-foot-two"></a>
+## 31 December 2026 · Cold walk from the second mission save on Mac
+
+Core used an isolated copy of the [verified new slot](#lab-return-west) from Lab3 only. Discarded the first read after a release check failed. A fresh guarded read passed all checks with the original settings, saves and reference 150 unchanged. Three exclusive cold Mac Visual sessions with Scenarios helper `88c53fa`, separate copies, physical input off, no actor task or teleport. The route follows the live pose and camera with the ordinary left stick through nine waypoints.
+
+| Input | Guest time | Path | Outside | Guest P1 reads | Active packets seen |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Neutral | 44.984 s | 0.017 m drift | Timeout | 5,404 | 0 |
+| Walk | 21.566 s | 33.623 m | 13.765 m | 2,564 | 285/285 |
+| Repeat | 22.880 s | 34.483 m | 13.723 m | 2,748 | 292/292 |
+
+Both walks descended about 4.12 m and stopped within 0.29/0.11 m of the target. All 124/120 sampled guest reads in the final second were neutral. Counters remained two passed and zero failed, slot bytes unchanged. Restored all six bench sources and the stock binary. This establishes repeatable control in these Mac scenes only. For Android require a cold neutral control and a walk on the same slot with verified guest input and unchanged progress.
+
 <a id="lab-shadow-counters"></a>
 ## 30–31 December 2026 · Long shadow switches resolve the counter windows
 
