@@ -123,6 +123,16 @@ enum gta4_lab_motion {
 uint64_t gta4_input_p1_serial(void);
 int gta4_input_lab_p1_connected(uint64_t expected, int connected);
 int gta4_input_lab_p1(uint64_t expected, enum gta4_lab_motion motion);
+#if defined(GTA4_LAB_WALK) && GTA4_LAB_WALK
+#define GTA4_WALK_P1
+void gta4_walk_reset(void);
+void gta4_walk_close(void);
+const char *gta4_walk_error(void);
+int gta4_walk_before_ce(const gta4_xinput_state_t *p);
+void gta4_walk_after_ce(void);
+const char *gta4_walk_publish(uint64_t stamp, uint64_t expected, const gta4_xinput_state_t *pad,
+                              float x, float y, int finish, unsigned *reads);
+#endif
 #endif
 void gta4_input_set_pad_connected(int pad_idx, int connected);
 void gta4_input_clear_injected(void);

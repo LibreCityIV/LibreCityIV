@@ -46,9 +46,11 @@ def bindings(chunks, work):
     (work / "story_generated.h").write_text("\n".join(bodies[v] for v in order))
 
 
-def simulate(work, chunks=None):
+def simulate(work, chunks=None, *, walk=False):
     flags = ["-O1", "-DGTA4_FOLD8_CE", "-fsanitize=address,undefined",
              "-fno-sanitize-recover=all", "-fvisibility=hidden"]
+    if walk:
+        flags.append("-DGTA4_LAB_WALK=1")
     if chunks:
         bindings(chunks, work)
         flags += ["-DPROBE_STORY", "-I", work]
@@ -63,6 +65,10 @@ def simulate(work, chunks=None):
 
 @unittest.skipUnless(shutil.which("xcrun"), "Apple Clang and ASan required")
 class LabStory(unittest.TestCase):
+    def test_walk(self):
+        with tempfile.TemporaryDirectory(prefix="lab-walk-") as tmp:
+            simulate(Path(tmp), walk=True)
+
     def test_entrance(self):
         with tempfile.TemporaryDirectory(prefix="lab-story-") as tmp:
             simulate(Path(tmp))

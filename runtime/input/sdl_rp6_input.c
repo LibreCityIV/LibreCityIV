@@ -454,6 +454,9 @@ void gta4_input_set_pad_connected(int pad_idx, int connected) {
 }
 
 #if defined(GTA4_FOLD8_CE) && defined(__ANDROID__)
+#ifdef GTA4_WALK_P1
+#include "fold8_walk_input.h"
+#endif
 static uint64_t lab_serial;
 static enum gta4_lab_motion lab_motion;
 
@@ -496,6 +499,12 @@ int gta4_input_lab_p1(uint64_t expected, enum gta4_lab_motion motion) {
 void gta4_input_clear_injected(void) {
     uint32_t ts = edge_now_ms();
     pthread_mutex_lock(&g_inj_lock);
+#ifdef GTA4_WALK_P1
+    if (walk_p1.active) {
+        walk_p1.error="walk-focus";
+        walk_drop_locked();
+    }
+#endif
     for (uint32_t k = 1u; k < 256u; ++k) {
         if (g_inj_keys[k]) edge_fifo_push(&g_kb_fifo, k, 0x00u, ts);
     }
@@ -2395,6 +2404,15 @@ static void read_raw_pad_inputs(int pad_idx, int16_t *lx, int16_t *ly,
     int conn = 0;
     if (pad_idx >= 0 && pad_idx < GTA4_INPUT_MAX_PADS) {
         pthread_mutex_lock(&g_inj_lock);
+#ifdef GTA4_WALK_P1
+        /* Only XInput carries a packet and has a guarded CE delivery.
+         * DirectInput must see the real axes and leave that snapshot alone. */
+        if (!pad_idx && out_packet) {
+            walk_snapshot=0;
+            if (walk_p1.active && walk_live_locked(gta4_monotonic_ms()))
+                walk_snapshot=walk_p1.serial;
+        }
+#endif
         if (out_packet) *out_packet = (uint32_t)g_xinput_packet_seq[pad_idx];
         const gta4_inj_pad_t *ip = &g_inj_pads[pad_idx];
         if (ip->connected) {
@@ -2410,6 +2428,12 @@ static void read_raw_pad_inputs(int pad_idx, int16_t *lx, int16_t *ly,
             if (ip->axis_active[5]) *rt = ip->axes[5];
             if (ip->pov_active)     *pov = ip->pov;
 #if defined(GTA4_FOLD8_CE)
+#ifdef GTA4_WALK_P1
+            if (!pad_idx && out_packet && walk_snapshot) {
+                *lx=walk_p1.lx;
+                *ly=walk_p1.ly;
+            }
+#endif
             if (!pad_idx && lab_motion && lab_serial == g_xinput_packet_seq[0]) {
                 *lx = lab_motion == GTA4_LAB_REVERSE_LEFT || lab_motion == GTA4_LAB_COAST_LEFT ? -32767 : 0;
                 *lt = lab_motion == GTA4_LAB_REVERSE_LEFT || lab_motion == GTA4_LAB_REVERSE ? 32767 : 0;

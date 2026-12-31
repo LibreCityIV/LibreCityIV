@@ -90,6 +90,9 @@ static uint32_t        g_msg_cnt  = 0u;
 static int g_close_pending = 0;
 
 void gta4_user32_request_close(void) {
+#ifdef GTA4_WALK_P1
+    gta4_walk_close();
+#endif
     pthread_mutex_lock(&g_msg_lock);
     g_close_pending = 1;
     pthread_mutex_unlock(&g_msg_lock);

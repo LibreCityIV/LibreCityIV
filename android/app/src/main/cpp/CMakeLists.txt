@@ -200,6 +200,10 @@ if(GTA4_LINK_RUNTIME)
     gta4_runtime_sources(GTA4_RUNTIME_SOURCES "${GTA4_ENABLE_DXVK_NATIVE}")
     add_library(gta4_runtime STATIC ${GTA4_RUNTIME_SOURCES})
     target_compile_definitions(gta4_runtime PRIVATE GTA4_FOLD8_CE=1)
+    # Isolated CE walk trial. Activation also requires the exact Lab3 marker.
+    if(GTA4_FOLD8_CE)
+        target_compile_definitions(gta4_runtime PRIVATE "$<$<COMPILE_LANGUAGE:C>:GTA4_LAB_WALK=1>")
+    endif()
 
     if(GTA4_ENABLE_ZLIB_NG)
         target_include_directories(gta4_runtime BEFORE PUBLIC "${GTA4_ZLIB_NG_DIR}/include")
