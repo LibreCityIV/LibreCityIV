@@ -371,6 +371,9 @@ public:
         const auto removed = fold8_box_removed_v1() - beforeCS;
 #ifdef GTA4_FOLD_BOX_GEN
         reportGenerations(frame,pass);
+        __android_log_print(ANDROID_LOG_INFO, "FoldBoxMaps",
+            "frame=%u pass=%u rVar=%u zVar=%u invalidA=%u invalidB=%u rA=%u rB=%u zA=%u zB=%u",
+            frame,pass,unsigned(r.varied),unsigned(z.varied),r.invalidA,r.invalidB,r.a,r.b,z.a,z.b);
 #endif
         const bool match = same &&
 #ifdef GTA4_FOLD_BOX_GEN
