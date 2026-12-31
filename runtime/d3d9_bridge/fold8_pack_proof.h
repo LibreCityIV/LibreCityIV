@@ -10,6 +10,11 @@
 extern "C" __attribute__((weak)) HRESULT fold8_box_v1(IDirect3DDevice9*, UINT, UINT,
     IDirect3DQuery9*, UINT, fold_batch::box::Counts*);
 extern "C" __attribute__((weak)) uint64_t fold8_box_removed_v1();
+#ifdef GTA4_FOLD_BOX_GEN
+#include "fold8_shadow_gen.h"
+extern "C" __attribute__((weak)) HRESULT fold8_box_gen_v1(IDirect3DDevice9*, UINT, UINT,
+    fold_batch::box::Counts*, fold_batch::box::Audit*);
+#endif
 #endif
 #ifdef GTA4_FOLD_SPAN_PROOF
 #include "fold8_shadow_span.h"
@@ -41,6 +46,32 @@ class PackProof {
     bool convert = false;
 #ifdef GTA4_FOLD_BOX
     box::Counts boxes;
+#ifdef GTA4_FOLD_BOX_GEN
+    box::Audit generations;
+    void reportGenerations(UINT frame, UINT pass) const {
+        const auto &a = generations;
+        const auto &b = a.prior;
+        UINT bins = 0;
+        for (UINT i=0; i<box::reasons; ++i) for (UINT j=0; j<box::reasons; ++j) {
+            const auto &p = a.miss[i][j], &q = a.denied[i][j];
+            if (!p.n && !q.n) continue;
+            ++bins;
+            __android_log_print(ANDROID_LOG_INFO, "FoldBoxWhy",
+                "frame=%u pass=%u ib=%u vb=%u old=%u oldT=%u now=%u nowT=%u",
+                frame,pass,i,j,p.n,p.t,q.n,q.t);
+        }
+        for (UINT k=1; k<=3; ++k)
+            __android_log_print(ANDROID_LOG_INFO, "FoldBoxGain",
+                "frame=%u pass=%u mask=%u ready=%u readyT=%u out=%u outT=%u",
+                frame,pass,k,a.gain[k].n,a.gain[k].t,a.removed[k].n,a.removed[k].t);
+        __android_log_print(ANDROID_LOG_INFO, "FoldBoxGen",
+            "frame=%u pass=%u layoutT=%u oldReady=%u oldReadyT=%u oldOut=%u oldOutT=%u"
+            " oldBytes=%u oldCold=%u oldCap=%u small=%u smallT=%u smallOut=%u smallOutT=%u"
+            " bins=%u mismatch=%u valid=%u",
+            frame,pass,a.layout.t,b.ready,b.triangles,b.outside,b.culled,b.scanned,b.cold,b.capped,
+            a.small.n,a.small.t,a.smallOut.n,a.smallOut.t,bins,a.mismatch,UINT(a.valid(boxes)));
+    }
+#endif
     uint64_t beforeCS = 0;
     UINT frameChanges = 0;
 #endif
@@ -144,7 +175,11 @@ class PackProof {
             }
             const auto hr = !q.indexed ? d->DrawPrimitive(q.type, q.start, q.count) :
                 q.type == D3DPT_TRIANGLELIST && !q.base && !q.min && !q.start && q.vertices && q.count ?
+#ifdef GTA4_FOLD_BOX_GEN
+                fold8_box_gen_v1(d,q.vertices,q.count,&boxes,&generations) :
+#else
                 fold8_box_v1(d,q.vertices,q.count,nullptr,1,&boxes) :
+#endif
                 d->DrawIndexedPrimitive(q.type,q.base,q.min,q.vertices,q.start,q.count);
 #elif defined(GTA4_FOLD_SPAN_PROOF)
             const auto part = spanFor(d,q);
@@ -265,10 +300,16 @@ public:
     }
 
     bool begin(IDirect3DDevice9 *d) {
+#if defined(GTA4_FOLD_BOX) && defined(GTA4_FOLD_BOX_GEN)
+        if (!fold8_box_gen_v1) return false;
+#endif
         pair.dev.p = d;
         d->AddRef();
 #ifdef GTA4_FOLD_BOX
         boxes = {};
+#ifdef GTA4_FOLD_BOX_GEN
+        generations = {};
+#endif
         beforeCS = fold8_box_removed_v1();
 #elif defined(GTA4_FOLD_SPAN_PROOF)
         work = {};
@@ -328,7 +369,14 @@ public:
         const bool same = read && r.varied && z.varied && !r.diff && !r.invalidA && !r.invalidB &&
                           !z.diff && !z.stencilDiff && !diff && (pass != 4 || varied == 15);
         const auto removed = fold8_box_removed_v1() - beforeCS;
-        const bool match = same && !boxes.capped && removed == boxes.sentEmpty && boxes.sentEmpty == boxes.outside &&
+#ifdef GTA4_FOLD_BOX_GEN
+        reportGenerations(frame,pass);
+#endif
+        const bool match = same &&
+#ifdef GTA4_FOLD_BOX_GEN
+                           generations.valid(boxes) &&
+#endif
+                           !boxes.capped && removed == boxes.sentEmpty && boxes.sentEmpty == boxes.outside &&
                            (pass != 4 || frameChanges);
         __android_log_print(ANDROID_LOG_INFO, "FoldBoxProof",
             "frame=%u pass=%u indexed=%u program=%u layout=%u ready=%u skipped=%u cs=%llu"

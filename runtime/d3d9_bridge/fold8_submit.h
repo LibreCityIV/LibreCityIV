@@ -4,6 +4,7 @@
 #if defined(__ANDROID__) && defined(GTA4_FOLD_ALPHA)
 #define GTA4_FOLD_PACK_PROOF 1
 #define GTA4_FOLD_BOX 1
+#define GTA4_FOLD_BOX_GEN 1
 #include "fold8_pack_proof.h"
 #include "fold8_pace.h"
 #include "fold8_shadow_meter.h"

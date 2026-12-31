@@ -65,13 +65,14 @@ elif (( game )); then
     python3 -B "$here/gpu_shader_post.py" --dxvk "$out/dxvk" --game
     # This isolated Lab3 experiment pairs the bridge and DXVK at build time.
     (cd "$repo" && shasum -a 256 -c - <<'BOX_INPUTS'
-1aba95778fdeaf026cf37b759a82cd01a6c54dbe4c2c4bf7691f7f49f37cb240  fold8/checks/shadow_box_patch.py
-a20d0a0d5b9832eb7a7ed244ad59b1594cc6641b19a974b0867ae36c2698714c  fold8/checks/shadow_box.inc
+4b53169f4844385d1e11c774419a712ede9e726a34e90e12341d9afabc91b568  fold8/checks/shadow_box_patch.py
+dfd9ad7f778e5b687fba8a5daad3a362b58af55c5b566076c884cd83547adaaa  fold8/checks/shadow_box.inc
 363b4276b7ac3128ae115edc3706146ea0723c8aa1132146c2af9241189fe80e  runtime/d3d9_bridge/fold8_shadow_box.h
 d80456858dbe3106a58007fb168d656516ba025c61f7e44a734862156b340214  runtime/d3d9_bridge/fold8_shadow_span.h
+cfa6d114c0799ea6b2fa4125f866b72f8e7277249312233341125d0354ace69b  runtime/d3d9_bridge/fold8_shadow_gen.h
 BOX_INPUTS
     )
-    python3 -B "$here/shadow_box_patch.py" --dxvk "$out/dxvk"
+    python3 -B "$here/shadow_box_patch.py" --dxvk "$out/dxvk" --generations
 fi
 cd "$out"
 meson setup "$out/build" "$out/dxvk" --wrap-mode=nodownload \

@@ -1,5 +1,8 @@
 // Exercise the actual DXVK selector with no game data, device or SDK.
 #include "../../runtime/d3d9_bridge/fold8_shadow_box.h"
+#ifdef FOLD_BOX_GEN_DRIVER
+#include "../../runtime/d3d9_bridge/fold8_shadow_gen.h"
+#endif
 #include <atomic>
 #include <cassert>
 #include <cstdio>
@@ -13,6 +16,9 @@ enum { D3DRS_CLIPPLANEENABLE, D3DRS_CLIPPING, D3DRS_STENCILENABLE, D3DRS_FILLMOD
 enum class D3D9Format { INDEX16, INDEX32 };
 struct D3D9CommonBuffer {
     Cache fold8Box;
+#ifdef FOLD_BOX_GEN_DRIVER
+    Generation fold8Gen;
+#endif
     U Size = 0, maps = 0;
     D3D9Format Format = D3D9Format::INDEX16;
     const void* data = nullptr;
@@ -73,6 +79,9 @@ struct Fixture {
     float vertices[4][9]{{2,0,0},{2,1,0},{2,0,1},{0,0,0}};
     uint16_t indices[6]{0,1,2,1,2,3};
     Counts cts;
+#ifdef FOLD_BOX_GEN_DRIVER
+    Audit *boxAudit=nullptr;
+#endif
     Fixture() {
         for (U j=0;j<4;++j) c.fConsts[j][j]=c.fConsts[j+60][j]=1;
         vb.upload(vertices,sizeof vertices);
