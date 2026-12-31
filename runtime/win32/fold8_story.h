@@ -131,6 +131,11 @@ static int fold_story_marker(int dir, const char *bytes) {
         __android_log_print(ANDROID_LOG_INFO,"FoldDrive","line2 request accepted");
     if (mode == STORY_SELF)
         __android_log_print(ANDROID_LOG_INFO,"FoldDrive","self2 request accepted");
+#ifdef GTA4_WALK_P1
+    if (mode == STORY_FOOT || mode == STORY_WALK || mode == STORY_IDLE)
+        __android_log_print(ANDROID_LOG_INFO,"FoldDrive","%s request accepted",
+                            mode == STORY_WALK ? "walk2" : mode == STORY_IDLE ? "idle2" : "foot2");
+#endif
 #endif
     return mode;
 }
