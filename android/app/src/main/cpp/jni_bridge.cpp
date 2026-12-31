@@ -39,6 +39,9 @@
 
 #ifdef GTA4_LINK_RUNTIME
 #include "guest_runtime.h"
+#ifdef GTA4_BUILDER_MODS
+extern "C" int gta4_win32_start_modpack(const char *dir, int required);
+#endif
 #include "iv_slot.h"
 #include "audio_backend.h"
 #include "fold8_host.h"
@@ -1385,6 +1388,12 @@ Java_com_gta4recomp_MainActivity_nativeStartGame(
             gta4_win32_set_save_override_dir(save_dir.c_str());
             gta4_win32_set_app_paused(g_app_paused.load());
             gta4_win32_set_game_dir(game_dir.c_str());
+#ifdef GTA4_BUILDER_MODS
+            if (episode == 0) {
+                const auto mods = JoinPath(internal_dir, "builder-mods/current");
+                if (!DirExists(mods) || gta4_win32_start_modpack(mods.c_str(), 1) != 0) return false;
+            }
+#endif
             gta4_win32_set_writable_base_dir(writable_dir.c_str());
             gta4_win32_set_docs_dir(docs_dir.c_str());
             gta4_win32_set_exe_path("C:\\GTAIV\\GTAIV.exe");

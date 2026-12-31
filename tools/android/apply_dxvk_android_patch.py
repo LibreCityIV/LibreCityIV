@@ -372,7 +372,7 @@ def patch_android_reserve(src: Path) -> None:
 #include <unistd.h>"""),
         before("    // Only enable FSE", """    // JNI sets this private directory only for the base game.
     const auto dir = env::getEnvVar("GTA4_FOLD_FILES");
-    constexpr std::string_view lab = "/com.gta4recomp.fold8.lab3/files";
+    constexpr std::string_view lab = "/com.gta4recomp.fold8.play/files";
     struct stat st = {};
     m_foldReserveEnabled = dir.size() >= lab.size() && dir.compare(dir.size() - lab.size(), lab.size(), lab) == 0
       && env::getEnvVar("GTA4_FOLD8_TURNIP") == "1"

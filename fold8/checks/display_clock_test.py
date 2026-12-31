@@ -409,7 +409,7 @@ int main() {
   return m_foldReserveEnabled;
 }
 """)
-            lab = root / "com.gta4recomp.fold8.lab3/files"
+            lab = root / "com.gta4recomp.fold8.play/files"
             lab.mkdir(parents=True)
             flag = lab / "fold-reserve"
             other = root / "fold-reserve"
@@ -427,6 +427,10 @@ int main() {
             self.assertEqual(enabled(), 0)
             flag.write_bytes(b"")
             self.assertEqual((enabled(root), enabled(turnip="0"), enabled(sleep=""), enabled()), (0, 0, 0, 1))
+            old = root / "com.gta4recomp.fold8.lab3/files"
+            old.mkdir(parents=True)
+            (old / "fold-reserve").touch()
+            self.assertEqual(enabled(old), 0)
             os.link(flag, lab / "link")
             self.assertEqual(enabled(), 0)
 

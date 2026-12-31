@@ -207,7 +207,7 @@ int main() {
   fold8_post_init_v1(gta4_sha256_matches);
   attempt(0);
 #ifdef FOLD8_POST_GAME
-  setenv("GTA4_FOLD_FILES","./com.gta4recomp.fold8.lab3/files",1);
+  setenv("GTA4_FOLD_FILES","./com.gta4recomp.fold8.play/files",1);
   setenv("GTA4_FOLD8_TURNIP","1",1);
 #else
   setenv("FOLD8_SHADER_USE","1",1);
@@ -225,7 +225,7 @@ int main() {
   attempt(0);
 }
 """
-            lab = root/'com.gta4recomp.fold8.lab3/files'
+            lab = root/'com.gta4recomp.fold8.play/files'
             lab.mkdir(parents=True)
             (lab/'fold-ps12').touch()
             shim = post.HERE.parents[1]/'runtime/win32/crypt_wintrust_ws2_shim.c'
@@ -345,7 +345,7 @@ int main() {
                 subprocess.run(["c++", "-std=c++17", "-pthread", "-I", root, root/"post.cpp",
                                 "-o", root/name], check=True)
                 subprocess.run([root/name], env={}, check=True)
-            lab = root/"com.gta4recomp.fold8.lab3/files"
+            lab = root/"com.gta4recomp.fold8.play/files"
             lab.mkdir(parents=True)
             marker = lab/"fold-ps12"
 
@@ -374,6 +374,11 @@ int main() {
             run(root)
             run(turnip="0")
             run(active=True)
+            old = root/"com.gta4recomp.fold8.lab3/files"
+            old.mkdir(parents=True)
+            for name in ("fold-ps12", "fold-r32", "fold-z24"):
+                (old/name).touch()
+            run(old)
             fill = lab/"fold-r32"
             fill.write_bytes(b"1")
             run(active=True)

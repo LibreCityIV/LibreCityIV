@@ -7,6 +7,7 @@ import java.security.MessageDigest
 /** Stage 1's CE fingerprint, checked on every launch before handing the same bytes to JNI. */
 internal object Fold8Ce {
     const val PACKAGE = "com.gta4recomp.fold8"
+    const val PLAY_PACKAGE = "$PACKAGE.play"
     const val LAB_PACKAGE = "$PACKAGE.lab3"
     const val TAG = "GTA4Fold8"
     const val PROFILE = "gta4_docs/Rockstar Games/GTA IV/Profiles/F0000001"

@@ -302,8 +302,10 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        check(packageName == Fold8Ce.PACKAGE || packageName == Fold8Ce.LAB_PACKAGE)
-        if (packageName == Fold8Ce.LAB_PACKAGE) LabMonitor.arm(applicationContext)
+        val play = packageName == Fold8Ce.PLAY_PACKAGE
+        check(play || packageName == Fold8Ce.PACKAGE || packageName == Fold8Ce.LAB_PACKAGE)
+        val testing = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        if (packageName == Fold8Ce.LAB_PACKAGE || (play && testing)) LabMonitor.arm(applicationContext)
         nativeAttachActivity()
         currentGameDir = detectDefaultByogDir()
         buildHandheldUi()
@@ -865,8 +867,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
     private fun sampleMicroHud() {
         // -1/-1 updates only the current. Voltage and charge state
         // come from the last ACTION_BATTERY_CHANGED broadcast.
+        sampleFoldHost() // Also maintains 60 Hz surface pacing when the HUD is hidden.
+        if (packageName == Fold8Ce.PLAY_PACKAGE && microHudSpinner.selectedItemPosition == 0) return
         nativeUpdateBatteryTelemetry(-1, batteryCurrentUa(), -1)
-        sampleFoldHost()
         if (::microHudView.isInitialized && microHudView.visibility == View.VISIBLE) {
             val cols = nativeGetMicroHudStats().split('\t')
             val fps = cols.getOrNull(0) ?: "0.0"
@@ -1021,13 +1024,14 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.4f)
             isFillViewport = true
         }
+        val standaloneIv = packageName == Fold8Ce.PLAY_PACKAGE
         val form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, 0, dp(12), dp(12))
         }
 
         form.addView(TextView(this).apply {
-            text = "LibreCity IV · Complete Edition"
+            text = if (standaloneIv) "LibreCity IV · Vanilla+" else "LibreCity IV · Complete Edition"
             setTextColor(Color.WHITE)
             textSize = 18f
             typeface = Typeface.DEFAULT_BOLD
@@ -1049,7 +1053,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
         form.addView(statusText)
 
         // --- 1. Trilogy Episode Selector Cards ---
-        form.addView(makeSectionHeader("1. Episode Selector (GTA IV / TLAD / TBoGT)"))
+        form.addView(makeSectionHeader(if (standaloneIv) "1. Grand Theft Auto IV · High" else "1. Episode Selector (GTA IV / TLAD / TBoGT)"))
         val epRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(2), 0, dp(6))
@@ -1085,7 +1089,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
                 if (idx < 2) marginEnd = dp(6)
             })
         }
-        form.addView(epRow)
+        if (!standaloneIv) form.addView(epRow)
         refreshEpisodeCardStyles()
 
         form.addView(makeSectionHeader("2. 2040 × 1540 · 30 FPS · Mesa Turnip 27"))
@@ -1271,7 +1275,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, InputManager.InputDevic
     }
 
     private fun selectEpisode(idx: Int) {
-        selectedEpisode = idx.coerceIn(0, 2)
+        selectedEpisode = if (packageName == Fold8Ce.PLAY_PACKAGE) 0 else idx.coerceIn(0, 2)
         refreshEpisodeCardStyles()
         refreshEngineChecks()
         if (::byogHealthText.isInitialized && !gameRunning) runAssetVerification()

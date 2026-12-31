@@ -577,14 +577,28 @@ extern "C" void gta4_native_lut_lerp4(CPU *c) {
         const float step4 = 4.0f * step;
         int32_t idx_out = 0;
         do {
+            // Only the positions are independent. An output store may change
+            // the next lane's input, even within this group of four.
+#if defined(__aarch64__)
+            const float32x4_t p = vld1q_f32(pos);
+            const int32x4_t ip = vcvtq_s32_f32(p);
+            const float32x4_t frac = p - vcvtq_f32_s32(ip);
+            const uint16x4_t index = vmovn_u32(vreinterpretq_u32_s32(ip));
+            vst1q_f32(pos, p + step4);
+#else
+            float frac[4];
+            uint16_t index[4];
             for (int k = 0; k < 4; ++k) {
-                int32_t ipos = static_cast<int32_t>(pos[k]);
-                uint16_t idx = static_cast<uint16_t>(static_cast<int16_t>(ipos));
-                float frac   = pos[k] - static_cast<float>(ipos);
-                float v0     = lut[idx];
-                float v1     = lut[static_cast<uint32_t>(idx) + 1u];
-                out[idx_out + k] = v0 + (v1 - v0) * frac;
+                const int32_t ip = static_cast<int32_t>(pos[k]);
+                frac[k] = pos[k] - static_cast<float>(ip);
+                index[k] = static_cast<uint16_t>(ip);
                 pos[k] += step4;
+            }
+#endif
+            for (int k = 0; k < 4; ++k) {
+                const float v0 = lut[index[k]];
+                const float v1 = lut[index[k] + 1u];
+                out[idx_out + k] = v0 + (v1 - v0) * frac[k];
             }
             idx_out += 4;
         } while (idx_out < count);
@@ -837,22 +851,38 @@ extern "C" void gta4_native_rage_wave_accum(CPU *c) {
         Samples gain = {a, delta + a, delta * k1 + a, delta * k2 + a};
         // CE reads all eight inputs before either half is written. Keep the
         // original row stride for a padded tail and for overlapping buffers.
-        for (size_t j = 0; j < count; j += 8) {
-            Samples input[2], output[2];
-            std::memcpy(input, src + j * 4, sizeof(input));
-            std::memcpy(output, dst + j * 4, sizeof(output));
-            for (size_t i = 0; i < 2; ++i) {
+        const auto accumulate = [&](bool fixed) {
+            for (size_t j = 0; j < count; j += 8) {
+                Samples input[2], output[2];
+                std::memcpy(input, src + j * 4, sizeof(input));
+                std::memcpy(output, dst + j * 4, sizeof(output));
+                for (size_t i = 0; i < 2; ++i) {
 #if defined(GTA4_HAVE_SIMD_VEC)
-                output[i] += input[i] * gain;
-                gain += dv;
+                    output[i] += input[i] * gain;
+                    if (!fixed) gain += dv;
 #else
-                for (size_t lane = 0; lane < 4; ++lane)
-                    output[i][lane] += input[i][lane] * gain[lane];
-                for (float &v : gain) v += dv;
+                    for (size_t lane = 0; lane < 4; ++lane)
+                        output[i][lane] += input[i][lane] * gain[lane];
+                    for (float &v : gain) v += dv;
 #endif
-                std::memcpy(dst + j * 4 + i * sizeof(Samples), output + i, sizeof(Samples));
+                    std::memcpy(dst + j * 4 + i * sizeof(Samples), output + i, sizeof(Samples));
+                }
             }
+        };
+#if defined(GTA4_HAVE_SIMD_VEC)
+        // Adding either zero preserves a normal gain. For zero gains both
+        // signs must match in every rounding mode. Keep subnormals on the ramp.
+        uint32_t step_bits, start_bits;
+        std::memcpy(&step_bits, &dv, sizeof(step_bits));
+        std::memcpy(&start_bits, &a, sizeof(start_bits));
+        const Samples flat = {a, a, a, a};
+        if ((step_bits << 1) == 0 && (step_bits == start_bits || std::isnormal(a)) &&
+            !std::memcmp(&gain, &flat, sizeof(gain))) {
+            accumulate(true);
+            continue;
         }
+#endif
+        accumulate(false);
     }
     c->esp += 4u;
 }
@@ -1015,6 +1045,20 @@ extern "C" void gta4_native_Matrix44_Multiply(CPU *c) {
     c->esp += 12u;
 }
 
+#if defined(__aarch64__)
+#pragma weak gta4_d3d9_try_fast_set_wvp
+extern "C" int gta4_d3d9_try_fast_set_wvp(uint32_t dev_va, const float *src);
+#endif
+
+static inline bool grc_try_set_wvp(uint32_t dev, const float *src) {
+#if defined(__aarch64__)
+    if (gta4_d3d9_try_fast_set_wvp && gta4_d3d9_try_fast_set_wvp(dev, src)) return true;
+#endif
+    return gta4_d3d9_try_fast_set_const_f &&
+           gta4_d3d9_try_fast_set_const_f(0, dev, 0u, src, 16u) &&
+           gta4_d3d9_try_fast_set_const_f(1, dev, 0u, src, 16u);
+}
+
 /* 0x00DC0CD0: __thiscall(ECX=mat_obj) -> ret */
 extern "C" void gta4_native_grc_set_wvp_consts(CPU *c) {
     uint32_t self_va = c->ecx;
@@ -1030,9 +1074,7 @@ extern "C" void gta4_native_grc_set_wvp_consts(CPU *c) {
         uint32_t dev_va = rd32(0x0217D8D8u);
         uint32_t raw_dev = unwrap_immediate_d3d9_dev(dev_va);
         const float *src = static_cast<const float *>(GTA4_PTR(src_va));
-        if (raw_dev && gta4_d3d9_try_fast_set_const_f &&
-            gta4_d3d9_try_fast_set_const_f(0, raw_dev, 0u, src, 16u) &&
-            gta4_d3d9_try_fast_set_const_f(1, raw_dev, 0u, src, 16u)) {
+        if (raw_dev && grc_try_set_wvp(raw_dev, src)) {
             if (raw_dev != dev_va) {
                 std::memcpy(GTA4_PTR(0x02183DE8u), src, 256u);
                 std::memcpy(GTA4_PTR(0x02182DE8u), src, 256u);

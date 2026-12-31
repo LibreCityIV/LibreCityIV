@@ -23,6 +23,7 @@ import pgo
 MAIN = ROOT / "android/app/src/main"
 APP_ID = "com.gta4recomp.fold8"
 LAB_ID = APP_ID + ".lab3"
+PLAY_ID = APP_ID + ".play"
 ACTIVITY = "com.gta4recomp.MainActivity"
 ANDROID = "{http://schemas.android.com/apk/res/android}"
 TURNIP_SHA256 = "bea4a64ad6bfe0ebf1afeb0904ac8eded7b5a146ddf83aad2877330e172eb3f7"
@@ -86,7 +87,7 @@ def toolchain(ndk, sdk, tools, bt):
 
 def navigation_lab(args):
     # The lock and caller addresses belong to the current CE map.
-    return args.lab and not (args.legacy_archive or args.fixture)
+    return (args.lab or bool(getattr(args,"play",None))) and not (args.legacy_archive or args.fixture)
 
 
 def build_inputs(args, ndk, sdk, tools, bt):
@@ -107,6 +108,7 @@ def build_inputs(args, ndk, sdk, tools, bt):
             "archive": archive, "archive_sha256": sha(args.archive) if args.archive else None,
             "mode": args.pgo[0], "training_id": args.pgo[1], "legacy": args.legacy_archive,
             "diagnostic": args.diagnostic, "fixture": args.fixture, "runtime_thinlto": args.thinlto,
+            **({"play": args.play} if getattr(args, "play", None) else {}),
             **({"pass953": True} if args.pass953 else {}),
             **({"entity_links": True} if args.entity_links else {}),
             **({"navigation_lab": True} if navigation_lab(args) else {}),
@@ -169,10 +171,12 @@ def check_link_callers(nm):
                 f"Unverified CE entity-link callers for {key}")
 
 
-def check_iv_hooks(linked, pass953, *, entity_links=False):
+def check_iv_hooks(linked, pass953, *, entity_links=False, play=False):
     # The ordinary Android game must leave the particle, motion and wet
     # lighting callbacks alone. Only the diagnostic build may observe them.
     expected = {"0144F670", "015B5D20", "015DDBC0"}
+    if play:
+        expected.add("01366080")
     if entity_links:
         expected.update(("01484710", "01484820"))
     if pass953:
@@ -249,6 +253,8 @@ def native(args, ndk, tools, build):
         "-DANDROID_ABI=arm64-v8a", "-DANDROID_PLATFORM=android-29", "-DANDROID_STL=c++_shared",
         "-DCMAKE_BUILD_TYPE=Release", "-DGTA4_LINK_RUNTIME=ON",
         f"-DGTA4_ENABLE_THINLTO={'ON' if args.thinlto else 'OFF'}",
+        "-DGTA4_PLAY_CHECK=" + ("ON" if args.play == "check" else "OFF"),
+        "-DGTA4_PLAY=" + ("ON" if args.play else "OFF"),
         "-DGTA4_IV_WEATHER=" + ("OFF" if args.fixture else "ON"),
         "-DGTA4_IV_ENTITY_LINKS=" + ("ON" if args.entity_links else "OFF"),
         "-DGTA4_CE_NAV_WAKE=" + ("ON" if navigation_lab(args) else "OFF"),
@@ -270,7 +276,7 @@ def native(args, ndk, tools, build):
                                            text=True).splitlines()
         linked = nm("--defined-only")
         check_linked_game(symbols, linked, nm("-D", "--undefined-only"))
-        check_iv_hooks(linked, args.pass953, entity_links=args.entity_links)
+        check_iv_hooks(linked, args.pass953, entity_links=args.entity_links, play=bool(args.play))
     hooks = build / "libadrenotools/src/hook"
     libs = [build / "libgta4recomp.so"]
     # Package the dependencies actually given to CMake. Check its staging
@@ -322,6 +328,8 @@ def frontend(args, tmp, sdk, bt):
     app = root.find("application")
     app.attrib.pop(ANDROID + "requestLegacyExternalStorage", None)
     label = "LibreCity IV · USB Test 3" if args.lab else "LibreCity IV"
+    if args.play:
+        label = "LibreCity IV · Vanilla+" if args.play == "release" else "LibreCity IV · Play check"
     app.set(ANDROID + "label", "Fold8 · Link test" if args.fixture else label)
     if args.fixture:
         app.set(ANDROID + "testOnly", "true")
@@ -330,14 +338,15 @@ def frontend(args, tmp, sdk, bt):
 
     run(bt / "aapt2", "compile", "--dir", MAIN / "res", "-o", tmp / "res.zip")
     run(bt / "aapt2", "link", "-I", framework, "--manifest", tmp / "AndroidManifest.xml",
-        "--min-sdk-version", "29", "--target-sdk-version", "34", "--debug-mode",
-        "--version-code", "1", "--version-name", "fixture" if args.fixture else "ce-debug",
+        "--min-sdk-version", "29", "--target-sdk-version", "34", *([] if args.play == "release" else ["--debug-mode"]),
+        "--version-code", "2" if args.play == "release" else "1",
+        "--version-name", "Vanilla+ R4" if args.play == "release" else ("fixture" if args.fixture else "ce-debug"),
         "-o", tmp / "base.apk", tmp / "res.zip")
     sources = sorted((MAIN / "java").rglob("*.kt"))
     inputs = [HERE / "apk.py", HERE / "apk_jars.txt", framework, bt / "lib/d8.jar",
                Path(os.environ["JAVA_HOME"]) / "release", *sources]
     def dex_key():
-        return native_inputs.digest([(f.name, sha(f)) for f in inputs])
+        return native_inputs.digest([args.play, [(f.name, sha(f)) for f in inputs]])
     key = dex_key()
     cache = args.out / ("dex-" + key)
     if cache.exists():
@@ -353,7 +362,7 @@ def frontend(args, tmp, sdk, bt):
         "-no-stdlib", "-no-reflect", "-jvm-target", "17", "-classpath", f"{framework}:{stdlib}",
         "-d", classes, *sources)
     check_jni(classes)
-    run(bt / "d8", "--debug", "--min-api", "29", "--lib", framework, "--output", stage,
+    run(bt / "d8", "--release" if args.play == "release" else "--debug", "--min-api", "29", "--lib", framework, "--output", stage,
         *sorted(classes.rglob("*.class")), stdlib)
     require(list(stage.glob("*.dex")) == [stage / "classes.dex"], "Expected one classes.dex")
     require(key == dex_key(), "Kotlin inputs changed during compilation")
@@ -414,18 +423,27 @@ def package(args, libs, dex, tmp, tools, bt):
             with stripped.open("rb") as src, z.open(entry, "w") as dst:
                 shutil.copyfileobj(src, dst)
     run(bt / "zipalign", "4", tmp / "base.apk", tmp / "aligned.apk")
-    key = args.out / "fold8-debug.p12"
-    if not key.exists():
-        run("keytool", "-genkeypair", "-keystore", key, "-storepass", "android", "-alias", "fold8debug",
-            "-keyalg", "RSA", "-keysize", "2048", "-validity", "10000", "-dname", "CN=Fold8 Debug")
     apk = tmp / "signed.apk"
-    run(bt / "apksigner", "sign", "--ks", key, "--ks-key-alias", "fold8debug",
-        "--ks-pass", "pass:android", "--v4-signing-enabled", "false", "--out", apk, tmp / "aligned.apk")
+    if args.play:
+        key = args.out / "play.p12"
+        require(key.is_file() and not key.is_symlink() and "IV_PLAY_SIGN" in os.environ,
+                "Missing local Play signer")
+        run(bt / "apksigner", "sign", "--ks", key, "--ks-key-alias", "ivplay",
+            "--ks-pass", "env:IV_PLAY_SIGN", "--v4-signing-enabled", "false", "--out", apk, tmp / "aligned.apk")
+    else:
+        key = args.out / "fold8-debug.p12"
+        if not key.exists():
+            run("keytool", "-genkeypair", "-keystore", key, "-storepass", "android", "-alias", "fold8debug",
+                "-keyalg", "RSA", "-keysize", "2048", "-validity", "10000", "-dname", "CN=Fold8 Debug")
+        run(bt / "apksigner", "sign", "--ks", key, "--ks-key-alias", "fold8debug",
+            "--ks-pass", "pass:android", "--v4-signing-enabled", "false", "--out", apk, tmp / "aligned.apk")
     verify = run(bt / "apksigner", "verify", "--verbose", "--print-certs", apk)
     certs = re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F]{64})$", verify, re.M)
     require(len(certs) == 1, "Expected one APK signing certificate")
     run(bt / "zipalign", "-c", "4", apk)
     badge = run(bt / "aapt2", "dump", "badging", apk)
+    if args.play:
+        require(("application-debuggable" in badge) == (args.play == "check"), "Wrong Play mode")
     require(("testOnly=" in badge) == args.fixture, "Unexpected testOnly flag")
     require(f"package: name='{args.app_id}'" in badge and f"launchable-activity: name='{ACTIVITY}'" in badge,
             "Unexpected Android package or launcher")
@@ -441,7 +459,8 @@ def package(args, libs, dex, tmp, tools, bt):
 def publish(apk, dest, inputs, output, *, app_id=APP_ID):
     # An atomic rename of the APK is the commit point. A failed update always
     # leaves the previous APK's content-addressed record reachable.
-    require(app_id in (APP_ID, LAB_ID) and (app_id == LAB_ID) == dest.stem.endswith("-lab"),
+    require(app_id in (APP_ID, LAB_ID, PLAY_ID) and (app_id == LAB_ID) == dest.stem.endswith("-lab")
+            and (app_id == PLAY_ID) == dest.stem.endswith(("-play-check","-play-release")),
             "Package does not match destination")
     record = {"schema": 1, "package": app_id, "tag": dest.stem, "inputs": inputs, **output}
     path = dest.parent / "records" / output["apk_sha256"] / (native_inputs.digest(record) + ".json")
@@ -476,6 +495,10 @@ def package_tag(args):
     if getattr(args, "lab", False):
         require(not args.fixture, "An empty fixture cannot be a lab build")
         tag += "-lab"
+    if getattr(args, "play", None):
+        require(mode == "USE" and not args.lab and not args.diagnostic and not args.legacy_archive,
+                "Play needs a trained standalone game")
+        tag += "-play-" + args.play
     return tag
 
 
@@ -487,6 +510,7 @@ def main():
     parser.add_argument("--out", type=Path, required=True, help="Private working directory outside the clone")
     parser.add_argument("--deps", type=Path, required=True, help="Directory created by android_deps.sh")
     parser.add_argument("--offline", action="store_true", help="Require cached compiler jars")
+    parser.add_argument("--play", choices=("check", "release"), help="Isolated Vanilla+ IV")
     parser.add_argument("--lab", action="store_true", help="Separate offline package and storage for device trials")
     parser.add_argument("--entity-links", action="store_true", help="Test recursive CE drawable cleanup in Lab")
     parser.add_argument("--legacy-archive", action="store_true", help="Separate control APK with a pre-manifest archive")
@@ -497,7 +521,7 @@ def main():
     parser.add_argument("--turnip", type=Path, default=os.getenv("FOLD8_TURNIP_SO"),
                         help="Turnip v27.0.0-20261222-A8xx library (or FOLD8_TURNIP_SO)")
     args = parser.parse_args()
-    args.app_id = LAB_ID if args.lab else APP_ID
+    args.app_id = PLAY_ID if args.play else (LAB_ID if args.lab else APP_ID)
     args.diagnostic |= args.dxvk_variant != "game" or args.pass953
     args.out, args.deps = args.out.resolve(), args.deps.resolve()
     require(not args.out.is_relative_to(ROOT), "Keep the APK and signing key outside the clone")

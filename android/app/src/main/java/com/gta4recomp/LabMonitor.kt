@@ -12,7 +12,9 @@ internal object LabMonitor {
     private var started = false
 
     @Synchronized fun arm(context: Context) {
-        check(context.packageName == "com.gta4recomp.fold8.lab3")
+        check(context.packageName == Fold8Ce.LAB_PACKAGE ||
+              (context.packageName == Fold8Ce.PLAY_PACKAGE &&
+               (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0))
         if (started) return
         started = true
         val power = context.getSystemService(PowerManager::class.java)
