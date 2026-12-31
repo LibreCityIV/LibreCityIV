@@ -46,6 +46,9 @@ if (boxCounts) {
       auto slice = b->GetMappedSlice();
       return slice ? static_cast<const uint8_t*>(slice->mapPtr()) : nullptr;
     };
+#ifdef FOLD_BOX_GEN_DRIVER
+    if (!boxAudit)
+#endif
     if (!ib->fold8Box.indices(stats,ib->Desc()->Size,PrimitiveCount,NumVertices,[&]{return data(ib);}) ||
         !vb->fold8Box.positions(stats,s.length,NumVertices,[&]{return data(vb);})) return false;
     fold_batch::span::Transform m;
@@ -53,6 +56,10 @@ if (boxCounts) {
     static_assert(sizeof(reg[0]) == 16);
     std::memcpy(m.world,reg,sizeof(m.world));
     std::memcpy(m.light,reg+60,sizeof(m.light));
+#ifdef FOLD_BOX_GEN_DRIVER
+    if (boxAudit)
+      return boxAudit->compare(stats,ib,vb,PrimitiveCount,NumVertices,m,data);
+#endif
     return vb->fold8Box.outside(stats,PrimitiveCount,m);
   };
   if (outside() && boxApply) {

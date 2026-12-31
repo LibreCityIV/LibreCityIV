@@ -89,7 +89,47 @@ def device(s):
     return s
 
 
-def patch(root):
+def generations(change):
+    # Separate entry point. The game's direct DIPs and the clocked v1
+    # export never receive an audit pointer.
+    code = change["d3d9_device.cpp"]
+    key = "  HRESULT D3D9DeviceEx::FoldBoxIndexed("
+    code = once(code, key, """  extern "C" DLLEXPORT HRESULT fold8_box_gen_v1(IDirect3DDevice9* device, UINT v, UINT t,
+        fold_batch::box::Counts* stats, fold_batch::box::Audit* audit) {
+    return static_cast<D3D9DeviceEx*>(device)->FoldBoxIndexed(
+        D3DPT_TRIANGLELIST, 0, 0, v, 0, t, nullptr, true, stats, audit);
+  }
+
+""" + key)
+    code = once(code, "Counts* boxCounts) {", "Counts* boxCounts, fold_batch::box::Audit* boxAudit) {")
+    key = "    const bool boxFirst = "
+    code = once(code, key, """    pResource->fold8Gen.begin(pResource->GetLockCount(), Flags, OffsetToLock, SizeToLock,
+        pResource->Desc()->Size, pResource->Desc()->Usage & D3DUSAGE_DYNAMIC,
+        pResource->NeedsReadback(), pResource->GetMapMode() == D3D9_COMMON_BUFFER_MAP_MODE_BUFFER);
+""" + key)
+    key = "    pResource->fold8Box.written(boxFirst);"
+    code = once(code, key, key + "\n    pResource->fold8Gen.written();")
+    key = "    const auto& boxRange = pResource->DirtyRange();"
+    code = once(code, key, key + """
+    pResource->fold8Gen.unlock(pResource->GetLockCount(), boxRange.min,
+        boxRange.max, pResource->Desc()->Size);""")
+    key = "    pResource->DirtyRange().Clear();"
+    code = once(code, key, """    pResource->fold8Gen.flush(pResource->GetLockCount(), range.min, range.max,
+        pResource->Desc()->Size, pResource->NeedsReadback(),
+        pResource->GetMapMode() == D3D9_COMMON_BUFFER_MAP_MODE_BUFFER);
+""" + key)
+    change["d3d9_device.cpp"] = "#define FOLD_BOX_GEN_DRIVER 1\n" + code
+    change["d3d9_device.h"] = once(change["d3d9_device.h"], "fold_batch::box::Counts*);",
+                                 "fold_batch::box::Counts*, fold_batch::box::Audit* = nullptr);")
+    h = once(change["d3d9_common_buffer.h"], '#include "fold8_shadow_box.h"', '#include "fold8_shadow_gen.h"')
+    h = once(h, "    fold_batch::box::Cache fold8Box;", """    fold_batch::box::Cache fold8Box;
+    fold_batch::box::Generation fold8Gen;""")
+    change["d3d9_common_buffer.h"] = once(h, "if (state) fold8Box.begin();",
+        "if (state) { fold8Box.begin(); fold8Gen.stop(fold_batch::box::Why::Readback); }")
+    change["d3d9.sym"] = once(change["d3d9.sym"], "    fold8_box_v1;", "    fold8_box_v1;\n    fold8_box_gen_v1;")
+
+
+def patch(root, audit=False):
     folder = root / "src/d3d9"
     original = {}
     for name, digest in PINS.items():
@@ -98,7 +138,10 @@ def patch(root):
             raise ValueError(f"expected unmodified 19ed75f + Android + --game in {name}")
         original[name] = data.decode()
     change = {}
-    for name in ("fold8_shadow_box.h", "fold8_shadow_span.h"):
+    headers = ["fold8_shadow_box.h", "fold8_shadow_span.h"]
+    if audit:
+        headers.append("fold8_shadow_gen.h")
+    for name in headers:
         if (folder / name).exists():
             raise ValueError(f"already exists: {name}")
         change[name] = (BRIDGE / name).read_text()
@@ -118,6 +161,8 @@ def patch(root):
     h = once(original["d3d9_common_buffer.h"], key, "    fold_batch::box::Cache fold8Box;\n\n" + key)
     h = once(h, "m_needsReadback = state;", "m_needsReadback = state; if (state) fold8Box.begin();")
     change["d3d9_common_buffer.h"] = once(h, "#pragma once", '#pragma once\n#include "fold8_shadow_box.h"')
+    if audit:
+        generations(change)
     for name, source in change.items():
         (folder / name).write_text(source)
 
@@ -125,4 +170,6 @@ def patch(root):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dxvk", required=True, type=Path)
-    patch(parser.parse_args().dxvk)
+    parser.add_argument("--generations", action="store_true", help="extra entry for isolated boxcheck replicas")
+    args = parser.parse_args()
+    patch(args.dxvk, args.generations)
