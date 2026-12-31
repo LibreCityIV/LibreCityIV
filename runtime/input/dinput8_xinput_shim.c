@@ -814,6 +814,14 @@ static void shim_XInputGetState(CPU *c) {
         return;
     }
 
+#ifdef GTA4_WALK_P1
+    int walk = !user_idx ? gta4_walk_before_ce(&st) : 0;
+    if (walk < 0) {
+        memset(GTA4_PTR(pstate), 0, 16u);
+        GTA4_RET_STDCALL(c, 2, ERROR_DEVICE_NOT_CONNECTED);
+        return;
+    }
+#endif
     wr32(pstate + 0u, st.packet_number);
     wr16(pstate + 4u, st.buttons);
     wr8 (pstate + 6u, st.left_trigger);
@@ -822,6 +830,9 @@ static void shim_XInputGetState(CPU *c) {
     wr16(pstate + 10u, (uint16_t)st.thumb_ly);
     wr16(pstate + 12u, (uint16_t)st.thumb_rx);
     wr16(pstate + 14u, (uint16_t)st.thumb_ry);
+#ifdef GTA4_WALK_P1
+    if (walk) gta4_walk_after_ce();
+#endif
     GTA4_RET_STDCALL(c, 2, ERROR_SUCCESS);
 }
 

@@ -1540,8 +1540,12 @@ static void on_foot(unsigned test, const char *expected) {
     gta4_input_set_pad_connected(0,0);
 }
 
+#ifdef GTA4_WALK_P1
+#include "lab_walk.h"
+#endif
+
 static void reject(void) {
-    const char *markers[]={"call2","back2","dash2","turn2","line2","self2","stop2","west2","foot2"};
+    const char *markers[]={"call2","back2","dash2","turn2","line2","self2","stop2","west2","foot2","walk2","idle2"};
     for (unsigned i=0;i<sizeof(markers)/sizeof(*markers);i++) {
         FILE *f=fopen("fold-drive","w");
         assert(f && fputs(markers[i],f)>=0 && !fclose(f));
@@ -1563,6 +1567,9 @@ int main(void) {
     assert(!mkdir("files",0700) && !chdir("files"));
     char cwd[4096];
     assert(getcwd(cwd,sizeof(cwd)) && !setenv("GTA4_FOLD_FILES",cwd,1));
+#ifndef GTA4_WALK_P1
+    assert(!fold_story_marker(AT_FDCWD,"walk2") && !fold_story_marker(AT_FDCWD,"idle2"));
+#endif
     assert(visitor==original_visit);
     slot4=NULL;fold_chase_install();assert(!slot4);
     slot4=original_cleanup;fold_chase_install();fold_chase_install();
@@ -1869,6 +1876,9 @@ int main(void) {
     on_foot(FOOT_OTHER_TASK,"FAIL foot-state\n");
     on_foot(FOOT_SLIDE,"FAIL foot-drift\n");
     on_foot(FOOT_LATE_CAMERA,"FAIL foot-timeout\n");
+#ifdef GTA4_WALK_P1
+    walk_tests();
+#endif
     attempt(LOST_PROGRAM,"FAIL story-program\n");
     attempt(NO_PROGRAM,"FAIL story-program\n");
 }

@@ -21,7 +21,16 @@ enum fold_story_native {
 };
 enum { STORY_NEAR=1, STORY_CALL, STORY_RIDE, STORY_DROP, STORY_PICK, STORY_FAST, STORY_WARN,
        STORY_BACK, STORY_STAT, STORY_DASH, STORY_TURN, STORY_LINE, STORY_SELF, STORY_STOP,
-       STORY_WEST, STORY_FOOT };
+       STORY_WEST, STORY_FOOT, STORY_WALK, STORY_IDLE };
+static int fold_story_walking(void) {
+    return fd_state.story==STORY_WALK || fd_state.story==STORY_IDLE;
+}
+static int fold_story_on_foot(void) {
+    return fd_state.story==STORY_FOOT || fold_story_walking();
+}
+#ifdef GTA4_WALK_P1
+static void fold_walk_reset(void);
+#endif
 static int fold_story_stop(void) {
     return fd_state.story==STORY_STOP || fd_state.story==STORY_WEST;
 }
@@ -101,6 +110,13 @@ static int fold_story_marker(int dir, const char *bytes) {
              !memcmp(bytes,"turn2",5) ? STORY_TURN : !memcmp(bytes,"line2",5) ? STORY_LINE :
              !memcmp(bytes,"self2",5) ? STORY_SELF : !memcmp(bytes,"stop2",5) ? STORY_STOP :
              !memcmp(bytes,"west2",5) ? STORY_WEST : !memcmp(bytes,"foot2",5) ? STORY_FOOT : 0;
+#ifdef GTA4_WALK_P1
+    if (!memcmp(bytes,"walk2",5) || !memcmp(bytes,"idle2",5)) {
+        struct stat prior;
+        if (!fstatat(dir,"fold-p1.csv",&prior,AT_SYMLINK_NOFOLLOW) || errno!=ENOENT) return 0;
+        mode=bytes[0]=='w' ? STORY_WALK : STORY_IDLE;
+    }
+#endif
     if (!mode || !fold_story_lab()) return 0;
     struct stat st;
     const char *conflicts[]={"fold-drive.csv","fold-drive.result","fold-drive.result.tmp",
@@ -168,6 +184,9 @@ static void fold_story_neutral(void) {
 }
 
 static void fold_story_reset(void) {
+#ifdef GTA4_WALK_P1
+    if (fold_story_walking()) fold_walk_reset();
+#endif
     fold_story_neutral();
     if (story.added) {
         if (fold_story_turn()) gta4_input_lab_p1_connected(story.packet,0);
@@ -328,7 +347,7 @@ static uint32_t fold_story_instances(struct fold_drive_call *d) {
 /* CE 0154E480 assigns task 0x1b. Do not clear tasks after script takeover. */
 static void fold_story_release(struct fold_drive_call *d) {
     struct fold_drive_state *s=&fd_state;
-    if (s->story==STORY_FOOT) return; /* All input belongs to the player. */
+    if (fold_story_on_foot()) return; /* No script task or cab controls to clean up. */
     fold_story_neutral();
     if (story.phase>=CAB_BOARD) {fold_cab_release(d);return;}
     uint32_t ped;
@@ -339,19 +358,29 @@ static void fold_story_release(struct fold_drive_call *d) {
     if (fold_story_status(d,0x1b)<=1) FD(CLEAR_CHAR_TASKS,s->ped);
 }
 
-static void fold_story_push(struct fold_drive_call *d, float x, float y) {
+static float fold_story_yaw(struct fold_drive_call *d) {
     uint32_t out=d->ctx+96, camera=rd32(GVA(0x019CE49Cu));
     wr32(out,UINT32_MAX);
     FD(PARK_GET_ROOT_CAM,out);
     uint32_t root=rd32(out);
     if (!fold_trip_readable(camera,0x64) || !fold_park_camera(root,camera) ||
-        !FD(PARK_DOES_CAM_EXIST,root)) {fold_drive_fail("story-camera");return;}
+        !FD(PARK_DOES_CAM_EXIST,root)) {fold_drive_fail("story-camera");return NAN;}
     wr32(out+8,0x7fc00000);
     FD(PARK_GET_CAM_ROT,root,out,out+4,out+8);
     float yaw=rdf32(out+8);
     if (!isfinite(yaw) || fabsf(yaw)>360 || camera!=rd32(GVA(0x019CE49Cu)) || d->failed) {
-        fold_drive_fail("story-camera");return;
+        fold_drive_fail("story-camera");return NAN;
     }
+    return yaw;
+}
+
+#ifdef GTA4_WALK_P1
+#include "fold8_walk.h"
+#endif
+
+static void fold_story_push(struct fold_drive_call *d, float x, float y) {
+    float yaw=fold_story_yaw(d);
+    if (!isfinite(yaw)) return;
     /* IV forward is (-sin(yaw),cos(yaw)). The Android stick has +Y down. */
     float a=yaw*.01745329252f, c=cosf(a), sn=sinf(a), k=.90f/hypotf(x,y);
     float axes[6]={(x*c+y*sn)*k,(x*sn-y*c)*k};
@@ -432,9 +461,9 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
                                      "ring","answer","talk","ended","lookout","willard","parked",
                                      "phone-up","menu","book","select","dial","reply","wait-return","return",
                                      "back","driving-back","depot","stats"};
-    int foot=s->story==STORY_FOOT;
+    int foot=fold_story_on_foot();
     if (s->story==STORY_STAT || foot) story.phase=STATS;
-    s->next=now+100;
+    s->next=now+(fold_story_walking() ? 50 : 100);
     if (now>=s->deadline) {
         fold_drive_fail(foot ? "foot-timeout" : story.phase==STATS ? "stats-timeout" :
                         story.phase==DEPOT ? "back-no-pass" :
@@ -458,8 +487,14 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
         fold_drive_fail("story-gap");return;
     }
     gta4_xinput_state_t pad={0};
-    if (!s->start && fold_story_turn()) story.packet=gta4_input_p1_serial();
+    if (!s->start && (fold_story_turn() || fold_story_walking())) story.packet=gta4_input_p1_serial();
     int connected=gta4_sdl_get_xinput_state(0,&pad);
+#ifdef GTA4_WALK_P1
+    if (fold_story_walking()) {
+        const char *error=gta4_walk_error();
+        if (error) {fold_drive_fail(error);return;}
+    }
+#endif
     if (s->start && story.phase!=STATS && (!connected || !fold_story_packet(&pad))) {
         fold_drive_fail("story-pad-change");return;
     }
@@ -489,6 +524,12 @@ static void fold_story_step(struct fold_drive_call *d, uint64_t now) {
         if (foot) {
             skip_note=fold_story_foot(d,now,home,&pad,connected);
             if (!skip_note) return;
+#ifdef GTA4_WALK_P1
+            if (fold_story_walking()) {
+                fold_walk_publish(d,now,&pad,connected);
+                if (s->error || d->failed) return;
+            }
+#endif
         }
     } else if (story.phase>=CAB_CUT) {
         if (!mission || count!=1) {fold_drive_fail("cab-script");return;}
