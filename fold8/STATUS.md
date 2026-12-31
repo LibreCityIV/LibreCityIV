@@ -4,6 +4,51 @@
 
 This log records observations and [device rules](#device-rules). See the [current milestone and next decisions](../RECOMP-PLAN.md#first) for priorities.
 
+<a id="lab-shadow-counters"></a>
+## 30–31 December 2026 · Long shadow switches resolve the counter windows
+
+Fold8 USB Lab3 High 2040×1540. Private `95fd62e`, APK SHA-256 `fdc2dcfc2524581d7c1f0ea80f9d4c7256c4ad847058e7f7af10b353a4f4d19d`. Same DXVK, training and settings as [the short switches](#lab-shadow-timing). Turnip, PS12, absolute sleep, reserve, navigation wake and profiler. No special R32/Z24, watch, batch or readback. A sends all draws. B pays for testing and drops confirmed commands after state preparation. Every B frame in both real runs dropped at least one. Keep all misses and first uses.
+
+After 108 warm-up Presents, 10 AB then 10 BA pairs, 102 Presents per letter. Reverse all measured labels for `boxba102`. With `boxaa102` both labels preserve A. All three recordings had 4,188 aligned rows each. Added bracketed process CPU and boot clocks after every third Present. Use windows 12, 14, …, 90 without shifting or fitting. The combined actual-display and meter spans, including clock uncertainty, left at least 17 Presents before and 27 after in every letter, passing both the six and twelve checks. Queue depth and hardware counter update delay remain unknown.
+
+| B minus A | 54 same | 55 forward | 56 reversed |
+| --- | ---: | ---: | ---: |
+| Displays on fixed grid, A/B | 1,016/1,019 | 1,021/1,021 | 1,024/1,019 |
+| GPU Mcycles per display, raw totals | +0.023 | −0.264 | −0.052 |
+| First / second half | +0.057/−0.009 | −0.281/−0.246 | +0.026/−0.126 |
+| Equal duration at 30 Hz | +0.049 | −0.261 | −0.086 |
+| Active GPU ms per display | −0.124 | +0.019 | +0.217 |
+| Active MHz | +2.53 | −10.58 | −4.82 |
+| Cascade time per Present, ms | +0.056 | −0.321 | −0.169 |
+| RT0 to Present, ms | −0.062 | +0.035 | +0.018 |
+| Cascade CPU, ms | +0.123 | +0.094 | +0.113 |
+| Render CPU, ms | +0.182 | +0.092 | −0.009 |
+| Process CPU, ms | +0.564 | −0.470 | −0.508 |
+
+**Coverage.** Over 2,040 measured B Presents each, `r4gate55/56` dropped 562,691/595,309 commands confirmed on the command stream, 19.75/19.97% of submitted shadow triangles. At goal 2 only 17.14/14.92%. Scanned 35,873,862/36,497,274 bytes, no cap. GPU counters use the interior grid, CPU and pass times use all letters. Excluding six Presents at both ends of each letter still gave +0.083/+0.097 ms cascade CPU. Pass times include waits.
+
+**Smaller effect after inversion.** Equal weight across the two runs gives −0.158 GPU Mcycles per display. Initial draws on the grid varied by −3.33/+0.09% before removal. Three pairs supplied 58% of the forward difference. Performance flagged a risk of scene imbalance before inversion. At the same grid indices the median distance along the route differed by 12.2 m, maximum 86.4. Six moving window pairs matched the same visit within 10 m, 3 m/s and 10° throughout. Five also matched draws, states and constants within 5%, windows 14, 16, 66, 68 and 70. All five favored B on cycles, 8.159 → 8.034 per display in millions, with +0.274 ms active and −7.90 MHz. At 2.5% load tolerance only three remained, −0.078 Mcycles. No independent proof of lower process cost, energy or heat. Keep original shadows. Reopen for cheaper testing or broader savings at the same fidelity. Restore both original clears on a separate integrated build before testing sustained play.
+
+**Where eligibility falls.** Performance identified and Core verified 989,827 of 990,702 losses between layout and ready at goal 2 across both measured B arms. There the test covered 33.55% of triangles and removed 16.10%. At 700 m and beyond, 1,093 B Presents covered 17.26% and removed 7.17%. The counters combine many causes. Check [reused allocations](#lab-alpha-samples), dirty ranges, locks, prefix changes and transformations separately. Retain every unproven draw.
+
+**Full recordings.** `r4gate54/55/56`, 5,099/5,099/5,100 intervals. Gaps over 49.9 ms 3/0/1, maxima 116.46/33.57/54.17 ms. All three same-path gaps were in window 57 with one replaced buffer at the longest gap. No replacements in 55 or 56. The gap in 56 was in A at window 42. Each of 123 DMA reports per run kept the starting underrun and stale counts (2/1/7 per run), depth 7–10. Live start → peak SKIN 29.6→38.0, 30.4→38.5 and 30.7→38.4 °C. Status zero. F10 closed all three, slots unchanged, profiles and settings restored, leases released.
+
+<a id="r4-stream-cost"></a>
+## 30 December 2026 · Decompression work during motion
+
+Rechecked the [six 251 Hz High profiles](#r4-role-cost) on their original builds. Of 4,316 retained samples with nearest visible guest function `00D99B60`, all had `00D99EB0` above it. The decompressor leaves were `inflate_fast_neon` (3,905), `zng_inflate_table` (168) and `inflate` (93). This estimates 0.542 ms of CPU per display over 30,597 display intervals. Sampling and stack coverage limit attribution.
+
+Grouped starts of Present by actual display window. Both surrounding drive polls had to reach 0.65 m/s to count as moving. In 333 windows with every start moving, 3,823 decompressor samples in 16,986 display intervals give about 0.897 ms per display. In 172 windows with no moving starts, 102 in 8,774 give 0.046 ms. All other windows kept in the total, including the drive that lost motion. Only one of six display gaps over 49.9 ms contained such a sample. Check repeated inputs, lifecycle, memory and first use before changing the [streaming path](../RECOMP-PLAN.md#streaming). No evidence of a blocking dependency here.
+
+RAGE checked two Mac transitions. In the second, 1,773 streams ended in 22,843 calls. 1,709 reached the observed loader and consumer. Of 760 reused destination addresses, 759 had changed contents. A simulated 128 MiB cache could cover 0.187/0.214% of decompressor CPU in the two runs. An unbounded cache reached 3.93% at 952/954 MiB. Keep zlib-ng and current allocation. Revisit for close repeats on the road or a faster decoder.
+
+<a id="r4-query"></a>
+## 30 December 2026 · The observed EVENT results retire a ring entry
+
+RAGE on the [Mac technical bench](#r4-mac-sessions), one transition. 3,445 Issue calls, all EVENT, no OCCLUSION created. All 3,443 reads went through `00DB5A20 → 00DB6330` two Presents later, none through `01268E40`. Independent native EVENT probes were already ready without FLUSH in 1,148/1,148 checks. CE tests showed that S_FALSE, an error and S_OK with TRUE all released the bit. Only S_OK with FALSE slept and retried.
+
+Keep the original bridge for this test. Replacing the result alone would leave the CE handling of S_FALSE intact. Reopen for a live delayed result, resource hazard or visibility consumer. The transition cannot certify completion on Fold8 or other scenes.
+
 <a id="lab-shadow-timing"></a>
 ## 30 December 2026 · Shorter cascades, longer work after them
 
